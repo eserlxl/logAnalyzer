@@ -35,11 +35,18 @@
   ],
   "buildPresets": [
     {
+      "name": "nproc",
+      "hidden": true,
+      "jobs": 4
+    },
+    {
       "name": "default",
+      "inherits": "nproc",
       "configurePreset": "default"
     },
     {
       "name": "release",
+      "inherits": "nproc",
       "configurePreset": "release"
     }
   ]
