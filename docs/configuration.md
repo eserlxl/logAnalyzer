@@ -348,10 +348,14 @@ When loading a configuration file, `${VAR}` and `$VAR` inside string values are 
 ```json
 {
   "exportSettings": {
+    "format": "json",
     "outputPath": "${HOME}/analysis_results.json"
   }
 }
 ```
+
+`outputPath` selects the destination. Set `format` explicitly because the CLI
+defaults to plain text even when the filename ends in `.json`.
 
 ### Configuration Includes
 
