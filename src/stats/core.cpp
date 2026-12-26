@@ -96,8 +96,9 @@ json EntryRateCollector::generateReport() const {
         return report;
     }
 
-    auto duration = _latest - _earliest;
-    auto secs = std::chrono::duration_cast<std::chrono::seconds>(duration).count();
+    // The span can exceed the range of the clock's native duration.
+    const auto secs = (std::chrono::floor<std::chrono::seconds>(_latest) -
+                       std::chrono::floor<std::chrono::seconds>(_earliest)).count();
 
     double rate = (secs > 0) ? static_cast<double>(_count) / secs : static_cast<double>(_count);
 
@@ -134,14 +135,9 @@ FieldValueCountCollector::FieldValueCountCollector(const std::string& targetFiel
 FieldValueCountCollector::FieldValueCountCollector(const std::string& targetFieldName, const std::string& customFieldKey)
     : _targetFieldName(normalizeTargetFieldName(targetFieldName).value_or(targetFieldName)), _customFieldKey(customFieldKey) {}
 
-std::string FieldValueCountCollector::getFieldValueAsString(const LogEntry& entry) const {
-    return stats::detail::extractFieldValue(entry, _targetFieldName, _customFieldKey);
-}
-
 void FieldValueCountCollector::collect(const LogEntry& entry) {
-    std::string value = getFieldValueAsString(entry);
-    if (!value.empty()) { // Only count if a valid value was extracted
-        _counts[value]++;
+    if (auto value = extractFieldValue(entry, _targetFieldName, _customFieldKey)) {
+        _counts[*value]++;
     }
 }
 
@@ -166,14 +162,9 @@ TopNFieldValuesCollector::TopNFieldValuesCollector(int topN, const std::string& 
       _targetFieldName(normalizeTargetFieldName(targetFieldName).value_or(targetFieldName)),
       _customFieldKey(customFieldKey) {}
 
-std::string TopNFieldValuesCollector::getFieldValueAsString(const LogEntry& entry) const {
-    return stats::detail::extractFieldValue(entry, _targetFieldName, _customFieldKey);
-}
-
 void TopNFieldValuesCollector::collect(const LogEntry& entry) {
-    std::string value = getFieldValueAsString(entry);
-    if (!value.empty()) { // Only count if a valid value was extracted
-        _counts[value]++;
+    if (auto value = extractFieldValue(entry, _targetFieldName, _customFieldKey)) {
+        _counts[*value]++;
     }
 }
 
@@ -248,7 +239,7 @@ void PercentileStatsCollector::collect(const LogEntry& entry) {
     std::string valueStr;
     auto normalized = normalizeTargetFieldName(_fieldName);
     if (normalized == "id" || normalized == "lineNumber") {
-        valueStr = extractFieldValue(entry, *normalized, "");
+        valueStr = extractFieldValue(entry, *normalized, "").value_or("");
     } else {
         auto it = entry.customFields.find(_fieldName);
         if (it == entry.customFields.end()) return;
@@ -330,7 +321,8 @@ json GapDetectorCollector::generateReport() const {
         std::vector<std::chrono::system_clock::time_point> sorted = _timestamps;
         std::sort(sorted.begin(), sorted.end());
         for (size_t i = 1; i < sorted.size(); ++i) {
-            auto gapMs = std::chrono::duration_cast<std::chrono::milliseconds>(sorted[i] - sorted[i-1]).count();
+            const auto gapMs = (std::chrono::floor<std::chrono::milliseconds>(sorted[i]) -
+                                std::chrono::floor<std::chrono::milliseconds>(sorted[i-1])).count();
             if (gapMs > _thresholdMs) {
                 gaps.push_back({
                     {"start", Utils::formatTimestamp(sorted[i-1])},

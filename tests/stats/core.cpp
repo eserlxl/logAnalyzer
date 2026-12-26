@@ -9,6 +9,10 @@
 #include <thread>
 #include <vector>
 #include <chrono>
+#include <clocale>
+#include <cstdlib>
+#include <ctime>
+#include <locale>
 
 using namespace std::chrono_literals;
 using json = nlohmann::json;
@@ -81,6 +85,27 @@ TEST_F(StatisticsTest, FieldValueCountCollectorForCustomField) {
     EXPECT_EQ(report["counts"]["A"], 4);
     EXPECT_EQ(report["counts"]["B"], 2);
     EXPECT_EQ(report["counts"]["C"], 1);
+}
+
+TEST_F(StatisticsTest, FieldCountsIncludeEmptyValuesAndSkipMissingFields) {
+    FieldValueCountCollector counts("customFields", "user");
+    TopNFieldValuesCollector top(1, "customFields", "user");
+    FieldValueCountCollector hosts("host");
+    LogEntry empty, named, missing;
+    empty.customFields["user"] = "";
+    empty.host = "";
+    named.customFields["user"] = "alex";
+    for (const auto& entry : {empty, named, missing, empty}) {
+        counts.collect(entry);
+        top.collect(entry);
+        hosts.collect(entry);
+    }
+
+    const auto report = counts.generateReport();
+    EXPECT_EQ(report["total_unique_values"], 2u);
+    EXPECT_EQ(report["counts"], (json{{"", 2}, {"alex", 1}}));
+    EXPECT_EQ(top.generateReport()["values"], (json{{{"value", ""}, {"count", 2}}}));
+    EXPECT_EQ(hosts.generateReport()["counts"], (json{{"", 2}}));
 }
 
 TEST_F(StatisticsTest, FieldValueCountCollectorSupportsSourceAliases) {
@@ -499,7 +524,7 @@ TEST_F(StatisticsTest, ParsePercentileList) {
     ASSERT_EQ(out.size(), 1u);
     EXPECT_DOUBLE_EQ(out[0], 100.0);
 
-    for (const char* bad : {"0", "-5", "150", "abc", "", "50,"}) {
+    for (const char* bad : {"0", "-5", "150", "abc", "", "50,", "99.9ms", "nan", "inf", "1e999"}) {
         EXPECT_FALSE(stats::detail::parsePercentileList(bad, out))
             << "'" << bad << "' should be rejected";
     }
@@ -591,6 +616,48 @@ TEST_F(StatisticsTest, PercentileStatsCollectorCustomPercentiles) {
     EXPECT_NEAR(report["p50"].get<double>(), 15.0, 1e-9);
     EXPECT_NEAR(report["p90"].get<double>(), 19.0, 1e-9);
     EXPECT_NEAR(report["p99.9"].get<double>(), 19.99, 1e-9);
+}
+
+TEST_F(StatisticsTest, NearbyPercentilesHaveDistinctReportKeys) {
+    PercentileStatsCollector collector("id", {50, 99.9, 99.9999, 99.99991});
+    const auto empty = collector.generateReport();
+    EXPECT_TRUE(empty.contains("p99.9999") && empty.at("p99.9999").is_null());
+    EXPECT_TRUE(empty.contains("p99.99991") && empty.at("p99.99991").is_null());
+
+    LogEntry entry;
+    for (const auto id : {0, 100}) {
+        entry.id = id;
+        collector.collect(entry);
+    }
+    const auto report = collector.generateReport();
+    EXPECT_DOUBLE_EQ(report.at("p50").get<double>(), 50.0);
+    EXPECT_DOUBLE_EQ(report.at("p99.9").get<double>(), 99.9);
+    EXPECT_DOUBLE_EQ(report.at("p99.9999").get<double>(), 99.9999);
+    EXPECT_DOUBLE_EQ(report.at("p99.99991").get<double>(), 99.99991);
+}
+
+TEST_F(StatisticsTest, PercentileListAndReportKeysIgnoreDecimalCommaLocale) {
+    struct RestoreLocale {
+        std::locale cpp;
+        std::string c = std::setlocale(LC_ALL, nullptr);
+        ~RestoreLocale() {
+            std::locale::global(cpp);
+            std::setlocale(LC_ALL, c.c_str());
+        }
+    } restore;
+    try {
+        std::locale::global(std::locale("tr_TR.UTF-8"));
+    } catch (const std::runtime_error&) {
+        GTEST_SKIP() << "tr_TR.UTF-8 is unavailable";
+    }
+
+    std::vector<double> percentiles;
+    EXPECT_TRUE(stats::detail::parsePercentileList("+50;99.9", percentiles));
+    EXPECT_EQ(percentiles, (std::vector<double>{50, 99.9}));
+    PercentileStatsCollector collector("id", {50, 99.9});
+    const auto report = collector.generateReport();
+    EXPECT_TRUE(report.contains("p50"));
+    EXPECT_TRUE(report.contains("p99.9"));
 }
 
 TEST_F(StatisticsTest, PercentileStatsCollectorEmptyCustomFallsBackToDefault) {
@@ -805,6 +872,36 @@ TEST_F(StatisticsTest, MovingAverageRateCollectorReset) {
     ASSERT_EQ(report["bucket_count"], 1);
     ASSERT_EQ(report["total_entries"], 1);
     ASSERT_DOUBLE_EQ(report["mean_per_bucket"].get<double>(), 1.0);
+}
+
+TEST_F(StatisticsTest, EntryRateAndGapsSpanThreeCenturies) {
+    using namespace std::chrono;
+    EntryRateCollector rate;
+    GapDetectorCollector gaps;
+    for (const auto date : {sys_days{year{2200}/January/1}, sys_days{year{1900}/January/1}}) {
+        LogEntry entry;
+        entry.timestamp = date;
+        rate.collect(entry);
+        gaps.collect(entry);
+    }
+
+    const auto rateReport = rate.generateReport();
+    EXPECT_EQ(rateReport["duration_sec"], 9467107200LL);
+    EXPECT_DOUBLE_EQ(rateReport["average_rate_per_sec"].get<double>(), 2.0 / 9467107200.0);
+    const bool hadZone = std::getenv("TZ") != nullptr;
+    const std::string previous = hadZone ? std::getenv("TZ") : "";
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    const auto gapReport = gaps.generateReport();
+    if (hadZone) setenv("TZ", previous.c_str(), 1);
+    else unsetenv("TZ");
+    tzset();
+
+    ASSERT_EQ(gapReport["gap_count"], 1);
+    ASSERT_EQ(gapReport["gaps"].size(), 1u);
+    EXPECT_EQ(gapReport["gaps"][0]["duration_ms"], 9467107200000LL);
+    EXPECT_EQ(gapReport["gaps"][0]["start"], "1900-01-01 00:00:00");
+    EXPECT_EQ(gapReport["gaps"][0]["end"], "2200-01-01 00:00:00");
 }
 
 TEST_F(StatisticsTest, GapDetectorCollectorDetectsGap) {

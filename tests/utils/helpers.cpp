@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <clocale>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -102,6 +103,20 @@ TEST(UtilsHelpersTest, CaseInsensitiveLessIgnoresGlobalLocaleCaseRules) {
     const std::string highByte(1, static_cast<char>(0xFF));
     EXPECT_TRUE(less(asciiZ, highByte));
     EXPECT_FALSE(less(highByte, asciiZ));
+}
+
+TEST(UtilsHelpersTest, FractionalSizesIgnoreDecimalCommaLocale) {
+    const std::string previous = std::setlocale(LC_ALL, nullptr);
+    if (!std::setlocale(LC_ALL, "tr_TR.UTF-8")) {
+        GTEST_SKIP() << "tr_TR.UTF-8 is unavailable";
+    }
+    const auto size = Utils::parseHumanReadableSize("1.5MB");
+    const auto comma = Utils::parseHumanReadableSize("1,5MB");
+    std::setlocale(LC_ALL, previous.c_str());
+
+    ASSERT_TRUE(size);
+    EXPECT_EQ(*size, 1572864u);
+    EXPECT_FALSE(comma);
 }
 
 TEST(UtilsHelpersTest, FormatZoneUsesRequestedZoneInsteadOfProcessZone) {

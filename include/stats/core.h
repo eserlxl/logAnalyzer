@@ -168,9 +168,6 @@ private:
     std::string _targetFieldName; // "level", "message", "sourceFile", or "customFields"
     std::string _customFieldKey;  // Only used if _targetFieldName is "customFields"
     std::map<std::string, int> _counts; // Stores string representation of field values and their counts
-
-    // Helper to extract the value as string based on targetFieldName
-    std::string getFieldValueAsString(const LogEntry& entry) const;
 };
 
 // Generic implementation for reporting top N most frequent values of a specified LogEntry field
@@ -195,9 +192,6 @@ private:
     std::string _targetFieldName; // "level", "message", "sourceFile", or "customFields"
     std::string _customFieldKey;  // Only used if _targetFieldName is "customFields"
     std::map<std::string, int> _counts; // Stores string representation of field values and their counts
-
-    // Helper to extract the value as string based on targetFieldName
-    std::string getFieldValueAsString(const LogEntry& entry) const;
 };
 
 // Per-bucket entry count grouped by configurable time window

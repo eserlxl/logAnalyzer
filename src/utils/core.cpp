@@ -7,6 +7,7 @@
 #include "filter/types.h" // Include FilterTypes.h for SortBy, SortOrder
 #include "stats/core.h"
 #include <algorithm>
+#include <charconv>
 #include <map>
 #include <cmath>
 #include <cctype>
@@ -301,30 +302,21 @@ std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view 
     const std::string numberPart = match[1].str();
     std::string unit = match[2].matched ? match[2].str() : "";
 
-    double val = 0.0;
-    size_t multiplier = 1;
-
-    try {
-        size_t idx = 0;
-        val = std::stod(numberPart, &idx);
-        if (idx != numberPart.size()) {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Invalid size number format: " + s));
-        }
-
-        toUpperInPlaceAsciiSafe(unit);
-        if (unit.empty() || unit == "B" || unit == "BYTES") multiplier = 1;
-        else if (unit == "K" || unit == "KB") multiplier = 1024;
-        else if (unit == "M" || unit == "MB") multiplier = 1024 * 1024;
-        else if (unit == "G" || unit == "GB") multiplier = 1024 * 1024 * 1024;
-        else if (unit == "T" || unit == "TB") multiplier = 1024ULL * 1024 * 1024 * 1024;
-        else return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Invalid size unit: " + unit));
-    } catch (...) {
+    double val;
+    const auto end = numberPart.data() + numberPart.size();
+    const auto [ptr, ec] = std::from_chars(numberPart.data(), end, val);
+    if (ec != std::errc{} || ptr != end || !std::isfinite(val) || val < 0.0) {
         return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Invalid size number format: " + s));
     }
 
-    if (!std::isfinite(val) || val < 0.0) {
-        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Invalid size number format: " + s));
-    }
+    size_t multiplier;
+    toUpperInPlaceAsciiSafe(unit);
+    if (unit.empty() || unit == "B" || unit == "BYTES") multiplier = 1;
+    else if (unit == "K" || unit == "KB") multiplier = 1024;
+    else if (unit == "M" || unit == "MB") multiplier = 1024 * 1024;
+    else if (unit == "G" || unit == "GB") multiplier = 1024 * 1024 * 1024;
+    else if (unit == "T" || unit == "TB") multiplier = 1024ULL * 1024 * 1024 * 1024;
+    else return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Invalid size unit: " + unit));
 
     const long double scaled = static_cast<long double>(val) * static_cast<long double>(multiplier);
     if (!std::isfinite(scaled) ||

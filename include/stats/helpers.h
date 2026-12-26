@@ -8,9 +8,8 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
-#include <cstdlib>
+#include <format>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -76,19 +75,13 @@ inline void trimInPlace(std::string& value) {
 inline bool parsePercentileList(std::string_view value, std::vector<double>& out) {
     out.clear();
     const auto flush = [&out](std::string token) -> bool {
-        const auto first = token.find_first_not_of(" \t");
-        if (first == std::string::npos) {
-            return false;
-        }
-        const auto last = token.find_last_not_of(" \t");
-        token = token.substr(first, last - first + 1);
-        const char* begin = token.c_str();
-        char* end = nullptr;
-        const double parsed = std::strtod(begin, &end);
-        if (end != begin + token.size()) {
-            return false;
-        }
-        if (!(parsed > 0.0 && parsed <= 100.0)) {
+        trimInPlace(token);
+        const char* begin = token.data();
+        const char* end = begin + token.size();
+        if (token.starts_with('+')) ++begin; // from_chars takes no leading plus.
+        double parsed;
+        const auto [ptr, ec] = std::from_chars(begin, end, parsed);
+        if (ec != std::errc{} || ptr != end || !(parsed > 0.0 && parsed <= 100.0)) {
             return false;
         }
         out.push_back(parsed);
@@ -111,17 +104,13 @@ inline bool parsePercentileList(std::string_view value, std::vector<double>& out
     return !out.empty();
 }
 
-// Format a percentile value as a report key, e.g. 50 -> "p50", 99.9 -> "p99.9".
-// Default stream formatting drops trailing zeros so whole numbers stay compact.
 inline std::string percentileKey(double percentile) {
-    std::ostringstream oss;
-    oss << percentile;
-    return "p" + oss.str();
+    return std::format("p{}", percentile);
 }
 
-inline std::string extractFieldValue(const LogEntry& entry,
-                                     std::string_view targetField,
-                                     std::string_view customFieldKey) {
+inline std::optional<std::string> extractFieldValue(const LogEntry& entry,
+                                                    std::string_view targetField,
+                                                    std::string_view customFieldKey) {
     if (targetField == "level") {
         return Utils::logLevelToString(entry.level);
     } else if (targetField == "message") {
@@ -132,12 +121,12 @@ inline std::string extractFieldValue(const LogEntry& entry,
         return Utils::formatTimestamp(*entry.timestamp);
     } else if (targetField == "lineNumber" && entry.sourceLineNumber) {
         return std::to_string(*entry.sourceLineNumber);
-    } else if (targetField == "threadId" && entry.threadId) {
-        return *entry.threadId;
-    } else if (targetField == "module" && entry.module) {
-        return *entry.module;
-    } else if (targetField == "host" && entry.host) {
-        return *entry.host;
+    } else if (targetField == "threadId") {
+        return entry.threadId;
+    } else if (targetField == "module") {
+        return entry.module;
+    } else if (targetField == "host") {
+        return entry.host;
     } else if (targetField == "customFields" && !customFieldKey.empty()) {
         auto it = entry.customFields.find(std::string(customFieldKey));
         if (it != entry.customFields.end()) {
@@ -146,7 +135,7 @@ inline std::string extractFieldValue(const LogEntry& entry,
     } else if (targetField == "id" && entry.id) {
         return std::to_string(*entry.id);
     }
-    return "";
+    return std::nullopt;
 }
 
 } // namespace stats::detail
