@@ -152,6 +152,27 @@ TEST(CliFieldMapTest, ApacheErrorFallsInExactlyOneMicrosecondInBothModes) {
     }
 }
 
+TEST(CliFieldMapTest, PostgresZoneNamesRequireUtcOrGmt) {
+    TempDir tmp;
+    const std::vector<std::string> env{"TZ=Asia/Kathmandu", "HOME=" + tmp.path().string()};
+    const std::vector<std::string> args{
+        "-", "--pattern", R"(^\[(.+)\] (.*)$)", "--field-map", "1=timestamp:%Y-%m-%d %H:%M:%S %Z",
+        "--field-map", "2=message", "--on-parse-error", "fail", "--text-format", "{message}",
+        "--expression", "timestamp = '2026-01-01T00:00:00.123Z'"};
+    const auto result = runProgram(args, {
+        .input = "[2026-01-01 00:00:00.123 UTC] first\n[2026-01-01 00:00:00.123 GMT] second\n",
+        .env = env});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, "first\nsecond\n");
+    for (const char* suffix : {" CET", " utc x", ""}) {
+        const auto text = std::string("2026-01-01 00:00:00.123") + suffix;
+        SCOPED_TRACE(text);
+        const auto invalid = runProgram(args, {.input = "[" + text + "] invalid\n", .env = env});
+        EXPECT_EQ(invalid.exitCode, 1);
+        EXPECT_TRUE(invalid.err.contains(text)) << invalid.err;
+    }
+}
+
 TEST(CliFieldMapTest, NginxCombinedTimestampUsesNumericOffset) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

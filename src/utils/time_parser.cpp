@@ -598,16 +598,28 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
     if (formats.empty()) return parseTime(timeStr);
 
     std::optional<ErrorCode::Error> firstConversionError;
-    for (const auto& fmt : formats) {
-        if (isBlank(fmt)) {
+    for (const auto& format : formats) {
+        if (isBlank(format)) {
             continue;
         }
         std::tm tm{};
-        const bool utc = detail::endsWithLiteralZ(fmt);
+        const bool literalZ = detail::endsWithLiteralZ(format);
+        const bool namedZone = format.ends_with("%Z") && !literalZ;
+        const bool utc = literalZ || namedZone;
         bool dateOnly = false;
         nanoseconds fraction{};
         std::optional<sys_seconds> instant;
-        if (!parseStandardDateTimeTm(timeStr, fmt, tm)) {
+        if (!parseStandardDateTimeTm(timeStr, format, tm)) {
+            std::string zoneFormat;
+            bool missingZone = false;
+            if (namedZone) {
+                // Match the name literally so neither reader interprets a local abbreviation.
+                zoneFormat = format.substr(0, format.size() - 2);
+                const auto text = Utils::trim(timeStr);
+                missingZone = !text.ends_with("UTC") && !text.ends_with("GMT");
+                if (!missingZone) zoneFormat.append(text, text.size() - 3);
+            }
+            const auto& fmt = namedZone ? zoneFormat : format;
             const bool hasYear = detail::findTimeSpecifier(fmt, "YyCGgDFcxs") != std::string::npos;
             const bool inferYear = !hasYear && detail::findTimeSpecifier(fmt, "mbBh") != std::string::npos;
             const auto zone = detail::findTimeSpecifier(fmt, "z");
@@ -629,6 +641,13 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
             if (!read(timeStr)) {
                 const auto whole = withoutFraction(timeStr, fmt, zone, fraction);
                 if (!whole || !read(*whole)) continue;
+            }
+            if (missingZone) {
+                // A matching date without its required zone must not fall back to local time.
+                if (!firstConversionError) {
+                    firstConversionError.emplace(Code::ConversionError, "Missing UTC or GMT in timestamp: " + formatErrorPreview(timeStr));
+                }
+                continue;
             }
             if (!instant) {
                 dateOnly = detail::findTimeSpecifier(fmt, "HIklMSpPrRTXcs") == std::string::npos;

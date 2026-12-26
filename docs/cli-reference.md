@@ -104,6 +104,11 @@ For example, `%a %b %d %H:%M:%S %Y` reads both `Sun Dec 06 10:03:00 2026` and
 `Sun Dec 06 10:03:00.123456 2026`. Both need the year. If the format does not
 match, the parser also tries the [standard time formats](#filtering).
 
+At the end of a timestamp format, `%Z` requires `UTC` or `GMT`. Both select UTC.
+For example, `--field-map '1=timestamp:%Y-%m-%d %H:%M:%S %Z'` reads
+`2026-01-01 00:00:00.123 UTC` as `2026-01-01T00:00:00.123Z`.
+Other zone abbreviations can be ambiguous. Use `%z` for a numeric offset such as `+03:00`.
+
 The source defaults to the file path or `stdin`. A matching `source` capture overrides
 that default for filtering, deduplication and output. A group that matches an empty
 string sets the source to `""`, distinct from `stdin` in both modes. If an optional

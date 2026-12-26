@@ -109,6 +109,42 @@ TEST(TimeParserWithFormats, YearlessLeapDayUsesMostRecentValidYear) {
     EXPECT_FALSE(Utils::parseTimeWithFormats("Feb 30 12:00:00", {"%b %d %H:%M:%S"}));
 }
 
+TEST(TimeParserWithFormats, FinalZoneNameSelectsUtcAndPreservesFractions) {
+    using namespace std::chrono;
+    const auto day = sys_days{2026y/January/1};
+    const std::vector<std::string> formats{"%Y-%m-%d %H:%M:%S %Z"};
+    for (const char* zone : {"Asia/Kathmandu", "America/Los_Angeles"}) {
+        SCOPED_TRACE(zone);
+        setenv("TZ", zone, 1);
+        tzset();
+        EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 00:00:00.123 UTC", formats), day + 123ms);
+        EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 00:00:00.123 GMT", formats), day + 123ms);
+        EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 00:00:00 UTC  ", formats), day);
+        EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 00:00:00 %Z", {"%Y-%m-%d %H:%M:%S %%Z"}), day);
+        EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 00:00:00Z", {"%Y-%m-%d %H:%M:%SZ"}), day);
+        EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 03:00:00 +0300", {"%Y-%m-%d %H:%M:%S %z"}), day);
+        EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 00:00:00 +0000 UTC", {"%Y-%m-%d %H:%M:%S %z %Z"}), day);
+    }
+}
+
+TEST(TimeParserWithFormats, InvalidZoneNamesKeepTheInputAndAllowLaterFormats) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC-3", 1);
+    tzset();
+    const std::string format = "%Y-%m-%d %H:%M:%S %Z";
+    const std::string midnight = "2026-01-01 00:00:00.123";
+    for (const char* suffix : {" CET", " utc x", " GMTx", " XUTC", ""}) {
+        const auto text = midnight + suffix;
+        SCOPED_TRACE(text);
+        const auto result = Utils::parseTimeWithFormats(text, {format});
+        ASSERT_FALSE(result);
+        EXPECT_TRUE(result.error().message.contains(text)) << result.error().message;
+    }
+    EXPECT_EQ(Utils::parseTimeWithFormats(midnight, {format, "%Y-%m-%d %H:%M:%S"}),
+              sys_days{2026y/January/1} - 3h + 123ms);
+    EXPECT_FALSE(Utils::parseTimeWithFormats("2026-01-01 00:00:00 +0000 CET", {"%Y-%m-%d %H:%M:%S %z %Z"}));
+}
+
 TEST(TimeParserWithFormats, NumericOffsetsOverrideLocalZoneAndRequireCompleteInput) {
     using namespace std::chrono;
     setenv("TZ", "UTC-8", 1);
