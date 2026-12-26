@@ -455,3 +455,74 @@ TEST_F(ConfigValidationTest, ValidateStatisticConfig_TopNFieldValues_NegativeTop
     ASSERT_EQ(errors.size(), 1u);
     EXPECT_THAT(errors[0], testing::HasSubstr("must be a positive integer."));
 }
+
+TEST_F(ConfigValidationTest, ValidateStatisticConfig_BucketParameter) {
+    for (const StatisticType type : {StatisticType::TIME_BUCKET_HISTOGRAM, StatisticType::MOVING_AVERAGE_RATE}) {
+        const std::string typeStr = Utils::statisticTypeToString(type);
+        for (const char* bad : {"0", "-5", "abc", "1.5", " ", "2147483648"}) {
+            SCOPED_TRACE(typeStr + " bucket=" + bad);
+            settings.statisticConfigs = {StatisticConfig{type, {{"bucket", bad}}}};
+            errors = settings.validate();
+            ASSERT_EQ(errors.size(), 1u);
+            EXPECT_THAT(errors[0], testing::HasSubstr(typeStr));
+            EXPECT_THAT(errors[0], testing::HasSubstr("bucket"));
+            EXPECT_THAT(errors[0], testing::HasSubstr(bad));
+        }
+
+        settings.statisticConfigs = {StatisticConfig{type, {{"bucket", "60"}}}};
+        errors = settings.validate();
+        EXPECT_TRUE(errors.empty()) << (errors.empty() ? "" : errors[0]);
+    }
+}
+
+TEST_F(ConfigValidationTest, ValidateStatisticConfig_ThresholdMsParameter) {
+    for (const char* bad : {"0", "-5", "abc", "1.5", " ", "9223372036854775808"}) {
+        SCOPED_TRACE(std::string("threshold_ms=") + bad);
+        settings.statisticConfigs = {StatisticConfig{StatisticType::FIND_GAPS, {{"threshold_ms", bad}}}};
+        errors = settings.validate();
+        ASSERT_EQ(errors.size(), 1u);
+        EXPECT_THAT(errors[0], testing::HasSubstr("FIND_GAPS"));
+        EXPECT_THAT(errors[0], testing::HasSubstr("threshold_ms"));
+        EXPECT_THAT(errors[0], testing::HasSubstr(bad));
+    }
+
+    settings.statisticConfigs = {StatisticConfig{StatisticType::FIND_GAPS, {{"threshold_ms", "60"}}}};
+    errors = settings.validate();
+    EXPECT_TRUE(errors.empty()) << (errors.empty() ? "" : errors[0]);
+
+    // Values beyond 32-bit int still fit GapDetectorCollector's long long parameter.
+    settings.statisticConfigs = {StatisticConfig{StatisticType::FIND_GAPS, {{"threshold_ms", "3000000000"}}}};
+    errors = settings.validate();
+    EXPECT_TRUE(errors.empty()) << (errors.empty() ? "" : errors[0]);
+}
+
+TEST_F(ConfigValidationTest, ValidateStatisticConfig_BlankCustomFieldKeyRejected) {
+    settings.statisticConfigs = {
+        StatisticConfig{StatisticType::FIELD_VALUE_COUNT, {
+            {std::string(config_keys::TARGET_FIELD), "customFields"},
+            {std::string(config_keys::CUSTOM_FIELD_KEY), "   \t "}
+        }}
+    };
+    errors = settings.validate();
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_THAT(errors[0], testing::HasSubstr("FIELD_VALUE_COUNT"));
+    EXPECT_THAT(errors[0], testing::HasSubstr("custom_field_key"));
+}
+
+TEST_F(ConfigValidationTest, ValidateRootFilterExpression) {
+    settings.rootFilterExpression = FilterExpression(FilterLogicalOperator::AND, {});
+    errors = settings.validate();
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_THAT(errors[0], testing::HasSubstr("rootFilterExpression"));
+
+    FilterCondition badRegex(LogEntryField::MESSAGE, FilterOperator::REGEX, std::string("[unclosed"), FilterValueType::REGEX);
+    settings.rootFilterExpression = FilterExpression(badRegex);
+    errors = settings.validate();
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_THAT(errors[0], testing::HasSubstr("rootFilterExpression"));
+
+    FilterCondition validCond(LogEntryField::LEVEL, FilterOperator::EQUALS, std::string("ERROR"), FilterValueType::STRING);
+    settings.rootFilterExpression = FilterExpression(validCond);
+    errors = settings.validate();
+    EXPECT_TRUE(errors.empty()) << (errors.empty() ? "" : errors[0]);
+}

@@ -11,6 +11,37 @@
 
 using stats::detail::normalizeTargetFieldName;
 
+namespace {
+
+template <typename T>
+bool isStrictPositiveInteger(const std::string& value) {
+    if (value.empty()) {
+        return false;
+    }
+    T parsed = 0;
+    const char* begin = value.data();
+    const char* end = begin + value.size();
+    auto [ptr, ec] = std::from_chars(begin, end, parsed);
+    return ec == std::errc{} && ptr == end && parsed > 0;
+}
+
+template <typename T>
+void validateOptionalPositiveIntParam(const StatisticConfig& sc,
+                                      const std::string& typeStr,
+                                      const std::string& paramName,
+                                      std::vector<std::string>& errors) {
+    auto it = sc.params.find(paramName);
+    if (it == sc.params.end()) {
+        return;
+    }
+    if (!isStrictPositiveInteger<T>(it->second)) {
+        errors.push_back("Parameter '" + paramName + "' for statistic '" + typeStr +
+                         "' has invalid value '" + it->second + "': must be a positive integer.");
+    }
+}
+
+} // namespace
+
 std::vector<std::string> LogAnalyzerSettings::validate() const {
     std::vector<std::string> errors;
     const auto isStrictInteger = [](const std::string& value) {
@@ -22,16 +53,6 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
         const char* end = begin + value.size();
         auto [ptr, ec] = std::from_chars(begin, end, parsed);
         return ec == std::errc{} && ptr == end;
-    };
-    const auto isStrictPositiveInteger = [](const std::string& value) {
-        if (value.empty()) {
-            return false;
-        }
-        int parsed = 0;
-        const char* begin = value.data();
-        const char* end = begin + value.size();
-        auto [ptr, ec] = std::from_chars(begin, end, parsed);
-        return ec == std::errc{} && ptr == end && parsed > 0;
     };
 
     // Validate regex patterns
@@ -106,15 +127,17 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
             if (!has_top_n) {
                 errors.push_back("Statistic '" + typeStr + "' requires a 'top_n' parameter.");
             } else {
-                if (!isStrictPositiveInteger(it_top_n->second)) {
-                    errors.push_back("Parameter 'top_n' for statistic '" + typeStr + "' must be a positive integer.");
-                }
+                validateOptionalPositiveIntParam<int>(sc, typeStr, std::string(config_keys::TOP_N), errors);
             }
         }
-        if (sc.type == StatisticType::TOP_MESSAGES && has_top_n) {
-            if (!isStrictPositiveInteger(it_top_n->second)) {
-                errors.push_back("Parameter 'top_n' for statistic '" + typeStr + "' must be a positive integer.");
-            }
+        if (sc.type == StatisticType::TOP_MESSAGES) {
+            validateOptionalPositiveIntParam<int>(sc, typeStr, std::string(config_keys::TOP_N), errors);
+        }
+        if (sc.type == StatisticType::TIME_BUCKET_HISTOGRAM || sc.type == StatisticType::MOVING_AVERAGE_RATE) {
+            validateOptionalPositiveIntParam<int>(sc, typeStr, "bucket", errors);
+        }
+        if (sc.type == StatisticType::FIND_GAPS) {
+            validateOptionalPositiveIntParam<long long>(sc, typeStr, "threshold_ms", errors);
         }
 
         if (sc.type == StatisticType::FIELD_VALUE_COUNT || sc.type == StatisticType::TOP_N_FIELD_VALUES) {
@@ -129,8 +152,12 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
                     auto it_custom_field_key = sc.params.find(std::string(config_keys::CUSTOM_FIELD_KEY));
                     if (it_custom_field_key == sc.params.end()) {
                         errors.push_back("Statistic '" + typeStr + "' with target_field 'customFields' requires a 'custom_field_key' parameter.");
-                    } else if (it_custom_field_key->second.empty()) {
-                        errors.push_back("'custom_field_key' parameter cannot be empty.");
+                    } else {
+                        std::string trimmedCustomKey = it_custom_field_key->second;
+                        stats::detail::trimInPlace(trimmedCustomKey);
+                        if (trimmedCustomKey.empty()) {
+                            errors.push_back("Statistic '" + typeStr + "': 'custom_field_key' parameter cannot be empty. Got '" + it_custom_field_key->second + "'.");
+                        }
                     }
                 }
             }
@@ -155,6 +182,12 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
                                      "expected a comma- or semicolon-separated list of numbers in (0, 100].");
                 }
             }
+        }
+    }
+
+    if (rootFilterExpression) {
+        if (auto res = rootFilterExpression->validate(); !res) {
+            errors.push_back("Invalid 'rootFilterExpression': " + res.error().message);
         }
     }
 

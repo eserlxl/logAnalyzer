@@ -1202,3 +1202,36 @@ TEST_F(StatisticsTest, FieldValueCountCollectorForModule) {
     EXPECT_EQ(report["counts"]["api"], 1);
     EXPECT_EQ(report["total_unique_values"], 2u);
 }
+
+TEST_F(StatisticsTest, CreateCollectorFactoryPercentileStatsTrimsFieldName) {
+    StatisticConfig trimmedCfg;
+    trimmedCfg.type = StatisticType::PERCENTILE_STATS;
+    trimmedCfg.params["field"] = "latency";
+
+    StatisticConfig paddedCfg;
+    paddedCfg.type = StatisticType::PERCENTILE_STATS;
+    paddedCfg.params["field"] = " latency ";
+
+    auto trimmedCollector = Statistics::createCollector(trimmedCfg);
+    auto paddedCollector = Statistics::createCollector(paddedCfg);
+    ASSERT_NE(trimmedCollector, nullptr);
+    ASSERT_NE(paddedCollector, nullptr);
+
+    for (const char* v : {"10.0", "25.0", "40.0", "100.0"}) {
+        LogEntry e;
+        e.message = "req";
+        e.customFields["latency"] = v;
+        trimmedCollector->collect(e);
+        paddedCollector->collect(e);
+    }
+
+    const json trimmedReport = trimmedCollector->generateReport();
+    const json paddedReport = paddedCollector->generateReport();
+    EXPECT_EQ(paddedReport["count"], 4u);
+    EXPECT_EQ(paddedReport, trimmedReport);
+
+    StatisticConfig blankCfg;
+    blankCfg.type = StatisticType::PERCENTILE_STATS;
+    blankCfg.params["field"] = "   \t ";
+    EXPECT_EQ(Statistics::createCollector(blankCfg), nullptr);
+}

@@ -441,17 +441,20 @@ namespace Statistics {
             }
             case StatisticType::PERCENTILE_STATS: {
                 auto it = config.params.find("field");
-                if (it == config.params.end() || it->second.empty()) return nullptr;
+                if (it == config.params.end()) return nullptr;
+                std::string fieldName = it->second;
+                trimInPlace(fieldName);
+                if (fieldName.empty()) return nullptr;
                 auto pIt = config.params.find("percentiles");
                 if (pIt != config.params.end()) {
                     std::vector<double> percentiles;
                     if (parsePercentileList(pIt->second, percentiles)) {
-                        return std::make_unique<PercentileStatsCollector>(it->second, std::move(percentiles));
+                        return std::make_unique<PercentileStatsCollector>(std::move(fieldName), std::move(percentiles));
                     }
                     // Malformed percentiles fall back to the default set; validation
                     // (validateSettings) reports the error before this point.
                 }
-                return std::make_unique<PercentileStatsCollector>(it->second);
+                return std::make_unique<PercentileStatsCollector>(std::move(fieldName));
             }
             case StatisticType::MOVING_AVERAGE_RATE: {
                 int bucketSeconds = 60;
