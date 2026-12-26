@@ -70,7 +70,7 @@ public:
 //
 // THIS CLASS IS NOT THREAD-SAFE.
 // Instances of DefaultLogParser maintain internal state related to multi-line log entry
-// processing (e.g., currentLogEntryBuffer, bufferedLineNumbers). Concurrent calls to
+// processing (e.g., currentLogEntryBuffer, bufferedLineCount). Concurrent calls to
 // state-modifying methods like processLine(), processStream(), or flushRemaining()
 // on the same instance from multiple threads will lead to race conditions and
 // undefined behavior.
@@ -133,7 +133,7 @@ public:
     const std::vector<FieldMapping>& getFieldMappings() const override { return fieldMappings; }
     const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& getCustomLevelMappings() const override { return customLevelMappings; }
     std::optional<std::string> getLogEntryStartPatternString() const override { return logEntryStartPatternString; }
-    size_t getCurrentBufferedLineCount() const override { return bufferedLineNumbers.size(); }
+    size_t getCurrentBufferedLineCount() const override { return bufferedLineCount; }
     std::string_view getCurrentBufferedContent() const override { return currentLogEntryBuffer; }
 
 private:
@@ -149,13 +149,11 @@ private:
     std::string currentLogEntryBuffer;
     std::string currentLogEntrySourceFile; // New: To store the source file of the first line of a multi-line entry
     size_t currentLogEntryStartLineNumber = 0;
-    size_t lastProcessedLineNumber = 0;
+    size_t bufferedLineCount = 0;
     bool currentLogEntryTruncated = false;
     size_t _maxMultiLineBufferSize;
     bool _enableMessageKvParsing; // New: Member to store the flag for MESSAGE field KV parsing
     std::optional<std::function<void(const std::string&)>> _warningLogger; // New: Configurable warning logger
-
-    std::vector<size_t> bufferedLineNumbers;
 
 public:
     // Public override for ILogParser::parseLine

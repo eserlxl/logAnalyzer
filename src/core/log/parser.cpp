@@ -187,9 +187,8 @@ std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
     newParser->currentLogEntryBuffer = currentLogEntryBuffer;
     newParser->currentLogEntrySourceFile = currentLogEntrySourceFile;
     newParser->currentLogEntryStartLineNumber = currentLogEntryStartLineNumber;
-    newParser->lastProcessedLineNumber = lastProcessedLineNumber;
+    newParser->bufferedLineCount = bufferedLineCount;
     newParser->currentLogEntryTruncated = currentLogEntryTruncated;
-    newParser->bufferedLineNumbers = bufferedLineNumbers;
     return newParser;
 }
 
@@ -415,50 +414,33 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseBufferedEntry() const {
 
 // New API for multi-line log processing
 std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) {
-    lastProcessedLineNumber = lineNumber;
-
     // Without a start pattern, parse each line immediately with no buffering.
     if (!logEntryStartRegex) {
         return parseLineInternal(line, lineNumber, sourceFile);
     }
 
     std::optional<ErrorCode::Result<LogEntry>> result;
-    const bool isNewEntryStart = std::regex_search(line.begin(), line.end(), *logEntryStartRegex);
-
-    if (isNewEntryStart && !bufferedLineNumbers.empty()) {
-        result = parseBufferedEntry();
-        currentLogEntryBuffer.clear();
-        bufferedLineNumbers.clear();
-        currentLogEntryStartLineNumber = 0;
-        currentLogEntrySourceFile.clear();
-        currentLogEntryTruncated = false;
-    }
-
-    if (bufferedLineNumbers.empty()) {
+    if (bufferedLineCount == 0 || std::regex_search(line.begin(), line.end(), *logEntryStartRegex)) {
+        if (bufferedLineCount != 0) result = parseBufferedEntry();
         // Keep the start line whole regardless of _maxMultiLineBufferSize.
-        currentLogEntryBuffer = std::string(line);
-        bufferedLineNumbers.push_back(lineNumber);
+        currentLogEntryBuffer.assign(line);
+        bufferedLineCount = 1;
         currentLogEntryStartLineNumber = lineNumber;
         currentLogEntrySourceFile = sourceFile;
         currentLogEntryTruncated = false;
     } else if (!currentLogEntryTruncated) {
-        const bool fits = currentLogEntryBuffer.size() < _maxMultiLineBufferSize &&
-                          line.size() + 1 <= _maxMultiLineBufferSize - currentLogEntryBuffer.size();
-        if (fits) {
-            currentLogEntryBuffer.push_back('\n');
-            currentLogEntryBuffer.append(line);
-            bufferedLineNumbers.push_back(lineNumber);
-        } else {
-            if (currentLogEntryBuffer.size() + 1 < _maxMultiLineBufferSize) {
-                const size_t maxLineBytes = _maxMultiLineBufferSize - currentLogEntryBuffer.size() - 1;
-                const std::string_view cut = Utils::truncateUtf8(line, maxLineBytes);
-                if (!cut.empty()) {
-                    currentLogEntryBuffer.push_back('\n');
-                    currentLogEntryBuffer.append(cut);
-                    bufferedLineNumbers.push_back(lineNumber);
-                }
-            }
+        const size_t used = currentLogEntryBuffer.size();
+        if (used >= _maxMultiLineBufferSize) {
             currentLogEntryTruncated = true;
+        } else {
+            const auto kept = Utils::truncateUtf8(line, _maxMultiLineBufferSize - used - 1);
+            currentLogEntryTruncated = kept.size() < line.size();
+            // Only a blank input line can contribute just a separator.
+            if (line.empty() || !kept.empty()) {
+                currentLogEntryBuffer.push_back('\n');
+                currentLogEntryBuffer.append(kept);
+                ++bufferedLineCount;
+            }
         }
     }
 
@@ -467,10 +449,10 @@ std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::st
 
 std::vector<ErrorCode::Result<LogEntry>> DefaultLogParser::flushRemaining() {
     std::vector<ErrorCode::Result<LogEntry>> flushedEntries;
-    if (!bufferedLineNumbers.empty()) {
+    if (bufferedLineCount != 0) {
         flushedEntries.push_back(parseBufferedEntry());
         currentLogEntryBuffer.clear();
-        bufferedLineNumbers.clear();
+        bufferedLineCount = 0;
         currentLogEntryStartLineNumber = 0;
         currentLogEntrySourceFile.clear();
         currentLogEntryTruncated = false;

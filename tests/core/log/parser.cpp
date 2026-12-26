@@ -24,11 +24,13 @@ namespace {
 constexpr std::size_t rejectedLineSize = 256 * 1024;
 thread_local std::size_t allocations = 0;
 thread_local std::size_t largeAllocations = 0;
+thread_local std::size_t largestAllocation = 0;
 }
 
 void* operator new(std::size_t size) {
     ++allocations;
     if (size >= rejectedLineSize) ++largeAllocations;
+    largestAllocation = std::max(largestAllocation, size);
     if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
     throw std::bad_alloc();
 }
@@ -632,6 +634,71 @@ TEST(LogParserTest, MultiLineInterleaving) {
     ASSERT_EQ(parsedEntries[2].value().level, LogLevel::WARNING);
     ASSERT_EQ(parsedEntries[2].value().message, "Multi-line entry 3, line 1\n  Multi-line entry 3, line 2");
     ASSERT_EQ(parsedEntries[2].value().sourceLineNumber, 4);
+}
+
+TEST(LogParserTest, CloningBlankContinuationsNeedsOnlyTheBufferedText) {
+    constexpr size_t lines = 65536;
+    auto parser = DefaultLogParser::create("(.*)", {{LogEntryField::MESSAGE, std::make_optional(1)}},
+                                           {}, "^X", true, ParserErrorAction::Throw, lines, false);
+    ASSERT_TRUE(parser);
+    std::string expected(lines, '\n');
+    expected.front() = 'X';
+    largestAllocation = 0;
+    ASSERT_FALSE((*parser)->processLine("X", 17, "first.log"));
+    for (size_t i = 1; i < lines; ++i) {
+        ASSERT_FALSE((*parser)->processLine("", 17 + 2 * i, "tail.log"));
+    }
+    auto clone = (*parser)->clone();
+    const auto largest = largestAllocation;
+    EXPECT_LT(largest, lines * sizeof(size_t));
+    EXPECT_EQ(clone->getCurrentBufferedContent(), expected);
+    EXPECT_EQ(clone->getCurrentBufferedLineCount(), lines);
+    const auto entries = clone->flushRemaining();
+    ASSERT_EQ(entries.size(), 1u);
+    ASSERT_TRUE(entries.front());
+    EXPECT_EQ(entries.front()->sourceFile, "first.log");
+    EXPECT_EQ(entries.front()->sourceLineNumber, 17u);
+    EXPECT_EQ(entries.front()->message, expected);
+    EXPECT_TRUE(entries.front()->parsingErrors.empty());
+    EXPECT_EQ(clone->getCurrentBufferedLineCount(), 0u);
+    EXPECT_TRUE(clone->getCurrentBufferedContent().empty());
+    EXPECT_TRUE(clone->flushRemaining().empty());
+    ASSERT_FALSE((*parser)->processLine("", 17 + 2 * lines, "tail.log"));
+    EXPECT_EQ((*parser)->getCurrentBufferedContent(), expected);
+    EXPECT_EQ((*parser)->getCurrentBufferedLineCount(), lines);
+}
+
+TEST(LogParserTest, CloneCountsEmptyLinesAndOnlyRetainedUtf8Prefixes) {
+    auto parser = DefaultLogParser::create("(.*)", {{LogEntryField::MESSAGE, std::make_optional(1)}},
+                                           {}, "^X", true, ParserErrorAction::Warn, 5, false);
+    ASSERT_TRUE(parser);
+    ASSERT_FALSE((*parser)->processLine("", 11, "start.log"));
+    EXPECT_EQ((*parser)->getCurrentBufferedLineCount(), 1u);
+    ASSERT_FALSE((*parser)->processLine("", 12, "tail.log"));
+    ASSERT_FALSE((*parser)->processLine("éé", 13, "tail.log"));
+    auto clone = (*parser)->clone();
+    ASSERT_FALSE(clone->processLine("", 14, "tail.log"));
+    EXPECT_EQ(clone->getCurrentBufferedContent(), "\n\né");
+    EXPECT_EQ(clone->getCurrentBufferedLineCount(), 3u);
+
+    const auto previous = clone->processLine("Xx", 20, "next.log");
+    ASSERT_TRUE(previous && *previous);
+    EXPECT_EQ((*previous)->message, "\n\né");
+    EXPECT_EQ((*previous)->sourceFile, "start.log");
+    EXPECT_EQ((*previous)->sourceLineNumber, 11u);
+    ASSERT_EQ((*previous)->parsingErrors.size(), 1u);
+    EXPECT_EQ((*previous)->parsingErrors.front().code, Code::BufferLimitExceeded);
+    EXPECT_EQ((*previous)->parsingErrors.front().jsonPath, "11");
+    ASSERT_FALSE(clone->processLine("€", 21, "next.log"));
+    ASSERT_FALSE(clone->processLine("a", 22, "next.log"));
+    EXPECT_EQ(clone->getCurrentBufferedContent(), "Xx");
+    EXPECT_EQ(clone->getCurrentBufferedLineCount(), 1u);
+    const auto entries = clone->flushRemaining();
+    ASSERT_EQ(entries.size(), 1u);
+    ASSERT_TRUE(entries.front());
+    EXPECT_EQ(entries.front()->sourceLineNumber, 20u);
+    ASSERT_EQ(entries.front()->parsingErrors.size(), 1u);
+    EXPECT_EQ(entries.front()->parsingErrors.front().jsonPath, "20");
 }
 
 // Test 5: Buffer Limit Exceeded

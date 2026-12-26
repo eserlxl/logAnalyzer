@@ -160,6 +160,25 @@ TEST(CliParseFailuresTest, MultilineLimitKeepsDigitsAndWarnsForStrayBytesAndSpli
     }
 }
 
+TEST(CliParseFailuresTest, BlankLinesAndUtf8CutsPreservePhysicalStartLines) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{"-", "--pattern", "(.*)", "--field-map", "1=msg",
+            "--multiline-start-pattern", "^X", "--max-multiline-buffer", "5",
+            "--text-format", "{lineNumber}|{message}"};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, {.input = "X\n\néé\n\nXx\n€\n\nXend\n",
+                                              .env = {"HOME=" + tmp.path().string()}});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "1|X\n\né\n5|Xx\n8|Xend\n");
+        EXPECT_EQ(countLines(result.err), 2u);
+        EXPECT_TRUE(result.err.contains("line 1 in stdin: Multi-line log entry truncated")) << result.err;
+        EXPECT_TRUE(result.err.contains("line 5 in stdin: Multi-line log entry truncated")) << result.err;
+    }
+}
+
 TEST(CliParseFailuresTest, FailedMultilineEntryWarningNamesItsFirstLine) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

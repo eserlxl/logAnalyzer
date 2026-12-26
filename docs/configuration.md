@@ -148,6 +148,11 @@ Supported internal levels: `TRACE`, `DEBUG`, `INFO`, `WARNING` (alias `WARN`), `
 
 When `logEntryStartPattern` is unset, each line is parsed on its own with no buffering. When set, lines are buffered until the next start line. The start line is always kept whole.
 
+Each continuation uses one byte for the separating newline, even for a blank line.
+The buffered line count includes the start line, blank lines whose separator fits,
+and continuations kept in full or in part. Once a line is truncated, the parser
+ignores further continuations until the next start line.
+
 If a continuation exceeds `maxMultilineBufferSize`, the parser keeps the bytes that fit.
 It backs up only if the limit splits a valid UTF-8 character, omitting that character.
 A stray continuation byte beyond the limit leaves the retained text intact. Diagnostic
