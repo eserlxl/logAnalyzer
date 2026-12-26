@@ -5,6 +5,7 @@
 #include "analyzer/log/reader.h"
 #include "utils/string.h"
 #include "core/log/parser.h"
+#include "core/log/parser_utils.h"
 #include "filter/core.h"
 #include "stats/core.h"
 #include "export/core.h"
@@ -112,33 +113,37 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
             input = &file;
         }
 
+        const std::string displaySource = (filePath == Utils::STDIN_FILE_PATH ? "stdin" : filePath);
+        constexpr size_t MAX_WARNINGS_PER_INPUT = 10;
+        size_t warningCount = 0;
+        size_t suppressedWarnings = 0;
+        auto emitWarning = [&](size_t errLine, const std::string& message) {
+            if (errorAction != ParserErrorAction::Warn) {
+                return;
+            }
+            if (warningCount < MAX_WARNINGS_PER_INPUT) {
+                std::cerr << "Warning: Failed to parse line " << errLine
+                          << " in " << displaySource << ": " << message << '\n';
+                ++warningCount;
+            } else {
+                ++suppressedWarnings;
+            }
+        };
+
         std::string line;
         size_t lineNumber = 0;
         bool shouldContinue = true;
-        while (std::getline(*input, line)) {
+        while (Utils::readLogLine(*input, line, lineNumber == 0)) {
             lineNumber++;
             std::optional<ErrorCode::Result<LogEntry>> parseResultOpt;
             try {
-                parseResultOpt = streamParser->processLine(line, lineNumber, (filePath == Utils::STDIN_FILE_PATH ? "stdin" : filePath));
+                parseResultOpt = streamParser->processLine(line, lineNumber, displaySource);
             } catch (const std::exception& e) {
                 if (errorAction == ParserErrorAction::Throw) {
                     return std::unexpected(ErrorCode::Error::unexpected(
                         "Exception while parsing line " + std::to_string(lineNumber) + " in " + filePath + ": " + e.what()));
                 }
-                if (errorAction == ParserErrorAction::Warn) {
-                    std::cerr << "Warning: Exception while parsing line " << lineNumber << " in " << filePath << ": " << e.what() << '\n';
-                }
-                if (errorAction != ParserErrorAction::Ignore) {
-                    LogEntry partialEntry;
-                    partialEntry.level = LogLevel::UNKNOWN;
-                    partialEntry.message = line;
-                    partialEntry.sourceFile = (filePath == Utils::STDIN_FILE_PATH ? "stdin" : filePath);
-                    partialEntry.id = lineNumber;
-                    if (!entryCallback(partialEntry)) {
-                        shouldContinue = false;
-                        break;
-                    }
-                }
+                emitWarning(lineNumber, e.what());
                 continue;
             }
 
@@ -146,58 +151,50 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
                 const auto& result = *parseResultOpt;
                 if (result) {
                     LogEntry entry = *result;
-                    entry.sourceFile = (filePath == Utils::STDIN_FILE_PATH ? "stdin" : filePath);
+                    entry.sourceFile = displaySource;
                     if (!entryCallback(entry)) {
                         shouldContinue = false;
                         break;
                     }
                 } else {
-                    if(errorAction == ParserErrorAction::Warn) {
-                        std::cerr << "Warning: Failed to parse line " << lineNumber << " in " << filePath << ": " << result.error().message << '\n';
-                    }
-                     if(errorAction != ParserErrorAction::Ignore) {
-                        LogEntry partialEntry;
-                        partialEntry.level = LogLevel::UNKNOWN;
-                        partialEntry.message = line;
-                        partialEntry.sourceFile = (filePath == Utils::STDIN_FILE_PATH ? "stdin" : filePath);
-                        partialEntry.id = lineNumber;
-                        if (!entryCallback(partialEntry)) {
-                            shouldContinue = false;
-                            break;
-                        }
-                    }
+                    const size_t errLine = Utils::extractErrorLineNumber(result.error(), lineNumber);
+                    emitWarning(errLine, result.error().message);
                 }
             }
             if (!shouldContinue) break;
         }
         
-        std::vector<ErrorCode::Result<LogEntry>> flushResults;
-        try {
-            flushResults = streamParser->flushRemaining();
-        } catch (const std::exception& e) {
-            if (errorAction == ParserErrorAction::Throw) {
-                return std::unexpected(ErrorCode::Error::unexpected(
-                    "Exception while flushing parser buffer for " + filePath + ": " + e.what()));
+        if (shouldContinue) {
+            std::vector<ErrorCode::Result<LogEntry>> flushResults;
+            try {
+                flushResults = streamParser->flushRemaining();
+            } catch (const std::exception& e) {
+                if (errorAction == ParserErrorAction::Throw) {
+                    return std::unexpected(ErrorCode::Error::unexpected(
+                        "Exception while flushing parser buffer for " + filePath + ": " + e.what()));
+                }
+                emitWarning(lineNumber, e.what());
+                flushResults.clear();
             }
-            if (errorAction == ParserErrorAction::Warn) {
-                std::cerr << "Warning: Exception while flushing parser buffer for " << filePath << ": " << e.what() << '\n';
+            for (const auto& result : flushResults) {
+                if (result) {
+                    LogEntry entry = *result;
+                    entry.sourceFile = displaySource;
+                    if (!entryCallback(entry)) {
+                        shouldContinue = false;
+                        break;
+                    }
+                } else {
+                    const size_t errLine = Utils::extractErrorLineNumber(result.error(), lineNumber);
+                    emitWarning(errLine, result.error().message);
+                }
+                if (!shouldContinue) break;
             }
-            flushResults.clear();
         }
-        for (const auto& result : flushResults) {
-            if (result) {
-                LogEntry entry = *result;
-                entry.sourceFile = (filePath == Utils::STDIN_FILE_PATH ? "stdin" : filePath);
-                if (!entryCallback(entry)) {
-                    shouldContinue = false;
-                    break;
-                }
-            } else {
-                 if(errorAction == ParserErrorAction::Warn) {
-                    std::cerr << "Warning: Failed to parse remaining buffer for " << filePath << ": " << result.error().message << '\n';
-                }
-            }
-            if (!shouldContinue) break;
+
+        if (suppressedWarnings > 0) {
+            std::cerr << "Warning: " << suppressedWarnings
+                      << " more parse warning(s) suppressed for " << displaySource << ".\n";
         }
 
         if (!shouldContinue) break;
@@ -278,7 +275,7 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyze(
 
     std::string line;
     size_t lineNumber = 0;
-    while (std::getline(is, line)) {
+    while (Utils::readLogLine(is, line, lineNumber == 0)) {
         if (cancellationToken && (*cancellationToken)->isCancelled()) break;
         lineNumber++;
         

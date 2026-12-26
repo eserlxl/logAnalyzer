@@ -39,6 +39,9 @@ private:
     std::optional<std::function<void(const std::string&)>> warningLogger_;
     std::vector<FieldMapping> emptyFieldMappings_; // JSON parser doesn't use traditional FieldMappings
 
+    // Internal line parser returning error for non-objects and partial LogEntry for field errors
+    ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const;
+
     // Helper to apply parserErrorAction
     LogEntry applyParserErrorAction(const ErrorCode::Result<LogEntry>& parseResult,
                                     std::string_view originalLine,

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "core/log/parser_utils.h"
+#include <charconv>
 #include <string_view>
 
 namespace Utils {
@@ -20,6 +21,67 @@ bool isWhitespace(unsigned char c) noexcept {
 }
 
 } // namespace
+
+bool readLogLine(std::istream& input, std::string& line, bool firstLine) {
+    if (!std::getline(input, line)) {
+        return false;
+    }
+    if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+    }
+    if (firstLine && line.size() >= 3 &&
+        static_cast<unsigned char>(line[0]) == 0xEF &&
+        static_cast<unsigned char>(line[1]) == 0xBB &&
+        static_cast<unsigned char>(line[2]) == 0xBF) {
+        line.erase(0, 3);
+    }
+    return true;
+}
+
+std::string_view truncateUtf8(std::string_view text, size_t maxBytes) {
+    if (text.size() <= maxBytes) {
+        return text;
+    }
+    size_t len = maxBytes;
+    // Back up past UTF-8 continuation bytes so we never split a multi-byte character.
+    while (len > 0 && (static_cast<unsigned char>(text[len]) & 0xC0) == 0x80) {
+        --len;
+    }
+    return text.substr(0, len);
+}
+
+std::string formatErrorPreview(std::string_view text, size_t maxBytes) {
+    const bool truncated = text.size() > maxBytes;
+    const std::string_view slice = truncateUtf8(text, maxBytes);
+    std::string preview;
+    preview.reserve(slice.size() + (truncated ? 3 : 0));
+    for (char c : slice) {
+        if (c == '\n') {
+            preview += "\\n";
+        } else if (c == '\r') {
+            preview += "\\r";
+        } else {
+            preview.push_back(c);
+        }
+    }
+    if (truncated) {
+        preview += "...";
+    }
+    return preview;
+}
+
+size_t extractErrorLineNumber(const ErrorCode::Error& err, size_t fallbackLineNumber) {
+    if (!err.jsonPath.empty()) {
+        size_t parsed = 0;
+        const char* begin = err.jsonPath.data();
+        const char* end = begin + err.jsonPath.size();
+        const auto [ptr, ec] = std::from_chars(begin, end, parsed);
+        if (ec == std::errc{} && ptr == end && parsed > 0) {
+            return parsed;
+        }
+    }
+    return fallbackLineNumber;
+}
 
 void parseStructuredData(const std::string& data, std::map<std::string, std::string>& targetMap, const std::regex& kvPattern) {
     std::sregex_iterator next(data.begin(), data.end(), kvPattern);

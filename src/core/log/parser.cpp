@@ -154,6 +154,7 @@ std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
         newParser->currentLogEntrySourceFile = currentLogEntrySourceFile;
         newParser->currentLogEntryStartLineNumber = currentLogEntryStartLineNumber;
         newParser->lastProcessedLineNumber = lastProcessedLineNumber;
+        newParser->currentLogEntryTruncated = currentLogEntryTruncated;
         newParser->bufferedLineNumbers = bufferedLineNumbers; // Copy buffered line numbers
         return newParser;
     } else {
@@ -176,7 +177,10 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     std::string s_line(line); // Convert string_view to string for std::regex_match
 
     if (!std::regex_match(s_line, matches, logPattern)) {
-        return std::unexpected(ErrorCode::Error(Code::MalformedLogEntry, "Line does not match log pattern (Line: " + std::to_string(lineNumber) + ")"));
+        return std::unexpected(ErrorCode::Error(
+            Code::MalformedLogEntry,
+            "Line does not match log pattern: " + Utils::formatErrorPreview(line),
+            std::to_string(lineNumber)));
     }
 
     LogEntry entry;
@@ -397,91 +401,94 @@ LogEntry DefaultLogParser::applyParserErrorAction(const ErrorCode::Result<LogEnt
 }
 
 
+ErrorCode::Result<LogEntry> DefaultLogParser::parseBufferedEntry() const {
+    auto res = parseLineInternal(currentLogEntryBuffer, currentLogEntryStartLineNumber, currentLogEntrySourceFile);
+    if (!res.has_value()) {
+        // When a multi-line buffer fails full matching (e.g. '.' does not match '\n'),
+        // parse the first line and append the remaining lines to message.
+        const size_t newlinePos = currentLogEntryBuffer.find('\n');
+        if (newlinePos != std::string::npos) {
+            const std::string_view bufferView(currentLogEntryBuffer);
+            auto firstLineRes = parseLineInternal(
+                bufferView.substr(0, newlinePos),
+                currentLogEntryStartLineNumber,
+                currentLogEntrySourceFile);
+            if (firstLineRes.has_value()) {
+                firstLineRes->message.append(bufferView.substr(newlinePos));
+                res = std::move(firstLineRes);
+            }
+        }
+    }
+    if (res.has_value() && currentLogEntryTruncated) {
+        res->parsingErrors.emplace_back(
+            Code::BufferLimitExceeded,
+            "Multi-line log entry truncated due to buffer limit",
+            std::to_string(currentLogEntryStartLineNumber));
+    }
+    return res;
+}
+
 // New API for multi-line log processing
 std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) {
-    std::optional<ErrorCode::Result<LogEntry>> result;
-    bool isNewEntryStart = false;
+    lastProcessedLineNumber = lineNumber;
 
-    if (logEntryStartRegex) {
-        // If a start pattern is defined, check if the current line marks a new entry.
-        isNewEntryStart = std::regex_search(std::string(line), *logEntryStartRegex);
-    } else {
-        // If no explicit start pattern, assume each line is a new entry unless it clearly
-        // continues the previous one (e.g., doesn't match the main log pattern).
-        // For simplicity and robustness, if no start pattern, every line is a potential new entry.
-        // We'll rely on parseLineInternal to validate if it's a valid log entry.
-        // If currentLogEntryBuffer is empty, it's always a new entry.
-        // If it's not empty, and no start regex, we need a way to decide if the current line
-        // is a continuation or a new log. The simplest is to treat every line that matches
-        // the main pattern as a new entry.
-        // If the buffer is not empty and we receive a new line, it means the previous one
-        // was a single line entry OR the new line is a continuation that doesn't trigger
-        // a new log.
-        isNewEntryStart = currentLogEntryBuffer.empty() || std::regex_search(std::string(line), logPattern);
+    // Without a start pattern, parse each line immediately with no buffering.
+    if (!logEntryStartRegex) {
+        return parseLineInternal(line, lineNumber, sourceFile);
     }
 
+    std::optional<ErrorCode::Result<LogEntry>> result;
+    const bool isNewEntryStart = std::regex_search(line.begin(), line.end(), *logEntryStartRegex);
+
     if (isNewEntryStart && !currentLogEntryBuffer.empty()) {
-        // If it's a new entry start and we have a buffered entry, flush the buffered one.
-        result = parseLineInternal(currentLogEntryBuffer, currentLogEntryStartLineNumber, currentLogEntrySourceFile);
-        
-        // Reset buffer and prepare for new entry
+        result = parseBufferedEntry();
         currentLogEntryBuffer.clear();
         bufferedLineNumbers.clear();
         currentLogEntryStartLineNumber = 0;
         currentLogEntrySourceFile.clear();
+        currentLogEntryTruncated = false;
     }
 
-    if (currentLogEntryBuffer.empty() && isNewEntryStart) {
-        // This is the start of a new log entry.
+    if (currentLogEntryBuffer.empty()) {
+        // Keep the start line whole regardless of _maxMultiLineBufferSize.
         currentLogEntryBuffer = std::string(line);
         bufferedLineNumbers.push_back(lineNumber);
         currentLogEntryStartLineNumber = lineNumber;
         currentLogEntrySourceFile = sourceFile;
-    } else {
-        // This line is a continuation of the current buffered entry.
-        if (!currentLogEntryBuffer.empty()) {
-            currentLogEntryBuffer += "\n" + std::string(line);
+        currentLogEntryTruncated = false;
+    } else if (!currentLogEntryTruncated) {
+        const bool fits = currentLogEntryBuffer.size() < _maxMultiLineBufferSize &&
+                          line.size() + 1 <= _maxMultiLineBufferSize - currentLogEntryBuffer.size();
+        if (fits) {
+            currentLogEntryBuffer.push_back('\n');
+            currentLogEntryBuffer.append(line);
             bufferedLineNumbers.push_back(lineNumber);
         } else {
-            // This case should ideally not happen if logic is sound, but as a fallback,
-            // treat it as a new entry if the buffer is somehow empty but not marked as new start.
-            currentLogEntryBuffer = std::string(line);
-            bufferedLineNumbers.push_back(lineNumber);
-            currentLogEntryStartLineNumber = lineNumber;
-            currentLogEntrySourceFile = sourceFile;
+            if (currentLogEntryBuffer.size() + 1 < _maxMultiLineBufferSize) {
+                const size_t maxLineBytes = _maxMultiLineBufferSize - currentLogEntryBuffer.size() - 1;
+                const std::string_view cut = Utils::truncateUtf8(line, maxLineBytes);
+                if (!cut.empty()) {
+                    currentLogEntryBuffer.push_back('\n');
+                    currentLogEntryBuffer.append(cut);
+                    bufferedLineNumbers.push_back(lineNumber);
+                }
+            }
+            currentLogEntryTruncated = true;
         }
     }
 
-    // Check buffer size to prevent excessive memory usage
-    if (currentLogEntryBuffer.length() > _maxMultiLineBufferSize) {
-        if (_warningLogger) {
-            _warningLogger.value()("Warning: Multi-line log buffer exceeded maximum size (" + std::to_string(_maxMultiLineBufferSize) + " bytes). Flushing partial entry.");
-        } else {
-            std::cerr << "Warning: Multi-line log buffer exceeded maximum size (" << _maxMultiLineBufferSize << " bytes). Flushing partial entry." << '\n';
-        }
-                // Force flush the current buffer as an error
-                ErrorCode::Error bufferError(Code::BufferLimitExceeded, "Multi-line log entry truncated due to buffer limit", std::to_string(currentLogEntryStartLineNumber));
-                result = std::unexpected(bufferError);
-        
-                // Reset the buffer to contain ONLY the current line that caused the overflow
-                currentLogEntryBuffer = std::string(line);
-                bufferedLineNumbers.clear();
-                bufferedLineNumbers.push_back(lineNumber);
-                currentLogEntryStartLineNumber = lineNumber;
-                currentLogEntrySourceFile = sourceFile;
-            }
-    lastProcessedLineNumber = lineNumber;
     return result;
 }
 
 std::vector<ErrorCode::Result<LogEntry>> DefaultLogParser::flushRemaining() {
     std::vector<ErrorCode::Result<LogEntry>> flushedEntries;
     if (!currentLogEntryBuffer.empty()) {
-        flushedEntries.push_back(parseLine(currentLogEntryBuffer, currentLogEntryStartLineNumber, currentLogEntrySourceFile));
+        flushedEntries.push_back(parseBufferedEntry());
         currentLogEntryBuffer.clear();
         bufferedLineNumbers.clear();
         currentLogEntryStartLineNumber = 0;
         currentLogEntrySourceFile.clear();
+        currentLogEntryTruncated = false;
     }
     return flushedEntries;
 }
@@ -493,7 +500,7 @@ void DefaultLogParser::processStream(
 {
     std::string line;
     size_t lineNumber = 0;
-    while (std::getline(inputStream, line)) {
+    while (Utils::readLogLine(inputStream, line, lineNumber == 0)) {
         lineNumber++;
         auto optionalResult = processLine(line, lineNumber, sourceFile);
         if (optionalResult) {

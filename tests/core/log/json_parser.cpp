@@ -41,3 +41,47 @@ TEST(JsonLogParserTest, ThrowModeReturnsUnexpectedForMalformedJson) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, Code::JsonParseError);
 }
+
+TEST(JsonLogParserTest, ProcessLineReturnsErrorForNonObjectJson) {
+    JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
+
+    auto arrRes = parser.processLine("[1, 2, 3]", 2, "json.log");
+    ASSERT_TRUE(arrRes.has_value());
+    ASSERT_FALSE(arrRes->has_value());
+    EXPECT_EQ(arrRes->error().code, Code::JsonTypeError);
+    EXPECT_EQ(arrRes->error().jsonPath, "2");
+
+    auto numRes = parser.processLine("42", 3, "json.log");
+    ASSERT_TRUE(numRes.has_value());
+    ASSERT_FALSE(numRes->has_value());
+    EXPECT_EQ(numRes->error().code, Code::JsonTypeError);
+}
+
+TEST(JsonLogParserTest, ProcessLineKeepsParsedFieldsWhenOneFieldMissingOrWrongType) {
+    JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
+
+    // Missing timestamp, but level, message, and custom field must be kept.
+    auto missingTs = parser.processLine(
+        R"({"level":"ERROR","message":"disk full","host":"node-1","code":500})",
+        5, "json.log");
+    ASSERT_TRUE(missingTs.has_value());
+    ASSERT_TRUE(missingTs->has_value());
+    EXPECT_EQ(missingTs->value().level, LogLevel::ERROR);
+    EXPECT_EQ(missingTs->value().message, "disk full");
+    EXPECT_EQ(missingTs->value().host, "node-1");
+    EXPECT_EQ(missingTs->value().customFields.at("code"), "500");
+    EXPECT_FALSE(missingTs->value().timestamp.has_value());
+    ASSERT_EQ(missingTs->value().parsingErrors.size(), 1u);
+    EXPECT_EQ(missingTs->value().parsingErrors[0].code, Code::MissingField);
+
+    // Wrong type for message, but timestamp and level must be kept.
+    auto wrongMsg = parser.processLine(
+        R"({"timestamp":"2023-01-01 10:00:00","level":"WARN","message":123})",
+        6, "json.log");
+    ASSERT_TRUE(wrongMsg.has_value());
+    ASSERT_TRUE(wrongMsg->has_value());
+    EXPECT_TRUE(wrongMsg->value().timestamp.has_value());
+    EXPECT_EQ(wrongMsg->value().level, LogLevel::WARNING);
+    ASSERT_EQ(wrongMsg->value().parsingErrors.size(), 1u);
+    EXPECT_EQ(wrongMsg->value().parsingErrors[0].code, Code::JsonTypeError);
+}

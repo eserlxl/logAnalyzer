@@ -4,11 +4,26 @@
 #ifndef LOG_ANALYZER_CORE_LOG_PARSER_UTILS_H
 #define LOG_ANALYZER_CORE_LOG_PARSER_UTILS_H
 
-#include <string>
+#include "core/error.h"
+#include <istream>
 #include <map>
 #include <regex>
+#include <string>
+#include <string_view>
 
 namespace Utils {
+    // Read one log line, stripping a trailing '\r' and a leading UTF-8 BOM on the first line.
+    bool readLogLine(std::istream& input, std::string& line, bool firstLine);
+
+    // Truncate text to at most maxBytes without splitting a UTF-8 code point.
+    std::string_view truncateUtf8(std::string_view text, size_t maxBytes);
+
+    // Format a single-line preview of at most maxBytes of text for parse error messages.
+    std::string formatErrorPreview(std::string_view text, size_t maxBytes = 200);
+
+    // Extract a positive line number stored in err.jsonPath, or fall back to fallbackLineNumber.
+    size_t extractErrorLineNumber(const ErrorCode::Error& err, size_t fallbackLineNumber);
+
     // Function to parse structured data from a string into a map
     void parseStructuredData(const std::string& data, std::map<std::string, std::string>& targetMap, const std::regex& kvPattern);
 

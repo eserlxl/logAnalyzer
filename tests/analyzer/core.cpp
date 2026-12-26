@@ -305,3 +305,26 @@ TEST(LogAnalyzerCtorTest, InvalidRegexSettingsFallsBackInConstructor) {
     EXPECT_NO_THROW({ localAnalyzer = std::make_unique<LogAnalyzer>(settings); });
     ASSERT_NE(localAnalyzer, nullptr);
 }
+
+TEST_F(LogAnalyzerTest, ParseErrorsRecordOwnLineNumbersAndPreviewLimitAndCrlfBom) {
+    std::stringstream ss;
+    ss << "\xEF\xBB\xBF"
+       << "2023-10-27 10:00:00 INFO: first\r\n"
+       << std::string(300, 'X') << "\r\n"
+       << "2023-10-27 10:00:01 ERROR: second\r\n"
+       << "trailing garbage\r\n";
+
+    auto res = analyzer.streamIn(ss, "crlf_bom.log", ParserErrorAction::Ignore);
+    ASSERT_TRUE(res.has_value()) << res.error().toString();
+    EXPECT_EQ(res->status, ParseError::PARTIAL_FAILURE);
+    EXPECT_EQ(res->successfulParses, 2u);
+    ASSERT_EQ(res->parseErrors.size(), 2u);
+    EXPECT_EQ(res->parseErrors[0].lineNumber, 2u);
+    EXPECT_LE(res->parseErrors[0].message.size(), 260u);
+    EXPECT_EQ(res->parseErrors[1].lineNumber, 4u);
+
+    auto entries = analyzer.getEntriesSnapshot();
+    ASSERT_EQ(entries.size(), 2u);
+    EXPECT_EQ(entries[0].message, "first");
+    EXPECT_EQ(entries[1].message, "second");
+}

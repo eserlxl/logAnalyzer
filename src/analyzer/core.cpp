@@ -3,6 +3,7 @@
 
 #include "analyzer/core.h"
 #include "core/log/parser.h"
+#include "core/log/parser_utils.h"
 #include "core/log/i_parser_factory.h"
 #include "filter/core.h"
 #include "stats/core.h"
@@ -323,9 +324,26 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
         }
     }
 
+    constexpr size_t MAX_WARNINGS_PER_INPUT = 10;
+    size_t warningCount = 0;
+    size_t suppressedWarnings = 0;
+    auto recordParseError = [&](const ErrorCode::Error& err, size_t fallbackLine) {
+        const size_t errLine = Utils::extractErrorLineNumber(err, fallbackLine);
+        if (errorAction == ParserErrorAction::Warn) {
+            if (warningCount < MAX_WARNINGS_PER_INPUT) {
+                std::cerr << "Warning: Failed to parse line " << errLine
+                          << " in " << sourceIdentifier << ": " << err.message << '\n';
+                ++warningCount;
+            } else {
+                ++suppressedWarnings;
+            }
+        }
+        report.parseErrors.emplace_back(ParseError::PARTIAL_FAILURE, err.message, errLine, err);
+    };
+
     std::string line;
     size_t lineNumber = 0;
-    while (std::getline(is, line)) {
+    while (Utils::readLogLine(is, line, lineNumber == 0)) {
         if (cancellationToken && (*cancellationToken)->isCancelled()) {
             report.status = ParseError::CANCELLED;
             break;
@@ -340,10 +358,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
                 parsedEntries.push_back(std::move(entry));
                 report.successfulParses++;
             } else {
-                if (errorAction == ParserErrorAction::Warn) {
-                    std::cerr << "Warning: Failed to parse line " << lineNumber << " in " << sourceIdentifier << ": " << resOpt->error().message << '\n';
-                }
-                report.parseErrors.emplace_back(ParseError::PARTIAL_FAILURE, resOpt->error().message, lineNumber, resOpt->error());
+                recordParseError(resOpt->error(), lineNumber);
             }
         }
 
@@ -372,12 +387,14 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
                 parsedEntries.push_back(std::move(entry));
                 report.successfulParses++;
             } else {
-                if (errorAction == ParserErrorAction::Warn) {
-                     std::cerr << "Warning: Failed to parse remaining buffer for " << sourceIdentifier << ": " << result.error().message << '\n';
-                }
-                report.parseErrors.emplace_back(ParseError::PARTIAL_FAILURE, result.error().message, 0, result.error());
+                recordParseError(result.error(), lineNumber);
             }
         }
+    }
+
+    if (suppressedWarnings > 0) {
+        std::cerr << "Warning: " << suppressedWarnings
+                  << " more parse warning(s) suppressed for " << sourceIdentifier << ".\n";
     }
 
     if (!report.parseErrors.empty() && report.status == ParseError::SUCCESS) {

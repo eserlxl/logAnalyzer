@@ -270,57 +270,57 @@ TEST(LogParserTest, MultiLineInterleaving) {
 TEST(LogParserTest, BufferLimitExceeded) {
     std::string pattern = R"(^(\d{4}-\d{2}-\d{2}) (.*)$)";
     std::vector<FieldMapping> mappings = {
-        FieldMapping{LogEntryField::TIMESTAMP, std::make_optional(1), {"%Y-%m-%d"}},
-        FieldMapping{LogEntryField::MESSAGE, std::make_optional(2), {}}
+        FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"%Y-%m-%d"}},
+        FieldMapping{LogEntryField::MESSAGE, std::make_optional<size_t>(2), {}}
     };
     std::optional<std::string> logEntryStartPattern = R"(^\d{4}-\d{2}-\d{2})";
 
-    // Create parser with very small buffer (e.g., 20 bytes)
+    // Create parser with a small 22-byte buffer limit.
     auto parserResult = DefaultLogParser::create(
-        pattern, 
-        mappings, 
-        {}, 
-        logEntryStartPattern, 
+        pattern,
+        mappings,
+        {},
+        logEntryStartPattern,
         std::nullopt,
-        ParserErrorAction::Warn, 
-        20, // Small buffer size
-        false, // threadSafe
-        std::nullopt // errorHandler
+        ParserErrorAction::Warn,
+        22,
+        false,
+        std::nullopt
     );
     ASSERT_TRUE(parserResult.has_value());
     std::unique_ptr<ILogParser> parser = std::move(parserResult.value());
 
-    // Line 1: 10 chars. Buffer = 10. OK.
-    auto res1 = parser->processLine("2023-01-01", 1, "buffer_test.log");
+    // Line 1: 16 bytes. Buffered without truncation.
+    auto res1 = parser->processLine("2023-01-01 first", 1, "buffer_test.log");
     ASSERT_FALSE(res1.has_value());
 
-    // Line 2: 12 chars. Buffer would be 10 + 1 (\n) + 12 = 23 > 20. Limit Exceeded.
-    auto res2 = parser->processLine("Limit Exceed", 2, "buffer_test.log");
-    ASSERT_TRUE(res2.has_value()); // The optional should contain an expected object.
-    ASSERT_FALSE(res2.value().has_value()); // The expected object should NOT have a value, as it's an error.
+    // Line 2: UTF-8 continuation ("ab\xC3\xA9\xC3\xA9" = 6 bytes).
+    // Remaining after '\n' is 22 - 16 - 1 = 5 bytes: "ab" (2) + "\xC3\xA9" (2) = 4 bytes
+    // (must not split the second 2-byte character).
+    auto res2 = parser->processLine("ab\xC3\xA9\xC3\xA9", 2, "buffer_test.log");
+    ASSERT_FALSE(res2.has_value()); // Entry is emitted at its normal place, not prematurely.
 
-    ErrorCode::Error error = res2.value().error(); // Get the actual error.
-    ASSERT_EQ(error.code, Code::BufferLimitExceeded);
-    ASSERT_NE(error.message.find("Multi-line log entry truncated due to buffer limit"), std::string::npos);
-    // The error object itself does not have sourceLineNumber or level.
-    // The test needs to ensure the error object has the correct message and code.
-    // The original test checks sourceLineNumber and level on a non-existent LogEntry.
-    // Assuming the error object itself is what needs to be checked.
+    // Line 3: further continuation is ignored until the next start line.
+    auto res3 = parser->processLine("ignored tail", 3, "buffer_test.log");
+    ASSERT_FALSE(res3.has_value());
 
+    // Line 4: a start line longer than 22 bytes flushes entry 1 and is kept whole itself.
+    const std::string longStartMsg(40, 'Z');
+    auto res4 = parser->processLine("2023-01-02 " + longStartMsg, 4, "buffer_test.log");
+    ASSERT_TRUE(res4.has_value());
+    ASSERT_TRUE(res4->has_value()) << res4->error().message;
+    EXPECT_EQ(res4->value().sourceLineNumber, 1u);
+    EXPECT_EQ(res4->value().message, "first\nab\xC3\xA9");
+    ASSERT_EQ(res4->value().parsingErrors.size(), 1u);
+    EXPECT_EQ(res4->value().parsingErrors[0].code, Code::BufferLimitExceeded);
 
-    // Verify recovery: parser should now have the second line buffered
-    ASSERT_EQ(parser->getCurrentBufferedLineCount(), 1);
-    ASSERT_EQ(parser->getCurrentBufferedContent(), "Limit Exceed");
-
-    // Flush remaining
+    // Flush remaining: the long start line comes out whole with no buffer error.
     auto flushed = parser->flushRemaining();
-    ASSERT_EQ(flushed.size(), 1);
-    // The flushed entry "Limit Exceed" won't match the pattern (no date), so it will be a parse error.
-    // applyParserErrorAction will return a default LogEntry with message "Parse failed (warn): Limit Exceed"
-    ASSERT_TRUE(flushed[0].has_value());
-    ASSERT_EQ(flushed[0].value().message, "Parse failed (warn): Limit Exceed");
-    ASSERT_EQ(flushed[0].value().parsingErrors.size(), 1); 
-    ASSERT_EQ(flushed[0].value().parsingErrors[0].code, Code::MalformedLogEntry);
+    ASSERT_EQ(flushed.size(), 1u);
+    ASSERT_TRUE(flushed[0].has_value()) << flushed[0].error().message;
+    EXPECT_EQ(flushed[0]->sourceLineNumber, 4u);
+    EXPECT_EQ(flushed[0]->message, longStartMsg);
+    EXPECT_TRUE(flushed[0]->parsingErrors.empty());
 }
 
 // Test 6: Stream Processing
@@ -540,4 +540,60 @@ TEST(LogParserTest, DefaultLevelIsUnknownWhenUnmapped) {
     ASSERT_TRUE(res.has_value());
     EXPECT_EQ(res->level, LogLevel::UNKNOWN);
     EXPECT_EQ(res->message, "plain message without level");
+}
+
+TEST(LogParserTest, WithoutStartPatternProcessesImmediatelyAndDoesNotBuffer) {
+    std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)";
+    std::vector<FieldMapping> mappings = {
+        FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"%Y-%m-%d %H:%M:%S"}},
+        FieldMapping{LogEntryField::LEVEL, std::make_optional<size_t>(2), {}},
+        FieldMapping{LogEntryField::MESSAGE, std::make_optional<size_t>(3), {}}
+    };
+    auto parserResult = DefaultLogParser::create(
+        pattern, mappings, {}, std::nullopt, std::nullopt,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parserResult.has_value());
+    std::unique_ptr<ILogParser> parser = std::move(parserResult.value());
+
+    auto res1 = parser->processLine("2023-10-27 10:00:00 INFO: one", 1, "app.log");
+    ASSERT_TRUE(res1.has_value());
+    ASSERT_TRUE(res1->has_value());
+    EXPECT_EQ(res1->value().message, "one");
+    EXPECT_EQ(parser->getCurrentBufferedLineCount(), 0u);
+
+    auto res2 = parser->processLine("garbage", 2, "app.log");
+    ASSERT_TRUE(res2.has_value());
+    ASSERT_FALSE(res2->has_value());
+    EXPECT_EQ(res2->error().code, Code::MalformedLogEntry);
+    EXPECT_EQ(res2->error().jsonPath, "2");
+    EXPECT_TRUE(parser->flushRemaining().empty());
+}
+
+TEST(LogParserTest, MultiLineDefaultDotStarAppendsContinuationsAndFlushReturnsError) {
+    std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)";
+    std::vector<FieldMapping> mappings = {
+        FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"%Y-%m-%d %H:%M:%S"}},
+        FieldMapping{LogEntryField::LEVEL, std::make_optional<size_t>(2), {}},
+        FieldMapping{LogEntryField::MESSAGE, std::make_optional<size_t>(3), {}}
+    };
+    auto parserResult = DefaultLogParser::create(
+        pattern, mappings, {}, std::make_optional<std::string>(R"(^\d{4}-)"), std::nullopt,
+        ParserErrorAction::Ignore, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parserResult.has_value());
+    std::unique_ptr<ILogParser> parser = std::move(parserResult.value());
+
+    EXPECT_FALSE(parser->processLine("2023-10-27 10:00:00 ERROR: boom", 1, "app.log").has_value());
+    EXPECT_FALSE(parser->processLine("  at foo()", 2, "app.log").has_value());
+    auto res3 = parser->processLine("2023-bad-start", 3, "app.log");
+    ASSERT_TRUE(res3.has_value());
+    ASSERT_TRUE(res3->has_value());
+    EXPECT_EQ(res3->value().level, LogLevel::ERROR);
+    EXPECT_EQ(res3->value().message, "boom\n  at foo()");
+    EXPECT_EQ(res3->value().sourceLineNumber, 1u);
+
+    auto flushed = parser->flushRemaining();
+    ASSERT_EQ(flushed.size(), 1u);
+    ASSERT_FALSE(flushed[0].has_value());
+    EXPECT_EQ(flushed[0].error().code, Code::MalformedLogEntry);
+    EXPECT_EQ(flushed[0].error().jsonPath, "3");
 }

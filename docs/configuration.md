@@ -86,7 +86,7 @@ An object that maps custom log level strings found in your log files to internal
 Supported internal levels are: `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR`, `FATAL`.
 
 #### `logEntryStartPattern` (optional)
-A regular expression pattern used to identify the beginning of a new log entry. This is essential for parsing multi-line log entries (e.g., stack traces). If not provided, each line is treated as a separate log entry.
+A regular expression pattern used to identify the beginning of a new log entry. This is essential for parsing multi-line log entries (e.g., stack traces). If not provided, each line is parsed independently with no buffering so an unparseable line never affects surrounding entries. When provided, lines are buffered until the next start line and truncated at `maxMultilineBufferSize` on a UTF-8 boundary without losing the entry (the start line itself is kept whole). In both batch and streaming modes, lines that cannot be parsed are never emitted as entries: `ignore`/`skip` drops them silently, `warn`/`log` drops them and writes up to 10 warnings per input (plus one summary line) to stderr, and `throw`/`fail` records the failure.
 
 #### `filterRules`
 An array of rule objects that define how to filter log entries. Each rule is an object with:

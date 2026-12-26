@@ -149,6 +149,7 @@ private:
     std::string currentLogEntrySourceFile; // New: To store the source file of the first line of a multi-line entry
     size_t currentLogEntryStartLineNumber = 0;
     size_t lastProcessedLineNumber = 0;
+    bool currentLogEntryTruncated = false;
     size_t _maxMultiLineBufferSize;
     bool _enableMessageKvParsing; // New: Member to store the flag for MESSAGE field KV parsing
     std::optional<std::function<void(const std::string&)>> _warningLogger; // New: Configurable warning logger
@@ -169,6 +170,8 @@ public:
     ParserErrorAction _parserErrorAction; // New: To store the error action
 
 private:
+
+    ErrorCode::Result<LogEntry> parseBufferedEntry() const;
 
     // Helper to apply _parserErrorAction
     LogEntry applyParserErrorAction(const ErrorCode::Result<LogEntry>& parseResult,

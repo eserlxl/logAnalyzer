@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "core/log/json_parser.h"
+#include "core/log/parser_utils.h"
 #include "utils/time.h" // For Utils::parseTimestamp
 #include "utils/string.h" // For Utils::contains
 #include "utils/core.h" // For Utils::generateLogEntryId
@@ -19,17 +20,37 @@ JsonLogParser::JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerIn
       warningLogger_(std::move(warningLogger)) {
 }
 
-ErrorCode::Result<LogEntry> JsonLogParser::parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
+ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
+    nlohmann::json j;
+    try {
+        j = nlohmann::json::parse(line);
+    } catch (const nlohmann::json::parse_error& e) {
+        return std::unexpected(ErrorCode::Error(
+            Code::JsonParseError,
+            std::string("JSON parse error: ") + e.what() + " (" + Utils::formatErrorPreview(line) + ")",
+            std::to_string(lineNumber)));
+    } catch (const nlohmann::json::exception& e) {
+        return std::unexpected(ErrorCode::Error(
+            Code::UnknownJsonError,
+            std::string("JSON error: ") + e.what() + " (" + Utils::formatErrorPreview(line) + ")",
+            std::to_string(lineNumber)));
+    }
+
+    if (!j.is_object()) {
+        return std::unexpected(ErrorCode::Error(
+            Code::JsonTypeError,
+            "Expected JSON object: " + Utils::formatErrorPreview(line),
+            std::to_string(lineNumber)));
+    }
+
     LogEntry entry;
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
     entry.id = Utils::generateLogEntryId(sourceFile, lineNumber, line);
 
-    try {
-        nlohmann::json j = nlohmann::json::parse(line);
-
-        // Timestamp
-        if (j.contains("timestamp") && j["timestamp"].is_string()) {
+    // Timestamp
+    if (j.contains("timestamp")) {
+        if (j["timestamp"].is_string()) {
             auto tsRes = Utils::parseTime(j["timestamp"].get<std::string>());
             if (tsRes) {
                 entry.timestamp = *tsRes;
@@ -37,87 +58,93 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLine(std::string_view line, size
                 entry.parsingErrors.push_back(tsRes.error());
             }
         } else {
-            entry.parsingErrors.push_back({Code::MissingField, "Missing or invalid 'timestamp' field"});
+            entry.parsingErrors.push_back({Code::JsonTypeError, "Invalid 'timestamp' field type"});
         }
+    } else {
+        entry.parsingErrors.push_back({Code::MissingField, "Missing 'timestamp' field"});
+    }
 
-        // Level
-        if (j.contains("level") && j["level"].is_string()) {
+    // Level
+    if (j.contains("level")) {
+        if (j["level"].is_string()) {
             entry.level = Utils::stringToLogLevel(j["level"].get<std::string>(), customLevelMappings_);
         } else {
             entry.level = LogLevel::UNKNOWN;
-            entry.parsingErrors.push_back({Code::MissingField, "Missing or invalid 'level' field"});
+            entry.parsingErrors.push_back({Code::JsonTypeError, "Invalid 'level' field type"});
         }
+    } else {
+        entry.level = LogLevel::UNKNOWN;
+        entry.parsingErrors.push_back({Code::MissingField, "Missing 'level' field"});
+    }
 
-        // Message
-        if (j.contains("message") && j["message"].is_string()) {
+    // Message
+    if (j.contains("message")) {
+        if (j["message"].is_string()) {
             entry.message = j["message"].get<std::string>();
         } else {
             entry.message = "";
-            entry.parsingErrors.push_back({Code::MissingField, "Missing or invalid 'message' field"});
+            entry.parsingErrors.push_back({Code::JsonTypeError, "Invalid 'message' field type"});
         }
-
-        // Optional fields
-        if (j.contains("threadId") && j["threadId"].is_string()) {
-            entry.threadId = j["threadId"].get<std::string>();
-        }
-        if (j.contains("module") && j["module"].is_string()) {
-            entry.module = j["module"].get<std::string>();
-        }
-        if (j.contains("host") && j["host"].is_string()) {
-            entry.host = j["host"].get<std::string>();
-        }
-        if (j.contains("structuredData") && j["structuredData"].is_string()) {
-            entry.structuredData = j["structuredData"].get<std::string>();
-        } else if (j.is_object()) {
-            // If structuredData field is not present, but the log line itself is a JSON object,
-            // we can treat the entire JSON as structured data if it's not purely mapping to LogEntry fields.
-            // For now, we'll store the raw JSON string if it contains extra fields.
-            // This is a heuristic; a more robust solution might require explicit configuration.
-            nlohmann::json::object_t otherFields;
-            for (auto it = j.begin(); it != j.end(); ++it) {
-                // Exclude standard fields already processed
-                if (it.key() != "timestamp" && it.key() != "level" && it.key() != "message" &&
-                    it.key() != "threadId" && it.key() != "module" && it.key() != "host" &&
-                    it.key() != "structuredData") {
-                    otherFields[it.key()] = it.value();
-                }
-            }
-            if (!otherFields.empty()) {
-                entry.structuredData = nlohmann::json(otherFields).dump();
-            }
-        }
-
-        // Custom fields - iterate over remaining fields in JSON object
-        if (j.is_object()) {
-            for (auto it = j.begin(); it != j.end(); ++it) {
-                // If it's not a standard field, add it to customFields
-                if (it.key() != "timestamp" && it.key() != "level" && it.key() != "message" &&
-                    it.key() != "threadId" && it.key() != "module" && it.key() != "host" &&
-                    it.key() != "structuredData") {
-                    entry.customFields[it.key()] = it.value().dump(); // Store as string representation
-                }
-            }
-        }
-
-
-    } catch (const nlohmann::json::parse_error& e) {
-        entry.parsingErrors.push_back({Code::JsonParseError, std::string("JSON parse error: ") + e.what()});
-    } catch (const nlohmann::json::type_error& e) {
-        entry.parsingErrors.push_back({Code::JsonTypeError, std::string("JSON type error: ") + e.what()});
-    } catch (const nlohmann::json::exception& e) {
-        entry.parsingErrors.push_back({Code::UnknownJsonError, std::string("JSON error: ") + e.what()});
-    } catch (const std::exception& e) {
-        entry.parsingErrors.push_back({Code::Unknown, std::string("Unknown error during JSON parsing: ") + e.what()});
+    } else {
+        entry.message = "";
+        entry.parsingErrors.push_back({Code::MissingField, "Missing 'message' field"});
     }
 
-    if (entry.hasParsingErrors()) {
-        if (parserErrorAction_ == ParserErrorAction::Throw) {
-            return std::unexpected(entry.parsingErrors.front());
+    // Optional fields
+    if (j.contains("threadId") && j["threadId"].is_string()) {
+        entry.threadId = j["threadId"].get<std::string>();
+    }
+    if (j.contains("module") && j["module"].is_string()) {
+        entry.module = j["module"].get<std::string>();
+    }
+    if (j.contains("host") && j["host"].is_string()) {
+        entry.host = j["host"].get<std::string>();
+    }
+    if (j.contains("structuredData") && j["structuredData"].is_string()) {
+        entry.structuredData = j["structuredData"].get<std::string>();
+    } else {
+        nlohmann::json::object_t otherFields;
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            if (it.key() != "timestamp" && it.key() != "level" && it.key() != "message" &&
+                it.key() != "threadId" && it.key() != "module" && it.key() != "host" &&
+                it.key() != "structuredData") {
+                otherFields[it.key()] = it.value();
+            }
         }
-        return applyParserErrorAction(std::unexpected(entry.parsingErrors.front()), line, lineNumber, sourceFile);
+        if (!otherFields.empty()) {
+            entry.structuredData = nlohmann::json(otherFields).dump();
+        }
+    }
+
+    // Custom fields - iterate over remaining fields in JSON object
+    for (auto it = j.begin(); it != j.end(); ++it) {
+        if (it.key() != "timestamp" && it.key() != "level" && it.key() != "message" &&
+            it.key() != "threadId" && it.key() != "module" && it.key() != "host" &&
+            it.key() != "structuredData") {
+            entry.customFields[it.key()] = it.value().dump();
+        }
     }
 
     return entry;
+}
+
+ErrorCode::Result<LogEntry> JsonLogParser::parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
+    auto res = parseLineInternal(line, lineNumber, sourceFile);
+    if (!res.has_value()) {
+        if (parserErrorAction_ == ParserErrorAction::Throw) {
+            return std::unexpected(res.error());
+        }
+        return applyParserErrorAction(res, line, lineNumber, sourceFile);
+    }
+
+    if (res->hasParsingErrors()) {
+        if (parserErrorAction_ == ParserErrorAction::Throw) {
+            return std::unexpected(res->parsingErrors.front());
+        }
+        return applyParserErrorAction(std::unexpected(res->parsingErrors.front()), line, lineNumber, sourceFile);
+    }
+
+    return res;
 }
 
 std::unique_ptr<ILogParser> JsonLogParser::clone() const {
@@ -125,8 +152,8 @@ std::unique_ptr<ILogParser> JsonLogParser::clone() const {
 }
 
 std::optional<ErrorCode::Result<LogEntry>> JsonLogParser::processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) {
-    // JSON parser processes line by line, so no multi-line buffering.
-    return parseLine(line, lineNumber, sourceFile);
+    // JSON parser processes line by line, keeping parsed fields on per-field errors.
+    return parseLineInternal(line, lineNumber, sourceFile);
 }
 
 std::vector<ErrorCode::Result<LogEntry>> JsonLogParser::flushRemaining() {
@@ -139,13 +166,15 @@ void JsonLogParser::processStream(std::istream& inputStream,
                                   const std::string& sourceFile) {
     std::string line;
     size_t lineNumber = 0;
-    while (std::getline(inputStream, line)) {
+    while (Utils::readLogLine(inputStream, line, lineNumber == 0)) {
         lineNumber++;
         if (line.empty()) {
             continue;
         }
-        ErrorCode::Result<LogEntry> result = parseLine(line, lineNumber, sourceFile);
-        onEntry(result);
+        auto result = processLine(line, lineNumber, sourceFile);
+        if (result) {
+            onEntry(*result);
+        }
     }
 }
 
