@@ -316,6 +316,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
 ErrorCode::Result<LogEntry> DefaultLogParser::parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
     auto result = parseLineInternal(line, lineNumber, sourceFile);
     if (result.has_value()) {
+        if (_parserErrorAction == ParserErrorAction::Throw && result->hasParsingErrors()) {
+            return std::unexpected(result->parsingErrors.front());
+        }
         return result;
     }
 
