@@ -6,6 +6,7 @@
 #include "utils/string.h"
 #include <algorithm>
 #include <charconv>
+#include <format>
 #include <iomanip>
 #include <mutex>
 #include <regex>

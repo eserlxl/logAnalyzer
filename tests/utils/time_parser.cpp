@@ -103,6 +103,30 @@ TEST(TimeParserWithFormats, NumericOffsetsOverrideLocalZoneAndRequireCompleteInp
     EXPECT_EQ(overflow.error().code, Code::ConversionError);
 }
 
+TEST(TimeParserWithFormats, NumericOffsetsRequireASignAndValidHourAndMinuteFields) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC-8", 1);
+    tzset();
+    const auto day = sys_days{2026y/December/26};
+    const auto noon = day + 12h;
+    const std::string prefix = "26/Dec/2026:12:00:00 ";
+    const std::vector<std::string> formats{"%d/%b/%Y:%H:%M:%S %z"};
+    for (const auto* offset : {"+0399", "+03:60", "0300", "03:00", "+3:00", "+03:5", "+24", "-2360"}) {
+        SCOPED_TRACE(offset);
+        const auto result = Utils::parseTimeWithFormats(prefix + offset, formats);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, Code::TimestampParsingFailed);
+    }
+    EXPECT_FALSE(Utils::parseTimeWithFormats("+03:60 2026-12-26 12:00:00.25", {"%Ez %F %T"}));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("12:00:00 0300", {"%T %z"}));
+    EXPECT_EQ(Utils::parseTimeWithFormats(prefix + "+03", formats), noon - 3h);
+    EXPECT_EQ(Utils::parseTimeWithFormats(prefix + "-0000", formats), noon);
+    EXPECT_EQ(Utils::parseTimeWithFormats(prefix + "-00:30", formats), noon + 30min);
+    EXPECT_EQ(Utils::parseTimeWithFormats("+23:59 2026-12-26 12:00:00.25", {"%Ez %F %T"}),
+              noon - 23h - 59min + 250ms);
+    EXPECT_EQ(Utils::parseTimeWithFormats("2026-12-26 -0530 12:00:00", {"%F %z %T"}), noon + 5h + 30min);
+}
+
 TEST(TimeParserWithFormats, OffsetsCombineWithMissingDatesAndEscapedSpecifiers) {
     using namespace std::chrono;
     setenv("TZ", "UTC", 1);
