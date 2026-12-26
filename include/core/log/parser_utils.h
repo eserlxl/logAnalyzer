@@ -20,6 +20,8 @@ namespace Utils {
     // Truncate text to at most maxBytes without splitting a UTF-8 code point.
     std::string_view truncateUtf8(std::string_view text, size_t maxBytes);
 
+    bool isValidUtf8(std::string_view text);
+
     // Format a single-line preview of at most maxBytes of text for parse error messages.
     std::string formatErrorPreview(std::string_view text, size_t maxBytes = 200);
 

@@ -3,6 +3,7 @@
 
 #include "stats/core.h"
 #include "stats/helpers.h"
+#include "core/log/parser_utils.h"
 #include "export/core.h"
 #include "utils/string.h"
 #include <algorithm>
@@ -25,7 +26,7 @@ namespace {
 constexpr int kDefaultTopN = 10;
 
 std::string statisticLabel(std::string value) {
-    if (std::ranges::all_of(value, [](unsigned char c) { return c < 0x80; })) return value;
+    if (Utils::isValidUtf8(value)) return value;
     // Group by the exact text a JSON reader sees, including replacement characters.
     return json::parse(dumpLogJson(value)).get<std::string>();
 }

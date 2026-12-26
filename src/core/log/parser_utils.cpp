@@ -74,6 +74,15 @@ bool readLogLine(std::istream& input, std::string& line, bool firstLine) {
     return true;
 }
 
+bool isValidUtf8(std::string_view text) {
+    while (!text.empty()) {
+        const size_t length = static_cast<unsigned char>(text.front()) < 0x80 ? 1 : utf8MultibyteLength(text);
+        if (length == 0) return false;
+        text.remove_prefix(length);
+    }
+    return true;
+}
+
 std::string_view truncateUtf8(std::string_view text, size_t maxBytes) {
     if (text.size() <= maxBytes) {
         return text;

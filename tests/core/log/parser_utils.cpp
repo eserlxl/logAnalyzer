@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include "core/log/parser_utils.h"
 #include <chrono>
+#include <nlohmann/json.hpp>
 #include <regex>
 #include <sstream>
 
@@ -36,6 +37,20 @@ TEST(ParserUtilsTest, TruncationOnlyBacksUpAcrossValidUtf8Characters) {
         EXPECT_EQ(Utils::truncateUtf8(invalid, 1), invalid.substr(0, 1));
     }
     EXPECT_EQ(Utils::formatErrorPreview("code=500\xbf", 8), "code=500...");
+}
+
+TEST(ParserUtilsTest, Utf8CheckAgreesWithTheJsonLibrary) {
+    for (const std::string text : {"", "a", "é", "€uro", "🌍", "\x80", "\xC3", "\xC3(", "\xC0\xAF", "\xE0\x80\xAF",
+                                   "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xF0\x9F\x8C", "é\xFF"}) {
+        SCOPED_TRACE(::testing::PrintToString(text));
+        bool accepted = true;
+        try {
+            (void)nlohmann::json(text).dump();
+        } catch (const nlohmann::json::exception&) {
+            accepted = false;
+        }
+        EXPECT_EQ(Utils::isValidUtf8(text), accepted);
+    }
 }
 
 TEST(ParserUtilsTest, ParseStructuredData_LegacyPattern) {
