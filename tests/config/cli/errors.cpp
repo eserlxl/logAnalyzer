@@ -2,11 +2,46 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "cli_helper.h"
+#include <pty.h>
+#include <unistd.h>
+
+namespace {
+
+class ScopedStdinFd {
+public:
+    explicit ScopedStdinFd(int newFd) : saved_(::dup(STDIN_FILENO)) {
+        if (saved_ >= 0) {
+            ::dup2(newFd, STDIN_FILENO);
+        }
+    }
+    ~ScopedStdinFd() {
+        if (saved_ >= 0) {
+            ::dup2(saved_, STDIN_FILENO);
+            ::close(saved_);
+        }
+    }
+    ScopedStdinFd(const ScopedStdinFd&) = delete;
+    ScopedStdinFd& operator=(const ScopedStdinFd&) = delete;
+
+private:
+    int saved_ = -1;
+};
+
+} // namespace
 
 TEST_F(CLIConfigTest, NoArgsReturnsError) {
-    auto result = parse({"log_analyzer"});
-    ASSERT_FALSE(result.has_value());
-    ASSERT_EQ(result.error().code, Code::InvalidArgument);
+    int masterFd = -1;
+    int slaveFd = -1;
+    ASSERT_EQ(::openpty(&masterFd, &slaveFd, nullptr, nullptr, nullptr), 0);
+    {
+        ScopedStdinFd guard(slaveFd);
+        auto result = parse({"log_analyzer"});
+        ASSERT_FALSE(result.has_value());
+        ASSERT_EQ(result.error().code, Code::InvalidArgument);
+        EXPECT_NE(result.error().message.find("or pipe data into the program"), std::string::npos);
+    }
+    ::close(masterFd);
+    ::close(slaveFd);
 }
 
 TEST_F(CLIConfigTest, StdinAndFileError) {

@@ -17,6 +17,11 @@
 #include <string_view>
 #include <sstream>
 #include <regex>
+#if defined(_WIN32)
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 #ifndef PROJECT_VERSION
 #define PROJECT_VERSION "0.0.0-dev"
@@ -372,7 +377,18 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     }
 
     if (!appOptions.readFromStdin && appOptions.filePaths.empty()) {
-        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "No input files provided. Use '-' for stdin or specify file paths."));
+        const bool stdinIsTerminal =
+#if defined(_WIN32)
+            _isatty(_fileno(stdin)) != 0;
+#else
+            ::isatty(STDIN_FILENO) != 0;
+#endif
+        if (!stdinIsTerminal) {
+            appOptions.readFromStdin = true;
+        } else {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument,
+                "No input files provided. Use '-' for stdin, specify file paths, or pipe data into the program."));
+        }
     }
 
     if (appOptions.tailMode && appOptions.readFromStdin) {

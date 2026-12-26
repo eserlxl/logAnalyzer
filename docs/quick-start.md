@@ -28,12 +28,14 @@ logAnalyzer /var/log/syslog --level ERROR
 
 ### Process data from standard input
 
-You can pipe output from other commands directly into `logAnalyzer`. For instance, to process `application.log` and search for the keyword "authentication failed":
+You can pipe output from other commands directly into `logAnalyzer` in either batch or `--stream` mode. Standard input can be read with `--stdin`, `-`, or by omitting file arguments when input is piped. For instance, to process `application.log` and search for the keyword "authentication failed":
 
 ```bash
 cat application.log | logAnalyzer --stdin --keyword "authentication failed"
+cat application.log | logAnalyzer - --keyword "authentication failed"
+cat application.log | logAnalyzer --keyword "authentication failed"
 ```
-The `--stdin` flag explicitly tells `logAnalyzer` to read from standard input.
+When invoked interactively on a terminal without input files, `logAnalyzer` exits with an error instead of waiting for input.
 
 ### Export filtered logs to JSON
 

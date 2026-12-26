@@ -25,21 +25,47 @@
 #include <map>
 #include <filesystem>
 
+namespace {
+ErrorCode::Result<std::pair<std::istream*, std::string>> openInputStream(
+    const std::string& filePath,
+    std::ifstream& file)
+{
+    if (filePath == Utils::STDIN_FILE_PATH) {
+        return std::make_pair(static_cast<std::istream*>(&std::cin), std::string("stdin"));
+    }
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(filePath, ec);
+    if (!ec && !exists) {
+        return std::unexpected(ErrorCode::Error::fileNotFound(filePath));
+    }
+    if (std::filesystem::is_directory(filePath, ec)) {
+        return std::unexpected(ErrorCode::Error::fileNotReadable(filePath));
+    }
+    file.open(filePath);
+    if (!file.is_open()) {
+        return std::unexpected(ErrorCode::Error::fileNotReadable(filePath));
+    }
+    return std::make_pair(static_cast<std::istream*>(&file), filePath);
+}
+} // namespace
+
 ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplace(
     const std::string& filePath, 
     ParserErrorAction errorAction,
     std::optional<CancellationToken*> cancellationToken,
     std::optional<ProgressCallback> progressCallback
 ) {
-    if (!std::filesystem::exists(filePath)) {
-        return std::unexpected(ErrorCode::Error::fileNotFound(filePath));
+    std::ifstream file;
+    auto streamResult = openInputStream(filePath, file);
+    if (!streamResult) {
+        return std::unexpected(streamResult.error());
     }
-    std::ifstream file(filePath);
-    if (!file.is_open()) {
-        return std::unexpected(ErrorCode::Error::fileNotReadable(filePath));
-    }
+    auto [input, sourceName] = *streamResult;
 
-    auto [parsedEntries, report] = parseAndReport(file, filePath, errorAction, cancellationToken, progressCallback);
+    auto [parsedEntries, report] = parseAndReport(*input, sourceName, errorAction, cancellationToken, progressCallback);
+    if (input->bad()) {
+        return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
+    }
 
     std::sort(parsedEntries.begin(), parsedEntries.end(), [](const LogEntry& a, const LogEntry& b) {
         return a.timestamp < b.timestamp;
@@ -219,12 +245,17 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::append(
     std::optional<CancellationToken*> cancellationToken,
     std::optional<ProgressCallback> progressCallback
 ) {
-    std::ifstream file(filePath);
-    if (!file.is_open()) {
-        return std::unexpected(ErrorCode::Error::fileNotReadable(filePath));
+    std::ifstream file;
+    auto streamResult = openInputStream(filePath, file);
+    if (!streamResult) {
+        return std::unexpected(streamResult.error());
     }
+    auto [input, sourceName] = *streamResult;
 
-    auto [newEntries, report] = parseAndReport(file, filePath, errorAction, cancellationToken, progressCallback);
+    auto [newEntries, report] = parseAndReport(*input, sourceName, errorAction, cancellationToken, progressCallback);
+    if (input->bad()) {
+        return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
+    }
     
     std::sort(newEntries.begin(), newEntries.end(), [](const LogEntry& a, const LogEntry& b) {
         return a.timestamp < b.timestamp;

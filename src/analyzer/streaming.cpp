@@ -34,6 +34,9 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::streamIn(
     std::optional<ProgressCallback> progressCallback
 ) {
     auto [newEntries, report] = parseAndReport(is, sourceIdentifier, errorAction, cancellationToken, progressCallback);
+    if (is.bad()) {
+        return std::unexpected(ErrorCode::Error::fileNotReadable(sourceIdentifier));
+    }
 
     std::sort(newEntries.begin(), newEntries.end(), [](const LogEntry& a, const LogEntry& b) {
         return a.timestamp < b.timestamp;
@@ -106,6 +109,10 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
         if (filePath == Utils::STDIN_FILE_PATH) {
             input = &std::cin;
         } else {
+            std::error_code ec;
+            if (std::filesystem::is_directory(filePath, ec)) {
+                return std::unexpected(ErrorCode::Error::fileNotReadable(filePath));
+            }
             file.open(filePath);
             if (!file.is_open()) {
                  return std::unexpected(ErrorCode::Error::fileNotReadable(filePath));
@@ -157,7 +164,9 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
                 const auto& result = *parseResultOpt;
                 if (result) {
                     LogEntry entry = *result;
-                    entry.sourceFile = displaySource;
+                    if (entry.sourceFile.empty()) {
+                        entry.sourceFile = displaySource;
+                    }
                     if (entry.hasParsingErrors()) {
                         const size_t errLine = Utils::extractErrorLineNumber(entry.parsingErrors.front(), lineNumber);
                         const std::string errSummary = entry.getParsingErrorsAsString();
@@ -182,7 +191,11 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
             }
             if (!shouldContinue) break;
         }
-        
+
+        if (input->bad()) {
+            return std::unexpected(ErrorCode::Error::fileNotReadable(displaySource));
+        }
+
         if (shouldContinue) {
             std::vector<ErrorCode::Result<LogEntry>> flushResults;
             try {
@@ -197,7 +210,9 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
             for (const auto& result : flushResults) {
                 if (result) {
                     LogEntry entry = *result;
-                    entry.sourceFile = displaySource;
+                    if (entry.sourceFile.empty()) {
+                        entry.sourceFile = displaySource;
+                    }
                     if (entry.hasParsingErrors()) {
                         const size_t errLine = Utils::extractErrorLineNumber(entry.parsingErrors.front(), lineNumber);
                         const std::string errSummary = entry.getParsingErrorsAsString();

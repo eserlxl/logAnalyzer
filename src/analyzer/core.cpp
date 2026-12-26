@@ -395,6 +395,13 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
         }
     }
 
+    if (is.bad()) {
+        report.status = ParseError::FILE_ERROR;
+        report.parseErrors.emplace_back(
+            ErrorCode::Error::fileNotReadable(sourceIdentifier), lineNumber);
+        return {parsedEntries, report};
+    }
+
     if (progressCallback && isSeekable && report.status != ParseError::CANCELLED) {
         (*progressCallback)(100.0, "Complete");
     }

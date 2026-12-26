@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdio>
+#include <iostream>
 #include <string_view>
 
 namespace Utils {
@@ -30,6 +32,10 @@ bool isBlank(std::string_view text) {
 
 bool readLogLine(std::istream& input, std::string& line, bool firstLine) {
     if (!std::getline(input, line)) {
+        // std::cin reports a read error as the end of the input and leaves the error in stdin.
+        if (&input == &std::cin && std::ferror(stdin) != 0) {
+            input.setstate(std::ios::badbit);
+        }
         return false;
     }
     if (!line.empty() && line.back() == '\r') {

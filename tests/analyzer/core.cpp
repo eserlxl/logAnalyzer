@@ -99,7 +99,7 @@ TEST_F(LogAnalyzerTest, PublicApiInvalidInputsReturnErrorsWithoutThrowing) {
     ErrorCode::Result<AnalysisReport> appendResult;
     EXPECT_NO_THROW({ appendResult = analyzer.append("missing.log", ParserErrorAction::Warn); });
     ASSERT_FALSE(appendResult.has_value());
-    EXPECT_EQ(appendResult.error().code, Code::FileNotReadable);
+    EXPECT_EQ(appendResult.error().code, Code::FileNotFound);
 
     ErrorCode::Result<void> streamResult;
     EXPECT_NO_THROW({ streamResult = analyzer.analyzeStream({"missing.log"}, [](const LogEntry&) { return true; }, ParserErrorAction::Warn); });

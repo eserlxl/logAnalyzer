@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "cli_helper.h"
+#include <unistd.h>
 
 TEST_F(CLIConfigTest, ParseSingleFilePathAndVerifyOptions) {
     auto result = parse({"log_analyzer", "dummy_log_file.log"});
@@ -28,6 +29,26 @@ TEST_F(CLIConfigTest, ReadFromStdinWithDash) {
     auto& options = result.value().second;
     ASSERT_TRUE(options.readFromStdin);
     ASSERT_TRUE(options.filePaths.empty());
+}
+
+TEST_F(CLIConfigTest, NoFileArgsWithPipedStdinSetsReadFromStdin) {
+    int pipeFds[2] = {-1, -1};
+    ASSERT_EQ(::pipe(pipeFds), 0);
+    const int savedStdin = ::dup(STDIN_FILENO);
+    ASSERT_GE(savedStdin, 0);
+    ASSERT_GE(::dup2(pipeFds[0], STDIN_FILENO), 0);
+
+    auto result = parse({"log_analyzer"});
+
+    ::dup2(savedStdin, STDIN_FILENO);
+    ::close(savedStdin);
+    ::close(pipeFds[0]);
+    ::close(pipeFds[1]);
+
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    auto& options = result.value().second;
+    EXPECT_TRUE(options.readFromStdin);
+    EXPECT_TRUE(options.filePaths.empty());
 }
 
 TEST_F(CLIConfigTest, ParseMultipleFilePaths) {
