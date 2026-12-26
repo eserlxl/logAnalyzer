@@ -4,6 +4,7 @@
 #include "run_program.h"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -59,6 +60,32 @@ TEST(CliJsonInputTest, StdinSupportsMappingsTimeBoundsAndCustomFieldExpressions)
         EXPECT_EQ(result.out, "DEBUG ready {\"n\":2}\nWARNING changed {\"n\":3}\n");
         EXPECT_TRUE(result.err.empty()) << result.err;
     }
+}
+
+TEST(CliJsonInputTest, DefaultExportsKeepTheValueOfAnEmptyKey) {
+    const ProgramOptions options{.input = R"({"time":0,"level":"INFO","msg":"x","":"e"})" "\n"};
+    const auto batch = runProgram({"-", "--input-format", "json", "--format", "json"}, options);
+    ASSERT_EQ(batch.exitCode, 0) << batch.err;
+    EXPECT_EQ(nlohmann::json::parse(batch.out).at("entries").at(0).at(""), "e");
+
+    for (bool stream : {false, true}) {
+        std::vector<std::string> args{"-", "--input-format", "json", "--format", "ndjson"};
+        if (stream) args.push_back("--stream");
+        const auto result = runProgram(args, options);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(nlohmann::json::parse(result.out).at(""), "e");
+    }
+
+    const auto xml = runProgram({"-", "--input-format", "json", "--format", "xml"}, options);
+    ASSERT_EQ(xml.exitCode, 0) << xml.err;
+    EXPECT_TRUE(xml.out.contains("<_>e</_>"));
+    const auto csv = runProgram({"-", "--input-format", "json", "--format", "csv"}, options);
+    ASSERT_EQ(csv.exitCode, 0) << csv.err;
+    EXPECT_TRUE(csv.out.starts_with("ID,TIMESTAMP,LEVEL,MESSAGE,\"\"\n"));
+    EXPECT_TRUE(csv.out.ends_with(",INFO,x,e\n"));
+    const auto text = runProgram({"-", "--input-format", "json"}, options);
+    ASSERT_EQ(text.exitCode, 0) << text.err;
+    EXPECT_EQ(text.out, "1970-01-01 00:00:00 INFO: x\n");
 }
 
 TEST(CliJsonInputTest, RawKeepsTheOriginalJsonText) {

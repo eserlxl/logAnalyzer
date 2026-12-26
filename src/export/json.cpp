@@ -185,9 +185,6 @@ json Exporter::buildDefaultEntryJson(const LogEntry& entry, bool includeExtended
         entryJson["HOST"] = entry.host ? json(*entry.host) : nullptr;
     }
     for (const auto& [key, value] : entry.customFields) {
-        if (key.empty()) {
-            continue;
-        }
         if (!isDefaultStandardFieldName(key, includeExtendedFields)) {
             entryJson[key] = value;
         } else {

@@ -207,7 +207,6 @@ void Exporter::exportAsXml(
             std::vector<std::string> tags;
             tags.reserve(entry.customFields.size());
             for (const auto& [key, value] : entry.customFields) {
-                if (key.empty()) continue;
                 tags.push_back(isDefaultStandardFieldName(key, false)
                     ? disambiguateCustomKey(entry.customFields, key)
                     : key);
@@ -215,7 +214,6 @@ void Exporter::exportAsXml(
             assignXmlTags(tags);
             size_t index = 0;
             for (const auto& [key, value] : entry.customFields) {
-                if (key.empty()) continue;
                 const auto& tag = tags[index++];
                 os << "    <" << tag << ">" << xmlEscape(value) << "</" << tag << ">" << '\n';
             }

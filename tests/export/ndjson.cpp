@@ -165,7 +165,7 @@ TEST(ExporterNdjsonTest, ReplacesMalformedUtf8InCustomKeysAndValues) {
 TEST(ExporterNdjsonTest, SingleEntryAndCollisionDisambiguationAndAliases) {
     Exporter exporter;
     const auto entry = createLogEntry(1, LogLevel::INFO, "x LEVEL=ERROR", std::nullopt,
-        {{"LEVEL", "ERROR"}, {"custom.LEVEL", "kept"}, {"k", "val"}}, "app.log", 7);
+        {{"", "empty key"}, {"LEVEL", "ERROR"}, {"custom.LEVEL", "kept"}, {"k", "val"}}, "app.log", 7);
 
     ExportSettings defaultSettings;
     defaultSettings.format = ExportFormat::NDJSON;
@@ -176,6 +176,7 @@ TEST(ExporterNdjsonTest, SingleEntryAndCollisionDisambiguationAndAliases) {
     EXPECT_EQ(singleOut.str(), batchOut.str());
 
     const auto parsed = json::parse(singleOut.str());
+    EXPECT_EQ(parsed.at(""), "empty key");
     EXPECT_EQ(parsed.at("LEVEL"), "INFO");
     EXPECT_EQ(parsed.at("custom.LEVEL"), "kept");
     EXPECT_EQ(parsed.at("custom.custom.LEVEL"), "ERROR");

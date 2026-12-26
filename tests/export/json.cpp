@@ -175,6 +175,26 @@ TEST(ExporterJsonTest, DefaultFieldDiscoveryLogic) {
     ASSERT_EQ(j["entries"][1]["another_key"], "another_val");
 }
 
+TEST(ExporterJsonTest, EmptyKeyIsPreservedOnlyInDefaultFields) {
+    const auto entry = createLogEntry(1, LogLevel::INFO, "x", std::nullopt, {{"", "e"}, {"_", "other"}});
+    Exporter exporter;
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    for (const int indent : {-1, 2}) {
+        settings.jsonIndent = indent;
+        std::stringstream out;
+        exporter.exportLogEntries(out, {entry}, settings);
+        const auto row = json::parse(out).at("entries").at(0);
+        EXPECT_EQ(row.at(""), "e");
+        EXPECT_EQ(row.at("_"), "other");
+    }
+
+    settings.fieldsToExport = {{""}, {LogEntryField::MESSAGE}};
+    std::stringstream selected;
+    exporter.exportLogEntries(selected, {entry}, settings);
+    EXPECT_EQ(json::parse(selected).at("entries").at(0), (json{{"MESSAGE", "x"}}));
+}
+
 TEST(ExporterJsonTest, EmptySourceFileAndMessage) {
     Exporter exporter;
     std::vector<LogEntry> entries;

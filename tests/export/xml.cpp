@@ -500,6 +500,24 @@ TEST(ExportXmlTest, DefaultFieldsReserveLegalNamesWithinEachEntry) {
     EXPECT_TRUE(output.contains("    <_1_2>d</_1_2>\n    <_1>e</_1>\n")) << output;
 }
 
+TEST(ExportXmlTest, DefaultEmptyKeyGetsAnUnusedTag) {
+    ExportSettings settings;
+    settings.format = ExportFormat::XML;
+    LogEntry entry;
+    entry.customFields = {{"", "a&b"}, {"_", "one"}, {"__2", "two"}};
+
+    const auto output = exportXml({entry}, settings);
+    EXPECT_TRUE(checkWellFormedXml(output));
+    EXPECT_TRUE(output.contains("<__3>a&amp;b</__3>")) << output;
+    EXPECT_TRUE(output.contains("<_>one</_>")) << output;
+    EXPECT_TRUE(output.contains("<__2>two</__2>")) << output;
+
+    settings.fieldsToExport = {{""}, {"_"}};
+    const auto selected = exportXml({entry}, settings);
+    EXPECT_FALSE(selected.contains("a&amp;b"));
+    EXPECT_TRUE(selected.contains("<_>one</_>"));
+}
+
 TEST(ExportXmlTest, SelectedAliasesSkipReservedSuffixesInColumnOrder) {
     ExportSettings settings;
     settings.format = ExportFormat::XML;
