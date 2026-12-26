@@ -167,6 +167,37 @@ TEST(CliInputTest, TerminalWithoutFilesStopsWithUsageError) {
     EXPECT_NE(res.err.find("or pipe data into the program"), std::string::npos) << res.err;
 }
 
+TEST(CliInputTest, SourceDedupUsesCapturesForFilesAndStdinInBothModes) {
+    TempDir dir;
+    const std::string content = "a\nb\na\n";
+    const auto path = dir.write("sources.log", content);
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{path, "--pattern", "(.)", "--dedup-field", "source",
+                                      "--format", "ndjson", "--json-fields", "source"};
+        if (stream) args.emplace_back("--stream");
+        args.insert(args.end(), {"--field-map", "1=msg"});
+        const auto unmapped = runProgram(args);
+        ASSERT_EQ(unmapped.exitCode, 0) << unmapped.err;
+        EXPECT_EQ(unmapped.out, "{\"SOURCE_FILE\":\"" + path + "\"}\n");
+
+        args.back() = "1=source";
+        const auto file = runProgram(args);
+        ASSERT_EQ(file.exitCode, 0) << file.err;
+        EXPECT_EQ(file.out, "{\"SOURCE_FILE\":\"a\"}\n{\"SOURCE_FILE\":\"b\"}\n");
+        args.front() = "-";
+        const auto piped = runProgram(args, {.input = content});
+        ASSERT_EQ(piped.exitCode, 0) << piped.err;
+        EXPECT_EQ(piped.out, file.out);
+
+        args.front() = path;
+        args.insert(args.end(), {"--field-map", "1=id"});
+        const auto warning = runProgram(args);
+        ASSERT_EQ(warning.exitCode, 0) << warning.err;
+        EXPECT_TRUE(warning.err.contains("line 1 in " + path)) << warning.err;
+    }
+}
+
 TEST(CliInputTest, MappedSourceGroupOnStdinIsPreservedInStreamMode) {
     const std::string content =
         "auth.log INFO first line\n"

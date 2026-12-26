@@ -215,13 +215,20 @@ TEST(LogParserTest, OptionalCapturesDistinguishMissingFromEmptyText) {
     EXPECT_EQ(empty->threadId, "");
     EXPECT_EQ(empty->structuredData, "");
     EXPECT_EQ(empty->customFields.at("user"), "");
-    EXPECT_EQ(empty->sourceFile, "app.log");
+    EXPECT_EQ(empty->sourceFile, "");
 
     const auto present = (*parser)->parseLine("[42] hello", 9, "stream");
     ASSERT_TRUE(present);
     EXPECT_EQ(present->id, 42u);
     EXPECT_EQ(present->sourceLineNumber, 42u);
     EXPECT_EQ(present->sourceFile, "42");
+
+    const auto file = (*parser)->parseLine("[23] hello", 10, "app.log");
+    ASSERT_TRUE(file);
+    EXPECT_EQ(file->sourceFile, "23");
+    const auto absent = (*parser)->parseLine("hello", 11, "app.log");
+    ASSERT_TRUE(absent);
+    EXPECT_EQ(absent->sourceFile, "app.log");
 }
 
 TEST(LogParserTest, MissingTimestampAndLevelStillReportErrors) {

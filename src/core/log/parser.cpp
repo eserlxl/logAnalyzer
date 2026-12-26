@@ -239,11 +239,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     entry.threadId = std::move(extractedValue);
                     break;
                 case LogEntryField::SOURCE_FILE:
-                    // Note: This mapping is only for extracting from regex, typically sourceFile is set directly.
-                    // We'll prioritize the direct sourceFile over regex extraction here if both are present.
-                    if (sourceFile == "stream" || sourceFile == "stdin") { // Only overwrite if source is not a real file
-                        entry.sourceFile = std::move(extractedValue);
-                    }
+                    entry.sourceFile = std::move(extractedValue);
                     break;
                 case LogEntryField::LINE_NUMBER: {
                     if (!extractedValue.empty()) {
