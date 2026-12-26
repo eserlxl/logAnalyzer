@@ -191,6 +191,25 @@ TEST(CliConfigFileTest, StreamingWarnsOnceForConfiguredDefaultSorts) {
     }
 }
 
+TEST(CliConfigFileTest, StreamAcceptsConfiguredJsonAndXmlOnlyForCounts) {
+    TempDir dir;
+    const ProgramOptions input{.input = "2026-01-01 10:00:00 INFO: ready\n"};
+    for (const char* format : {"json", "xml"}) {
+        SCOPED_TRACE(format);
+        const auto output = dir.write("result", "old results\n");
+        const json config = {{"exportSettings", {{"format", format}, {"outputPath", output}}}};
+        const auto path = dir.write("config.json", config.dump());
+        const auto rows = runProgram({"-", "--stream", "--config", path}, input);
+        EXPECT_EQ(rows.exitCode, 1);
+        EXPECT_TRUE(rows.err.contains("Streaming mode only supports")) << rows.err;
+        EXPECT_EQ(readOutput(output), "old results\n");
+
+        const auto count = runProgram({"-", "--stream", "--config", path, "--count"}, input);
+        EXPECT_EQ(count.exitCode, 0) << count.err;
+        EXPECT_EQ(readOutput(output), "1\n");
+    }
+}
+
 TEST(CliConfigFileTest, ConfiguredCsvFieldsSeparatorAndHeaderApplyInBothModes) {
     TempDir dir;
     const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");

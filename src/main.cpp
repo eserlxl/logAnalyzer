@@ -111,13 +111,11 @@ struct OutputTarget {
     std::string outputPath;
     std::ofstream outFile;
     std::ostream *outputStream = &std::cout;
-    bool outputOpened = true;
 
-    explicit OutputTarget(std::string path)
-        : outputPath(std::move(path)), outputOpened(outputPath.empty()) {}
+    explicit OutputTarget(std::string path) : outputPath(std::move(path)) {}
 
     bool ensureOpen() {
-        if (outputOpened) {
+        if (outputPath.empty()) {
             return true;
         }
         outFile.open(outputPath);
@@ -126,7 +124,6 @@ struct OutputTarget {
             return false;
         }
         outputStream = &outFile;
-        outputOpened = true;
         return true;
     }
 
@@ -353,6 +350,13 @@ bool expressionMatches(const FilterExpression& expression, const LogEntry& entry
 bool checkInputs(const CLIConfig::CLIOptions& cliOptions, bool& hasLiveInput) {
     // A pipe can deliver its next line much later, so its entries must not wait in a buffer.
     hasLiveInput = cliOptions.readFromStdin;
+#if !defined(_WIN32)
+    // Reading no bytes fails at once on a closed descriptor or a folder, and never waits for a line.
+    if (char none; cliOptions.readFromStdin && ::read(STDIN_FILENO, &none, 0) < 0) {
+        std::cerr << "Error: File not readable: stdin\n";
+        return false;
+    }
+#endif
 
     // Verify all named inputs before opening any output file.
     for (const auto& inputPath : cliOptions.filePaths) {
@@ -426,7 +430,8 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     const auto outputFormat = exportSettings.format.value_or(ExportFormat::PLAINTEXT);
     const auto jsonIndent = exportSettings.jsonIndent.value_or(-1);
 
-    if (outputFormat != ExportFormat::PLAINTEXT && outputFormat != ExportFormat::CSV && outputFormat != ExportFormat::NDJSON) {
+    if (!cliOptions.countOnly && outputFormat != ExportFormat::PLAINTEXT &&
+        outputFormat != ExportFormat::CSV && outputFormat != ExportFormat::NDJSON) {
         std::cerr << "Error: Streaming mode only supports 'text', 'csv', or 'ndjson' output format." << '\n';
         return std::nullopt;
     }
@@ -439,21 +444,27 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         std::cerr << "Warning: --dedup-keep-last is ignored in --stream mode (keeping first; last requires buffering all entries).\n";
     }
 
-    if (outputFormat == ExportFormat::CSV && exportSettings.fieldsToExport.empty()) {
-        exportSettings.fieldsToExport = {
-            {LogEntryField::TIMESTAMP, "Timestamp"},
-            {LogEntryField::LEVEL, "Level"},
-            {LogEntryField::MESSAGE, "Message"},
-            {LogEntryField::SOURCE_FILE, "File"},
-        };
+    if (!output.ensureOpen()) {
+        return std::nullopt;
     }
-    bool needCsvHeader = outputFormat == ExportFormat::CSV &&
-                         !cliOptions.countOnly &&
-                         exportSettings.includeHeader.value_or(true);
+    if (!cliOptions.countOnly && outputFormat == ExportFormat::CSV) {
+        if (exportSettings.fieldsToExport.empty()) {
+            exportSettings.fieldsToExport = {
+                {LogEntryField::TIMESTAMP, "Timestamp"},
+                {LogEntryField::LEVEL, "Level"},
+                {LogEntryField::MESSAGE, "Message"},
+                {LogEntryField::SOURCE_FILE, "File"},
+            };
+        }
+        if (exportSettings.includeHeader.value_or(true)) {
+            exporter.exportCsvHeader(*output.outputStream, exportSettings.fieldsToExport,
+                                     exportSettings.separator.value_or(','));
+            if (!output.writeOk()) return std::nullopt;
+        }
+    }
 
     size_t streamMatchCount = 0;
     size_t streamSkipCount = 0;
-    bool outputOpenFailed = false;
     std::unordered_set<std::string> streamDedupSeen;
     auto streamEntryCallback = [&](const LogEntry &entry) -> bool {
         if (rootFilter.matches(entry) && expressionMatches(expression, entry)) {
@@ -468,16 +479,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
             ++streamMatchCount;
             const bool reportDue = statisticsEnabled && cliOptions.statsInterval &&
                                    streamMatchCount % *cliOptions.statsInterval == 0;
-            if (!output.ensureOpen()) {
-                outputOpenFailed = true;
-                return false;
-            }
             if (!cliOptions.countOnly) {
-                if (needCsvHeader) {
-                    exporter.exportCsvHeader(*output.outputStream, exportSettings.fieldsToExport,
-                                             exportSettings.separator.value_or(','));
-                    needCsvHeader = false;
-                }
                 exporter.exportLogEntry(*output.outputStream, entry, exportSettings);
                 if (hasLiveInput || reportDue) {
                     output.outputStream->flush();
@@ -502,16 +504,9 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         std::cerr << "Error: " << res.error().message << '\n';
         return std::nullopt;
     }
-    if (outputOpenFailed || !output.ensureOpen()) {
-        return std::nullopt;
-    }
 
     if (cliOptions.countOnly) {
         *output.outputStream << streamMatchCount << '\n';
-    }
-    if (needCsvHeader) {
-        exporter.exportCsvHeader(*output.outputStream, exportSettings.fieldsToExport,
-                                 exportSettings.separator.value_or(','));
     }
 
     return streamMatchCount;

@@ -37,6 +37,20 @@ TEST(CliParseFailureExitTest, BatchCountReadsPastLimitBeforeOpeningOutput) {
     EXPECT_EQ(written(), "1\n");
 }
 
+TEST(CliParseFailureExitTest, OnlyStreamWritesCsvHeaderBeforeFirstParseFailure) {
+    const ProgramOptions input{.input = "bad first line\n"};
+    std::vector<std::string> args{"-", "--on-parse-error", "fail", "--format", "csv"};
+    const auto batch = runProgram(args, input);
+    EXPECT_EQ(batch.exitCode, 1);
+    EXPECT_TRUE(batch.out.empty());
+
+    args.emplace_back("--stream");
+    const auto stream = runProgram(args, input);
+    EXPECT_EQ(stream.exitCode, 1);
+    EXPECT_TRUE(stream.err.contains("stdin line 1:")) << stream.err;
+    EXPECT_EQ(stream.out, "Timestamp,Level,Message,File\n");
+}
+
 TEST(CliParseFailureExitTest, FailWithBadLineInMiddleBatchAndStream) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

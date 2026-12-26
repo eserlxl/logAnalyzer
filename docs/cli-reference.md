@@ -22,7 +22,7 @@ Only `--offset` accepts zero.
 | `--config FILE` | | Loads settings from a JSON configuration file. Command-line options override file settings. | |
 | `--output FILE` | | Writes matching entries (or `--count`) to `FILE` instead of standard output. | `(stdout)` |
 | `--color OPT` | | Controls ANSI color: `always`, `auto` (colors when stdout is a TTY, not redirected to a file, and `NO_COLOR` is unset or empty), or `never`. | `auto` |
-| `--stream` | | Reads one entry at a time. Supports `text`, `csv`, and `ndjson` output only. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
+| `--stream` | | Reads one entry at a time. Writes entries in `text`, `csv`, or `ndjson` format. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
 | `--exit-code` | | Exits with status `0` for a nonempty page and `1` for an empty page in both modes. Errors also return a nonzero status. | `false` |
 
@@ -35,6 +35,10 @@ truncating `>` may already have erased the file. Pipes, devices and unused stand
 `--output` (or the configured `outputPath`) and `--stats-output` must refer to different regular files.
 Before opening either file, the program checks existing hard links and follows symbolic links on both paths.
 If both paths lead to the same new file, or a link forms a loop, the program exits without creating the file.
+
+After checking options, paths and inputs, `--stream` opens and truncates the output file
+before reading the first line. It flushes the CSV header immediately when enabled, even
+if no entries match. Batch mode waits until analysis succeeds before opening the file.
 
 ### Parsing
 
@@ -204,7 +208,7 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 
 | Option | Shorthand | Description | Default |
 | :--- | :--- | :--- | :--- |
-| `--format [text\|json\|ndjson\|csv\|xml]` | | Output format. `ndjson` writes one JSON object per line. In `--stream` mode only `text`, `csv`, and `ndjson` are supported. | `text` |
+| `--format [text\|json\|ndjson\|csv\|xml]` | | Output format. `ndjson` writes one JSON object per line. With `--stream`, `json` and `xml` require `--count`. | `text` |
 | `--text-format FORMAT_STRING` | | The `text` template accepts `{timestamp}`, `{level}`, `{message}`, `{raw}`, `{id}`, `{sourceFile}`, `{lineNumber}`, `{threadId}`, `{module}`, `{host}`, `{customFields}`, and `{custom.KEY}` (empty when `KEY` is absent). | `{timestamp} {level}: {message}` |
 | `--csv-sep CHAR` | | One single-byte character for `csv` output. Double quotes, carriage returns, line feeds and NUL are invalid. | `,` |
 | `--csv-fields "FIELDS"` | | Comma-separated list of fields for `csv` output, with optional `as Alias` headers (e.g., `timestamp as Time, level, message`). | Batch: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `--stream`: `Timestamp, Level, Message, File` |
@@ -213,7 +217,7 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 | `--include-summary` | | Includes `"summary": {"count": N}` in `json` output. Pass `--include-summary=false` to omit it. | `true` |
 | `--limit N` | | Returns at most `N` entries after the offset (`N > 0`). Only `--stream` stops reading at that point. | `(unlimited)` |
 | `--offset N` | | Skips the first `N` matches after deduplication (`N >= 0`). | `0` |
-| `--count` | | Prints only the size of the [result page](#processing-order). Requested statistics still run. | `false` |
+| `--count` | | Prints only the size of the [result page](#processing-order) in every format, without a CSV header. Requested statistics still run. | `false` |
 | `--dedup-field FIELD` | | Keeps only the first entry per unique value of `FIELD`. Standard names (case-insensitive): `level`, `message`, `sourceFile` (`source`, `source_file`), `id`, `lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host`, `timestamp` (`time`). Custom keys are case-sensitive; prefix with `custom.` if a custom key shares a standard name. Entries missing `FIELD` are always kept. Applied before `--offset` and `--limit`. | `(disabled)` |
 | `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per value in batch sort order. Streaming warns and keeps the first. | `false` |
 

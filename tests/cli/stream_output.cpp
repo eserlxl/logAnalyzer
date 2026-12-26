@@ -156,12 +156,36 @@ TEST(CliStreamOutputTest, CountPrintsOnlyTheNumberInAllStreamFormats) {
         "2026-01-01 10:00:00 INFO: first\n"
         "2026-01-01 10:00:01 ERROR: second\n");
 
-    for (const std::string& fmt : {"text", "csv", "ndjson"}) {
+    for (const std::string& fmt : {"text", "csv", "ndjson", "json", "xml"}) {
         const auto res = runProgram({logPath, "--stream", "--format", fmt, "--count"}, {.env = {"TZ=UTC"}});
         ASSERT_FALSE(res.timedOut);
         ASSERT_EQ(res.exitCode, 0) << res.err;
         EXPECT_EQ(res.out, "2\n") << "format=" << fmt;
     }
+}
+
+TEST(CliStreamOutputTest, CsvHeaderIsVisibleOnAnIdlePipe) {
+    const auto result = runProgram({"-", "--stream", "--format", "csv"},
+                                   {.limit = std::chrono::seconds(1), .keepStdinOpen = true});
+    ASSERT_TRUE(result.timedOut);
+    EXPECT_EQ(result.out, "Timestamp,Level,Message,File\n");
+}
+
+TEST(CliStreamOutputTest, OutputErrorsStopBeforeReadingStdin) {
+    TempDir dir;
+    const auto path = dir.path().string();
+    ProgramOptions opts{.limit = std::chrono::seconds(1), .keepStdinOpen = true};
+    const auto open = runProgram({"-", "--stream", "--output", path}, opts);
+    EXPECT_FALSE(open.timedOut);
+    EXPECT_EQ(open.exitCode, 1);
+    EXPECT_EQ(open.err, "Error: Could not open output file: " + path + "\n");
+
+    const auto csv = dir.write("out.csv", "");
+    opts.failFileWrites = true;
+    const auto write = runProgram({"-", "--stream", "--format", "csv", "--output", csv}, opts);
+    EXPECT_FALSE(write.timedOut);
+    EXPECT_EQ(write.exitCode, 1);
+    EXPECT_EQ(write.err, "Error: failed to write output to " + csv + "\n");
 }
 
 TEST(CliStreamOutputTest, MappedFieldsSurviveHostSortingAndSelection) {

@@ -372,6 +372,36 @@ TEST_P(CliOutputFileTest, RunWithoutMatchesCreatesEmptyFile) {
     EXPECT_TRUE(readFileBytes(outPath).empty());
 }
 
+TEST(CliStreamFileTest, PreparesOutputBeforeTheFirstLine) {
+    TempDir dir;
+    const auto pipe = (dir.path() / "input").string();
+    ASSERT_EQ(::mkfifo(pipe.c_str(), 0600), 0);
+    const std::string line = "2026-01-01 10:00:00 INFO: ready\n";
+    const auto check = [&](std::vector<std::string> args, const std::string& initial, const std::string& final) {
+        SCOPED_TRACE(::testing::PrintToString(args));
+        const auto output = dir.write("result", "old results\n");
+        args.insert(args.end(), {pipe, "--stream", "--output", output});
+        std::string before;
+        std::thread writer([&] {
+            // Opening the FIFO waits until the reader is ready for its first line.
+            std::ofstream input(pipe);
+            before = readFileBytes(output);
+            input << line;
+        });
+        const auto res = runProgram(args, {.limit = std::chrono::seconds(2)});
+        const int release = ::open(pipe.c_str(), O_RDONLY | O_NONBLOCK);
+        writer.join();
+        ::close(release);
+        ASSERT_EQ(res.exitCode, 0) << res.err;
+        EXPECT_EQ(before, initial);
+        EXPECT_EQ(readFileBytes(output), final);
+    };
+    check({}, "", line);
+    check({"--format", "csv", "--csv-fields", "level as Severity,message", "--csv-sep", "|"},
+          "Severity|MESSAGE\n", "Severity|MESSAGE\nINFO|ready\n");
+    check({"--format", "csv", "--count"}, "", "1\n");
+}
+
 TEST_P(CliOutputFileTest, BothOutputsMayNameOneDevice) {
     TempDir dir;
     const std::string logPath = dir.write("app.log", kSampleLog);
