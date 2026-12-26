@@ -398,6 +398,35 @@ TEST(CliConfigFileTest, StatisticShorthandsAndLegacyFlagsStillWork) {
     EXPECT_EQ(readReports(), reports);
 }
 
+TEST(CliConfigFileTest, FractionalTimestampsDriveRatesAndGapsInBothModes) {
+    TempDir dir;
+    const auto config = dir.write("stats.json", R"json({
+        "lineParsePattern": "^(\\S+) ([A-Z]+): (.*)$",
+        "fieldMappings": [{"field": "timestamp", "groupIndex": 1}, {"field": "level", "groupIndex": 2},
+                          {"field": "message", "groupIndex": 3}],
+        "statisticConfigs": [{"type": "ENTRY_RATE"}, {"type": "FIND_GAPS", "params": {"threshold_ms": 2}}]
+    })json");
+    const auto output = (dir.path() / "reports.json").string();
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{"-", "--config", config, "--stats-output", output};
+        if (stream) args.emplace_back("--stream");
+        for (const bool exact : {false, true}) {
+            const std::string input = "2026-01-01T10:00:00.0000Z INFO: start\n2026-01-01T10:00:00.002"
+                + std::string(exact ? "0" : "5") + "Z INFO: end\n";
+            const auto result = runProgram(args, {.input = input, .env = {"TZ=UTC0"}});
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            json rate, gaps;
+            std::ifstream(output) >> rate >> gaps;
+            EXPECT_EQ(rate.at("duration_sec"), 0);
+            EXPECT_EQ(rate.at("average_rate_per_sec"), exact ? 1000 : 800);
+            EXPECT_EQ(gaps.at("gap_count"), exact ? 0 : 1);
+            if (exact) EXPECT_TRUE(gaps.at("gaps").empty());
+            else EXPECT_EQ(gaps.at("gaps").at(0).at("duration_ms"), 2.5);
+        }
+    }
+}
+
 TEST(CliConfigFileTest, InvalidFilterValuesFailBeforeTheFirstLine) {
     TempDir dir;
     const auto logPath = dir.write("app.log", "malformed first line\n");

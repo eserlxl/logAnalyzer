@@ -12,6 +12,7 @@
 #include <clocale>
 #include <cstdlib>
 #include <ctime>
+#include <limits>
 #include <locale>
 
 using namespace std::chrono_literals;
@@ -939,6 +940,49 @@ TEST_F(StatisticsTest, EntryRateAndGapsSpanThreeCenturies) {
     EXPECT_EQ(gapReport["gaps"][0]["end"], "2200-01-01 00:00:00");
 }
 
+TEST_F(StatisticsTest, EntryRateUsesTheFullSpanAcrossASecondBoundary) {
+    EntryRateCollector collector;
+    LogEntry entry;
+    entry.timestamp = std::chrono::system_clock::time_point{} - 1ms;
+    collector.collect(entry);
+    collector.collect(entry);
+    EXPECT_EQ(collector.generateReport().at("average_rate_per_sec"), 2);
+
+    collector.reset();
+    collector.collect(entry);
+    *entry.timestamp += 2500us;
+    collector.collect(entry);
+    const auto report = collector.generateReport();
+    EXPECT_EQ(report.at("duration_sec"), 0);
+    EXPECT_DOUBLE_EQ(report.at("average_rate_per_sec").get<double>(), 800.0);
+}
+
+TEST_F(StatisticsTest, GapThresholdUsesClockPrecision) {
+    ::setenv("TZ", "UTC0", 1);
+    const auto start = std::chrono::system_clock::time_point{} + 999750us;
+    const std::chrono::nanoseconds spans[]{2ms - 1ns, 2ms, 2ms + 1ns, 2500us};
+    for (const auto span : spans) {
+        SCOPED_TRACE(span.count());
+        GapDetectorCollector gaps(2);
+        GapDetectorCollector large(std::numeric_limits<long long>::max());
+        for (const auto time : {start, start + span}) {
+            LogEntry entry;
+            entry.timestamp = time;
+            gaps.collect(entry);
+            large.collect(entry);
+        }
+        EXPECT_EQ(large.generateReport().at("gap_count"), 0);
+        const auto report = gaps.generateReport();
+        if (span <= 2ms) {
+            EXPECT_EQ(report.at("gap_count"), 0);
+            EXPECT_TRUE(report.at("gaps").empty());
+        } else {
+            ASSERT_EQ(report.at("gap_count"), 1);
+            EXPECT_DOUBLE_EQ(report.at("gaps").at(0).at("duration_ms").get<double>(), span.count() / 1e6);
+        }
+    }
+}
+
 TEST_F(StatisticsTest, GapDetectorCollectorDetectsGap) {
     GapDetectorCollector collector(100);
     auto base = std::chrono::system_clock::from_time_t(10000);
@@ -1090,7 +1134,7 @@ TEST_F(StatisticsTest, EntryRateCollectorReportsUnsortedEntriesConcurrently) {
     const auto expected = sorted.generateReport();
     EXPECT_EQ(expected["total_entries"], 4);
     EXPECT_EQ(expected["duration_sec"], 6);
-    EXPECT_DOUBLE_EQ(expected["average_rate_per_sec"].get<double>(), 4.0 / 6.0);
+    EXPECT_DOUBLE_EQ(expected["average_rate_per_sec"].get<double>(), 4.0 / 6.5);
 
     std::barrier start(2);
     std::jthread reader([&] {

@@ -9,6 +9,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <vector>
@@ -27,6 +28,12 @@ std::string statisticLabel(std::string value) {
     if (std::ranges::all_of(value, [](unsigned char c) { return c < 0x80; })) return value;
     // Group by the exact text a JSON reader sees, including replacement characters.
     return json::parse(dumpLogJson(value)).get<std::string>();
+}
+
+auto elapsed(std::chrono::system_clock::time_point start, std::chrono::system_clock::time_point end) {
+    // Ordered endpoints can span more ticks than a signed clock duration holds.
+    using Span = std::chrono::duration<std::uintmax_t, std::chrono::system_clock::period>;
+    return Span(end.time_since_epoch()) - Span(start.time_since_epoch());
 }
 
 long long bucketStart(std::chrono::system_clock::time_point timestamp, int bucketSeconds) {
@@ -103,15 +110,13 @@ json EntryRateCollector::generateReport() const {
         return report;
     }
 
-    // The span can exceed the range of the clock's native duration.
-    const auto secs = (std::chrono::floor<std::chrono::seconds>(_latest) -
-                       std::chrono::floor<std::chrono::seconds>(_earliest)).count();
-
-    double rate = (secs > 0) ? static_cast<double>(_count) / secs : static_cast<double>(_count);
+    const auto span = elapsed(_earliest, _latest);
+    const double seconds = std::chrono::duration<double>(span).count();
+    const double rate = seconds > 0 ? static_cast<double>(_count) / seconds : static_cast<double>(_count);
 
     report["average_rate_per_sec"] = rate;
     report["total_entries"] = _count;
-    report["duration_sec"] = secs;
+    report["duration_sec"] = std::chrono::duration_cast<std::chrono::seconds>(span).count();
     return report;
 }
 
@@ -328,13 +333,16 @@ json GapDetectorCollector::generateReport() const {
         std::vector<std::chrono::system_clock::time_point> sorted = _timestamps;
         std::sort(sorted.begin(), sorted.end());
         for (size_t i = 1; i < sorted.size(); ++i) {
-            const auto gapMs = (std::chrono::floor<std::chrono::milliseconds>(sorted[i]) -
-                                std::chrono::floor<std::chrono::milliseconds>(sorted[i-1])).count();
-            if (gapMs > _thresholdMs) {
+            const auto gap = elapsed(sorted[i-1], sorted[i]);
+            // Rounding up preserves a strict comparison with any integral millisecond threshold.
+            const auto gapMs = std::chrono::ceil<std::chrono::milliseconds>(gap);
+            if (gapMs.count() > _thresholdMs) {
+                const json duration = gap == gapMs ? json(gapMs.count())
+                    : json(std::chrono::duration<double, std::milli>(gap).count());
                 gaps.push_back({
                     {"start", Utils::formatTimestamp(sorted[i-1])},
                     {"end",   Utils::formatTimestamp(sorted[i])},
-                    {"duration_ms", gapMs}
+                    {"duration_ms", duration}
                 });
             }
         }

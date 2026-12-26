@@ -323,6 +323,10 @@ Each entry has a case-insensitive `type` string and an optional `params` object.
 
 Message and field statistics replace malformed UTF-8 with U+FFFD (`�`) before counting or selecting the top N. Labels that become identical share one count, including labels that already contain U+FFFD. Text and CSV output keep the original bytes.
 
+`ENTRY_RATE` divides the number of timestamped entries by the elapsed seconds from the earliest to the latest timestamp, including fractional seconds. `duration_sec` reports only whole elapsed seconds. With fewer than two timestamps the rate is zero. If two or more timestamps are identical and the span is zero, the rate equals the entry count.
+
+`FIND_GAPS` compares adjacent timestamps in chronological order. A gap must strictly exceed `threshold_ms`. Its `duration_ms` includes fractional milliseconds. For example, two entries 2.5 ms apart give 800 entries per second and one gap at a 2 ms threshold.
+
 Accepted `target_field` values (case-insensitive): `level`, `message`, `source` (`source_file`, `sourceFile`), `timestamp` (`time`), `line` (`line_number`, `lineNumber`), `thread` (`thread_id`, `threadId`, `tid`), `module`, `host`, `id`, `custom` (`custom_fields`, `customFields`).
 
 ### Environment Variable Expansion
