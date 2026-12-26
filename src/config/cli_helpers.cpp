@@ -7,6 +7,7 @@
 #include <regex>
 #include <sstream>
 #include <algorithm>
+#include <cctype>
 
 namespace CLIConfigHelpers {
 

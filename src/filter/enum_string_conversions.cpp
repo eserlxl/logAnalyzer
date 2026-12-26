@@ -3,16 +3,7 @@
 
 #include "filter/enum_string_conversions.h"
 #include "operator_names.h"
-#include <algorithm> // For std::transform
-#include <cctype>
-
-namespace { // Anonymous namespace for helper function
-    std::string toUpper(std::string s) {
-        std::transform(s.begin(), s.end(), s.begin(),
-                       [](unsigned char c){ return std::toupper(c); });
-        return s;
-    }
-}
+#include "utils/string.h"
 
 namespace filter {
 
@@ -24,7 +15,7 @@ std::string toString(FilterOperator op) {
 }
 
 std::optional<FilterOperator> fromStringToFilterOperator(const std::string& opStr) {
-    return detail::lookupOperator(toUpper(opStr), detail::OperatorSyntax::Json);
+    return detail::lookupOperator(Utils::toUpper(opStr), detail::OperatorSyntax::Json);
 }
 
 // FilterLogicalOperator conversions
@@ -37,7 +28,7 @@ std::string toString(FilterLogicalOperator op) {
 }
 
 std::optional<FilterLogicalOperator> fromStringToFilterLogicalOperator(const std::string& opStr) {
-    std::string upperOpStr = toUpper(opStr);
+    const auto upperOpStr = Utils::toUpper(opStr);
     if (upperOpStr == "AND") return FilterLogicalOperator::AND;
     if (upperOpStr == "OR") return FilterLogicalOperator::OR;
     return std::nullopt;
@@ -63,7 +54,7 @@ std::string toString(FilterValueType type) {
 
 
 std::optional<FilterValueType> fromStringToFilterValueType(const std::string& typeStr) {
-    std::string upperTypeStr = toUpper(typeStr);
+    const auto upperTypeStr = Utils::toUpper(typeStr);
     if (upperTypeStr == "UNKNOWN" || upperTypeStr == "UNKNOWN_VALUE_TYPE") return FilterValueType::UNKNOWN;
     if (upperTypeStr == "AUTO") return FilterValueType::AUTO;
     if (upperTypeStr == "STRING") return FilterValueType::STRING;

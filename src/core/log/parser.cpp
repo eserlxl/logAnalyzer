@@ -60,18 +60,6 @@ bool matchDefaultLayout(std::string_view line, bool caseSensitive, DefaultCaptur
 
 } // namespace
 
-// Static default log level mappings
-const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> DefaultLogParser::DEFAULT_LEVEL_MAPPINGS = {
-    {"TRACE", LogLevel::TRACE},
-    {"DEBUG", LogLevel::DEBUG},
-    {"INFO", LogLevel::INFO},
-    {"WARN", LogLevel::WARNING},
-    {"WARNING", LogLevel::WARNING},
-    {"ERROR", LogLevel::ERROR},
-    {"CRITICAL", LogLevel::CRITICAL},
-    {"FATAL", LogLevel::FATAL}
-};
-
 // Factory function to handle constructor errors
 ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
     std::string pattern,

@@ -64,18 +64,6 @@ struct Error : public std::runtime_error {
     static Error fileNotReadable(const std::string& filePath, const std::string& path = "") {
         return Error(Code::FileNotReadable, "File not readable: " + filePath, path);
     }
-     static Error invalidCLIOption(const std::string& option, const std::string& path = "") {
-        return Error(Code::InvalidCLIOption, "Invalid CLI option: " + option, path);
-    }
-    static Error statisticNotFound(const std::string& statName, const std::string& path = "") {
-        return Error(Code::StatisticNotFound, "Statistic collector not found: " + statName, path);
-    }
-    static Error timestampParsingFailed(const std::string& details, const std::string& path = "") {
-        return Error(Code::TimestampParsingFailed, "Timestamp parsing failed: " + details, path);
-    }
-    static Error settingsRestoreFailed(const std::string& details, const std::string& path = "") {
-        return Error(Code::SettingsRestoreFailed, "Settings restore failed: " + details, path);
-    }
     static Error unexpected(const std::string& details, const std::string& path = "") {
         return Error(Code::Unexpected, "Unexpected error: " + details, path);
     }

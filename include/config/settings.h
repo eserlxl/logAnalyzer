@@ -8,6 +8,7 @@
 #include "filter/core.h"
 #include "export/core.h"
 #include "stats/core.h"
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <map>

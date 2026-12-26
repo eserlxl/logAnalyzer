@@ -5,6 +5,7 @@
 #include "filter/condition_evaluation.h"
 #include "utils/string.h"
 #include "utils/core.h"
+#include <algorithm>
 #include <regex>
 #include <nlohmann/json.hpp> // For ExpressionFilter::create
 #include <iostream> // For std::cerr in ExpressionFilter::matches
@@ -15,18 +16,6 @@ namespace {
     std::optional<std::string> getFieldValue(const LogEntry& entry, const std::string& fieldKey) {
         if (auto it = entry.customFields.find(fieldKey); it != entry.customFields.end()) {
             return it->second;
-        }
-        return std::nullopt;
-    }
-
-    std::optional<bool> tryParseBool(std::string_view str) {
-        std::string trimmedStr = Utils::trim(std::string(str), " \t\n\r\f\v");
-        std::string lowerStr = Utils::toLower(trimmedStr);
-
-        if (lowerStr == "true" || lowerStr == "1" || lowerStr == "t" || lowerStr == "yes") {
-            return true;
-        } else if (lowerStr == "false" || lowerStr == "0" || lowerStr == "f" || lowerStr == "no") {
-            return false;
         }
         return std::nullopt;
     }
@@ -90,10 +79,7 @@ bool BoolFilter::matches(const LogEntry &entry) const {
         }
     }
 
-    if (auto actualValueOpt = tryParseBool(*valueStrOpt)) {
-        return *actualValueOpt == value_;
-    }
-    return false;
+    return detail::parseFilterBool(Utils::trim(*valueStrOpt), true) == value_;
 }
 
 
@@ -261,9 +247,6 @@ ErrorCode::Result<std::shared_ptr<RegexFilter>> RegexFilter::create(std::string 
         return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern: " + std::string(e.what())));
     }
 }
-
-RegexFilter::RegexFilter(std::string pattern, std::regex_constants::syntax_option_type flags)
-    : pattern_(std::move(pattern), flags) {}
 
 RegexFilter::RegexFilter(std::string pattern, bool caseSensitive)
     : pattern_(std::move(pattern), caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase) {}

@@ -297,8 +297,6 @@ TEST_F(FilterTest, BoolFilterEmptyStringValue) {
     BoolFilter filter_true("flag", true);
     BoolFilter filter_false("flag", false);
 
-    // An empty string is not "true", "false", "1", "0", "yes", or "no".
-    // Therefore, tryParseBool should return nullopt, and matches should be false.
     EXPECT_FALSE(filter_true.matches(createLogEntry(1, "log", now, LogLevel::INFO, "msg", {{"flag", ""}})));
     EXPECT_FALSE(filter_false.matches(createLogEntry(2, "log", now, LogLevel::INFO, "msg", {{"flag", ""}})));
 }

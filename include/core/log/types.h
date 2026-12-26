@@ -5,21 +5,19 @@
 #define LOG_TYPES_H
 
 #include <chrono>
-#include <algorithm>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 #include <regex> // Required for std::regex
-#include <cctype> // Required for std::tolower
-#include <locale> // Required for std::locale, std::use_facet, std::ctype
 #include <limits> // Required for std::numeric_limits
 #include <variant> // Required for std::variant
 #include <nlohmann/json.hpp> // Required for JSON serialization
 #include "core/error.h" // New: For Error struct and Result alias
 #include "core/log/parser_utils.h"
 #include "core/CaseInsensitiveLess.h" // Include the new header for CaseInsensitiveLess comparator
+#include "utils/string.h"
 
 // Enum for different pattern matching types
 enum class PatternType { Literal, Regex, Wildcard };
@@ -201,21 +199,14 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
     }
 
     if (j.at("field").is_string()) {
-        std::string fieldStr = j.at("field").get<std::string>();
-        const auto first = fieldStr.find_first_not_of(" \t");
-        if (first == std::string::npos) {
+        const auto fieldStr = Utils::trim(j.at("field").get_ref<const std::string&>(), " \t");
+        if (fieldStr.empty()) {
             throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'field' cannot be empty", &j);
         }
-        const auto last = fieldStr.find_last_not_of(" \t");
-        fieldStr = fieldStr.substr(first, last - first + 1);
-        std::string upperField = fieldStr;
-        std::transform(upperField.begin(), upperField.end(), upperField.begin(), [](unsigned char c) {
-            return static_cast<char>(std::toupper(c));
-        });
-        LogEntryField standardField = Utils::stringToLogEntryField(fieldStr);
-        if (upperField == "CUSTOM") {
+        if (Utils::caseInsensitiveEquals(fieldStr, "CUSTOM")) {
             throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'field' cannot be reserved token 'CUSTOM'; provide a concrete custom field name", &j);
         }
+        LogEntryField standardField = Utils::stringToLogEntryField(fieldStr);
         if (standardField != LogEntryField::UNKNOWN && standardField != LogEntryField::CUSTOM) {
             fm.field = standardField;
             if (standardField == LogEntryField::STRUCTURED_FIELD && j.contains("formats") &&
@@ -231,13 +222,11 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
                 if (j.at("customFieldType").is_null()) {
                     fm.customFieldType = std::nullopt;
                 } else if (j.at("customFieldType").is_string()) {
-                    std::string typeValue = j.at("customFieldType").get<std::string>();
-                    const auto typeFirst = typeValue.find_first_not_of(" \t");
-                    if (typeFirst == std::string::npos) {
+                    auto typeValue = Utils::trim(j.at("customFieldType").get_ref<const std::string&>(), " \t");
+                    if (typeValue.empty()) {
                         throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'customFieldType' cannot be empty", &j);
                     }
-                    const auto typeLast = typeValue.find_last_not_of(" \t");
-                    fm.customFieldType = typeValue.substr(typeFirst, typeLast - typeFirst + 1);
+                    fm.customFieldType = std::move(typeValue);
                 } else {
                     throw nlohmann::json::type_error::create(302, "FieldMapping 'customFieldType' must be a string or null", &j);
                 }
@@ -307,18 +296,6 @@ struct AnalysisReport {
     size_t successfulParses = 0;
     std::vector<LogParseError> parseErrors;
     ParseError status = ParseError::SUCCESS;
-};
-
-struct TimeWindowStats {
-    std::chrono::system_clock::time_point windowStart;
-    std::chrono::system_clock::time_point windowEnd;
-    size_t entryCount = 0;
-};
-
-struct TimeGap {
-    std::chrono::system_clock::time_point gapStart;
-    std::chrono::system_clock::time_point gapEnd;
-    std::chrono::milliseconds duration;
 };
 
 struct LogEntry {

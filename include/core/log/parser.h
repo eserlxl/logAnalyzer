@@ -167,8 +167,6 @@ public:
     // Internal parsing logic helper
     ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const; // Changed to ErrorCode::Result<LogEntry>
 
-    static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> DEFAULT_LEVEL_MAPPINGS;
-
     ParserErrorAction _parserErrorAction; // New: To store the error action
 
 private:

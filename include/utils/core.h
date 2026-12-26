@@ -53,9 +53,6 @@ inline constexpr std::string_view STDIN_FILE_PATH = "-"; // Made inline constexp
 // --- General Utilities (from Utils.cpp) ---
 // File System Utilities
 bool fileExists(const std::string& filePath);
-std::string getFileName(const std::string& filePath);
-std::string getFileExtension(const std::string& filePath);
-std::string getDirectory(const std::string& filePath);
 
 // --- Time Utilities ---
 // Provided by utils/Time.h

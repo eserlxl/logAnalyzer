@@ -5,8 +5,7 @@
 
 #include "core/log/types.h"
 #include "utils/core.h"
-#include <algorithm>
-#include <cctype>
+#include "utils/string.h"
 #include <charconv>
 #include <format>
 #include <optional>
@@ -32,19 +31,7 @@ inline bool tryParseStrictPositiveInt(std::string_view value, int& parsedValue) 
 }
 
 inline std::optional<std::string> normalizeTargetFieldName(std::string_view rawField) {
-    if (rawField.empty()) {
-        return std::nullopt;
-    }
-    std::string field(rawField);
-    const auto first = field.find_first_not_of(" \t");
-    if (first == std::string::npos) {
-        return std::nullopt;
-    }
-    const auto last = field.find_last_not_of(" \t");
-    field = field.substr(first, last - first + 1);
-    std::transform(field.begin(), field.end(), field.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
+    const auto field = Utils::toLower(Utils::trim(std::string(rawField), " \t"));
     if (field == "level") return "level";
     if (field == "message") return "message";
     if (field == "source" || field == "source_file" || field == "sourcefile") return "sourceFile";
@@ -59,13 +46,7 @@ inline std::optional<std::string> normalizeTargetFieldName(std::string_view rawF
 }
 
 inline void trimInPlace(std::string& value) {
-    const auto first = value.find_first_not_of(" \t");
-    if (first == std::string::npos) {
-        value.clear();
-        return;
-    }
-    const auto last = value.find_last_not_of(" \t");
-    value = value.substr(first, last - first + 1);
+    value = Utils::trim(value, " \t");
 }
 
 // Parse a comma- or semicolon-separated list of percentiles (each strictly in

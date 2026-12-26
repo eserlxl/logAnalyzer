@@ -7,11 +7,9 @@
 #include "export/core.h"
 #include "filter/types.h" // Include FilterTypes.h for SortBy, SortOrder
 #include "stats/core.h"
-#include <algorithm>
 #include <charconv>
 #include <map>
 #include <cmath>
-#include <cctype>
 #include <filesystem>
 #include <limits>
 #include <string>
@@ -20,20 +18,9 @@
 
 namespace Utils {
 
-namespace {
-
-void toUpperInPlaceAsciiSafe(std::string& value) {
-    std::ranges::transform(value, value.begin(), [](unsigned char c) {
-        return static_cast<char>(std::toupper(c));
-    });
-}
-
-} // namespace
-
 // LogLevel functions (now correctly declared in LogTypes.h within Utils namespace)
 LogLevel stringToLogLevel(const std::string &levelStr) {
-    std::string upperLevelStr = levelStr;
-    toUpperInPlaceAsciiSafe(upperLevelStr);
+    const auto upperLevelStr = toUpper(levelStr);
 
     if (upperLevelStr == "TRACE") return LogLevel::TRACE;
     if (upperLevelStr == "DEBUG") return LogLevel::DEBUG;
@@ -73,18 +60,6 @@ std::string logLevelToString(LogLevel level) {
 bool fileExists(const std::string& filePath) {
     std::error_code ec;
     return std::filesystem::is_regular_file(filePath, ec) && !ec;
-}
-
-std::string getFileName(const std::string& filePath) {
-    return std::filesystem::path(filePath).filename().string();
-}
-
-std::string getFileExtension(const std::string& filePath) {
-    return std::filesystem::path(filePath).extension().string().erase(0, 1); // erase(0,1) to remove leading dot
-}
-
-std::string getDirectory(const std::string& filePath) {
-    return std::filesystem::path(filePath).parent_path().string();
 }
 
 // Enum to string and string to enum conversions for various types
@@ -138,8 +113,7 @@ std::string exportFormatToString(ExportFormat format) {
 }
 
 std::optional<ExportFormat> stringToExportFormat(const std::string& formatStr) {
-    std::string upperFormatStr = formatStr;
-    toUpperInPlaceAsciiSafe(upperFormatStr);
+    const auto upperFormatStr = toUpper(formatStr);
 
     if (upperFormatStr == "PLAINTEXT" || upperFormatStr == "TEXT") return ExportFormat::PLAINTEXT;
     if (upperFormatStr == "JSON") return ExportFormat::JSON;
@@ -167,8 +141,7 @@ std::string statisticTypeToString(StatisticType type) {
 }
 
 std::optional<StatisticType> stringToStatisticType(const std::string& typeStr) {
-    std::string upperTypeStr = typeStr;
-    toUpperInPlaceAsciiSafe(upperTypeStr);
+    const auto upperTypeStr = toUpper(typeStr);
 
     if (upperTypeStr == "UNIQUE_MESSAGES") return StatisticType::UNIQUE_MESSAGES;
     if (upperTypeStr == "TOP_MESSAGES") return StatisticType::TOP_MESSAGES;
@@ -194,8 +167,7 @@ std::string patternTypeToString(PatternType type) {
 }
 
 std::optional<PatternType> stringToPatternType(const std::string& typeStr) {
-    std::string upperTypeStr = typeStr;
-    toUpperInPlaceAsciiSafe(upperTypeStr);
+    const auto upperTypeStr = toUpper(typeStr);
 
     if (upperTypeStr == "LITERAL") return PatternType::Literal;
     if (upperTypeStr == "REGEX") return PatternType::Regex;
@@ -218,8 +190,7 @@ std::string parseErrorToString(ParseError error) {
 }
 
 std::optional<ParseError> stringToParseError(const std::string& errorStr) {
-    std::string upperErrorStr = errorStr;
-    toUpperInPlaceAsciiSafe(upperErrorStr);
+    const auto upperErrorStr = toUpper(errorStr);
 
     if (upperErrorStr == "SUCCESS") return ParseError::SUCCESS;
     if (upperErrorStr == "PARTIAL FAILURE" || upperErrorStr == "PARTIAL_FAILURE") return ParseError::PARTIAL_FAILURE;
@@ -269,17 +240,10 @@ std::optional<filter::SortOrder> stringToSortOrder(const std::string& orderStr) 
 }
 
 std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view sizeStr) {
-    if (sizeStr.empty()) {
+    const auto s = trim(std::string(sizeStr), " \t\r\n");
+    if (s.empty()) {
         return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Empty size string"));
     }
-
-    std::string s(sizeStr);
-    const auto first = s.find_first_not_of(" \t\r\n");
-    if (first == std::string::npos) {
-        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Empty size string"));
-    }
-    const auto last = s.find_last_not_of(" \t\r\n");
-    s = s.substr(first, last - first + 1);
 
     static const std::regex sizeRegex(R"(^([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?$)");
     std::smatch match;
@@ -288,7 +252,7 @@ std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view 
     }
 
     const std::string numberPart = match[1].str();
-    std::string unit = match[2].matched ? match[2].str() : "";
+    const auto unit = toUpper(match[2].str());
 
     double val;
     const auto end = numberPart.data() + numberPart.size();
@@ -298,7 +262,6 @@ std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view 
     }
 
     size_t multiplier;
-    toUpperInPlaceAsciiSafe(unit);
     if (unit.empty() || unit == "B" || unit == "BYTES") multiplier = 1;
     else if (unit == "K" || unit == "KB") multiplier = 1024;
     else if (unit == "M" || unit == "MB") multiplier = 1024 * 1024;

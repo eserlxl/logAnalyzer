@@ -163,12 +163,8 @@ bool LogAnalyzer::lessByField(const LogEntry& lhs, const LogEntry& rhs, filter::
         case filter::SortBy::SOURCE:
             return lhs.sourceFile < rhs.sourceFile;
         case filter::SortBy::THREAD_ID:
-            if (!lhs.threadId.has_value() && !rhs.threadId.has_value()) return false;
-            if (!lhs.threadId.has_value()) return true;
-            if (!rhs.threadId.has_value()) return false;
-            return lhs.threadId.value() < rhs.threadId.value();
+            return lhs.threadId < rhs.threadId;
         case filter::SortBy::MODULE:
-            // std::optional orders nullopt before any value, matching the TIMESTAMP case.
             return lhs.module < rhs.module;
         case filter::SortBy::HOST:
             return lhs.host < rhs.host;

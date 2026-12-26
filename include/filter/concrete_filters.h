@@ -219,7 +219,6 @@ public:
     bool matches(const LogEntry &entry) const override;
 
 private:
-    explicit RegexFilter(std::string pattern, std::regex_constants::syntax_option_type flags);
     explicit RegexFilter(std::string pattern, bool caseSensitive);
     std::regex pattern_;
 };
