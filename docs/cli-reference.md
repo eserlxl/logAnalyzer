@@ -296,7 +296,7 @@ of distinct keys, occupied time buckets, numeric samples or timestamps retained.
 
 | Option | Description | Default |
 | :--- | :--- | :--- |
-| `--stats NAME` | Enables a statistic collector. Repeat to enable more than one. Names and shorthands: `unique_messages`, `top_messages[:N]`, `entry_rate`, `count_by_level`, `time_bucket_histogram[:BUCKET_SECONDS]`, `percentile_stats:FIELD` (`id`, `lineNumber`, or a custom field; reports `count`, `min`, `max`, `mean`, `stddev`, and P50/P95/P99 by default, or custom percentiles via `type=PERCENTILE_STATS,field=FIELD,percentiles=50;90;99.9`), `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`. Also accepts key-value form such as `type=TOP_MESSAGES,top_n=5`, which two statistics need: `type=FIELD_VALUE_COUNT,target_field=level` and `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`. Works in batch and `--stream` mode. | |
+| `--stats NAME` | Enables a statistic collector. Repeat to enable more than one. Names and shorthands: `unique_messages`, `top_messages[:N]`, `entry_rate`, `count_by_level`, `time_bucket_histogram[:BUCKET_SECONDS]`, `percentile_stats:FIELD` (reports `count`, `min`, `max`, `mean`, `stddev`, and P50/P95/P99 by default, or custom percentiles via `type=PERCENTILE_STATS,field=FIELD,percentiles=50;90;99.9`), `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`. Also accepts key-value form such as `type=TOP_MESSAGES,top_n=5`, which two statistics need: `type=FIELD_VALUE_COUNT,target_field=level` and `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`. Works in batch and `--stream` mode. | |
 | `--stats-output PATH` | Writes the final reports to `PATH`, one JSON object per enabled collector, even when no entries match. | `(stderr)` |
 | `--stats-interval N` | In `--stream` mode, writes cumulative reports to stderr every `N` results (`N > 0`) without resetting the collectors. Ignored with a warning in batch mode. | |
 | `--top-n N` | Deprecated. Supplies a fallback size for every `TOP_MESSAGES` collector from the configuration file or `--stats`. A collector's own `top_n` or inline size (e.g., `top_messages:5`) takes precedence. | `10` |
@@ -322,4 +322,11 @@ the final reports go to a file.
 
 Unknown `--stats` parameters are errors. The [configuration guide](configuration.md#statisticconfigs) lists the parameters supported by each statistic.
 
-Percentile statistics read standard fields `id` and `lineNumber` (aliases `line`, `line_number`) and look up other names in custom fields. Values must be finite decimal numbers and may carry a unit suffix (`12ms`, `1.5 s`, `40µs`, `85%` contribute `12`, `1.5`, `40`, `85`; units are not converted).
+Percentile statistics read `id` and `lineNumber` (aliases `line`, `line_number`) directly.
+For other names, each entry uses the matching custom field first. If it is absent,
+`message`, `thread_id`, `module`, and `host` use the corresponding standard field.
+
+Values must be finite decimal numbers. The collector ignores unit suffixes without
+converting them, so `12ms`, `40µs`, `85%`, `5MB/s`, and `1.5 KiB/s` contribute
+`12`, `40`, `85`, `5`, and `1.5`. A slash requires a unit name on each side.
+The collector skips fractions such as `5/8`, addresses, times, and incomplete rates such as `5MB/`.

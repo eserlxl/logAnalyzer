@@ -256,10 +256,12 @@ void PercentileStatsCollector::collect(const LogEntry& entry) {
     auto normalized = normalizeTargetFieldName(_fieldName);
     if (normalized == "id" || normalized == "lineNumber") {
         valueStr = extractFieldValue(entry, *normalized, "").value_or("");
-    } else {
-        auto it = entry.customFields.find(_fieldName);
-        if (it == entry.customFields.end()) return;
+    } else if (const auto it = entry.customFields.find(_fieldName); it != entry.customFields.end()) {
         valueStr = Utils::trim(it->second);
+    } else if (normalized == "message" || normalized == "threadId" || normalized == "module" || normalized == "host") {
+        valueStr = Utils::trim(extractFieldValue(entry, *normalized, "").value_or(""));
+    } else {
+        return;
     }
     std::string_view text = valueStr;
     if (text.starts_with('+') && !text.starts_with("+-")) text.remove_prefix(1); // from_chars takes no plus sign.
@@ -268,14 +270,23 @@ void PercentileStatsCollector::collect(const LogEntry& entry) {
     const auto [ptr, ec] = std::from_chars(text.data(), end, value);
     if (ec != std::errc{} || !std::isfinite(value)) return;
 
-    // Only a unit may follow, such as ms, % or µs. An x is the rest of a hexadecimal number.
-    const std::string unit = Utils::trim(std::string(ptr, end));
-    const bool hexadecimal = unit.size() > 1 && (unit[0] == 'x' || unit[0] == 'X');
-    if (unit == "%" || (!hexadecimal && std::ranges::all_of(unit, [](unsigned char c) {
+    const auto isUnitName = [](std::string_view name) {
+        return !name.empty() && std::ranges::all_of(name, [](unsigned char c) {
             return c >= 0x80 || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-        }))) {
-        _values.push_back(value);
+        });
+    };
+    std::string unit = Utils::trim(std::string(ptr, end));
+    if (!unit.empty() && unit != "%") {
+        if (const auto slash = unit.find('/'); slash != std::string::npos) {
+            if (!isUnitName(Utils::trim(unit.substr(slash + 1), " \t"))) return;
+            unit = Utils::trim(unit.substr(0, slash), " \t");
+        }
+        // from_chars stops at the x in a hexadecimal literal. Units like xfer are valid.
+        const auto magnitude = text.starts_with('-') ? text.substr(1) : text;
+        if (unit.size() > 1 && (magnitude.starts_with("0x") || magnitude.starts_with("0X"))) return;
+        if (!isUnitName(unit)) return;
     }
+    _values.push_back(value);
 }
 
 json PercentileStatsCollector::generateReport() const {

@@ -428,6 +428,30 @@ TEST(CliConfigFileTest, StatisticShorthandsAndLegacyFlagsStillWork) {
     EXPECT_EQ(readReports(), reports);
 }
 
+TEST(CliConfigFileTest, PercentilesIncludeRatesAndNumericMessagesInBothModes) {
+    TempDir dir;
+    const auto output = (dir.path() / "reports.json").string();
+    const ProgramOptions options{
+        .input = "2026-01-01 10:00:00 INFO: rate=5MB/s\n"
+                 "2026-01-01 10:00:01 INFO: 42\n"
+                 "2026-01-01 10:00:02 INFO: transfer complete\n",
+        .env = {"TZ=UTC0"}};
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{"-", "--stats", "percentile_stats:rate", "--stats",
+                                      "percentile_stats:message", "--stats-output", output};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, options);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        json rate, message;
+        std::ifstream(output) >> rate >> message;
+        EXPECT_EQ(rate.at("count"), 1);
+        EXPECT_EQ(rate.at("p50"), 5);
+        EXPECT_EQ(message.at("count"), 1);
+        EXPECT_EQ(message.at("p50"), 42);
+    }
+}
+
 TEST(CliConfigFileTest, FractionalTimestampsDriveRatesAndGapsInBothModes) {
     TempDir dir;
     const auto config = dir.write("stats.json", R"json({

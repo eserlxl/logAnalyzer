@@ -361,11 +361,13 @@ Each entry has a case-insensitive `type` string and an optional `params` object.
 | `FIELD_VALUE_COUNT` | Counts unique values of a field. | `target_field` (required); `custom_field_key` (required non-empty string when `target_field` is `customFields`) |
 | `TOP_N_FIELD_VALUES` | Finds the top N values of a field. | `top_n` (required, positive integer), `target_field` (required), `custom_field_key` (required non-empty string when `target_field` is `customFields`) |
 | `TIME_BUCKET_HISTOGRAM` | Counts entries per fixed time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |
-| `PERCENTILE_STATS` | Computes min, max, mean, stddev, and percentiles for a numeric field (`id`, `lineNumber`, or a custom field key). | `field` (required, non-empty string); `percentiles` (optional, comma- or semicolon-separated numbers in `(0, 100]`, default `"50,95,99"`) |
+| `PERCENTILE_STATS` | Computes min, max, mean, stddev, and percentiles for numeric samples. | `field` (required, non-empty string), `percentiles` (optional, comma- or semicolon-separated numbers in `(0, 100]`, default `"50,95,99"`) |
 | `MOVING_AVERAGE_RATE` | Computes mean, min, and max entries per time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |
 | `FIND_GAPS` | Detects gaps between adjacent timestamps above a threshold. | `threshold_ms` (optional, positive integer in milliseconds, default `1000`) |
 
 Message and field statistics replace malformed UTF-8 with U+FFFD (`�`) before counting or selecting the top N. Labels that become identical share one count, including labels that already contain U+FFFD. Text and CSV output keep the original bytes.
+
+`PERCENTILE_STATS` reads `id`, `lineNumber`, or a custom field key. If an entry has no custom field with the requested name, the collector can also read `message`, `thread_id`, `module`, or `host`. A numeric message such as `42` contributes one sample. Units are ignored, so `20req/s` contributes `20`.
 
 `ENTRY_RATE` divides the number of timestamped entries by the elapsed seconds from the earliest to the latest timestamp, including fractional seconds. `duration_sec` reports only whole elapsed seconds. With fewer than two timestamps the rate is zero. If two or more timestamps are identical and the span is zero, the rate equals the entry count.
 

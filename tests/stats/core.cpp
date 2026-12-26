@@ -16,6 +16,7 @@
 #include <limits>
 #include <locale>
 #include <new>
+#include <string_view>
 
 using namespace std::chrono_literals;
 using json = nlohmann::json;
@@ -530,7 +531,9 @@ TEST_F(StatisticsTest, PercentileStatsCollectorAcceptsUnitsAndRejectsInvalidNumb
     LogEntry entry;
     for (const auto& [text, expected] : {
              std::pair{" \t12ms\r\n", 12.0}, {"1.5s", 1.5}, {"85%", 85.0}, {"-2e2", -200.0},
-             {"+12", 12.0}, {"+85%", 85.0}, {"12 ms", 12.0}, {"12µs", 12.0}, {"2x", 2.0}}) {
+             {"+12", 12.0}, {"+85%", 85.0}, {"12 ms", 12.0}, {"12µs", 12.0}, {"2x", 2.0},
+             {"5MB/s", 5.0}, {"1.5 KiB/s", 1.5}, {"20req/s", 20.0}, {"5x/s", 5.0},
+             {"9 MB / s", 9.0}, {"5xfer/s", 5.0}}) {
         SCOPED_TRACE(text);
         entry.customFields["value"] = text;
         collector.collect(entry);
@@ -541,6 +544,7 @@ TEST_F(StatisticsTest, PercentileStatsCollectorAcceptsUnitsAndRejectsInvalidNumb
     }
 
     for (const char* text : {"192.168.1.1", "10:00:00", "nan", "inf", "-inf", "1e999",
+                             "5/8", "5/s", "5MB/", "5MB//s", "5MB/s/s", "5MB/2", "5%/s", "5M B/s", "0xFF/s",
                              "12ms2", "12%%", "12ms%", "12 34", "0xFF", "0x10", "-0XFF", "+-5", "++5", "+", " \t "}) {
         SCOPED_TRACE(text);
         entry.customFields["value"] = text;
@@ -1589,6 +1593,26 @@ TEST_F(StatisticsTest, PercentileStatsCollectorStandardNonNumericSkipped) {
     EXPECT_TRUE(report["p50"].is_null());
 }
 
+TEST_F(StatisticsTest, PercentileStatsCollectorReadsNumericTextFields) {
+    LogEntry entry;
+    entry.message = "42";
+    entry.threadId = "  +17 ";
+    entry.module = "1.5 KiB/s";
+    entry.host = "85%";
+    for (const auto& [field, expected] : {std::pair{"message", 42.0}, {"thread_id", 17.0},
+                                          {"tid", 17.0}, {"module", 1.5}, {"host", 85.0}}) {
+        SCOPED_TRACE(field);
+        PercentileStatsCollector collector(field);
+        collector.collect(entry);
+        LogEntry overridden = entry;
+        overridden.customFields[field] = "unknown";
+        collector.collect(overridden);
+        const json report = collector.generateReport();
+        ASSERT_EQ(report["count"], 1u);
+        EXPECT_DOUBLE_EQ(report["p50"].get<double>(), expected);
+    }
+}
+
 TEST_F(StatisticsTest, PercentileStatsCollectorUsesCustomFieldsForTimeAndMessage) {
     LogEntry entry;
     entry.timestamp = std::chrono::system_clock::time_point{};
@@ -1601,10 +1625,20 @@ TEST_F(StatisticsTest, PercentileStatsCollectorUsesCustomFieldsForTimeAndMessage
         SCOPED_TRACE(field);
         PercentileStatsCollector collector(field);
         collector.collect(entry);
-        collector.collect(withoutCustomFields);
         const json report = collector.generateReport();
         ASSERT_EQ(report["count"], 1u);
         EXPECT_DOUBLE_EQ(report["p50"].get<double>(), expected);
+
+        collector.collect(withoutCustomFields);
+        const json mixed = collector.generateReport();
+        if (field == std::string_view("message")) {
+            ASSERT_EQ(mixed["count"], 2u);
+            EXPECT_EQ(mixed["min"], 85);
+            EXPECT_EQ(mixed["max"], 200);
+            EXPECT_EQ(mixed["p50"], 142.5);
+        } else {
+            EXPECT_EQ(mixed, report);
+        }
     }
 }
 
