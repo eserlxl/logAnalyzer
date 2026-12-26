@@ -36,6 +36,19 @@ TEST(AutoTyping, AddressRangeIncludesBothEndpoints) {
     }
 }
 
+TEST(AutoTyping, AddressMatchesRequireTheWholeField) {
+    LogEntry entry;
+    for (const std::string address : {"192.0.2.1", "::1"}) {
+        entry.customFields["ip"] = address + '\0' + 'x';
+        expectQuery("ip = " + address, entry, false);
+        expectQuery("ip != " + address, entry, true);
+        entry.customFields["ip"] = address;
+        expectQuery("ip = " + address, entry, true);
+    }
+    entry.customFields["ip"] = "0000:0000:0000:0000:0000:0000:0000:0001";
+    expectQuery("ip = ::1", entry, true);
+}
+
 TEST(AutoTyping, Ipv6UsesAddressOrderAndEquality) {
     LogEntry entry;
     entry.customFields = {{"src_ip", "2001:0db8::10"}};

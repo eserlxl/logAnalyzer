@@ -42,6 +42,24 @@ TEST_F(FilterTestFixture, EvaluateIpAddressEquals) {
     testIpComparison("192.168.1.1", "::1", FilterOperator::EQUALS, false); // Different families
 }
 
+TEST_F(FilterTestFixture, ExplicitAddressesRejectEmbeddedNullsInFieldsAndConstants) {
+    for (const std::string address : {"192.0.2.1", "::1"}) {
+        SCOPED_TRACE(address);
+        const auto expr = createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, address, FilterValueType::IP_ADDRESS, true, "ip");
+        LogEntry entry;
+        entry.customFields["ip"] = address;
+        EXPECT_EQ(expr.evaluate(entry), true);
+        for (const auto& invalid : {address + '\0', address + '\0' + 'x'}) {
+            entry.customFields["ip"] = invalid;
+            const auto result = expr.evaluate(entry);
+            ASSERT_FALSE(result.has_value());
+            EXPECT_EQ(result.error().code, Code::InvalidArgument);
+            EXPECT_FALSE(FilterCondition::createCustomTyped("ip", FilterOperator::EQUALS, invalid, FilterValueType::IP_ADDRESS));
+        }
+    }
+    testIpComparison("0000:0000:0000:0000:0000:0000:0000:0001", "::1", FilterOperator::EQUALS, true);
+}
+
 TEST_F(FilterTestFixture, EvaluateIpAddressNotEquals) {
     testIpComparison("192.168.1.1", "192.168.1.2", FilterOperator::NOT_EQUALS, true);
     testIpComparison("192.168.1.1", "192.168.1.1", FilterOperator::NOT_EQUALS, false);

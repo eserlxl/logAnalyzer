@@ -7,6 +7,9 @@
 namespace Utils {
 
 std::optional<IpAddress> parseIpAddress(const std::string& ipStr) {
+    // inet_pton stops at the first NUL and would accept a valid prefix.
+    if (ipStr.contains('\0')) return std::nullopt;
+
     // Try parsing as IPv4
     std::array<unsigned char, 4> ipv4Bytes;
     if (inet_pton(AF_INET, ipStr.c_str(), ipv4Bytes.data()) == 1) {
