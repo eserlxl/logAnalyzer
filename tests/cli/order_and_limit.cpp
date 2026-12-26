@@ -146,4 +146,22 @@ TEST_F(CliOrderAndLimitTest, StreamExitsOnThirdMatchWhilePipeStaysOpen) {
     expectOutput({"--stdin", "--stream", "--limit", "3"}, lines, lines);
 }
 
+TEST_F(CliOrderAndLimitTest, OffsetAndLimitSkipAfterFilterAndDedupInBothModes) {
+    const auto path = (dir / "paged.log").string();
+    const std::string wanted = "2026-01-01 10:00:03 INFO: wanted\n";
+    std::ofstream(path)
+        << "2026-01-01 10:00:00 DEBUG: rejected\n"
+        << "2026-01-01 10:00:01 INFO: repeated\n"
+        << "2026-01-01 10:00:02 INFO: repeated\n"
+        << wanted
+        << "2026-01-01 10:00:04 INFO: extra\n";
+
+    const std::vector<std::string> args{
+        path, "--level", "INFO", "--dedup-field", "message", "--offset", "1", "--limit", "1"};
+    expectOutput(args, wanted);
+    auto streamArgs = args;
+    streamArgs.emplace_back("--stream");
+    expectOutput(streamArgs, wanted);
+}
+
 } // namespace

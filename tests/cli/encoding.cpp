@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <sstream>
 
 namespace {
 
@@ -93,6 +94,23 @@ TEST(CliEncodingTest, StatisticsReplaceMalformedUtf8InBothModes) {
         EXPECT_EQ(json::parse(file), report);
         if (stream) EXPECT_EQ(json::parse(statsFile.err), report);
     }
+
+    const auto threePath = directory.write("three.log", logLine + logLine + logLine);
+    const auto interval = runProgram(
+        {threePath, "--stream", "--stats", "unique_messages",
+         "--stats-output", statsPath, "--stats-interval", "2"},
+        utcOptions);
+    ASSERT_EQ(interval.exitCode, 0) << interval.err;
+    std::vector<json> periodic;
+    std::istringstream errStream(interval.err);
+    for (std::string line; std::getline(errStream, line);) {
+        if (!line.empty()) periodic.push_back(json::parse(line));
+    }
+    ASSERT_EQ(periodic.size(), 1u) << interval.err;
+    EXPECT_EQ(periodic[0].at("counts"), (json{{repairedMessage, 2}}));
+    std::ifstream finalFile(statsPath);
+    ASSERT_TRUE(finalFile.is_open());
+    EXPECT_EQ(json::parse(finalFile).at("counts"), (json{{repairedMessage, 3}}));
 }
 
 TEST(AnalyzerEncodingTest, LibraryJsonExportReplacesMalformedUtf8) {

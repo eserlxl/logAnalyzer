@@ -42,19 +42,27 @@ TEST_F(LogAnalyzerFilterTest, SortedFilteredEntriesDescendingUsesStrictComparato
 }
 
 TEST_F(LogAnalyzerFilterTest, SortedFilteredEntriesMaintainOrderingAndMembershipAcrossDirections) {
-    const std::string filePath = "test_sort_properties.log";
-    std::ofstream ofs(filePath);
-    ofs << "2023-01-01 10:00:00 INFO: beta\n";
-    ofs << "2023-01-01 10:00:01 ERROR: alpha\n";
-    ofs << "2023-01-01 10:00:02 WARNING: alpha\n";
-    ofs << "2023-01-01 10:00:03 DEBUG: gamma\n";
-    ofs << "2023-01-01 10:00:04 INFO: beta\n";
-    ofs << "2023-01-01 10:00:05 ERROR: delta\n";
-    ofs.close();
+    const std::string firstFile = "test_sort_properties_z.log";
+    const std::string secondFile = "test_sort_properties_a.log";
+    {
+        std::ofstream ofs(firstFile);
+        ofs << "2023-01-01 10:00:00 INFO: beta\n";
+        ofs << "2023-01-01 10:00:01 ERROR: alpha\n";
+        ofs << "2023-01-01 10:00:02 WARNING: alpha\n";
+    }
+    {
+        std::ofstream ofs(secondFile);
+        ofs << "2023-01-01 10:00:03 DEBUG: gamma\n";
+        ofs << "2023-01-01 10:00:04 INFO: beta\n";
+        ofs << "2023-01-01 10:00:05 ERROR: delta\n";
+    }
 
-    auto loadResult = analyzer.loadAndReplace(filePath, ParserErrorAction::Warn);
-    std::remove(filePath.c_str());
+    auto loadResult = analyzer.loadAndReplace(firstFile, ParserErrorAction::Warn);
+    std::remove(firstFile.c_str());
     ASSERT_TRUE(loadResult.has_value()) << loadResult.error().toString();
+    auto appendResult = analyzer.append(secondFile, ParserErrorAction::Warn);
+    std::remove(secondFile.c_str());
+    ASSERT_TRUE(appendResult.has_value()) << appendResult.error().toString();
 
     auto entryId = [](const LogEntry& e) {
         const auto ts = e.timestamp.has_value() 
@@ -100,6 +108,12 @@ TEST_F(LogAnalyzerFilterTest, SortedFilteredEntriesMaintainOrderingAndMembership
         }
         for (size_t i = 1; i < descending.size(); ++i) {
             EXPECT_FALSE(lessByField(descending[i - 1], descending[i], sortBy));
+        }
+        if (sortBy == SortBy::SOURCE) {
+            EXPECT_EQ(ascending.front().sourceFile, secondFile);
+            EXPECT_EQ(ascending.back().sourceFile, firstFile);
+            EXPECT_EQ(descending.front().sourceFile, firstFile);
+            EXPECT_EQ(descending.back().sourceFile, secondFile);
         }
 
         std::map<std::string, size_t> ascCounts;

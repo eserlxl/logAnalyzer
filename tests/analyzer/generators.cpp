@@ -198,6 +198,18 @@ TEST_F(GeneratorsTest, GeneratorOwnsSourceAndReportsProgress) {
     EXPECT_EQ((*it).sourceFile, std::string(120, 's'));
 }
 
+TEST_F(GeneratorsTest, StreamAnalyzeAppliesFilterExpression) {
+    auto condition = filter::FilterCondition::createString(
+        LogEntryField::MESSAGE, filter::FilterOperator::EQUALS, "second");
+    ASSERT_TRUE(condition.has_value());
+    std::istringstream input(kLog);
+    std::vector<std::string> messages;
+    for (const auto& entry : analyzer.streamAnalyze(input, "input", kIgnore, filter::FilterExpression(*condition))) {
+        messages.push_back(entry.message);
+    }
+    EXPECT_EQ(messages, std::vector<std::string>{"second"});
+}
+
 TEST_F(GeneratorsTest, WarnAndIgnoreYieldEntriesWithFieldErrors) {
     for (auto action : {ParserErrorAction::Warn, kIgnore}) {
         std::istringstream input(

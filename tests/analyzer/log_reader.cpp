@@ -101,8 +101,10 @@ TEST(LogReaderTest, LoadAndReplaceWithErrorActionMatchesAnalyzerIncludingMultili
 }
 
 TEST(LogReaderTest, LoadAndReplaceWithPatternMatchesAnalyzer) {
-    TempFile file(kSingleLineContent1);
-    const std::string pattern(DEFAULT_LOG_REGEX_PATTERN_SV);
+    TempFile file(
+        "2023-05-01 10:00:00 [INFO] First entry\n"
+        "2023-05-01 10:01:00 [WARNING] Second entry\n");
+    const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[([A-Z]+)\] (.*)$)";
 
     LogAnalyzer viaReaderAnalyzer;
     LogReader reader(viaReaderAnalyzer);
@@ -117,7 +119,13 @@ TEST(LogReaderTest, LoadAndReplaceWithPatternMatchesAnalyzer) {
     ASSERT_TRUE(readerRes.has_value()) << readerRes.error().toString();
     ASSERT_TRUE(directRes.has_value()) << directRes.error().toString();
     expectReportsEqual(*readerRes, *directRes);
-    expectEntriesEqual(viaReaderAnalyzer.getEntriesSnapshot(), directAnalyzer.getEntriesSnapshot());
+    const auto readerEntries = viaReaderAnalyzer.getEntriesSnapshot();
+    expectEntriesEqual(readerEntries, directAnalyzer.getEntriesSnapshot());
+    ASSERT_EQ(readerEntries.size(), 2u);
+    EXPECT_EQ(readerEntries[0].level, LogLevel::INFO);
+    EXPECT_EQ(readerEntries[0].message, "First entry");
+    EXPECT_EQ(readerEntries[1].level, LogLevel::WARNING);
+    EXPECT_EQ(readerEntries[1].message, "Second entry");
 }
 
 TEST(LogReaderTest, LoadWithErrorActionMatchesAnalyzerIncludingMultiline) {

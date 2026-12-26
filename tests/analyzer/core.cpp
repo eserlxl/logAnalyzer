@@ -239,8 +239,11 @@ TEST_F(LogAnalyzerTest, InvalidStatisticConfigDoesNotThrowOnSetSettings) {
 TEST_F(LogAnalyzerTest, NonPositiveTopNDefaultsForTopMessagesCollector) {
     LogAnalyzerSettings settings;
     settings.statisticConfigs = {{StatisticType::TOP_MESSAGES, {{"top_n", "0"}}}};
-    (void)analyzer.setSettings(settings);
-    const auto report = analyzer.getAllStatisticReports(); // Simplified
+    auto setResult = analyzer.setSettings(settings);
+    ASSERT_TRUE(setResult.has_value()) << setResult.error().toString();
+    const auto reports = analyzer.getAllStatisticReports();
+    ASSERT_TRUE(reports.contains("top_messages"));
+    EXPECT_EQ(reports.at("top_messages").at("top_n"), 10);
 }
 
 TEST_F(LogAnalyzerTest, LoadAndReplaceSupportsMultilineEntries) {
