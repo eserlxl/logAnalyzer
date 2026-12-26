@@ -267,8 +267,8 @@ Configures output format, destination, sorting, and field selection. Every prope
 | `outputPath` | string or `null` | `stdout` | Output file path. |
 | `fieldsToExport` | array of objects or `null` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus custom fields | Ordered list of fields to emit for `JSON`, `NDJSON`, `CSV`, and `XML`. Default `NDJSON` also includes `SOURCE_FILE`, `LINE_NUMBER`, `THREAD_ID`, `MODULE`, and `HOST`. Default `CSV` with `--stream` has the columns `Timestamp`, `Level`, `Message`, and `File` only. |
 | `includeHeader` | boolean or `null` | `true` | Writes a header row in `CSV` output. |
-| `jsonIndent` | non-negative integer or `null` | `null` (compact) | Number of spaces for indentation in `JSON` output. Negative values are rejected. |
-| `separator` | 1-character string or `null` | `,` | Field delimiter for `CSV` output. |
+| `jsonIndent` | non-negative integer or `null` | `null` (compact) | Number of spaces for indentation in `JSON` output. The maximum is `INT_MAX` (2,147,483,647 for a 32-bit `int`). |
+| `separator` | 1-byte string or `null` | `,` | Field delimiter for `CSV` output. Double quote (`"`), carriage return (`\r`), line feed (`\n`), and NUL (`\u0000`) are forbidden. |
 | `textFormatString` | string or `null` | `{timestamp} {level}: {message}` (CLI) | Format template for `PLAINTEXT` output. |
 | `useAnsiColors` | boolean or `null` | auto (terminal and `NO_COLOR`) | Enables or disables ANSI colors on `{level}` in `PLAINTEXT` output. |
 | `sortBy` | string or `null` | `TIMESTAMP` | Batch sort key: `timestamp` (`time`), `level`, `message` (`msg`), `source` (`source_file`), `thread` (`thread_id`), `module`, `host`, `id`, `line` (`line_number`, `linenumber`), case-insensitive. |

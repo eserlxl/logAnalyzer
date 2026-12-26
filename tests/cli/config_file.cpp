@@ -311,6 +311,17 @@ TEST(CliConfigFileTest, InvalidConfigurationDiagnosticsNameTheFailingFile) {
     const auto badPath = dir.write("bad-path.json", R"({"includes": [42]})");
     expectError(badPath, badPath, "Include path must be a string");
 
+    for (const auto indent : {-4294967294LL, 4294967296LL}) {
+        const json config = {{"exportSettings", {{"jsonIndent", indent}}}};
+        const auto path = dir.write("export.json", config.dump());
+        expectError(path, path, "jsonIndent");
+    }
+    for (const char sep : {'"', '\r', '\n', '\0'}) {
+        const json config = {{"exportSettings", {{"format", "csv"}, {"separator", std::string(1, sep)}}}};
+        const auto path = dir.write("export.json", config.dump());
+        expectError(path, path, "separator");
+    }
+
     const auto array = dir.write("array.json", "[42]");
     expectError(dir.write("include-array.json", R"({"includes": ["array.json"]})"), array, "JSON object");
     expectError(dir.write("include-invalid.json", R"({"includes": ["invalid.json"]})"), invalid, "JSON parsing error");

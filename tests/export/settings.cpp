@@ -6,6 +6,7 @@
 #include "export/core.h"
 #include "filter/types.h"
 #include <iterator>
+#include <limits>
 #include <sstream>
 
 using json = nlohmann::json;
@@ -210,6 +211,30 @@ TEST(ExportSettingsTest, FromJsonJsonIndentNullResetsOptional) {
 TEST(ExportSettingsTest, FromJsonJsonIndentRejectsNegativeValue) {
     json j = {{"jsonIndent", -1}};
     ASSERT_THROW(j.get<ExportSettings>(), ExportException);
+}
+
+TEST(ExportSettingsTest, FromJsonChecksIndentBeforeNarrowing) {
+    constexpr int maxIndent = std::numeric_limits<int>::max();
+    json j;
+    for (const int indent : {0, maxIndent}) {
+        j["jsonIndent"] = indent;
+        EXPECT_EQ(j.get<ExportSettings>().jsonIndent, indent);
+        EXPECT_EQ(json::parse(j.dump()).get<ExportSettings>().jsonIndent, indent);
+    }
+    for (const auto& indent : {json(-4294967294LL), json(4294967296LL), json(4294967296ULL),
+                               json(maxIndent + 1LL), json(std::numeric_limits<unsigned long long>::max())}) {
+        j["jsonIndent"] = indent;
+        EXPECT_THROW(j.get<ExportSettings>(), ExportException) << indent;
+    }
+}
+
+TEST(ExportSettingsTest, FromJsonRejectsReservedCsvSeparators) {
+    for (const char separator : {'"', '\r', '\n', '\0'}) {
+        const json j = {{"separator", std::string(1, separator)}};
+        EXPECT_THROW(j.get<ExportSettings>(), ExportException) << j;
+    }
+    const json tab = {{"separator", "\t"}};
+    EXPECT_EQ(tab.get<ExportSettings>().separator, '\t');
 }
 
 TEST(ExportSettingsTest, FromJsonInvalidSeparatorType) {

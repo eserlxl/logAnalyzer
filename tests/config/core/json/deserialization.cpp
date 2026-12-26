@@ -37,6 +37,20 @@ TEST_F(LogAnalyzerConfigTest, FromJsonValid) {
     ASSERT_EQ(std::get<LogEntryField>(settings.fieldMappings[0].field), LogEntryField::TIMESTAMP);
 }
 
+TEST_F(LogAnalyzerConfigTest, FromJsonNamesInvalidExportOption) {
+    const std::pair<const char*, json> cases[] = {
+        {"jsonIndent", -4294967294LL}, {"jsonIndent", 4294967296ULL}, {"jsonIndent", 9223372036854775808ULL},
+        {"separator", "\""}, {"separator", "\n"}, {"separator", "\r"}, {"separator", std::string(1, '\0')}
+    };
+    for (const auto& [key, value] : cases) {
+        const json config = {{"exportSettings", {{key, value}}}};
+        const auto result = LogAnalyzerSettings::fromJson(config.dump());
+        ASSERT_FALSE(result) << config;
+        EXPECT_THAT(result.error(), testing::Contains(testing::AllOf(
+            testing::HasSubstr("exportSettings"), testing::HasSubstr(key))));
+    }
+}
+
 TEST_F(LogAnalyzerConfigTest, FromJsonDirectsIncludesToFileLoader) {
     for (const auto* input : {R"({"includes": ["base.json"]})", R"({"includes": []})"}) {
         const auto result = LogAnalyzerSettings::fromJson(input);

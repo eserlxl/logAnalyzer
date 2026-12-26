@@ -5,7 +5,9 @@
 #include "config/common_types.h"
 #include "utils/string.h"
 #include "../utils/log_json.h"
+#include <cstdint>
 #include <iostream>
+#include <limits>
 #include <vector>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -324,31 +326,30 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
             throw ExportException("'includeHeader' must be a boolean or null.");
         }
     }
-    if (j.contains("jsonIndent")) {
-        if (j.at("jsonIndent").is_null()) {
-            es.jsonIndent.reset();
-        } else if (j.at("jsonIndent").is_number_integer()) {
-            const int indent = j.at("jsonIndent").get<int>();
-            if (indent < 0) {
-                throw ExportException("'jsonIndent' must be non-negative.");
-            }
-            es.jsonIndent = indent;
-        } else {
+    if (const auto it = j.find("jsonIndent"); it != j.end() && !it->is_null()) {
+        if (!it->is_number_integer()) {
             throw ExportException("'jsonIndent' must be an integer or null.");
         }
+        if (!it->is_number_unsigned() && it->get<std::int64_t>() < 0) {
+            throw ExportException("'jsonIndent' must be non-negative.");
+        }
+        const auto indent = it->get<std::uint64_t>();
+        constexpr int maxIndent = std::numeric_limits<int>::max();
+        if (indent > maxIndent) {
+            throw ExportException("'jsonIndent' exceeds the maximum of " + std::to_string(maxIndent) + ".");
+        }
+        es.jsonIndent = static_cast<int>(indent);
     }
-    if (j.contains("separator")) {
-        if (j.at("separator").is_null()) {
-            es.separator.reset();
-        } else if (j.at("separator").is_string()) {
-            std::string sep_str = j.at("separator").get<std::string>();
-            if (sep_str.length() != 1) {
-                throw ExportException("Separator must be a single character string.");
-            }
-            es.separator = sep_str[0];
-        } else {
+    if (const auto it = j.find("separator"); it != j.end() && !it->is_null()) {
+        const auto* value = it->get_ptr<const std::string*>();
+        if (!value || value->size() != 1) {
             throw ExportException("'separator' must be a single-character string or null.");
         }
+        const char sep = value->front();
+        if (sep == '"' || sep == '\r' || sep == '\n' || sep == '\0') {
+            throw ExportException("'separator' cannot be a double quote, CR, LF or NUL.");
+        }
+        es.separator = sep;
     }
     if (j.contains("textFormatString")) {
         if (j.at("textFormatString").is_null()) {
