@@ -305,6 +305,9 @@ private:
     ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries_NoLock(const filter::FilterExpression& expression) const;
     
     static std::shared_ptr<IStatisticCollector> createStatisticCollector(const StatisticConfig& config);
+    void resetStatisticCollectors_NoLock();
+    void processEntryForStatistics_NoLock(const LogEntry& entry);
+    void processEntriesForStatistics_NoLock(std::span<const LogEntry> entries);
 };
 
 #endif // LOG_ANALYZER_H

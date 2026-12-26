@@ -153,7 +153,7 @@ LogAnalyzerSettings LogAnalyzer::getSettings() const {
 void LogAnalyzer::clear() {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
     entries_.clear();
-    resetStatisticCollectors();
+    resetStatisticCollectors_NoLock();
     lastReport = {};
 }
 
@@ -168,10 +168,8 @@ void LogAnalyzer::replaceEntriesWithReport(std::vector<LogEntry> newEntries, Ana
 
     std::unique_lock lock(stateMutex_);
     entries_ = std::move(newEntries);
-    resetStatisticCollectors();
-    for (const auto& entry : entries_) {
-        processEntryForStatistics(entry);
-    }
+    resetStatisticCollectors_NoLock();
+    processEntriesForStatistics_NoLock(entries_);
     lastReport = std::move(report);
 }
 

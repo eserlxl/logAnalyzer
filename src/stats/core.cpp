@@ -74,29 +74,35 @@ json TopMessagesCollector::generateReport() const {
 
 // EntryRateCollector implementation
 void EntryRateCollector::collect(const LogEntry& entry) {
-    if (entry.timestamp) {
-        _timestamps.push_back(*entry.timestamp);
+    if (!entry.timestamp) {
+        return;
     }
+    if (_count == 0) {
+        _earliest = _latest = *entry.timestamp;
+    } else {
+        _earliest = std::min(_earliest, *entry.timestamp);
+        _latest = std::max(_latest, *entry.timestamp);
+    }
+    ++_count;
 }
 
 json EntryRateCollector::generateReport() const {
     json report;
     report["name"] = getName();
-    if (_timestamps.size() < 2) {
+    if (_count < 2) {
         report["average_rate_per_sec"] = 0;
-        report["total_entries"] = _timestamps.size();
+        report["total_entries"] = _count;
         report["duration_sec"] = 0;
         return report;
     }
 
-    std::sort(_timestamps.begin(), _timestamps.end());
-    auto duration = _timestamps.back() - _timestamps.front();
+    auto duration = _latest - _earliest;
     auto secs = std::chrono::duration_cast<std::chrono::seconds>(duration).count();
 
-    double rate = (secs > 0) ? static_cast<double>(_timestamps.size()) / secs : static_cast<double>(_timestamps.size());
+    double rate = (secs > 0) ? static_cast<double>(_count) / secs : static_cast<double>(_count);
 
     report["average_rate_per_sec"] = rate;
-    report["total_entries"] = _timestamps.size();
+    report["total_entries"] = _count;
     report["duration_sec"] = secs;
     return report;
 }

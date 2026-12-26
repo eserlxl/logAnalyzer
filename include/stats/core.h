@@ -5,6 +5,7 @@
 
 #include "core/log/types.h"
 #include "utils/core.h"
+#include <cstddef>
 #include <string>
 #include <vector>
 #include <map>
@@ -128,9 +129,11 @@ public:
     void collect(const LogEntry& entry) override;
     json generateReport() const override;
     std::string getName() const override { return "entry_rate"; }
-    void reset() override { _timestamps.clear(); }
+    void reset() override { _count = 0; }
 private:
-    mutable std::vector<std::chrono::system_clock::time_point> _timestamps;
+    std::size_t _count = 0;
+    std::chrono::system_clock::time_point _earliest;
+    std::chrono::system_clock::time_point _latest;
 };
 
 // Concrete implementation for counting log levels

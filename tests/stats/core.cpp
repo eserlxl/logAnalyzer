@@ -5,6 +5,8 @@
 #include "stats/helpers.h"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <barrier>
+#include <thread>
 #include <vector>
 #include <chrono>
 
@@ -930,6 +932,35 @@ TEST_F(StatisticsTest, EntryRateCollectorSingleEntry) {
     ASSERT_EQ(report["total_entries"], 1);
     ASSERT_EQ(report["duration_sec"], 0);
     ASSERT_EQ(report["average_rate_per_sec"], 0);
+}
+
+TEST_F(StatisticsTest, EntryRateCollectorReportsUnsortedEntriesConcurrently) {
+    using namespace std::chrono_literals;
+    const auto base = std::chrono::system_clock::from_time_t(50000);
+    EntryRateCollector sorted;
+    EntryRateCollector unsorted;
+    LogEntry entry;
+    for (const auto offset : {0ms, 1000ms, 4000ms, 6500ms}) {
+        entry.timestamp = base + offset;
+        sorted.collect(entry);
+    }
+    for (const auto offset : {4000ms, 6500ms, 0ms, 1000ms}) {
+        entry.timestamp = base + offset;
+        unsorted.collect(entry);
+    }
+
+    const auto expected = sorted.generateReport();
+    EXPECT_EQ(expected["total_entries"], 4);
+    EXPECT_EQ(expected["duration_sec"], 6);
+    EXPECT_DOUBLE_EQ(expected["average_rate_per_sec"].get<double>(), 4.0 / 6.0);
+
+    std::barrier start(2);
+    std::jthread reader([&] {
+        start.arrive_and_wait();
+        EXPECT_EQ(unsorted.generateReport(), expected);
+    });
+    start.arrive_and_wait();
+    EXPECT_EQ(unsorted.generateReport(), expected);
 }
 
 TEST_F(StatisticsTest, EntryRateCollectorReset) {

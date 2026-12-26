@@ -184,9 +184,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::appendWithParser(
     { // Scope for unique_lock to modify entries_ and process stats atomically
         std::unique_lock<std::shared_mutex> uniqueLock(stateMutex_);
         // Collect stats before ownership moves from newEntries.
-        for (const auto& entry : newEntries) {
-            processEntryForStatistics(entry);
-        }
+        processEntriesForStatistics_NoLock(newEntries);
 
         if (entries_.empty()) {
             entries_ = std::move(newEntries);
