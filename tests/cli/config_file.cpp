@@ -456,6 +456,24 @@ TEST(CliConfigFileTest, AutoTimestampConditionAgreesWithExpressionAndStart) {
     }
 }
 
+TEST(CliConfigFileTest, TextRangesRespectCaseSensitivityInBothFilterForms) {
+    TempDir dir;
+    const auto path = dir.write("app.log", "2026-01-01 00:00:00 INFO: A\n");
+    const json flags[] = {nullptr, false, true};
+    for (const auto& flag : flags) {
+        json condition = {{"field", "message"}, {"op", "LESS_THAN"}, {"value", "a"}};
+        if (flag.is_boolean()) condition["caseSensitive"] = flag;
+        for (const auto& config : {json{{"filterRules", {condition}}},
+                                   json{{"rootFilterExpression", {{"condition", condition}}}}}) {
+            SCOPED_TRACE(config.dump());
+            const auto result = runProgram({path, "--config", dir.write("config.json", config.dump()), "--count"});
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_TRUE(result.err.empty()) << result.err;
+            EXPECT_EQ(result.out, flag == true ? "1\n" : "0\n");
+        }
+    }
+}
+
 TEST(CliConfigFileTest, FilterRuleMatchesOnlyTheMaximumUnsignedId) {
     TempDir dir;
     const auto logPath = dir.write("app.log", "18446744073709551614\n18446744073709551615\n");

@@ -389,7 +389,14 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                     if (cond.op == FilterOperator::EQUALS || cond.op == FilterOperator::NOT_EQUALS) {
                         return compareText(cond, prepared, fieldValue, condValue);
                     }
-                    return compareOrder(fieldValue <=> condValue, cond.op);
+                    if (cond.caseSensitive) return compareOrder(fieldValue <=> condValue, cond.op);
+                    const auto order = std::lexicographical_compare_three_way(
+                        fieldValue.begin(), fieldValue.end(), condValue.begin(), condValue.end(),
+                        [](char a, char b) {
+                            return static_cast<unsigned char>(Utils::asciiToLower(a)) <=>
+                                   static_cast<unsigned char>(Utils::asciiToLower(b));
+                        });
+                    return compareOrder(order, cond.op);
                 }
 
                 default:

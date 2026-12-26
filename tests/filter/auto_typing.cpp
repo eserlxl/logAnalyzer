@@ -62,6 +62,30 @@ TEST(AutoTyping, VersionAndTextUseTheirOwnOrder) {
     expectQuery("latency > '192.168.1.1'", entry, false);
 }
 
+TEST(AutoTyping, TextOrderingRespectsTheEqualityBoundary) {
+    LogEntry entry;
+    const auto check = [&](FilterOperator op, const char* bound, bool sensitive, bool expected) {
+        SCOPED_TRACE(toString(op));
+        const FilterCondition condition(LogEntryField::MESSAGE, op, bound, FilterValueType::AUTO, sensitive);
+        EXPECT_EQ(FilterExpression(condition).evaluate(entry), expected);
+    };
+    entry.message = "A";
+    for (bool sensitive : {false, true}) {
+        SCOPED_TRACE(sensitive);
+        check(FilterOperator::EQUALS, "a", sensitive, !sensitive);
+        check(FilterOperator::LESS_THAN, "a", sensitive, sensitive);
+        check(FilterOperator::GREATER_THAN, "a", sensitive, false);
+        check(FilterOperator::LESS_THAN_OR_EQUAL, "a", sensitive, true);
+        check(FilterOperator::GREATER_THAN_OR_EQUAL, "a", sensitive, !sensitive);
+    }
+    entry.message = "aB";
+    check(FilterOperator::GREATER_THAN, "Ab", false, false);
+    check(FilterOperator::LESS_THAN, "Ac", false, true);
+    check(FilterOperator::GREATER_THAN, "A", false, true);
+    entry.message = "é";
+    check(FilterOperator::GREATER_THAN, "z", false, true);
+}
+
 TEST(AutoTyping, NumericQueriesAndConfiguredConditionsAgree) {
     LogEntry entry;
     entry.customFields = {{"ts", "1700000001.5"}, {"dt", "0.0000000005"}, {"price", "12345.67"},

@@ -146,6 +146,8 @@ All rules in `filterRules` must match. They are combined with `AND` alongside `r
 | `value` | string | yes | Value to compare against. For `IN` and `NOT_IN`, pass a string containing a JSON array (e.g. `"[\"ERROR\",\"FATAL\"]"`). For `ID` and `LINE_NUMBER` with relational operators, must be an integer string. |
 | `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
 
+In both `filterRules` and `rootFilterExpression`, inferred text is ordered lexicographically by byte. By default (`caseSensitive: false`), equality and ordering fold ASCII uppercase letters to lowercase, so `A` and `a` compare equal. With `caseSensitive: true`, `A` precedes `a`.
+
 Relational rules on `TIMESTAMP` accept the same times as `--start`. Use local time (`YYYY-MM-DD HH:MM:SS` or `YYYY-MM-DD` at midnight), ISO 8601 with `Z` or an offset, Unix seconds or 13-digit milliseconds, or a relative time such as `today`, `yesterday`, `tomorrow`, `30m ago` or `in 1h`.
 
 For `LEVEL` rules, every member of an `IN` or `NOT_IN` array must be a recognized log level.
