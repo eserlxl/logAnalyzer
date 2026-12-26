@@ -37,7 +37,7 @@ Use the Windows Subsystem for Linux (WSL) with a Linux distribution such as Ubun
 
 CMake automatically locates or fetches these third-party libraries:
 
-- [**CLI11**](https://github.com/CLIUtils/CLI11): Header-only command-line argument parser.
+- [**CLI11**](https://github.com/CLIUtils/CLI11): Command-line argument parser, header-only by default.
 - [**nlohmann/json**](https://github.com/nlohmann/json): Header-only JSON library.
 - [**GoogleTest**](https://github.com/google/googletest): Unit testing framework (used when `BUILD_TESTING=ON`).
 
@@ -45,6 +45,12 @@ Tests use `GTest::gtest`, `GTest::gtest_main` and `GTest::gmock` directly.
 An installed GoogleTest 1.14 or newer can supply imported targets. A local
 source tree selected with `LOGANALYZER_GTEST_SOURCE_DIR` can supply aliases
 with the same names when no installed package is selected.
+
+Consumers of the default build do not need CLI11. If a static
+`LogAnalyzerLib` uses precompiled CLI11, install the matching precompiled
+CLI11 package for consumers as well. For a private installation, set
+`CLI11_DIR` to the directory containing `CLI11Config.cmake`. Linking
+`logAnalyzer::LogAnalyzerLib` then supplies the CLI11 library at link time.
 
 ### Clone the Repository
 

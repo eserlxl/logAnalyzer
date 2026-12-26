@@ -207,6 +207,11 @@ foreach(_method IN ITEMS add_subdirectory FetchContent)
     endif()
 endforeach()
 
+if(IS_DIRECTORY "${CLI11_DIR}")
+    list(APPEND _configure_args "-DCLI11_DIR=${CLI11_DIR}")
+else()
+    list(APPEND _configure_args -DCMAKE_DISABLE_FIND_PACKAGE_CLI11=ON)
+endif()
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -S "${SOURCE_DIR}" -B "${_consumer_build}" ${_configure_args}
             "-DCMAKE_PREFIX_PATH=${_install_prefix}"
@@ -230,9 +235,11 @@ endif()
 execute_process(
     COMMAND "${_consumer_build}/consumer"
     RESULT_VARIABLE _rc
+    OUTPUT_VARIABLE _version
+    OUTPUT_STRIP_TRAILING_WHITESPACE
 )
-if(NOT _rc EQUAL 0)
-    _fail_and_cleanup("Consumer execution failed with exit code ${_rc}")
+if(NOT _rc EQUAL 0 OR NOT _version STREQUAL EXPECTED_VERSION)
+    _fail_and_cleanup("Consumer version was '${_version}' (rc=${_rc}), expected '${EXPECTED_VERSION}'")
 endif()
 
 file(REMOVE_RECURSE "${_tmp_root}")

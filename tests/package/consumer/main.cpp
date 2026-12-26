@@ -2,11 +2,23 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
+#include "config/cli.h"
 
 #include <iostream>
 #include <sstream>
 
 int main() {
+#ifdef CLI11_COMPILE
+    std::cerr << "CLI11 compile definitions leaked into the consumer\n";
+    return 1;
+#endif
+    const char* args[] = {"consumer", "--version"};
+    const auto parsed = CLIConfig::parseCLI(2, args);
+    if (!parsed || !parsed->second.exitAfterParse) {
+        std::cerr << "version parsing failed\n";
+        return 1;
+    }
+
     LogAnalyzer analyzer;
     std::istringstream input("2026-01-01 10:00:00 ERROR: consumer smoke test\n");
     auto res = analyzer.streamIn(input, "consumer.log", ParserErrorAction::Throw);

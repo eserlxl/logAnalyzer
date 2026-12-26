@@ -2,12 +2,18 @@
 
 include(CMakeFindDependencyMacro)
 find_dependency(nlohmann_json 3.11.3 CONFIG)
+if(@LOGANALYZER_NEEDS_CLI11@)
+    find_dependency(CLI11 2.6.0 CONFIG)
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/logAnalyzerTargets.cmake")
 
 # Public headers expose nlohmann::json in API signatures.
 if(TARGET logAnalyzer::LogAnalyzerLib)
     target_link_libraries(logAnalyzer::LogAnalyzerLib INTERFACE nlohmann_json::nlohmann_json)
+    if(@LOGANALYZER_NEEDS_CLI11@)
+        target_link_libraries(logAnalyzer::LogAnalyzerLib INTERFACE "$<LINK_ONLY:CLI11::CLI11>")
+    endif()
 endif()
 
 check_required_components(logAnalyzer)

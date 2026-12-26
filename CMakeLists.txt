@@ -274,6 +274,21 @@ install(TARGETS LogAnalyzerLib
 )
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
+get_target_property(_library_type LogAnalyzerLib TYPE)
+get_target_property(_cli11_type CLI11::CLI11 TYPE)
+set(LOGANALYZER_NEEDS_CLI11 OFF)
+if(_library_type STREQUAL "STATIC_LIBRARY" AND NOT _cli11_type STREQUAL "INTERFACE_LIBRARY")
+    set(LOGANALYZER_NEEDS_CLI11 ON)
+    # CLI11 disables its install rules as a subproject. Expose the local build to the package test.
+    if(BUILD_TESTING AND NOT CLI11_DIR AND TARGET CLI11)
+        set(CLI11_DIR "${CMAKE_CURRENT_BINARY_DIR}/tests/CLI11")
+        export(TARGETS CLI11 NAMESPACE CLI11:: FILE "${CLI11_DIR}/CLI11Config.cmake")
+        get_directory_property(_cli11_version DIRECTORY "${CLI11_SOURCE_DIR}" DEFINITION PROJECT_VERSION)
+        write_basic_package_version_file("${CLI11_DIR}/CLI11ConfigVersion.cmake"
+            VERSION "${_cli11_version}" COMPATIBILITY SameMajorVersion)
+    endif()
+endif()
+
 configure_package_config_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/config.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/logAnalyzerConfig.cmake"
