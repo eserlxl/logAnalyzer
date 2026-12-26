@@ -9,7 +9,6 @@
 #include "stats/core.h"
 #include "utils/string.h"
 #include <fstream>
-#include <regex>
 #include <nlohmann/json.hpp>
 #include <cstdlib> // for getenv
 #include <set>
@@ -17,53 +16,50 @@
 
 namespace {
 
-/**
- * Expands environment variables in the format ${VAR} or $VAR within a string.
- */
 std::string expandEnvironmentVariables(std::string_view content) {
-    // Regex to find ${VAR} or $VAR patterns, capturing preceding backslashes.
-    // Group 1: Preceding backslashes
-    // Group 2: The full variable token (${...} or $...)
-    // Group 3: Content of ${...}
-    // Group 4: Content of $...
-    static const std::regex envVarRegex(R"((\\*)(\$\{([^}]+)\}|\$([A-Za-z0-9_]+)))");
-    
     std::string result;
-    std::cregex_iterator it(content.data(), content.data() + content.size(), envVarRegex);
-    std::cregex_iterator end;
-    
-    const char* last_match_end = content.data();
+    result.reserve(content.size());
+    bool noClosingBrace = false;
+    size_t pos = 0;
+    while (pos < content.size()) {
+        bool escaped = false;
+        while (pos < content.size() && content[pos] != '$') {
+            const char c = content[pos++];
+            escaped = c == '\\' && !escaped;
+            result += c;
+        }
+        if (pos == content.size()) break;
 
-    for (; it != end; ++it) {
-        const auto& match = *it;
-        // Append the text between the last match and this one
-        result.append(last_match_end, match[0].first);
-
-        std::string backslashes = match[1].str();
-        std::string varToken = match[2].str();
-        std::string varName = match[3].matched ? match[3].str() : match[4].str();
-        
-        if (backslashes.length() % 2 != 0) {
-            // Odd number of backslashes -> Escaped.
-            // Remove one backslash and keep the variable token literally.
-            result.append(backslashes.substr(0, backslashes.length() - 1));
-            result.append(varToken);
-        } else {
-            // Even number of backslashes -> Not escaped.
-            // Keep all backslashes and expand the variable.
-            result.append(backslashes);
-            
-            const char* varValue = std::getenv(varName.c_str());
-            if (varValue) {
-                result.append(varValue);
+        const auto dollar = pos++;
+        std::string_view name;
+        if (!noClosingBrace && content.substr(pos).starts_with('{')) {
+            const auto close = content.find('}', pos + 1);
+            if (close == std::string_view::npos) {
+                // Later open braces cannot match either, but bare variables still can.
+                noClosingBrace = true;
+            } else if (close > pos + 1) {
+                name = content.substr(pos + 1, close - pos - 1);
+                pos = close + 1;
             }
+        } else {
+            while (pos < content.size()) {
+                const char c = content[pos];
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                      (c >= '0' && c <= '9') || c == '_')) break;
+                ++pos;
+            }
+            name = content.substr(dollar + 1, pos - dollar - 1);
         }
 
-        last_match_end = match[0].second;
+        if (name.empty()) {
+            result += '$';
+        } else if (escaped) {
+            result.pop_back();
+            result.append(content.substr(dollar, pos - dollar));
+        } else if (const char* value = std::getenv(std::string(name).c_str())) {
+            result += value;
+        }
     }
-
-    // Append the remaining part of the string
-    result.append(last_match_end, content.data() + content.size());
     return result;
 }
 

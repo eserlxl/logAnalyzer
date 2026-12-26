@@ -5,6 +5,7 @@
 #include <gmock/gmock.h>
 #include "config/settings.h"
 #include "export/core.h"
+#include <nlohmann/json.hpp>
 #include <fstream>
 #include <filesystem>
 #include <cstdlib>
@@ -105,6 +106,36 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
     _putenv("LOG_ANALYZER_TEST_VAR=");
 #else
     unsetenv("LOG_ANALYZER_TEST_VAR");
+#endif
+}
+
+TEST_F(ConfigCoreTest, EnvVarExpansionHandlesLongBackslashRuns) {
+#ifdef _WIN32
+    _putenv("LA_Test_9=value");
+#else
+    setenv("LA_Test_9", "value", 1);
+#endif
+    const std::string slashes(2048, '\\');
+    const std::string literal = slashes + slashes + R"(\$!|\${}|)";
+    const std::string input = literal + slashes + R"($LA_Test_9|)" + slashes + R"(\${LA_Test_9}|${open${$LA_Test_9$)";
+    const std::string expected = literal + slashes + "value|" + slashes + R"(${LA_Test_9}|${open${value$)";
+    const auto path = testDir / "escapes.json";
+    createTestFile(path, nlohmann::json{{"exportSettings", {{"textFormatString", input}}}}.dump());
+
+    using Clock = std::chrono::steady_clock;
+    auto fastest = Clock::duration::max();
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        const auto start = Clock::now();
+        const auto settings = LogAnalyzerSettings::fromFile(path);
+        fastest = std::min(fastest, Clock::now() - start);
+        EXPECT_TRUE(settings);
+        if (settings) EXPECT_EQ(settings->exportSettings.textFormatString, expected);
+    }
+    EXPECT_LT(fastest, std::chrono::milliseconds(5));
+#ifdef _WIN32
+    _putenv("LA_Test_9=");
+#else
+    unsetenv("LA_Test_9");
 #endif
 }
 
