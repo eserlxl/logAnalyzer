@@ -207,6 +207,11 @@ set(LIB_SOURCES
     src/utils/core.cpp
 )
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # GCC diagnoses coroutine frame members with internal linkage in unity translation units.
+    set_source_files_properties(src/analyzer/streaming.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+endif()
+
 add_library(LogAnalyzerLib ${LIB_SOURCES})
 loganalyzer_apply_sanitizers_and_coverage(LogAnalyzerLib)
 target_compile_features(LogAnalyzerLib PUBLIC cxx_std_23)

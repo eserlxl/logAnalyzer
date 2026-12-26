@@ -102,7 +102,7 @@ if(NOT _rc EQUAL 0 OR NOT "${_ver_out}" STREQUAL "${EXPECTED_VERSION}")
     _fail_and_cleanup("Installed logAnalyzer --version returned '${_ver_out}' (rc=${_rc}), expected '${EXPECTED_VERSION}'")
 endif()
 
-set(_configure_args "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}" -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF)
+set(_configure_args -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF)
 if(DEFINED GENERATOR AND NOT "${GENERATOR}" STREQUAL "")
     list(APPEND _configure_args -G "${GENERATOR}")
 endif()
@@ -111,6 +111,35 @@ if(NOT IS_DIRECTORY "${JSON_DIR}")
     set(JSON_DIR "${_stage}${DATA_DIR}/cmake/nlohmann_json")
 endif()
 list(APPEND _configure_args "-Dnlohmann_json_DIR=${JSON_DIR}")
+set(_project_deps -DLOGANALYZER_OFFLINE_DEPS=ON "-DCLI11_DIR=${CLI11_DIR}"
+    "-DLOGANALYZER_CLI11_SOURCE_DIR=${CLI11_SOURCE}")
+
+if(CXX_COMPILER_ID STREQUAL "GNU")
+    set(_gcc "${CXX_COMPILER}")
+else()
+    find_program(_gcc NAMES g++-16 g++)
+endif()
+if(_gcc AND GENERATOR MATCHES "Ninja|Makefiles")
+    execute_process(COMMAND "${_gcc}" -dumpfullversion OUTPUT_VARIABLE _gcc_version ERROR_QUIET)
+    if(_gcc_version VERSION_GREATER_EQUAL 14)
+        set(_unity_build "${_tmp_root}/gcc-unity")
+        execute_process(
+            COMMAND "${CMAKE_COMMAND}" -S "${PROJECT_DIR}" -B "${_unity_build}" ${_configure_args} ${_project_deps}
+                    "-DCMAKE_CXX_COMPILER=${_gcc}" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+                    -DCMAKE_UNITY_BUILD=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+            RESULT_VARIABLE _rc
+        )
+        if(NOT _rc EQUAL 0)
+            _fail_and_cleanup("GCC unity configure failed")
+        endif()
+        file(READ "${_unity_build}/compile_commands.json" _commands)
+        if(NOT _commands MATCHES [=["file" *: *"[^"]*/src/analyzer/streaming[.]cpp"]=]
+                OR NOT _commands MATCHES "LogAnalyzerLib[.]dir/[^\"]*Unity/")
+            _fail_and_cleanup("GCC must compile streaming.cpp separately from the unity sources")
+        endif()
+    endif()
+endif()
+list(APPEND _configure_args "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}")
 
 set(_host "${_tmp_root}/host")
 file(WRITE "${_host}/src/sample.cpp" "// SPDX-License-Identifier: GPL-3.0-only\n// Copyright (c) 2026 Eser KUBALI\nint   sample;\n")
@@ -187,8 +216,7 @@ foreach(_method IN ITEMS add_subdirectory FetchContent)
     execute_process(
         COMMAND "${CMAKE_COMMAND}" -S "${_host}" -B "${_host_build}" ${_configure_args}
                 "-DPROJECT_DIR=${PROJECT_DIR}" "-DMETHOD=${_method}" -DBUILD_TESTING=ON
-                -DLOGANALYZER_OFFLINE_DEPS=ON "-DCLI11_DIR=${CLI11_DIR}" "-DGTest_DIR=${GTest_DIR}"
-                "-DLOGANALYZER_CLI11_SOURCE_DIR=${CLI11_SOURCE}" "-DLOGANALYZER_GTEST_SOURCE_DIR=${GTEST_SOURCE}"
+                ${_project_deps} "-DGTest_DIR=${GTest_DIR}" "-DLOGANALYZER_GTEST_SOURCE_DIR=${GTEST_SOURCE}"
         RESULT_VARIABLE _rc
     )
     if(NOT _rc EQUAL 0)

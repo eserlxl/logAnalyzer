@@ -70,6 +70,11 @@ cmake --build build --parallel
 
 The compiled executable is at `build/bin/logAnalyzer`.
 
+With `-DCMAKE_UNITY_BUILD=ON`, GCC compiles `src/analyzer/streaming.cpp`
+separately to avoid linkage diagnostics for coroutine frames. The library's
+warning flags still apply. Run `analyzer_stream` and `analyzer_generators`
+with CTest to exercise the resulting library.
+
 #### Build Options
 
 | Option | Description | Default |
