@@ -407,3 +407,4 @@ releases/
 !/tests/data/
 !/tests/data/*
 !/tests/support/*_test_fixture.h
+.qb/
