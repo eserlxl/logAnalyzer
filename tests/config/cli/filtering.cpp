@@ -226,6 +226,19 @@ TEST_F(CLIConfigTest, SinceConflictsWithStart) {
     ASSERT_EQ(result.error().code, Code::InvalidCLIOption);
 }
 
+TEST_F(CLIConfigTest, DurationUsesSinceAsTheStartTime) {
+    const auto before = std::chrono::system_clock::now();
+    const auto result = parse({"log_analyzer", "dummy_log_file.log", "--since", "2h", "--duration", "30m"});
+    const auto after = std::chrono::system_clock::now();
+    ASSERT_TRUE(result) << result.error().toString();
+    const auto& options = result->second;
+    ASSERT_TRUE(options.startTime.has_value());
+    ASSERT_TRUE(options.endTime.has_value());
+    EXPECT_GE(*options.startTime, before - std::chrono::hours(2));
+    EXPECT_LE(*options.startTime, after - std::chrono::hours(2));
+    EXPECT_EQ(*options.endTime - *options.startTime, std::chrono::minutes(30));
+}
+
 TEST_F(CLIConfigTest, SinceInvalidFormat) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--since", "notaduration"});
     ASSERT_FALSE(result.has_value());

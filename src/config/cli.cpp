@@ -50,12 +50,12 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--keyword", appOptions.filterKeywords, "Filter messages containing specific text");
     app.add_option("--exclude-keyword", appOptions.excludeKeywords, "Exclude log entries containing a specific keyword");
        
-    app.add_flag("--case-sensitive", appOptions.keywordCaseSensitive, "Make keyword filter case-sensitive");
+    app.add_flag("--case-sensitive", appOptions.keywordCaseSensitive, "Make keyword and regex filters case-sensitive");
     
     app.add_option("--regex", appOptions.regexPatterns, "Filter messages using regex");
     app.add_option("--exclude-regex", appOptions.excludeRegexPatterns, "Filter out log entries matching a specific regular expression");
 
-    app.add_option("--logic", appOptions.filterLogic, "Logic to combine multiple filters of the same type (AND or OR)")
+    app.add_option("--logic", appOptions.filterLogic, "Logic to combine keyword and regex inclusion filters (AND or OR)")
        ->transform(CLI::CheckedTransformer(Config::FilterLogicMap, CLI::ignore_case));
 
     app.add_option_function<std::string>("--start", [&](const std::string& tsStr) {
@@ -307,6 +307,21 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
 
     // Post-processing options
+    if (!sinceStr.empty()) {
+        if (appOptions.startTime.has_value()) {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "--since and --start cannot be used together."));
+        }
+        auto parsedSince = Utils::parseDuration(sinceStr, false);
+        if (!parsedSince) {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Error parsing --since: " + parsedSince.error().toString()));
+        }
+        auto shifted = Utils::checkedShiftTime(std::chrono::system_clock::now(), *parsedSince, true);
+        if (!shifted) {
+            return std::unexpected(shifted.error());
+        }
+        appOptions.startTime = *shifted;
+    }
+
     if (!durationStr.empty()) {
         auto parsedDuration = Utils::parseDuration(durationStr, false);
         if (parsedDuration) {
@@ -334,21 +349,6 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         } else {
             return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration cannot be combined with both --start and --end."));
         }
-    }
-
-    if (!sinceStr.empty()) {
-        if (appOptions.startTime.has_value()) {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "--since and --start cannot be used together."));
-        }
-        auto parsedSince = Utils::parseDuration(sinceStr, false);
-        if (!parsedSince) {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Error parsing --since: " + parsedSince.error().toString()));
-        }
-        auto shifted = Utils::checkedShiftTime(std::chrono::system_clock::now(), *parsedSince, true);
-        if (!shifted) {
-            return std::unexpected(shifted.error());
-        }
-        appOptions.startTime = *shifted;
     }
 
     if(appOptions.tailMode) appOptions.tailInterval = std::chrono::milliseconds(tailIntervalMs);

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include "run_program.h"
+#include "utils/time.h"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+const std::string warningTimeout = "2026-01-01 10:00:00 WARNING: connection timeout\n";
+const std::string errorRefused = "2026-01-01 10:00:01 ERROR: connection refused\n";
+const std::string infoTimeout = "2026-01-01 10:00:02 INFO: earlier timeout\n";
+const std::string warningOther = "2026-01-01 10:00:03 WARNING: closing connection\n";
+
+TEST(CliFilterOptionsTest, DocumentedLevelsAndEitherKeyword) {
+    TempDir dir;
+    const auto path = dir.write("access.log", warningTimeout + errorRefused + infoTimeout + warningOther);
+    const auto result = runProgram({path, "--level", "WARNING", "--level", "ERROR",
+        "--keyword", "timeout", "--keyword", "refused", "--logic", "OR"});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, warningTimeout + errorRefused);
+}
+
+TEST(CliFilterOptionsTest, LevelBoundsApplyToEitherKeyword) {
+    TempDir dir;
+    const auto path = dir.write("access.log", warningTimeout + errorRefused + infoTimeout + warningOther);
+    const auto minimum = runProgram({path, "--min-level", "WARNING",
+        "--keyword", "timeout", "--keyword", "refused", "--logic", "OR"});
+    ASSERT_EQ(minimum.exitCode, 0) << minimum.err;
+    EXPECT_EQ(minimum.out, warningTimeout + errorRefused);
+
+    const auto maximum = runProgram({path, "--max-level", "WARNING",
+        "--keyword", "timeout", "--keyword", "refused", "--logic", "OR"});
+    ASSERT_EQ(maximum.exitCode, 0) << maximum.err;
+    EXPECT_EQ(maximum.out, warningTimeout + infoTimeout);
+}
+
+TEST(CliFilterOptionsTest, OrWithoutMessageFiltersKeepsEligibleEntries) {
+    TempDir dir;
+    const auto contents = warningTimeout + errorRefused + infoTimeout + warningOther;
+    const auto path = dir.write("access.log", contents);
+    const auto all = runProgram({path, "--logic", "OR"});
+    ASSERT_EQ(all.exitCode, 0) << all.err;
+    EXPECT_EQ(all.out, contents);
+
+    const auto warnings = runProgram({path, "--level", "WARNING", "--logic", "OR"});
+    ASSERT_EQ(warnings.exitCode, 0) << warnings.err;
+    EXPECT_EQ(warnings.out, warningTimeout + warningOther);
+}
+
+TEST(CliFilterOptionsTest, KeywordsAndRegexShareTheSelectedOperator) {
+    TempDir dir;
+    const std::string warningBoth = "2026-01-01 10:00:04 WARNING: timeout and retry 4\n";
+    const std::string warningRegex = "2026-01-01 10:00:05 WARNING: retry 3\n";
+    const auto path = dir.write("access.log", warningTimeout + errorRefused + infoTimeout + warningOther +
+        warningBoth + warningRegex);
+    const auto either = runProgram({path, "--level", "WARNING", "--keyword", "timeout",
+        "--regex", R"(retry \d$)", "--logic", "OR"});
+    ASSERT_EQ(either.exitCode, 0) << either.err;
+    EXPECT_EQ(either.out, warningTimeout + warningBoth + warningRegex);
+
+    const auto both = runProgram({path, "--level", "WARNING", "--keyword", "timeout",
+        "--regex", R"(retry \d$)", "--logic", "AND"});
+    ASSERT_EQ(both.exitCode, 0) << both.err;
+    EXPECT_EQ(both.out, warningBoth);
+}
+
+TEST(CliFilterOptionsTest, CaseSensitiveAppliesToBothRegexOptions) {
+    TempDir dir;
+    const std::string uppercase = "2026-01-01 10:00:00 ERROR: Timeout retry\n";
+    const std::string lowercase = "2026-01-01 10:00:01 ERROR: timeout retry\n";
+    const std::string uppercaseExclusion = "2026-01-01 10:00:02 ERROR: timeout Ignore\n";
+    const std::string lowercaseExclusion = "2026-01-01 10:00:03 ERROR: timeout ignore\n";
+    const auto path = dir.write("access.log", uppercase + lowercase + uppercaseExclusion + lowercaseExclusion);
+    const auto insensitive = runProgram({path, "--regex", "^timeout", "--exclude-regex", "Ignore$"});
+    ASSERT_EQ(insensitive.exitCode, 0) << insensitive.err;
+    EXPECT_EQ(insensitive.out, uppercase + lowercase);
+
+    const auto sensitive = runProgram({path, "--regex", "^timeout", "--exclude-regex", "Ignore$",
+        "--case-sensitive"});
+    ASSERT_EQ(sensitive.exitCode, 0) << sensitive.err;
+    EXPECT_EQ(sensitive.out, lowercase + lowercaseExclusion);
+}
+
+TEST(CliFilterOptionsTest, SinceAndDurationBoundTheMessageMatches) {
+    using namespace std::chrono_literals;
+
+    TempDir dir;
+    const auto now = std::chrono::system_clock::now();
+    const auto early = Utils::format_utc(now - 135min, "%Y-%m-%d %H:%M:%S") + " INFO: Early timeout\n";
+    const auto within = Utils::format_utc(now - 105min, "%Y-%m-%d %H:%M:%S") + " INFO: Connection refused\n";
+    const auto muted = Utils::format_utc(now - 100min, "%Y-%m-%d %H:%M:%S") + " INFO: Muted timeout\n";
+    const auto late = Utils::format_utc(now - 75min, "%Y-%m-%d %H:%M:%S") + " INFO: Late timeout\n";
+    const auto path = dir.write("access.log", early + within + muted + late);
+
+    const auto result = runProgram({path, "--since", "2h", "--duration", "30m", "--logic", "OR",
+        "--keyword", "timeout", "--keyword", "refused", "--exclude-keyword", "muted"});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, within);
+}
+
+} // namespace

@@ -260,35 +260,30 @@ int main(int argc, char *argv[]) {
         expressions.emplace_back(std::move(*condition));
     }
 
-    // Inclusion filters
-    const CompositeFilter::Logic inclusionLogic =
-        toCompositeLogic(cliOptions.filterLogic.value_or(filter::FilterLogicalOperator::AND));
-    auto inclusionFilters = std::make_shared<CompositeFilter>(inclusionLogic);
-    if (cliOptions.minLogLevel) inclusionFilters->add(std::make_shared<MinLevelFilter>(*cliOptions.minLogLevel));
-    if (cliOptions.maxLogLevel) inclusionFilters->add(std::make_shared<MaxLevelFilter>(*cliOptions.maxLogLevel));
+    if (cliOptions.minLogLevel) rootFilter->add(std::make_shared<MinLevelFilter>(*cliOptions.minLogLevel));
+    if (cliOptions.maxLogLevel) rootFilter->add(std::make_shared<MaxLevelFilter>(*cliOptions.maxLogLevel));
     if (!cliOptions.filterLevels.empty()) {
         auto levelSet = std::make_shared<CompositeFilter>(CompositeFilter::Logic::OR);
         for (auto l : cliOptions.filterLevels) levelSet->add(std::make_shared<LevelFilter>(l));
-        inclusionFilters->add(levelSet);
+        rootFilter->add(levelSet);
     }
-    if (!cliOptions.filterKeywords.empty()) {
-        auto keywordSet = std::make_shared<CompositeFilter>(inclusionLogic);
-        for (const auto& keyword : cliOptions.filterKeywords) keywordSet->add(std::make_shared<KeywordFilter>(keyword, cliOptions.keywordCaseSensitive));
-        inclusionFilters->add(keywordSet);
-    }
-    if (!cliOptions.regexPatterns.empty()) {
-        auto regexSet = std::make_shared<CompositeFilter>(inclusionLogic);
+
+    if (!cliOptions.filterKeywords.empty() || !cliOptions.regexPatterns.empty()) {
+        const auto inclusionLogic = toCompositeLogic(cliOptions.filterLogic.value_or(FilterLogicalOperator::AND));
+        auto inclusionFilters = std::make_shared<CompositeFilter>(inclusionLogic);
+        for (const auto& keyword : cliOptions.filterKeywords) {
+            inclusionFilters->add(std::make_shared<KeywordFilter>(keyword, cliOptions.keywordCaseSensitive));
+        }
         for (const auto& regex : cliOptions.regexPatterns) {
-            auto regexFilterResult = RegexFilter::create(regex);
+            auto regexFilterResult = RegexFilter::create(regex, cliOptions.keywordCaseSensitive);
             if (!regexFilterResult) {
                 std::cerr << "Error: Invalid regex pattern for inclusion filter: " << regexFilterResult.error().toString() << '\n';
                 return 1;
             }
-            regexSet->add(*regexFilterResult);
+            inclusionFilters->add(*regexFilterResult);
         }
-        inclusionFilters->add(regexSet);
+        rootFilter->add(inclusionFilters);
     }
-    rootFilter->add(inclusionFilters);
 
     // Exclusion filters (always ANDed)
     if (!cliOptions.excludeKeywords.empty()) {
@@ -299,7 +294,7 @@ int main(int argc, char *argv[]) {
     if (!cliOptions.excludeRegexPatterns.empty()) {
         auto exclusionSet = std::make_shared<CompositeFilter>(CompositeFilter::Logic::OR);
         for (const auto& regex : cliOptions.excludeRegexPatterns) {
-            auto regexFilterResult = RegexFilter::create(regex);
+            auto regexFilterResult = RegexFilter::create(regex, cliOptions.keywordCaseSensitive);
             if (!regexFilterResult) {
                 std::cerr << "Error: Invalid regex pattern for exclusion filter: " << regexFilterResult.error().toString() << '\n';
                 return 1;
