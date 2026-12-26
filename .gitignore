@@ -394,6 +394,7 @@ logAnalyzer.*
 .cursor/
 .antigravity/
 .gemini/
+gemini-cli-health.db
 .codex/
 .planwright/
 

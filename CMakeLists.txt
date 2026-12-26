@@ -184,7 +184,6 @@ set(LIB_SOURCES
     src/analyzer/log/loader.cpp
     src/stats/analyzer.cpp
     src/analyzer/core.cpp
-    src/analyzer/log/io.cpp
     src/filter/analyzer.cpp
     src/analyzer/streaming.cpp
     src/config/core.cpp

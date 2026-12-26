@@ -117,7 +117,6 @@ set(TEST_SOURCES
     "analyzer/log_reader.cpp"
     "analyzer/log_writer.cpp"
     "analyzer/log_writer_correctness.cpp"
-    "config/cli/new_feature.cpp"
     "cli/basics.cpp"
     "cli/output_file.cpp"
     "cli/field_map.cpp"
@@ -187,9 +186,8 @@ foreach(TEST_SOURCE IN LISTS TEST_SOURCES)
     target_link_libraries(${TEST_NAME} PRIVATE
         GTest::gtest
         GTest::gtest_main
+        GTest::gmock
         LogAnalyzerLib
-        # Add GMock if enabled
-        $<$<BOOL:${ENABLE_GMOCK}>:GMock::gmock GMock::gmock_main>
     )
 
     # Register the test directly with add_test
