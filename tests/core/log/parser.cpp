@@ -6,6 +6,7 @@
 #include "core/log/types.h"
 #include "core/error.h"
 #include "utils/time.h"
+#include <cstdlib>
 #include <sstream>
 #include <memory>
 #include <iostream> // Already present.
@@ -15,19 +16,27 @@ using namespace ErrorCode;
 // Test fixture for LogParser, if needed. For now, a simple TEST is enough.
 
 TEST(LogParserErrorHandling, VariousActions) {
-    std::string pattern = R"(^(\d{4}-\d{2}-\d{2})\s+\[(\w+)\]\s+(.*)$)";
-    std::vector<FieldMapping> mappings = {
+    ::setenv("TZ", "UTC0", 1);
+    const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+\[(\w+)\]\s+(.*)$)";
+    const std::vector<FieldMapping> mappings = {
         FieldMapping{LogEntryField::TIMESTAMP, std::make_optional(1), {"%Y-%m-%d %H:%M:%S"}},
         FieldMapping{LogEntryField::LEVEL, std::make_optional(2), {}},
         FieldMapping{LogEntryField::MESSAGE, std::make_optional(3), {}}
     };
-    std::string logLine = "2023-10-27 [INFO] This log has a bad timestamp format.";
-    size_t lineNumber = 1;
-    std::string sourceFile = "test_timestamp.log";
-
-    auto warnParserResult = DefaultLogParser::create(pattern, mappings, {}, std::nullopt, std::nullopt, ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
-    std::unique_ptr<ILogParser> warnParser = std::move(warnParserResult.value());
-    (void)warnParser->parseLine(logLine, lineNumber, sourceFile);
+    const std::string logLine = "2023-02-30 10:20:30 [INFO] Message with an invalid date.";
+    for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
+        SCOPED_TRACE(static_cast<int>(action));
+        auto parser = DefaultLogParser::create(pattern, mappings, {}, std::nullopt, std::nullopt,
+                                               action, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+        ASSERT_TRUE(parser) << parser.error().toString();
+        auto entry = (*parser)->parseLine(logLine, 1, "test_timestamp.log");
+        ASSERT_TRUE(entry) << entry.error().toString();
+        EXPECT_EQ(entry->level, LogLevel::INFO);
+        EXPECT_EQ(entry->message, "Message with an invalid date.");
+        EXPECT_FALSE(entry->timestamp.has_value());
+        ASSERT_EQ(entry->parsingErrors.size(), 1u);
+        EXPECT_EQ(entry->parsingErrors.front().code, Code::TimestampParsingFailed);
+    }
 }
 
 // Test invalid main regex pattern

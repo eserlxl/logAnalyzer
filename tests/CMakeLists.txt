@@ -59,6 +59,7 @@ set(TEST_SOURCES
     "core/case_insensitive_less.cpp"
     "core/log/parser.cpp"
     "core/log/json_parser.cpp"
+    "core/log/json_actions.cpp"
     "core/log/parser_utils.cpp"
     "core/log/types.cpp"
     "export/core.cpp"

@@ -5,6 +5,7 @@
 #include "utils/core.h"
 #include <gtest/gtest.h>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <limits>
 
@@ -332,6 +333,42 @@ TEST_F(StringUtilsTest, GlobToRegex) {
     EXPECT_EQ(Utils::globToRegex(""), "^$"); // Empty glob
     EXPECT_EQ(Utils::globToRegex("*"), "^.*$"); // Only asterisk
     EXPECT_EQ(Utils::globToRegex("?"), "^.$"); // Only question mark
+}
+
+TEST_F(StringUtilsTest, IsNumeric) {
+    const struct {
+        std::string_view input;
+        bool expected;
+    } cases[] = {
+        {"0", true}, {"0042", true}, {"+42", true}, {"-0", true},
+        {"12.5", true}, {"-.5", true}, {"+5.", true},
+        {"", false}, {"+", false}, {"-", false}, {".", false}, {"+.", false},
+        {"1.2.3", false}, {"1e3", false}, {"0xff", false}, {"1-2", false},
+        {" 12", false}, {"12 ", false}, {"1 2", false}, {{"1\0", 2}, false},
+    };
+    for (const auto& [input, expected] : cases) {
+        SCOPED_TRACE(input);
+        EXPECT_EQ(Utils::isNumeric(input), expected);
+    }
+}
+
+TEST_F(StringUtilsTest, LogEntryIdUsesSourceLineNumberAndContent) {
+    const std::string wrapped = "[entry]";
+    const auto id = Utils::generateLogEntryId("app.log", 12, "entry");
+    const struct {
+        const char* file;
+        size_t lineNumber;
+        std::string_view content;
+    } cases[] = {
+        {"other.log", 12, "entry"},
+        {"app.log", 13, "entry"},
+        {"app.log", 12, "different"},
+    };
+    EXPECT_EQ(Utils::generateLogEntryId("app.log", 12, std::string_view(wrapped).substr(1, 5)), id);
+    for (const auto& [file, lineNumber, content] : cases) {
+        EXPECT_NE(Utils::generateLogEntryId(file, lineNumber, content), id)
+            << file << ' ' << lineNumber << ' ' << content;
+    }
 }
 
 TEST_F(StringUtilsTest, ParseHumanReadableSizeBasic) {

@@ -7,6 +7,7 @@
 #include "filter/condition.h"
 #include "filter/types.h"
 #include "stats/core.h"
+#include <cstdlib>
 #include <fstream>
 #include <filesystem>
 #include <future>
@@ -14,6 +15,7 @@
 #include <atomic>
 #include <thread>
 #include <span>
+#include <unistd.h>
 
 using namespace filter;
 
@@ -273,19 +275,31 @@ TEST_F(LogAnalyzerTest, SnapshotAccessorsReturnIndependentCopies) {
     EXPECT_EQ(entriesSnapshot.size(), 1);
 }
 
-TEST_F(LogAnalyzerTest, ReferenceAccessorsReturnStableSnapshots) {
-    const std::string filePath = "test_reference_snapshot.log";
+TEST_F(LogAnalyzerTest, GetEntriesReferenceShowsCurrentEntries) {
+    ::setenv("TZ", "UTC0", 1);
+    auto filePath = (std::filesystem::temp_directory_path() / "loganalyzer_entries_XXXXXX").string();
+    const int fd = ::mkstemp(filePath.data());
+    ASSERT_GE(fd, 0);
+    ::close(fd);
     std::ofstream ofs(filePath);
     ofs << "2023-01-01 10:00:00 INFO: one\n";
     ofs.close();
-    (void)analyzer.loadAndReplace(filePath, ParserErrorAction::Warn);
-    const auto& entriesRefSnapshot = analyzer.getEntries();
+    const auto first = analyzer.loadAndReplace(filePath, ParserErrorAction::Throw);
+    EXPECT_TRUE(first) << first.error().toString();
+    const auto& entries = analyzer.getEntries();
+    EXPECT_EQ(entries.size(), 1u);
+
     std::ofstream ofs2(filePath, std::ios::trunc);
-    ofs2 << "2023-01-01 10:00:01 INFO: two\n";
+    ofs2 << "2023-01-01 10:00:01 INFO: two\n"
+         << "2023-01-01 10:00:02 INFO: three\n";
     ofs2.close();
-    (void)analyzer.loadAndReplace(filePath, ParserErrorAction::Warn);
+    const auto second = analyzer.loadAndReplace(filePath, ParserErrorAction::Throw);
     std::remove(filePath.c_str());
-    EXPECT_EQ(entriesRefSnapshot.size(), 1);
+
+    ASSERT_TRUE(second) << second.error().toString();
+    ASSERT_EQ(entries.size(), 2u);
+    EXPECT_EQ(entries[0].message, "two");
+    EXPECT_EQ(entries[1].message, "three");
 }
 
 TEST_F(LogAnalyzerTest, ConcurrentSnapshotAccessDuringLoad) {

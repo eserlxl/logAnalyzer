@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <climits>
 #include <thread>
+#include <variant>
 
 namespace {
 class ScopedTimezone {
@@ -51,6 +52,49 @@ std::chrono::system_clock::time_point createTimePoint(int year, int month, int d
         throw std::runtime_error("Failed to create time_t for test.");
     }
     return std::chrono::system_clock::from_time_t(tt);
+}
+
+TEST(UtilsTime, AddAndSubtractDuration) {
+    using namespace std::chrono;
+    using namespace std::chrono_literals;
+    const system_clock::time_point base{250ms};
+    const struct {
+        std::variant<seconds, minutes, hours, days> duration;
+        seconds offset;
+    } cases[] = {
+        {0s, 0s},
+        {2s, 2s},
+        {-3min, -180s},
+        {4h, 14400s},
+        {days{-5}, -432000s},
+    };
+    for (const auto& [duration, offset] : cases) {
+        SCOPED_TRACE(offset.count());
+        std::visit([&](auto value) {
+            EXPECT_EQ(Utils::add_duration(base, value), base + offset);
+            EXPECT_EQ(Utils::subtract_duration(base, value), base - offset);
+        }, duration);
+    }
+}
+
+TEST(UtilsTime, FormatUtcUsesUtcWithDefaultAndCustomFormats) {
+    using namespace std::chrono;
+    ScopedTimezone tz("UTC-5");
+    const struct {
+        sys_seconds time;
+        const char* defaultFormat;
+        const char* customFormat;
+    } cases[] = {
+        {sys_seconds{seconds{-1}}, "1969-12-31 23:59:59 UTC", "31/12/1969 23:59"},
+        {sys_seconds{}, "1970-01-01 00:00:00 UTC", "01/01/1970 00:00"},
+        {sys_days{year{2000}/February/29} + hours{13} + minutes{5},
+         "2000-02-29 13:05:00 UTC", "29/02/2000 13:05"},
+    };
+    for (const auto& [time, defaultFormat, customFormat] : cases) {
+        SCOPED_TRACE(defaultFormat);
+        EXPECT_EQ(Utils::format_utc(time), defaultFormat);
+        EXPECT_EQ(Utils::format_utc(time, "%d/%m/%Y %H:%M"), customFormat);
+    }
 }
 
 TEST(UtilsTime, ParseDuration) {
