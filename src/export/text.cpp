@@ -13,8 +13,10 @@ void Exporter::exportAsText(
     const std::vector<LogEntry>& entries, 
     const ExportSettings& settings) {
     
+    ExportSettings textSettings = settings;
+    textSettings.format = ExportFormat::PLAINTEXT;
     for (const auto& entry : entries) {
-        os << formatEntryForText(entry, settings.textFormatString.value_or("{timestamp} [{level}] {message}"), settings.useAnsiColors.value_or(false)) << '\n';
+        exportLogEntry(os, entry, textSettings);
     }
 }
 
@@ -29,7 +31,7 @@ std::string Exporter::formatEntryForText(
 
     if (useColors) {
         std::string colorCode;
-        if (entry.level == LogLevel::ERROR || entry.level == LogLevel::FATAL) colorCode = Utils::AnsiColor::RED;
+        if (entry.level == LogLevel::ERROR || entry.level == LogLevel::CRITICAL || entry.level == LogLevel::FATAL) colorCode = Utils::AnsiColor::RED;
         else if (entry.level == LogLevel::WARNING) colorCode = Utils::AnsiColor::YELLOW;
         else if (entry.level == LogLevel::INFO) colorCode = Utils::AnsiColor::CYAN;
         else if (entry.level == LogLevel::DEBUG || entry.level == LogLevel::TRACE) colorCode = Utils::AnsiColor::GREEN;
@@ -38,19 +40,24 @@ std::string Exporter::formatEntryForText(
         }
     }
 
-    std::string customFieldsStr;
-    if (!entry.customFields.empty()) {
-        std::ostringstream customFields;
-        bool first = true;
-        for (const auto& [key, value] : entry.customFields) {
-            if (!first) {
-                customFields << ";";
+    std::optional<std::string> customFieldsStr;
+    const auto formatAllCustomFields = [&]() -> const std::string& {
+        if (!customFieldsStr) {
+            std::string built;
+            bool first = true;
+            for (const auto& [key, value] : entry.customFields) {
+                if (!first) {
+                    built += ';';
+                }
+                built += key;
+                built += ':';
+                built += value;
+                first = false;
             }
-            customFields << key << ":" << value;
-            first = false;
+            customFieldsStr = std::move(built);
         }
-        customFieldsStr = customFields.str();
-    }
+        return *customFieldsStr;
+    };
 
     // Resolve a placeholder token (with braces) to its value, or std::nullopt when
     // the token is not a recognized placeholder so it is emitted verbatim.
@@ -67,8 +74,8 @@ std::string Exporter::formatEntryForText(
         if (token == PLACEHOLDER_THREAD_ID) return standardFieldValue(entry, LogEntryField::THREAD_ID, std::nullopt);
         if (token == PLACEHOLDER_MODULE) return standardFieldValue(entry, LogEntryField::MODULE, std::nullopt);
         if (token == PLACEHOLDER_HOST) return standardFieldValue(entry, LogEntryField::HOST, std::nullopt);
-        if (token == PLACEHOLDER_CUSTOM_FIELDS) return customFieldsStr;
-        if (token.size() > PLACEHOLDER_CUSTOM_PREFIX.size() &&
+        if (token == PLACEHOLDER_CUSTOM_FIELDS) return formatAllCustomFields();
+        if (token.size() > PLACEHOLDER_CUSTOM_PREFIX.size() + 1 &&
             token.starts_with(PLACEHOLDER_CUSTOM_PREFIX) &&
             token.back() == '}') {
             const std::string key(token.substr(PLACEHOLDER_CUSTOM_PREFIX.size(),
@@ -76,6 +83,7 @@ std::string Exporter::formatEntryForText(
             if (auto it = entry.customFields.find(key); it != entry.customFields.end()) {
                 return it->second;
             }
+            return std::string{};
         }
         return std::nullopt;
     };

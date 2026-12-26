@@ -36,6 +36,7 @@ std::string LogWriter::formatEntry(const LogEntry& entry, const FormattingOption
         std::string colorCode;
         switch (entry.level) {
             case LogLevel::FATAL:
+            case LogLevel::CRITICAL:
             case LogLevel::ERROR:   colorCode = ansi_color::red; break;
             case LogLevel::WARNING: colorCode = ansi_color::yellow; break;
             case LogLevel::INFO:    colorCode = ansi_color::green; break;

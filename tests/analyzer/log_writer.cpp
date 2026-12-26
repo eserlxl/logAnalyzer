@@ -90,6 +90,12 @@ TEST_F(LogWriterTest, FormatEntry_WithColor) {
     // Expect ANSI codes for RED (31)
     EXPECT_THAT(result, testing::HasSubstr("\033[31mERROR\033[0m"));
     EXPECT_THAT(result, testing::HasSubstr("Error occurred"));
+
+    entry.level = LogLevel::CRITICAL;
+    entry.message = "Critical occurred";
+    std::string criticalResult = logWriter->formatEntry(entry, options);
+    EXPECT_THAT(criticalResult, testing::HasSubstr("\033[31mCRITICAL\033[0m"));
+    EXPECT_THAT(criticalResult, testing::HasSubstr("Critical occurred"));
 }
 
 TEST_F(LogWriterTest, FormatEntry_CustomFormat) {

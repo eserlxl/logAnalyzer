@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include "run_program.h"
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using json = nlohmann::json;
+
+void expectBatchMatchesStream(const std::vector<std::string>& baseArgs) {
+    const auto batch = runProgram(baseArgs, {.env = {"TZ=UTC"}});
+    ASSERT_FALSE(batch.timedOut);
+    ASSERT_EQ(batch.exitCode, 0) << batch.err;
+
+    auto streamArgs = baseArgs;
+    streamArgs.emplace_back("--stream");
+    const auto stream = runProgram(streamArgs, {.env = {"TZ=UTC"}});
+    ASSERT_FALSE(stream.timedOut);
+    ASSERT_EQ(stream.exitCode, 0) << stream.err;
+
+    EXPECT_EQ(stream.out, batch.out);
+    EXPECT_EQ(stream.err, batch.err);
+}
+
+TEST(CliStreamOutputTest, TextMatchesBatchByteForByte) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log",
+        "2026-01-01 10:00:00 INFO: hello user=alice\n"
+        "2026-01-01 10:00:01 CRITICAL: disk full\n"
+        "2026-01-01 10:00:02 ERROR: failed user=bob\n");
+
+    expectBatchMatchesStream({logPath});
+    expectBatchMatchesStream({logPath, "--text-format", "{level}|{custom.user}|{message}"});
+    expectBatchMatchesStream({logPath, "--color", "always"});
+
+    const auto colored = runProgram({logPath, "--stream", "--color", "always"}, {.env = {"TZ=UTC"}});
+    ASSERT_EQ(colored.exitCode, 0) << colored.err;
+    EXPECT_NE(colored.out.find("\033[31mCRITICAL\033[0m"), std::string::npos) << colored.out;
+
+    const auto customFmt = runProgram({logPath, "--stream", "--text-format", "<{custom.user}> {message}"},
+        {.env = {"TZ=UTC"}});
+    ASSERT_EQ(customFmt.exitCode, 0) << customFmt.err;
+    EXPECT_EQ(customFmt.out,
+        "<alice> hello user=alice\n"
+        "<> disk full\n"
+        "<bob> failed user=bob\n");
+
+    // Missing timestamps emit empty text rather than N/A in both modes.
+    const auto noTsLog = dir.write("nots.log", "INFO bare message\n");
+    expectBatchMatchesStream({noTsLog, "--pattern", R"(^(\w+) (.*)$)",
+        "--field-map", "1=level", "--field-map", "2=message"});
+    const auto noTsStream = runProgram({noTsLog, "--stream", "--pattern", R"(^(\w+) (.*)$)",
+        "--field-map", "1=level", "--field-map", "2=message"});
+    ASSERT_EQ(noTsStream.exitCode, 0) << noTsStream.err;
+    EXPECT_EQ(noTsStream.out.find("N/A"), std::string::npos) << noTsStream.out;
+}
+
+TEST(CliStreamOutputTest, CsvAndNdjsonMatchBatchByteForByte) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log",
+        "2026-01-01 10:00:00 INFO: alpha k=one\n"
+        "2026-01-01 10:00:01 WARNING: beta, \"quoted\"\n");
+
+    expectBatchMatchesStream({logPath, "--format", "csv",
+        "--csv-fields", "timestamp,level as Severity,message,k as key"});
+    expectBatchMatchesStream({logPath, "--format", "ndjson"});
+    expectBatchMatchesStream({logPath, "--format", "ndjson",
+        "--json-fields", "level,message as body,k as key"});
+
+    const auto aliased = runProgram({logPath, "--stream", "--format", "ndjson",
+        "--json-fields", "level,message as body,k as key"}, {.env = {"TZ=UTC"}});
+    ASSERT_EQ(aliased.exitCode, 0) << aliased.err;
+    std::istringstream lines(aliased.out);
+    std::string line;
+    ASSERT_TRUE(std::getline(lines, line));
+    EXPECT_EQ(json::parse(line), (json{{"LEVEL", "INFO"}, {"body", "alpha k=one"}, {"key", "one"}}));
+    ASSERT_TRUE(std::getline(lines, line));
+    EXPECT_EQ(json::parse(line), (json{{"LEVEL", "WARNING"}, {"body", "beta, \"quoted\""}}));
+    EXPECT_FALSE(std::getline(lines, line));
+
+    // Stream CSV default columns remain Timestamp,Level,Message,File even with zero matches.
+    const auto emptyCsv = runProgram({logPath, "--stream", "--format", "csv", "--level", "FATAL"},
+        {.env = {"TZ=UTC"}});
+    ASSERT_EQ(emptyCsv.exitCode, 0) << emptyCsv.err;
+    EXPECT_EQ(emptyCsv.out, "Timestamp,Level,Message,File\n");
+}
+
+TEST(CliStreamOutputTest, CountPrintsOnlyTheNumberInAllStreamFormats) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log",
+        "2026-01-01 10:00:00 INFO: first\n"
+        "2026-01-01 10:00:01 ERROR: second\n");
+
+    for (const std::string& fmt : {"text", "csv", "ndjson"}) {
+        const auto res = runProgram({logPath, "--stream", "--format", fmt, "--count"}, {.env = {"TZ=UTC"}});
+        ASSERT_FALSE(res.timedOut);
+        ASSERT_EQ(res.exitCode, 0) << res.err;
+        EXPECT_EQ(res.out, "2\n") << "format=" << fmt;
+    }
+}
+
+TEST(CliStreamOutputTest, CustomFieldNamedLevelDoesNotReplaceStandardLevel) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log", "2026-01-01 10:00:00 INFO: x LEVEL=ERROR\n");
+
+    // JSON
+    const auto jsonRes = runProgram({logPath, "--format", "json"}, {.env = {"TZ=UTC"}});
+    ASSERT_EQ(jsonRes.exitCode, 0) << jsonRes.err;
+    const auto jsonEntry = json::parse(jsonRes.out).at("entries").at(0);
+    EXPECT_EQ(jsonEntry.at("LEVEL"), "INFO");
+    EXPECT_EQ(jsonEntry.at("custom.LEVEL"), "ERROR");
+
+    // NDJSON (batch and stream)
+    for (const bool stream : {false, true}) {
+        std::vector<std::string> args{logPath, "--format", "ndjson"};
+        if (stream) args.emplace_back("--stream");
+        const auto ndjsonRes = runProgram(args, {.env = {"TZ=UTC"}});
+        ASSERT_EQ(ndjsonRes.exitCode, 0) << ndjsonRes.err;
+        const auto ndjsonEntry = json::parse(ndjsonRes.out);
+        EXPECT_EQ(ndjsonEntry.at("LEVEL"), "INFO");
+        EXPECT_EQ(ndjsonEntry.at("custom.LEVEL"), "ERROR");
+    }
+
+    // CSV
+    const auto csvRes = runProgram({logPath, "--format", "csv"}, {.env = {"TZ=UTC"}});
+    ASSERT_EQ(csvRes.exitCode, 0) << csvRes.err;
+    EXPECT_EQ(csvRes.out,
+        "ID,TIMESTAMP,LEVEL,MESSAGE,custom.LEVEL\n"
+        "\"\",2026-01-01 10:00:00,INFO,x LEVEL=ERROR,ERROR\n");
+
+    // XML
+    const auto xmlRes = runProgram({logPath, "--format", "xml"}, {.env = {"TZ=UTC"}});
+    ASSERT_EQ(xmlRes.exitCode, 0) << xmlRes.err;
+    EXPECT_NE(xmlRes.out.find("<LEVEL>INFO</LEVEL>"), std::string::npos) << xmlRes.out;
+    EXPECT_NE(xmlRes.out.find("<custom.LEVEL>ERROR</custom.LEVEL>"), std::string::npos) << xmlRes.out;
+}
+
+} // namespace

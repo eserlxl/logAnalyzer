@@ -76,6 +76,39 @@ void Exporter::exportLogEntries(
     }
 }
 
+void Exporter::exportLogEntry(
+    std::ostream& os,
+    const LogEntry& entry,
+    const ExportSettings& settings) {
+
+    const ExportFormat effectiveFormat = settings.format.value_or(ExportFormat::PLAINTEXT);
+    switch (effectiveFormat) {
+        case ExportFormat::PLAINTEXT:
+            os << formatEntryForText(
+                entry,
+                settings.textFormatString.value_or("{timestamp} [{level}] {message}"),
+                settings.useAnsiColors.value_or(false)) << '\n';
+            break;
+        case ExportFormat::CSV: {
+            const char separator = settings.separator.value_or(',');
+            if (!settings.fieldsToExport.empty()) {
+                exportCsvRow(os, entry, settings.fieldsToExport, separator);
+            } else {
+                exportCsvRow(os, entry, entryExportFieldMappings(entry), separator);
+            }
+            break;
+        }
+        case ExportFormat::NDJSON:
+            exportNdjsonEntry(os, entry, settings);
+            break;
+        case ExportFormat::JSON:
+        case ExportFormat::XML:
+        case ExportFormat::UNKNOWN:
+        default:
+            throw ExportException("Single-entry export only supports PLAINTEXT, CSV, or NDJSON format.");
+    }
+}
+
 std::vector<ExportFieldMapping> Exporter::defaultExportFieldMappings() {
     return {{LogEntryField::ID, "ID"}, {LogEntryField::TIMESTAMP, "TIMESTAMP"},
             {LogEntryField::LEVEL, "LEVEL"}, {LogEntryField::MESSAGE, "MESSAGE"}};
@@ -89,12 +122,67 @@ std::vector<ExportFieldMapping> Exporter::entryExportFieldMappings(const LogEntr
     return fields;
 }
 
+std::vector<ExportFieldMapping> Exporter::resolveExportFieldMappings(
+    const std::vector<ExportFieldMapping>& fields) {
+    auto resolved = fields;
+
+    const auto outputName = [](const ExportFieldMapping& fm) -> std::string {
+        if (!fm.customHeader.empty()) {
+            return fm.customHeader;
+        }
+        return std::visit([](const auto& arg) -> std::string {
+            using T = std::decay_t<decltype(arg)>;
+            if constexpr (std::is_same_v<T, LogEntryField>) {
+                return Utils::logEntryFieldToString(arg);
+            } else {
+                return arg;
+            }
+        }, fm.field);
+    };
+
+    std::set<std::string> standardNames;
+    for (const auto& fm : resolved) {
+        if (std::holds_alternative<LogEntryField>(fm.field)) {
+            const auto field = std::get<LogEntryField>(fm.field);
+            if (field != LogEntryField::UNKNOWN && field != LogEntryField::CUSTOM) {
+                standardNames.insert(outputName(fm));
+            }
+        }
+    }
+
+    // Reserve non-colliding names first so disambiguated custom fields never overwrite them.
+    std::set<std::string> occupied = standardNames;
+    for (const auto& fm : resolved) {
+        if (std::holds_alternative<std::string>(fm.field)) {
+            const std::string name = outputName(fm);
+            if (!standardNames.contains(name)) {
+                occupied.insert(name);
+            }
+        }
+    }
+
+    for (auto& fm : resolved) {
+        if (std::holds_alternative<std::string>(fm.field)) {
+            std::string name = outputName(fm);
+            if (standardNames.contains(name)) {
+                do {
+                    name.insert(0, "custom.");
+                } while (occupied.contains(name));
+                fm.customHeader = name;
+                occupied.insert(name);
+            }
+        }
+    }
+
+    return resolved;
+}
+
 std::vector<ExportFieldMapping> Exporter::getEffectiveExportFieldMappings(
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
 
     if (!settings.fieldsToExport.empty()) {
-        return settings.fieldsToExport;
+        return resolveExportFieldMappings(settings.fieldsToExport);
     }
 
     auto effectiveFields = defaultExportFieldMappings();
@@ -107,7 +195,7 @@ std::vector<ExportFieldMapping> Exporter::getEffectiveExportFieldMappings(
     for (const auto& fieldName : uniqueCustomFieldNames) {
         effectiveFields.emplace_back(fieldName, fieldName);
     }
-    return effectiveFields;
+    return resolveExportFieldMappings(effectiveFields);
 }
 
 std::string Exporter::formatCsvField(const std::string& value, char separator) {

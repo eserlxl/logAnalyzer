@@ -82,14 +82,13 @@ void from_json(const nlohmann::json& j, ExportFieldMapping& efm) {
     }
 }
 
-namespace {
-
 // Build the per-entry JSON object shared by the JSON and NDJSON exporters.
 // Emits typed values (numeric id/lineNumber, parsed STRUCTURED_FIELD) and applies
 // the standard-field/non-null inclusion rule.
-json buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>& fieldsToExport) {
+json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>& fieldsToExport) {
+    const auto resolvedFields = resolveExportFieldMappings(fieldsToExport);
     json entryJson;
-    for (const auto& fieldMapping : fieldsToExport) {
+    for (const auto& fieldMapping : resolvedFields) {
         std::string key;
         json value_json;
 
@@ -171,8 +170,6 @@ json buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>
     return entryJson;
 }
 
-} // namespace
-
 void Exporter::exportAsJson(
     std::ostream& os,
     const std::vector<LogEntry>& entries,
@@ -218,24 +215,31 @@ void Exporter::exportAsJson(
     os << "}\n";
 }
 
+void Exporter::exportNdjsonEntry(
+    std::ostream& os,
+    const LogEntry& entry,
+    const ExportSettings& settings) {
+    if (settings.fieldsToExport.empty()) {
+        auto fields = entryExportFieldMappings(entry);
+        fields.emplace_back(LogEntryField::SOURCE_FILE, "SOURCE_FILE");
+        fields.emplace_back(LogEntryField::LINE_NUMBER, "LINE_NUMBER");
+        fields.emplace_back(LogEntryField::THREAD_ID, "THREAD_ID");
+        fields.emplace_back(LogEntryField::MODULE, "MODULE");
+        fields.emplace_back(LogEntryField::HOST, "HOST");
+        os << dumpLogJson(buildEntryJson(entry, fields)) << '\n';
+    } else {
+        os << dumpLogJson(buildEntryJson(entry, settings.fieldsToExport)) << '\n';
+    }
+}
+
 void Exporter::exportAsNdjson(
     std::ostream& os,
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
-
+    ExportSettings ndjsonSettings = settings;
+    ndjsonSettings.format = ExportFormat::NDJSON;
     for (const auto& entry : entries) {
-        if (settings.fieldsToExport.empty()) {
-            auto fields = entryExportFieldMappings(entry);
-            // Keep the NDJSON metadata authoritative if a custom key collides.
-            fields.emplace_back(LogEntryField::SOURCE_FILE, "SOURCE_FILE");
-            fields.emplace_back(LogEntryField::LINE_NUMBER, "LINE_NUMBER");
-            fields.emplace_back(LogEntryField::THREAD_ID, "THREAD_ID");
-            fields.emplace_back(LogEntryField::MODULE, "MODULE");
-            fields.emplace_back(LogEntryField::HOST, "HOST");
-            os << dumpLogJson(buildEntryJson(entry, fields)) << '\n';
-        } else {
-            os << dumpLogJson(buildEntryJson(entry, settings.fieldsToExport)) << '\n';
-        }
+        exportLogEntry(os, entry, ndjsonSettings);
     }
 }
 

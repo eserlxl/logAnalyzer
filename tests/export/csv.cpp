@@ -261,3 +261,44 @@ TEST(ExporterCsvTest, FormatCsvFieldQuotingRules) {
     EXPECT_EQ(Exporter::formatCsvField("a,b", ';'), "a,b");
     EXPECT_EQ(Exporter::formatCsvField("a;b", ';'), "\"a;b\"");
 }
+
+TEST(ExporterCsvTest, CustomFieldCollisionUsesCustomPrefix) {
+    Exporter exporter;
+    auto entry = createLogEntry(1, LogLevel::INFO, "x LEVEL=ERROR", std::nullopt,
+        {{"LEVEL", "ERROR"}, {"custom.LEVEL", "kept"}});
+
+    ExportSettings settings;
+    settings.format = ExportFormat::CSV;
+    settings.includeHeader = true;
+    std::stringstream ss;
+    exporter.exportLogEntries(ss, {entry}, settings);
+    EXPECT_EQ(ss.str(),
+        "ID,TIMESTAMP,LEVEL,MESSAGE,custom.custom.LEVEL,custom.LEVEL\n"
+        "1,\"\",INFO,x LEVEL=ERROR,ERROR,kept\n");
+}
+
+TEST(ExporterCsvTest, SingleEntryAndHeaderMatchBatchAndSupportStructuredField) {
+    Exporter exporter;
+    auto entry = createLogEntry(1, LogLevel::INFO, "msg", std::nullopt, {{"k", "v"}}, "app.log");
+    entry.structuredData = R"({"a":1})";
+
+    ExportSettings settings;
+    settings.format = ExportFormat::CSV;
+    settings.separator = ';';
+    settings.includeHeader = true;
+    settings.fieldsToExport = {
+        {LogEntryField::LEVEL, "sev"},
+        {LogEntryField::STRUCTURED_FIELD, "data"},
+        {"k", "key"},
+    };
+
+    std::stringstream batchOut;
+    exporter.exportLogEntries(batchOut, {entry}, settings);
+
+    std::stringstream singleOut;
+    exporter.exportCsvHeader(singleOut, settings.fieldsToExport, ';');
+    exporter.exportLogEntry(singleOut, entry, settings);
+
+    EXPECT_EQ(singleOut.str(), batchOut.str());
+    EXPECT_EQ(singleOut.str(), "sev;data;key\nINFO;\"{\"\"a\"\":1}\";v\n");
+}

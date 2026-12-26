@@ -140,10 +140,42 @@ TEST(ExporterNdjsonTest, ReplacesMalformedUtf8InCustomKeysAndValues) {
     EXPECT_EQ(first.at("MESSAGE"), "caf\uFFFD");
     EXPECT_EQ(first.at("bad\uFFFDkey"), "na\uFFFDve");
     EXPECT_EQ(first.at("SOURCE_FILE"), "actual.log");
+    EXPECT_EQ(first.at("custom.SOURCE_FILE"), "custom");
     EXPECT_FALSE(first.contains("other"));
     ASSERT_TRUE(std::getline(output, line));
     const auto second = json::parse(line);
     EXPECT_EQ(second.at("other"), "value");
     EXPECT_FALSE(second.contains("bad\uFFFDkey"));
     EXPECT_FALSE(std::getline(output, line));
+}
+
+TEST(ExporterNdjsonTest, SingleEntryAndCollisionDisambiguationAndAliases) {
+    Exporter exporter;
+    const auto entry = createLogEntry(1, LogLevel::INFO, "x LEVEL=ERROR", std::nullopt,
+        {{"LEVEL", "ERROR"}, {"custom.LEVEL", "kept"}, {"k", "val"}}, "app.log", 7);
+
+    ExportSettings defaultSettings;
+    defaultSettings.format = ExportFormat::NDJSON;
+    std::stringstream batchOut;
+    std::stringstream singleOut;
+    exporter.exportLogEntries(batchOut, {entry}, defaultSettings);
+    exporter.exportLogEntry(singleOut, entry, defaultSettings);
+    EXPECT_EQ(singleOut.str(), batchOut.str());
+
+    const auto parsed = json::parse(singleOut.str());
+    EXPECT_EQ(parsed.at("LEVEL"), "INFO");
+    EXPECT_EQ(parsed.at("custom.LEVEL"), "kept");
+    EXPECT_EQ(parsed.at("custom.custom.LEVEL"), "ERROR");
+    EXPECT_EQ(parsed.at("SOURCE_FILE"), "app.log");
+
+    ExportSettings aliasSettings;
+    aliasSettings.format = ExportFormat::NDJSON;
+    aliasSettings.fieldsToExport = {
+        {LogEntryField::LEVEL},
+        {"k", "key"},
+    };
+    std::stringstream aliasOut;
+    exporter.exportLogEntry(aliasOut, entry, aliasSettings);
+    const auto aliased = json::parse(aliasOut.str());
+    EXPECT_EQ(aliased, (json{{"LEVEL", "INFO"}, {"key", "val"}}));
 }

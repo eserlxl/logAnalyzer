@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Eser KUBALI
 
-#include "analyzer/log/writer.h"
 #include "analyzer/core.h"
 #include "export/core.h"
 #include "utils/core.h"
@@ -199,7 +198,6 @@ int main(int argc, char *argv[]) {
     }
 
     LogAnalyzer analyzer(analyzerSettings); // Construct with settings
-    LogWriter logWriter(analyzer);
     Exporter exporter;
 
     std::ofstream outFile;
@@ -373,27 +371,17 @@ int main(int argc, char *argv[]) {
             std::cerr << "Warning: --dedup-keep-last is ignored in --stream mode (keeping first; last requires buffering all entries).\n";
         }
 
-        if (outputFormat == ExportFormat::CSV) {
-            if (exportSettings.fieldsToExport.empty()) {
-                exportSettings.fieldsToExport = {
-                    {LogEntryField::TIMESTAMP, "Timestamp"},
-                    {LogEntryField::LEVEL, "Level"},
-                    {LogEntryField::MESSAGE, "Message"},
-                    {LogEntryField::SOURCE_FILE, "File"},
-                };
-            }
-            if (exportSettings.includeHeader.value_or(true)) {
-                if (!ensureOutputOpen()) {
-                    return 1;
-                }
-                exporter.exportLogEntries(*outputStream, {}, exportSettings);
-                exportSettings.includeHeader = false;
-            }
+        if (outputFormat == ExportFormat::CSV && exportSettings.fieldsToExport.empty()) {
+            exportSettings.fieldsToExport = {
+                {LogEntryField::TIMESTAMP, "Timestamp"},
+                {LogEntryField::LEVEL, "Level"},
+                {LogEntryField::MESSAGE, "Message"},
+                {LogEntryField::SOURCE_FILE, "File"},
+            };
         }
-
-        FormattingOptions textOptions;
-        textOptions.overallFormat = *exportSettings.textFormatString;
-        textOptions.useColor = *exportSettings.useAnsiColors;
+        bool needCsvHeader = outputFormat == ExportFormat::CSV &&
+                             !cliOptions.countOnly &&
+                             exportSettings.includeHeader.value_or(true);
 
         size_t streamMatchCount = 0;
         size_t streamSkipCount = 0;
@@ -427,11 +415,12 @@ int main(int argc, char *argv[]) {
                         outputOpenFailed = true;
                         return false;
                     }
-                    if (outputFormat == ExportFormat::PLAINTEXT) {
-                        *outputStream << logWriter.formatEntry(entry, textOptions) << '\n';
-                    } else {
-                        exporter.exportLogEntries(*outputStream, {entry}, exportSettings);
+                    if (needCsvHeader) {
+                        exporter.exportCsvHeader(*outputStream, exportSettings.fieldsToExport,
+                                                 exportSettings.separator.value_or(','));
+                        needCsvHeader = false;
                     }
+                    exporter.exportLogEntry(*outputStream, entry, exportSettings);
                     if (cliOptions.readFromStdin) {
                         outputStream->flush();
                     }
@@ -456,6 +445,11 @@ int main(int argc, char *argv[]) {
             *outputStream << streamMatchCount << '\n';
         } else if (!ensureOutputOpen()) {
             return 1;
+        }
+        if (needCsvHeader) {
+            exporter.exportCsvHeader(*outputStream, exportSettings.fieldsToExport,
+                                     exportSettings.separator.value_or(','));
+            needCsvHeader = false;
         }
 
         if (statisticsEnabled) {

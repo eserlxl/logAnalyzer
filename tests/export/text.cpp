@@ -48,9 +48,14 @@ TEST(ExporterTextTest, ColorFormatting) {
     exporter.exportLogEntries(ss, entries, settings);
     std::string output = ss.str();
 
-    // Check for RED color on FATAL/ERROR
+    // Check for RED color on FATAL/CRITICAL/ERROR
     ASSERT_TRUE(output.find(Utils::AnsiColor::RED.data() + std::string("FATAL") + Utils::AnsiColor::RESET.data()) != std::string::npos);
     ASSERT_TRUE(output.find(Utils::AnsiColor::RED.data() + std::string("ERROR") + Utils::AnsiColor::RESET.data()) != std::string::npos);
+
+    std::stringstream criticalSs;
+    exporter.exportLogEntry(criticalSs, createLogEntry(8, LogLevel::CRITICAL, "Critical error"), settings);
+    EXPECT_EQ(criticalSs.str(),
+        std::string(Utils::AnsiColor::RED) + "CRITICAL" + std::string(Utils::AnsiColor::RESET) + ": Critical error\n");
     
     // Check for YELLOW color on WARN
     ASSERT_TRUE(output.find(Utils::AnsiColor::YELLOW.data() + std::string("WARNING") + Utils::AnsiColor::RESET.data()) != std::string::npos);
@@ -135,4 +140,21 @@ TEST(ExporterTextTest, FieldValueContainingPlaceholderIsNotReinterpreted) {
     exporter.exportLogEntries(ss, {entry}, settings);
     // The {host}/{level} inside the message value are not substituted.
     EXPECT_EQ(ss.str(), "literal {host} and {level}\n");
+}
+
+TEST(ExporterTextTest, CustomKeyPlaceholderPresentAndAbsent) {
+    Exporter exporter;
+    const auto withKey = createLogEntry(1, LogLevel::INFO, "has key", std::nullopt, {{"user", "alice"}});
+    const auto withoutKey = createLogEntry(2, LogLevel::INFO, "no key");
+
+    ExportSettings settings;
+    settings.format = ExportFormat::PLAINTEXT;
+    settings.textFormatString = "[{custom.user}] {message} {unknown}";
+    settings.useAnsiColors = false;
+
+    std::stringstream ss;
+    exporter.exportLogEntries(ss, {withKey, withoutKey}, settings);
+    EXPECT_EQ(ss.str(),
+        "[alice] has key {unknown}\n"
+        "[] no key {unknown}\n");
 }

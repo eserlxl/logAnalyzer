@@ -366,3 +366,46 @@ TEST(ExporterJsonTest, StructuredFieldWithOverflowingNumberIsText) {
     exporter.exportLogEntries(xml, {entry}, settings);
     EXPECT_NE(xml.str().find("{&quot;number&quot;:1e309}"), std::string::npos);
 }
+
+TEST(ExporterJsonTest, CustomFieldCollisionDisambiguationAndAliases) {
+    Exporter exporter;
+    auto entry = createLogEntry(1, LogLevel::INFO, "x LEVEL=ERROR", std::nullopt,
+        {{"LEVEL", "ERROR"}, {"custom.LEVEL", "existing"}, {"k", "val"}});
+
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    settings.jsonIndent = -1;
+    std::stringstream jsonOut;
+    exporter.exportLogEntries(jsonOut, {entry}, settings);
+    const auto exported = json::parse(jsonOut.str()).at("entries").at(0);
+    EXPECT_EQ(exported.at("LEVEL"), "INFO");
+    EXPECT_EQ(exported.at("custom.LEVEL"), "existing");
+    EXPECT_EQ(exported.at("custom.custom.LEVEL"), "ERROR");
+    EXPECT_EQ(exported.at("k"), "val");
+
+    ExportSettings xmlSettings;
+    xmlSettings.format = ExportFormat::XML;
+    std::stringstream xmlOut;
+    exporter.exportLogEntries(xmlOut, {entry}, xmlSettings);
+    const std::string xml = xmlOut.str();
+    EXPECT_NE(xml.find("<LEVEL>INFO</LEVEL>"), std::string::npos) << xml;
+    EXPECT_NE(xml.find("<custom.LEVEL>existing</custom.LEVEL>"), std::string::npos) << xml;
+    EXPECT_NE(xml.find("<custom.custom.LEVEL>ERROR</custom.custom.LEVEL>"), std::string::npos) << xml;
+
+    ExportSettings aliasSettings;
+    aliasSettings.format = ExportFormat::JSON;
+    aliasSettings.fieldsToExport = {
+        {LogEntryField::LEVEL},
+        {LogEntryField::MESSAGE, "custom.LEVEL"},
+        {"LEVEL"},
+        {"k", "key"},
+    };
+    std::stringstream aliasOut;
+    exporter.exportLogEntries(aliasOut, {entry}, aliasSettings);
+    const auto aliased = json::parse(aliasOut.str()).at("entries").at(0);
+    EXPECT_EQ(aliased.at("LEVEL"), "INFO");
+    EXPECT_EQ(aliased.at("custom.LEVEL"), "x LEVEL=ERROR");
+    EXPECT_EQ(aliased.at("custom.custom.LEVEL"), "ERROR");
+    EXPECT_EQ(aliased.at("key"), "val");
+    EXPECT_FALSE(aliased.contains("k"));
+}

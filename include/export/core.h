@@ -102,6 +102,18 @@ public:
         const std::vector<LogEntry>& entries,
         const ExportSettings& settings);
 
+    // Write a single entry in PLAINTEXT, CSV, or NDJSON format.
+    void exportLogEntry(
+        std::ostream& os,
+        const LogEntry& entry,
+        const ExportSettings& settings);
+
+    // Write the CSV header row for a field list.
+    void exportCsvHeader(
+        std::ostream& os,
+        const std::vector<ExportFieldMapping>& fields,
+        char separator = ',');
+
     // Format a single CSV field with RFC 4180 quoting/escaping. Public and static
     // so both the batch CSV exporter and the streaming CSV path share one escaper.
     static std::string formatCsvField(const std::string& value, char separator);
@@ -137,6 +149,21 @@ private:
         const std::vector<LogEntry>& entries,
         const ExportSettings& settings);
 
+    void exportCsvRow(
+        std::ostream& os,
+        const LogEntry& entry,
+        const std::vector<ExportFieldMapping>& fields,
+        char separator);
+
+    void exportNdjsonEntry(
+        std::ostream& os,
+        const LogEntry& entry,
+        const ExportSettings& settings);
+
+    static nlohmann::json buildEntryJson(
+        const LogEntry& entry,
+        const std::vector<ExportFieldMapping>& fieldsToExport);
+
         // Helper to format a single log entry for text output
         std::string formatEntryForText(
             const LogEntry& entry, 
@@ -145,6 +172,8 @@ private:
     
         static std::vector<ExportFieldMapping> defaultExportFieldMappings();
         static std::vector<ExportFieldMapping> entryExportFieldMappings(const LogEntry& entry);
+        static std::vector<ExportFieldMapping> resolveExportFieldMappings(
+            const std::vector<ExportFieldMapping>& fields);
 
         // CSV needs the same columns for every entry.
         std::vector<ExportFieldMapping> getEffectiveExportFieldMappings(
