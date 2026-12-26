@@ -139,6 +139,7 @@ public:
     [[deprecated("Use append(const std::string&, ParserErrorAction, std::optional<CancellationToken*>, std::optional<ProgressCallback>) instead.")]]
     std::expected<void, LogParseError> append(const std::string& filePath, const std::string& pattern);
 
+    // To bound memory, the report counts all lines and visited entries but keeps only the first rejection.
     ErrorCode::Result<AnalysisReport> visitFile(
         const std::string& filePath, ParserErrorAction errorAction,
         const std::function<void(LogEntry&&)>& visitor) const;
@@ -274,10 +275,11 @@ private:
         std::istream& is, const std::string& sourceIdentifier, ParserErrorAction errorAction,
         std::optional<CancellationToken*> cancellationToken,
         std::optional<ProgressCallback> progressCallback, ILogParser* parser);
+    enum class ErrorRetention { First, All };
     AnalysisReport visitStream(
         std::istream& is, const std::string& sourceIdentifier, ParserErrorAction errorAction,
         const std::function<void(LogEntry&&)>& visitor, std::optional<CancellationToken*> cancellationToken,
-        const std::optional<ProgressCallback>& progressCallback, ILogParser* parser) const;
+        const std::optional<ProgressCallback>& progressCallback, ILogParser* parser, ErrorRetention retention) const;
     static std::streampos startParseProgress(
         std::istream& is, const std::optional<ProgressCallback>& callback);
     static void reportParseProgress(

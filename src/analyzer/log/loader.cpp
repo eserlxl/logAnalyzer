@@ -154,7 +154,8 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::visitFile(
         return std::unexpected(streamResult.error());
     }
     const auto& [input, sourceName] = *streamResult;
-    auto report = visitStream(*input, sourceName, errorAction, visitor, std::nullopt, std::nullopt, nullptr);
+    auto report = visitStream(*input, sourceName, errorAction, visitor, std::nullopt, std::nullopt, nullptr,
+                              ErrorRetention::First);
     if (input->bad()) {
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }

@@ -232,6 +232,38 @@ TEST(CliParseFailuresTest, CrlfAndUtf8BomMatchPlainLfInBatchAndStream) {
     }
 }
 
+TEST(CliParseFailuresTest, BatchCountBoundsMemoryForRejectedLinesInEveryErrorMode) {
+#ifdef __has_feature
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    GTEST_SKIP() << "Sanitizer shadow memory exceeds the data limit";
+#endif
+#endif
+    TempDir tmp;
+    std::string lines;
+    for (int i = 0; i < 300000; ++i) lines += "progress\n";
+    const auto file = tmp.write("progress.log", lines + "2026-01-01 10:00:00 INFO: ready\n");
+    const auto run = [&](const char* action) {
+        return runProgram({file, "--on-parse-error", action, "--count"},
+                          {.env = {"TZ=UTC0", "HOME=" + tmp.path().string()}, .dataLimit = 32 * 1024 * 1024});
+    };
+    const auto skipped = run("skip");
+    EXPECT_EQ(skipped.exitCode, 0) << skipped.err;
+    EXPECT_EQ(skipped.out, "1\n");
+    EXPECT_TRUE(skipped.err.empty()) << skipped.err;
+
+    const auto warned = run("warn");
+    EXPECT_EQ(warned.exitCode, 0) << warned.err;
+    EXPECT_EQ(warned.out, "1\n");
+    EXPECT_EQ(countLines(warned.err), 11u);
+    EXPECT_TRUE(warned.err.contains("Failed to parse line 10 in " + file));
+    EXPECT_TRUE(warned.err.ends_with("Warning: 299990 more parse warning(s) suppressed for " + file + ".\n"));
+
+    const auto failed = run("fail");
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_TRUE(failed.out.empty());
+    EXPECT_EQ(failed.err, "Error: " + file + " line 1: Line does not match log pattern: progress\n");
+}
+
 TEST(CliParseFailuresTest, ThousandBadLinesEmitAtMostElevenWarningLines) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

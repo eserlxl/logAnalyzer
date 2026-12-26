@@ -150,9 +150,14 @@ static bool sortByTimestamp(std::span<LogEntry> entries);
 
 Use `-` for standard input. An empty visitor returns `Code::InvalidArgument`.
 Open or read failures return an error. Entries already moved into the caller's
-storage stay there. Visitor exceptions propagate. Parse diagnostics follow
-`append` and appear in the per-file report. Even with `Throw`, parsing continues
-past bad entries.
+storage stay there. Visitor exceptions propagate.
+
+`visitFile` counts all physical lines and all entries delivered to the visitor.
+Its per-file report keeps only the first rejected entry's error in `parseErrors`.
+Any rejection sets the status to `PARTIAL_FAILURE`. Even with `Throw`, parsing
+continues past bad entries. `Warn` still prints up to ten warnings per input
+and the number suppressed. The reports from `parseAndReport`, `load`,
+`loadAndReplace`, `append`, and `streamIn` keep every rejection.
 
 To combine files, append each visited entry to one vector and call
 `sortByTimestamp` once. It returns `false` for chronological input. Otherwise

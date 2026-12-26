@@ -358,6 +358,66 @@ TEST_F(LogAnalyzerTest, ParseErrorsRecordOwnLineNumbersAndPreviewLimitAndCrlfBom
     EXPECT_EQ(entries[1].message, "second");
 }
 
+TEST_F(LogAnalyzerTest, VisitFileKeepsOnlyTheFirstRejectionWhileLoadsKeepEveryError) {
+    ::setenv("TZ", "UTC0", 1);
+    auto settings = analyzer.getSettings();
+    settings.logEntryStartPattern = R"(^\d{4}-)";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    const std::string input =
+        "2026-01-01 10:00:00 BOGUS: unknown level\n"
+        "  details\n"
+        "2026-bad line\n"
+        "2026-01-01 10:00:01 INFO: kept\n"
+        "2026-another bad line\n"
+        "2026-01-01 10:00:02 INVALID: last\n";
+    auto path = (std::filesystem::temp_directory_path() / "loganalyzer_errors_XXXXXX").string();
+    const int fd = ::mkstemp(path.data());
+    ASSERT_GE(fd, 0);
+    ::close(fd);
+    std::ofstream(path) << input;
+
+    for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Throw}) {
+        const bool strict = action == ParserErrorAction::Throw;
+        SCOPED_TRACE(strict ? "Throw" : "Ignore");
+        const auto rejected = strict ? std::vector<size_t>{1, 3, 5, 6} : std::vector<size_t>{3, 5};
+        std::vector<LogEntry> visited;
+        const auto visit = analyzer.visitFile(path, action, [&](LogEntry&& entry) {
+            visited.push_back(std::move(entry));
+        });
+        ASSERT_TRUE(visit);
+        EXPECT_EQ(visit->status, ParseError::PARTIAL_FAILURE);
+        EXPECT_EQ(visit->linesProcessed, 6u);
+        EXPECT_EQ(visit->successfulParses, strict ? 1u : 3u);
+        EXPECT_EQ(visit->parseErrors.size(), 1u);
+        ASSERT_FALSE(visit->parseErrors.empty());
+        const auto& first = visit->parseErrors.front();
+        EXPECT_EQ(first.lineNumber, rejected.front());
+        EXPECT_TRUE(first.message.contains(strict ? "BOGUS" : "2026-bad line"));
+        ASSERT_TRUE(first.originalError);
+        EXPECT_EQ(first.originalError->code, Code::MalformedLogEntry);
+
+        std::istringstream stream(input);
+        const auto [entries, parsed] = analyzer.parseAndReport(stream, path, action);
+        EXPECT_EQ(visited, entries);
+        const auto loaded = analyzer.load(path, action);
+        const auto appended = analyzer.append(path, action);
+        ASSERT_TRUE(loaded);
+        ASSERT_TRUE(appended);
+        for (const auto& report : {parsed, *loaded, *appended, analyzer.getLastReportSnapshot()}) {
+            EXPECT_EQ(report.status, ParseError::PARTIAL_FAILURE);
+            EXPECT_EQ(report.linesProcessed, visit->linesProcessed);
+            EXPECT_EQ(report.successfulParses, visit->successfulParses);
+            ASSERT_EQ(report.parseErrors.size(), rejected.size());
+            for (size_t i = 0; i < rejected.size(); ++i) {
+                EXPECT_EQ(report.parseErrors[i].lineNumber, rejected[i]);
+            }
+            EXPECT_EQ(report.parseErrors.front().message, first.message);
+            EXPECT_EQ(report.parseErrors.front().originalError, first.originalError);
+        }
+    }
+    std::filesystem::remove(path);
+}
+
 TEST_F(LogAnalyzerTest, TakeEntriesMovesEntriesOutAndResetsStatistics) {
     analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
     std::stringstream ss;

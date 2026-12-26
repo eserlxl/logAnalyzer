@@ -390,14 +390,14 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWith
     std::vector<LogEntry> parsedEntries;
     auto report = visitStream(is, sourceIdentifier, errorAction,
         [&](LogEntry&& entry) { parsedEntries.push_back(std::move(entry)); },
-        cancellationToken, progressCallback, parser);
+        cancellationToken, progressCallback, parser, ErrorRetention::All);
     return {std::move(parsedEntries), std::move(report)};
 }
 
 AnalysisReport LogAnalyzer::visitStream(
     std::istream& is, const std::string& sourceIdentifier, ParserErrorAction errorAction,
     const std::function<void(LogEntry&&)>& visitor, std::optional<CancellationToken*> cancellationToken,
-    const std::optional<ProgressCallback>& progressCallback, ILogParser* parser) const {
+    const std::optional<ProgressCallback>& progressCallback, ILogParser* parser, ErrorRetention retention) const {
     AnalysisReport report;
 
     std::unique_ptr<ILogParser> ownedParser;
@@ -430,21 +430,23 @@ AnalysisReport LogAnalyzer::visitStream(
             ++suppressedWarnings;
         }
     };
-    auto recordParseError = [&](const ErrorCode::Error& err, size_t fallbackLine) {
+    auto recordRejection = [&](size_t errLine, const std::string& message, const ErrorCode::Error& err) {
+        report.status = ParseError::PARTIAL_FAILURE;
+        if (retention == ErrorRetention::All || report.parseErrors.empty()) {
+            report.parseErrors.emplace_back(report.status, message, errLine, err);
+        }
+    };
+    auto handleParseError = [&](const ErrorCode::Error& err, size_t fallbackLine) {
         const size_t errLine = Utils::extractErrorLineNumber(err, fallbackLine);
         emitWarning(errLine, err.message);
-        report.parseErrors.emplace_back(ParseError::PARTIAL_FAILURE, err.message, errLine, err);
+        recordRejection(errLine, err.message, err);
     };
     auto handleParsedEntry = [&](LogEntry&& entry, size_t fallbackLine) {
         if (entry.hasParsingErrors()) {
             const size_t errLine = Utils::extractErrorLineNumber(entry.parsingErrors.front(), fallbackLine);
             const std::string errSummary = entry.getParsingErrorsAsString();
             if (errorAction == ParserErrorAction::Throw) {
-                report.parseErrors.emplace_back(
-                    ParseError::PARTIAL_FAILURE,
-                    errSummary,
-                    errLine,
-                    entry.parsingErrors.front());
+                recordRejection(errLine, errSummary, entry.parsingErrors.front());
                 return;
             }
             emitWarning(errLine, errSummary);
@@ -465,7 +467,7 @@ AnalysisReport LogAnalyzer::visitStream(
             if (resOpt->has_value()) {
                 handleParsedEntry(std::move(**resOpt), lineNumber);
             } else {
-                recordParseError(resOpt->error(), lineNumber);
+                handleParseError(resOpt->error(), lineNumber);
             }
         }
 
@@ -486,7 +488,7 @@ AnalysisReport LogAnalyzer::visitStream(
             if (result.has_value()) {
                 handleParsedEntry(std::move(*result), lineNumber);
             } else {
-                recordParseError(result.error(), lineNumber);
+                handleParseError(result.error(), lineNumber);
             }
         }
     }
@@ -501,10 +503,6 @@ AnalysisReport LogAnalyzer::visitStream(
                   << " more parse warning(s) suppressed for " << sourceIdentifier << ".\n";
     }
 
-    if (!report.parseErrors.empty() && report.status == ParseError::SUCCESS) {
-        report.status = ParseError::PARTIAL_FAILURE;
-    }
-    
     return report;
 }
 
