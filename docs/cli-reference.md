@@ -49,9 +49,11 @@ if no entries match. Batch mode waits until analysis succeeds before opening the
 | `--input-format [text\|json]` | Read text logs or one JSON object per line from files or standard input. Works in batch and `--stream` mode. | `text` |
 | `--pattern REGEX` | Regex used to parse each log line. Capture groups are assigned by `--field-map`. The built-in pattern matches `YYYY-MM-DD HH:MM:SS LEVEL: message`, and `key=value` pairs inside `message` are extracted as custom fields. | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` |
 | `--multiline-start-pattern REGEX` | Regex matching the start of a new multi-line entry (e.g., `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [A-Z]+:`). Continuation lines are appended to the current entry until the next match or EOF. | `(disabled)` |
-| `--max-multiline-buffer SIZE` | Maximum buffer size for a single multi-line entry. Accepts `B`, `KB`, `MB`, `GB`, `TB`, or raw bytes (e.g., `1048576`). | `10MB` |
+| `--max-multiline-buffer SIZE` | Limits a multi-line entry in bytes. The first line stays whole. Accepts raw bytes or a [size suffix](configuration.md#top-level-keys). `1MB` means 1,048,576 bytes. | `10MB` |
 | `--field-map MAPPING` | Maps a 1-based regex capture group to a field: `INDEX=FIELD[:FORMAT]`. Standard names (case-insensitive): `timestamp` (`time`), `level` (`lvl`, `severity`), `message` (`msg`, `text`), `id` (`pid`), `source_file` (`source`, `sourceFile`, `file`, `filename`), `line_number` (`line`, `lineNumber`, `line_no`, `lineno`), `thread_id` (`thread`, `threadId`, `tid`, `thread-id`), `module`, `host`, `structured_field`. Unknown names become custom fields. Repeat for each group. | `1=timestamp:%Y-%m-%d %H:%M:%S`, `2=level`, `3=message` |
 | `--on-parse-error OPT` | `skip`/`ignore` drops unparseable lines silently. `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line. Both keep entries with field errors, which count toward the warning cap. `fail`/`throw` exits with status `1` on the first unparseable line or field error and prints `Error: <file> line <n>: <reason>` to stderr. | `warn` |
+
+#### JSON input
 
 With `--input-format json`, blank lines are skipped. Malformed JSON and values such as arrays
 follow `--on-parse-error`. The text layout options `--pattern`, `--field-map` and
@@ -67,29 +69,40 @@ The first key present in each row supplies the field. Key names are case-sensiti
 | Thread | `threadId`, `thread`, `thread_id` |
 | Host | `host`, `hostname` |
 
-Timestamp, level and message are required. Numeric times use Unix seconds, including fractions,
+Timestamp, level and message are required. A missing or mistyped field is a field error,
+so `warn` and `skip` still keep the object. Use `fail` to reject it.
+Numeric times use Unix seconds, including fractions,
 or 13-digit milliseconds. Numeric levels use decimal keys for `--map-level` and
 `customLogLevelMappings`. By default, Pino levels `10`, `20`, `30`, `40`, `50` and `60` map to
 `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` and `FATAL` respectively.
 
-`module` and `structuredData` are optional strings. Other non-null keys, including unused
+`message`, thread and host values are strings. `module` and `structuredData` are optional strings.
+Other non-null keys, including unused
 aliases, are [custom fields](#expression-filter-reference). Objects and arrays keep their
 compact JSON representation. See [Reading JSON Lines](usage-examples.md#reading-json-lines).
 
+#### Text input
+
+Without a configuration file, `--field-map` replaces all three default mappings.
 With the built-in pattern, group 1 is the timestamp, group 2 keeps the level's original spelling,
 and group 3 contains every byte after the required space following the colon. Group 3 can be empty.
 An embedded carriage return breaks the match. A final carriage return in a CRLF line ending is removed
 before parsing. You can remap any of these groups with `--field-map` alone.
 
-In message pairs such as `user=bob`, Unicode whitespace (including a no-break space) separates the
-key from preceding text. Keys such as `größe` and `用户` keep their spelling. If a key appears
-more than once, the last pair supplies its value.
+Message keys accept ASCII letters, digits, `_`, `.`, `-` and valid non-ASCII characters
+other than whitespace. A no-break space separates `user=bob` from preceding text.
+Keys such as `größe` and `用户` keep their spelling. The last pair for each key wins.
+
+Use single or double quotes for values with spaces or commas. Escaped quotes and
+backslashes stay in the value. In `user=a note="say \"hi\" user=b now" next=yes`,
+`user` stays `a`. A folder can end in a backslash, as in `path="C:\Tmp\" user="ann"`.
 
 With a custom `--pattern`, use `--field-map 1=timestamp` to read the same times as `--start` from group 1.
 If you specify a format, `--field-map` tries it as written first. It also accepts a dot or comma
 and one to nine digits immediately after the seconds (`%S` or the seconds in `%T`).
-The rest of the format must still match. For example, `%a %b %d %H:%M:%S %Y` reads both
-`Sun Dec 06 10:03:00 2026` and `Sun Dec 06 10:03:00.123456 2026`. The year is required.
+For example, `%a %b %d %H:%M:%S %Y` reads both `Sun Dec 06 10:03:00 2026` and
+`Sun Dec 06 10:03:00.123456 2026`. Both need the year. If the format does not
+match, the parser also tries the [standard time formats](#filtering).
 
 The source defaults to the file path or `stdin`. A matching `source` capture overrides
 that default for filtering, deduplication and output. A group that matches an empty
@@ -154,7 +167,7 @@ Use `2026-10-25T02:00:00+01:00` to select the occurrence one hour later.
 - `host`
 - `structured_field`
 
-Any other name looks up a custom field key (exact case). With the built-in parser, `key=value` pairs inside a log message (such as `status=500` or `latency_ms=42`) are extracted as custom fields automatically.
+Any other name looks up a custom field key (exact case).
 In `--expression`, the first `custom.` is part of the syntax. Use `custom.level` for the custom key `level`
 and `custom.custom.x` for the literal key `custom.x`. Text placeholders work the same way,
 so `{custom.x}` always reads `x`.
@@ -206,6 +219,12 @@ client_ip = "10.0.0.1"
 4. `--count`, `--exit-code`, the JSON summary and statistics use that page.
    With one match, `--offset 1 --count --exit-code` prints `0` and exits with status `1`.
 
+Batch mode reads to EOF even with a limit. A late parse failure can still prevent
+the output file from opening. A plain `--count` with only level, keyword, regex
+or time filters counts without storing entries. Expressions, configuration filter
+rules, statistics and deduplication buffer the entries that pass those filters.
+Expression warnings follow timestamp order.
+
 ### Sorting
 
 Sort field names and directions are case-insensitive.
@@ -246,12 +265,12 @@ Whole-second timestamps display the start of the second containing the event, ev
 In UTC, `1969-12-31T23:59:59.5Z` displays as `1969-12-31 23:59:59` and falls in the one-second bucket starting at `-1`.
 Time filters still use the full timestamp.
 
-Batch mode applies level, keyword, regex and time filters while reading each input.
-With `--count` alone or with those filters, it counts matches without storing entries.
-Expressions, configuration filter rules, statistics and deduplication require buffering
-the entries that pass the initial filters. Expression warnings follow timestamp order.
-Batch mode reads through the end of each file even with a limit, so late parse failures
-can still prevent the output file from opening.
+#### Selecting fields
+
+`--csv-fields` and `--json-fields` accept both `'level,message'` and `'[level,message]'`.
+To select a literal key such as `[app]`, use [`fieldsToExport`](configuration.md#exportsettings).
+Text input has no `ID` unless you map one. JSON input gets a generated `ID`.
+Use `custom.id` to select an input key named `id`.
 
 In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are required. The alias keeps its spelling.
 For example, `level` produces `LEVEL` and `level as level` produces `level`.
@@ -301,7 +320,7 @@ of distinct keys, occupied time buckets, numeric samples or timestamps retained.
 
 | Option | Description | Default |
 | :--- | :--- | :--- |
-| `--stats NAME` | Enables a statistic collector. Repeat to enable more than one. Names and shorthands: `unique_messages`, `top_messages[:N]`, `entry_rate`, `count_by_level`, `time_bucket_histogram[:BUCKET_SECONDS]`, `percentile_stats:FIELD` (reports `count`, `min`, `max`, `mean`, `stddev`, and P50/P95/P99 by default, or custom percentiles via `type=PERCENTILE_STATS,field=FIELD,percentiles=50;90;99.9`), `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`. Also accepts key-value form such as `type=TOP_MESSAGES,top_n=5`, which two statistics need: `type=FIELD_VALUE_COUNT,target_field=level` and `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`. Works in batch and `--stream` mode. | |
+| `--stats NAME` | Enables one collector in either mode. Repeat for more reports. See the names and parameters below. | |
 | `--stats-output PATH` | Writes the final reports to `PATH`, one JSON object per enabled collector, even when no entries match. | `(stderr)` |
 | `--stats-interval N` | In `--stream` mode, writes cumulative reports to stderr every `N` results (`N > 0`) without resetting the collectors. Ignored with a warning in batch mode. | |
 | `--top-n N` | Deprecated. Supplies a fallback size for every `TOP_MESSAGES` collector from the configuration file or `--stats`. A collector's own `top_n` or inline size (e.g., `top_messages:5`) takes precedence. | `10` |
@@ -325,11 +344,17 @@ Without `--stats-output`, the program prints the results first, then writes
 Streaming interval reports always go to stderr without a heading, even when
 the final reports go to a file.
 
-Unknown `--stats` parameters are errors. The [configuration guide](configuration.md#statisticconfigs) lists the parameters supported by each statistic.
+Use a short name or a [parameter list](configuration.md#statisticconfigs). Unknown parameters are errors.
+
+- `count_by_level` (also `log_level_count`), `entry_rate`, `unique_messages`, `top_messages[:N]`
+- `time_bucket_histogram[:BUCKET_SECONDS]`, `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`
+- `type=FIELD_VALUE_COUNT,target_field=level` or `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`
+- `percentile_stats:FIELD` reports count, min, max, mean, population standard deviation and P50/P95/P99.
+  Quote a custom list in the shell, for example `--stats 'type=PERCENTILE_STATS,field=latency,percentiles=50;90;99.9'`.
 
 Percentile statistics read `id` and `lineNumber` (aliases `line`, `line_number`) directly.
 For other names, each entry uses the matching custom field first. If it is absent,
-`message`, `thread_id`, `module`, and `host` use the corresponding standard field.
+`message`, `thread_id` (aliases `thread`, `threadId`, `tid`), `module`, and `host` use the corresponding standard field.
 
 Values must be finite decimal numbers. The collector ignores unit suffixes without
 converting them, so `12ms`, `40µs`, `85%`, `5MB/s`, and `1.5 KiB/s` contribute

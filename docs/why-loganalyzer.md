@@ -7,7 +7,7 @@
 ### Performance and Scalability
 
 -   **Stream Processing** reads one entry at a time with `--stream`. A single long line or multi-line entry can still be large.
--   **Optimized C++ Core**: The core of `logAnalyzer` is written in modern C++ (C++23), compiled for maximum performance. This allows for rapid parsing and filtering, even on complex queries.
+-   For an optimized build, select [Release](build.md#build) when configuring CMake.
 
 #### What stays in memory
 
@@ -31,7 +31,7 @@ samples and timestamps in place. See the [statistics options](cli-reference.md#s
 
 -   **Rich Query Language**: Go beyond simple keyword searches. `logAnalyzer` supports a rich query language with logical operators (`AND`, `OR`, `NOT`), nested expressions, and a wide range of data types.
 -   **Data-Aware Filtering**: The tool can recognize and filter on specific data types like IP addresses, semantic versions, and timestamps. This allows for more precise and meaningful queries.
--   **Automatic Type Inference**: `logAnalyzer` automatically detects the data type of a field in a filter expression, simplifying the query syntax and reducing the need for manual type casting.
+-   **Automatic Type Inference** uses the value on the right of a comparison. For example, `status = 7` matches `status=007`, while `status = "7"` requires the exact spelling.
 
 ### Flexibility and Ease of Use
 

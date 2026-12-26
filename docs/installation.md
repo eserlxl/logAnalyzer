@@ -92,7 +92,9 @@ By default the library installs headers in `include` under the prefix.
 To use a sibling directory such as `headers`, configure the build with
 `-DCMAKE_INSTALL_INCLUDEDIR=headers`. In either layout, consumers can use
 `find_package(logAnalyzer CONFIG REQUIRED)` and link `logAnalyzer::LogAnalyzerLib`
-to include `<analyzer/core.h>` without adding include paths.
+to include `<analyzer/core.h>` without adding include paths. For the personal
+installation above, configure the consuming project with `-DCMAKE_PREFIX_PATH="$HOME/.local"`.
+The package also looks for [nlohmann/json](build.md#dependencies).
 
 ## Updating `logAnalyzer`
 

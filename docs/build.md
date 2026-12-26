@@ -14,7 +14,7 @@ This guide covers building `logAnalyzer` from source.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y g++-14 cmake git
+sudo apt-get install -y build-essential g++-14 cmake git
 ```
 
 **On macOS (using Homebrew):**
@@ -37,14 +37,15 @@ Use the Windows Subsystem for Linux (WSL) with a Linux distribution such as Ubun
 
 CMake automatically locates or fetches these third-party libraries:
 
-- [**CLI11**](https://github.com/CLIUtils/CLI11): Command-line argument parser, header-only by default.
-- [**nlohmann/json**](https://github.com/nlohmann/json): Header-only JSON library.
-- [**GoogleTest**](https://github.com/google/googletest): Unit testing framework (used when `BUILD_TESTING=ON`).
+- [**CLI11**](https://github.com/CLIUtils/CLI11) 2.6.0 or later, header-only by default.
+- [**nlohmann/json**](https://github.com/nlohmann/json) 3.11.3 or later for JSON input and output.
+- [**GoogleTest**](https://github.com/google/googletest) 1.14 or later with GoogleMock for `BUILD_TESTING=ON`.
 
-Tests use `GTest::gtest`, `GTest::gtest_main` and `GTest::gmock` directly.
-An installed GoogleTest 1.14 or newer can supply imported targets. A local
-source tree selected with `LOGANALYZER_GTEST_SOURCE_DIR` can supply aliases
-with the same names when no installed package is selected.
+For an offline build, set `LOGANALYZER_OFFLINE_DEPS=ON`. CMake checks installed
+packages first. For missing packages, point `LOGANALYZER_DEPS_MIRROR_DIR` at a
+directory containing `nlohmann_json/`, `cli11/` and, for tests, `googletest/`.
+To specify individual source trees, set `LOGANALYZER_NLOHMANN_JSON_SOURCE_DIR`,
+`LOGANALYZER_CLI11_SOURCE_DIR` or `LOGANALYZER_GTEST_SOURCE_DIR`.
 
 Consumers of the default build do not need CLI11. If a static
 `LogAnalyzerLib` uses precompiled CLI11, install the matching precompiled
@@ -74,16 +75,16 @@ ctest --test-dir build -j4 --no-tests=error --output-on-failure
 With Make or Ninja, the executable is at `build/bin/logAnalyzer`.
 Add `-DCMAKE_BUILD_TYPE=Release` to the configure command for an optimized build.
 
-With `-DCMAKE_UNITY_BUILD=ON`, GCC compiles `src/analyzer/streaming.cpp`
-separately to avoid linkage diagnostics for coroutine frames. The library's
-warning flags still apply. Run `analyzer_stream` and `analyzer_generators`
-with CTest to exercise the resulting library.
-
 #### Build Options
 
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `-DBUILD_TESTING=ON/OFF` | Enable or disable building the test suite. | `ON` |
+| `-DBUILD_SHARED_LIBS=ON` | Build a shared library. | `OFF` |
+| `-DLOGANALYZER_OFFLINE_DEPS=ON` | Use installed packages or local sources only. | `OFF` |
+| `-DLOGANALYZER_FETCH_DEPS=OFF` | Require existing dependency targets or packages. Disables local source fallbacks too. | `ON` |
+| `-DENABLE_ASAN=ON`, `-DENABLE_UBSAN=ON` | Enable AddressSanitizer or UndefinedBehaviorSanitizer. | Both `OFF` |
+| `-DENABLE_COVERAGE=ON` | Instrument the build for coverage. | `OFF` |
 
 #### Build without tests
 
@@ -115,9 +116,8 @@ cmake --build build-multi --config Debug -j4
 ctest --test-dir build-multi -C Debug -j4 --no-tests=error --output-on-failure
 ```
 
-The `package_consumer` test installs into a private `DESTDIR`, including when
-`CMAKE_INSTALL_BINDIR` is absolute. It restores the build's install manifest
-even if installation fails. CTest skips layouts that cannot be isolated, such
-as absolute library or header paths embedded in the exported target.
+The `package_consumer` test checks a private installation. It is omitted for
+sanitizer and coverage builds. CTest skips layouts it cannot isolate, such
+as absolute library or header paths.
 
 For additional test configuration options, see [Contributing Guide](../CONTRIBUTING.md#running-the-test-suite).

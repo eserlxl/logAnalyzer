@@ -12,17 +12,6 @@ YYYY-MM-DD HH:MM:SS LEVEL: message
 
 Recognized levels are `TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, `CRITICAL`, and `FATAL`. Any `key=value` pairs inside `message` (for example `status=500` or `latency_ms=42`) are extracted as custom fields automatically.
 
-Message keys can contain ASCII letters, digits, `_`, `.`, `-` and any well-formed
-non-ASCII UTF-8 character. Other ASCII characters and invalid bytes delimit keys.
-Keys retain their original spelling and case. In `id=1 用户id=2 用户id=3`, the last
-value for each exact key wins, so `custom.id` is `1` and `custom.用户id` is `3`.
-
-Use single or double quotes around values with spaces. A matching quote closes the
-value after zero or an even number of consecutive backslashes. An odd number escapes
-the quote. The parser keeps the backslashes and inner quotes, so in
-`user=a note="say \"hi\" user=b now" next=yes`, the user stays `a` and `next` is `yes`.
-A Windows folder may end in a backslash: `path="C:\Tmp\" user="ann"` has both fields.
-
 Try it directly by piping two lines into `logAnalyzer`:
 
 ```bash
@@ -37,6 +26,13 @@ Output:
 ```text
 2023-10-27 10:00:05 ERROR: request failed status=500
 ```
+
+Use single or double quotes for values with spaces or commas, as in `user="Ann Lee"`.
+Keys are case-sensitive. In `id=1 用户id=2 用户id=3`, the last value for each key wins.
+Use `--expression 'custom.id = 1 and 用户id = 3'` to match this entry.
+See the [parsing rules](cli-reference.md#parsing) for escapes and key boundaries.
+
+For [JSON Lines](usage-examples.md#reading-json-lines), use `--input-format json`.
 
 ### Parsing a Different Format
 
@@ -60,7 +56,8 @@ Output:
 2023-10-27 10:00:05 ERROR: connection refused
 ```
 
-Unknown field names in `--field-map` (for example `4=request_id`) are stored as custom fields that can be queried with `--expression` or exported.
+When you use `--field-map` without a configuration file, list every mapping you need.
+The list replaces the defaults. Unknown field names such as `request_id` become custom fields that you can query or export.
 
 A named capture takes priority over a field inferred from the message, including
 continuation lines. With `--pattern '(.*)\|(.)'`, the mappings `--field-map 2=a`

@@ -1,6 +1,6 @@
 ## Configuration
 
-Pass a JSON configuration file with `--config <path>`. Command-line options override values from the file. Unknown keys are errors in configuration files and their includes. The program validates the merged configuration on startup and exits on error.
+Pass a JSON configuration file with `--config <path>`. Unknown keys are errors in configuration files and their includes. The file with its includes must be valid before [command-line overrides](#precedence-and-cli-merging) apply. The program checks the result again before reading logs.
 
 ### Minimal `config.json`
 
@@ -90,6 +90,9 @@ This configuration parses a custom log format with a custom `session` field, map
 | `exportSettings` | object | `{}` | Output destination, format, sorting, and field selection. |
 | `statisticConfigs` | array of objects or `null` | `[]` | Statistics collectors to run on matched entries. |
 
+For JSON Lines, pass [`--input-format json`](cli-reference.md#json-input) on the command line.
+The input format has no configuration key. The pattern and group mappings above apply to text input.
+
 ### Configuration Sections
 
 #### `fieldMappings`
@@ -107,8 +110,10 @@ Without `formats`, a timestamp capture accepts the same times as `--start`, incl
 Timestamp `formats` are tried in order. The first match within the system clock's range wins.
 For example, `["%Y-%m-%d", "%y-%m-%d"]` reads both `2026-12-25` and `26-12-25` as 25 December 2026.
 If a match is out of range and no later format succeeds, the parser reports the first range error.
+If none match, it tries the standard `--start` formats.
 
-A month without a year uses the current local year, stepping back up to eight years until the date exists and the timestamp is at most 24 hours in the future.
+A month without a year selects the most recent valid occurrence no more than 24 hours ahead.
+This uses the zone in the timestamp or the local zone if none is specified.
 Use `%z` for numeric UTC offsets with or without a colon, such as `+03:00` or `-0530`.
 
 The text parser extracts `key=value` pairs from `MESSAGE`. Unicode whitespace, including narrow
@@ -139,7 +144,7 @@ Accepted standard field names (case-insensitive):
 To extract a custom field named `session` from capture group 5, set `"field": "session"` directly: `{ "field": "session", "groupIndex": 5 }`.
 
 A matching `SOURCE_FILE` capture replaces the input path or `stdin` in both CLI modes.
-In the C++ parser it replaces every source identifier. To keep both names, map the captured
+To keep both names, map the captured
 path to `{ "field": "origin", "groupIndex": 1 }` and use
 `"{sourceFile} {custom.origin}"` as the `textFormatString`.
 
@@ -154,19 +159,17 @@ Supported internal levels: `TRACE`, `DEBUG`, `INFO`, `WARNING` (alias `WARN`), `
 When `logEntryStartPattern` is unset, each line is parsed on its own with no buffering. When set, lines are buffered until the next start line. The start line is always kept whole.
 
 Each continuation uses one byte for the separating newline, even for a blank line.
-The buffered line count includes the start line, blank lines whose separator fits,
-and continuations kept in full or in part. Once a line is truncated, the parser
-ignores further continuations until the next start line.
-
-If a continuation exceeds `maxMultilineBufferSize`, the parser keeps the bytes that fit.
-It backs up only if the limit splits a valid UTF-8 character, omitting that character.
-A stray continuation byte beyond the limit leaves the retained text intact. Diagnostic
-previews use the same rule. In `warn` mode, truncation reports the entry's start line.
+At `maxMultilineBufferSize`, the parser keeps as much as fits without splitting a
+valid UTF-8 character. It ignores further continuations until the next start line.
+In `warn` mode, truncation reports the entry's start line.
 
 In both batch and streaming modes, lines that fail to parse are never emitted as entries:
 - `ignore` / `skip`: drops unparseable lines silently.
 - `warn` / `log`: drops unparseable lines and writes up to 10 warnings per input (plus one summary line) to stderr.
-- `throw` / `fail`: stops and reports the parse failure.
+- `throw` / `fail`: reports the first failure and exits with status `1`.
+
+If only a field fails, `ignore` and `warn` keep the entry. The warning limit also
+applies to these errors. Use `throw` to reject them.
 
 #### `filterRules`
 
@@ -233,7 +236,7 @@ The equivalent [CLI expression](cli-reference.md#expression-filter-reference) us
 
 Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instants. The loader resolves the same local dates and times, ISO 8601 timestamps with `Z` or an offset, and relative times as `--start`. Unix seconds and 13-digit milliseconds can be JSON strings or integers. Use `DATETIME` with `datetimeFormat` for a custom format.
 
-When saving a filter, the library writes resolved timestamps in UTC at whole-second precision with `datetimeFormat` set to `%Y-%m-%dT%H:%M:%SZ`. This keeps the same instant across time zones. String values keep their supplied formats. Existing timestamps without a zone still load as local time.
+When saving a filter, the library writes resolved timestamps in UTC, including any fractional seconds, with `datetimeFormat` set to `%Y-%m-%dT%H:%M:%SZ`. String values keep their supplied formats. Timestamps without a zone load as local time.
 
 With `value_type: "STRING"`, all four ordering operators use the same lexical order and `caseSensitive` setting as inferred text. Both operands stay text even when they look numeric, so `"10"` precedes `"2"`.
 
@@ -354,10 +357,6 @@ remains available as `{custom.raw}`.
 
 #### `statisticConfigs`
 
-Each collector produces a separate JSON object. For [one report per line](usage-examples.md#reading-multiple-reports)
-in `--stats-output`, leave `exportSettings.jsonIndent` unset or `null` and omit `--pretty`.
-The file holds final reports only. Streaming interval reports go to stderr.
-
 Each entry has a case-insensitive `type` string and an optional `params` object. Parameter values can be strings, numbers, or booleans. The loader converts numbers and booleans to text before checking the parameters for the selected statistic. For example, `"top_n": 5` and `"top_n": "5"` both select five messages for `TOP_MESSAGES`. Arrays, objects, and `null` are invalid parameter values.
 
 | `type` | Description | `params` |
@@ -373,6 +372,12 @@ Each entry has a case-insensitive `type` string and an optional `params` object.
 | `MOVING_AVERAGE_RATE` | Computes mean, min, and max entries per time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |
 | `FIND_GAPS` | Detects gaps between adjacent timestamps above a threshold. | `threshold_ms` (optional, positive integer in milliseconds, default `1000`) |
 
+Accepted `target_field` values (case-insensitive): `level`, `message`, `source` (`source_file`, `sourceFile`), `timestamp` (`time`), `line` (`line_number`, `lineNumber`), `thread` (`thread_id`, `threadId`, `tid`), `module`, `host`, `id`, `custom` (`custom_fields`, `customFields`).
+
+Each collector produces a separate JSON object. For [one report per line](usage-examples.md#reading-multiple-reports)
+in `--stats-output`, leave `exportSettings.jsonIndent` unset or `null` and omit `--pretty`.
+The file holds final reports only. Streaming interval reports go to stderr.
+
 Message and field statistics replace malformed UTF-8 with U+FFFD (`�`) before counting or selecting the top N. Labels that become identical share one count, including labels that already contain U+FFFD. Text and CSV output keep the original bytes.
 
 `PERCENTILE_STATS` reads `id`, `lineNumber`, or a custom field key. If an entry has no custom field with the requested name, the collector can also read `message`, `thread_id`, `module`, or `host`. A numeric message such as `42` contributes one sample. Units are ignored, so `20req/s` contributes `20`.
@@ -382,8 +387,6 @@ Message and field statistics replace malformed UTF-8 with U+FFFD (`�`) before 
 `FIND_GAPS` compares adjacent timestamps in chronological order. A gap must strictly exceed `threshold_ms`. Its `duration_ms` includes fractional milliseconds. For example, two entries 2.5 ms apart give 800 entries per second and one gap at a 2 ms threshold.
 
 `MOVING_AVERAGE_RATE` counts every fixed-width bucket from the first matching timestamp's bucket through the last, inclusive. `mean_per_bucket` divides the total timestamped matches by this `bucket_count`. A bucket with no matches contributes zero, making `min_per_bucket` zero. With no timestamped matches, the bucket count is zero and the mean, minimum, and maximum are null.
-
-Accepted `target_field` values (case-insensitive): `level`, `message`, `source` (`source_file`, `sourceFile`), `timestamp` (`time`), `line` (`line_number`, `lineNumber`), `thread` (`thread_id`, `threadId`, `tid`), `module`, `host`, `id`, `custom` (`custom_fields`, `customFields`).
 
 ### Environment Variable Expansion
 
@@ -434,8 +437,8 @@ Order of precedence from highest to lowest:
 2. Main configuration file (`--config`)
 3. Included files in `includes` order (later entries override earlier ones)
 
-When command-line options are merged onto the loaded configuration via `LogAnalyzerSettings::merge`:
-- Scalar and optional settings (`lineParsePattern`, `caseSensitiveParsing`, `maxMultilineBufferSize`, `parserErrorAction`, `logEntryStartPattern`, `rootFilterExpression`) are overwritten when set on the command line.
-- `fieldMappings` and `customLogLevelMappings` are upserted by field or key. When no `--config` file is given, `--field-map` replaces the built-in default mappings.
-- `filterRules` and `statisticConfigs` from the command line are appended to those from the file.
-- `exportSettings` fields are merged per property (`fieldsToExport` is replaced if specified).
+The CLI combines these settings as follows.
+- `--pattern`, `--multiline-start-pattern`, `--max-multiline-buffer` and `--on-parse-error` override the corresponding parser settings. Set `caseSensitiveParsing` in the file. `--case-sensitive` affects only keyword and regex filters.
+- With `--config`, `--field-map` replaces the mappings for each named field and keeps other fields. Without it, the list replaces all defaults. `--map-level` updates individual level names.
+- `--expression` replaces `rootFilterExpression`. File rules and other CLI filters still apply. `--stats` adds collectors to those from the file.
+- Output options override individual properties. `--csv-fields` replaces `fieldsToExport` for CSV and `--json-fields` does so for JSON and NDJSON.

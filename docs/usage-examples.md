@@ -2,18 +2,18 @@
 
 After building, run `logAnalyzer` in either of two ways:
 
-1. **From the build directory**:
+1. **From the repository root after building with Make or Ninja**
    ```bash
-   ./build/bin/logAnalyzer [options] <log_file(s)>
+   ./build/bin/logAnalyzer app.log --level ERROR
    ```
 2. **As an installed command**:
    ```bash
-   logAnalyzer [options] <log_file(s)>
+   logAnalyzer app.log --level ERROR
    ```
 
-The examples below assume `logAnalyzer` is in your `PATH` and that log lines use the default format `YYYY-MM-DD HH:MM:SS LEVEL: message` (see [Quick Start](quick-start.md#default-log-format) for custom formats).
+The examples below assume `logAnalyzer` is in your `PATH`. Unless shown otherwise, log lines use `YYYY-MM-DD HH:MM:SS LEVEL: message`. See [Quick Start](quick-start.md#parsing-a-different-format) for custom formats.
 
-### Quick Start Examples (from README)
+### Quick Start Examples
 
 - **Display help:**
   ```bash
@@ -28,11 +28,6 @@ The examples below assume `logAnalyzer` is in your `PATH` and that log lines use
 - **Analyze a specific log file:**
   ```bash
   logAnalyzer app.log
-  ```
-
-- **Find database errors or any message containing "timeout":**
-  ```bash
-  logAnalyzer app.log --expression '(level=ERROR and msg contains "database") or msg contains "timeout"'
   ```
 
 - **Count the top 5 most common error messages:**
@@ -137,10 +132,10 @@ logAnalyzer app.log --stream --stats "moving_average_rate:60" --stats-interval 1
 logAnalyzer app.log --stats count_by_level
 
 # Count entries per source file
-logAnalyzer app.log --stats "type=field_value_count,target_field=source"
+logAnalyzer app.log kern.log --stats "type=field_value_count,target_field=source"
 
 # Top 5 source files generating the most ERROR entries
-logAnalyzer app.log --level ERROR --stats "type=top_n_field_values,target_field=source,top_n=5"
+logAnalyzer app.log kern.log --level ERROR --stats "type=top_n_field_values,target_field=source,top_n=5"
 
 # Detect time gaps longer than 5 seconds (5000 ms)
 logAnalyzer app.log --stats "find_gaps:5000"
@@ -220,7 +215,7 @@ logAnalyzer syslog \
   --pattern '^(\w{3}\s+\d{1,2} \d\d:\d\d:\d\d) (\S+) ([^:]+): (.*)$' \
   --field-map '1=timestamp:%b %d %H:%M:%S' \
   --field-map 2=host --field-map 3=module --field-map 4=message \
-  --format json
+  --format json --json-fields timestamp,host,module,message
 ```
 
 For an nginx combined log line such as `192.0.2.1 - - [26/Dec/2026:12:00:00 +0300] "GET / HTTP/1.1" 200 123 "-" "client"`, map the client address to `host`, the request to `message`, and the response code to a custom `status` field. With `TZ=UTC`, the timestamp appears as `2026-12-26 09:00:00`.
@@ -229,7 +224,7 @@ For an nginx combined log line such as `192.0.2.1 - - [26/Dec/2026:12:00:00 +030
 TZ=UTC logAnalyzer access.log \
   --pattern '^(\S+) \S+ \S+ \[([^\]]+)\] "([^"]*)" (\d{3}) \S+ ".*" ".*"$' \
   --field-map 1=host --field-map '2=timestamp:%d/%b/%Y:%H:%M:%S %z' \
-  --field-map 3=message --field-map 4=status --format json
+  --field-map 3=message --field-map 4=status --format json --json-fields timestamp,host,message,status
 ```
 
 ### Filtering an Apache error log by microsecond
@@ -298,11 +293,7 @@ so the preceding and following microseconds each give `0`.
 
 Filter entries by timestamp with `--start`, `--end`, `--since`, and `--duration`.
 
-Accepted timestamp formats for `--start` and `--end`:
-- **Absolute time**: `"YYYY-MM-DD HH:MM:SS"` or `"YYYY-MM-DD"` (local midnight)
-- **Relative time**: `today`, `yesterday`, `tomorrow`, `"30m ago"`, `"2h ago"`, `"3d ago"`, `"in 1h"`
-- **ISO 8601**: `YYYY-MM-DDTHH:MM:SSZ` or `YYYY-MM-DDTHH:MM:SS+HH:MM`
-- **Unix timestamp**: Seconds or 13-digit milliseconds since the Unix epoch
+See the [accepted times for `--start` and `--end`](cli-reference.md#filtering).
 
 #### Using `--since`
 
@@ -322,11 +313,9 @@ logAnalyzer app.log --since 30m --duration 30m --level ERROR
 
 `--duration DURATION` defines a time window (`s`, `m`, `h`, `d`) combined with `--start`, `--since`, or `--end`.
 
-#### Examples
-
 ```bash
-# Logs from the last 2 hours
-logAnalyzer app.log --since 2h --duration 2h
+# The 30 minutes before noon
+logAnalyzer app.log --end "2023-11-20 12:00" --duration 30m
 
 # Logs from yesterday (yesterday 00:00:00 to today 00:00:00 local time)
 logAnalyzer app.log --start "yesterday" --end "today"
@@ -354,8 +343,6 @@ logAnalyzer server.log --level CRITICAL --expression 'msg contains "failed to co
   ```bash
   logAnalyzer app.log --expression 'level >= WARNING and message contains "timeout"'
   ```
-- **JSON filter expression workflows (C++ API):**
-  Build, serialize, and deserialize nested `filter::FilterExpression` trees via the C++ JSON APIs (see `tests/filter/core_json/` and the [API Reference](api-reference.md)).
 - **Multi-line entry parsing:**
   Join stack traces or other continuation lines onto the preceding entry by giving a regex that matches the start of a new entry:
   ```bash

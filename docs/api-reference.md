@@ -35,7 +35,8 @@ LogAnalyzerSettings makeSettings() {
 
 ### Key Methods
 
-- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true, std::vector<std::string>* loadedFiles = nullptr)` resolves [includes](configuration.md#configuration-includes) relative to each file, optionally expands environment variables, and validates the merged settings. It appends the canonical path of every file that it reads to `loadedFiles`.
+- `static LogAnalyzerSettings createDefault()` returns the same defaults as `LogAnalyzerSettings{}`. When you construct settings with a different pattern, supply the field mappings too.
+- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true, std::vector<std::string>* loadedFiles = nullptr)` resolves [includes](configuration.md#configuration-includes) relative to each file, optionally expands environment variables, and validates the merged settings. Pass a vector to record the canonical paths of the main file and its includes.
 - `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)` parses and validates a JSON string. It rejects `includes` because the string has no file path. Use `fromFile` to load includes.
 - `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones.
 - `std::string toJson() const`: Serializes settings to JSON.
@@ -45,12 +46,15 @@ LogAnalyzerSettings makeSettings() {
 - `setLogEntryStartPattern(std::optional<std::string> p)`: Sets the regex for multi-line entry starts (`""` clears it).
 - `addFieldMapping(LogEntryField f, int gi, const std::string& fmt = "")`: Maps a 1-based capture group to a standard field.
 - `addFieldMapping(const std::string& customFieldName, int gi, const std::string& fmt = "")`: Maps a 1-based capture group to a custom field.
+- Both overloads update an existing mapping for the same field. Use `clearFieldMappings()` before defining a new layout.
 - `addCustomLogLevelMapping(std::string s, LogLevel l)`: Maps a log level string to an internal `LogLevel`.
 - `addFilterRule(filter::FilterRule r)`: Adds a filter rule.
 - `setExportSettings(ExportSettings es)`: Sets the complete export configuration.
 - `setExportPath(std::string p)`: Sets the export output path.
 - `setExportFormat(ExportFormat f)`: Sets the export format.
+- `setExportFieldsToExport(std::vector<ExportFieldMapping> fields)` replaces the export list.
 - `addStatisticConfig(StatisticConfig sc)`: Adds a statistic configuration.
+- `clearCustomLogLevelMappings()`, `clearFilterRules()` and `clearStatisticConfigs()` empty the corresponding collections.
 
 ## Core Class: `LogAnalyzer`
 
@@ -80,13 +84,14 @@ void initAnalyzers() {
 
 ### Settings and Parser Selection
 
-`getSettings()` returns a copy of the analyzer's current settings. Use `auto`
-to store the copy or `const auto&` to extend its lifetime. Code that binds the
-result to `auto&` must change.
+`getSettings()` returns a copy. Edit the copy and pass it to `setSettings()` to
+replace the parser and statistic collectors. A successful update leaves loaded
+entries in place. The new collectors start empty.
+Use `setDefaultFieldMappings(settings)` to restore the three built-in capture mappings on the copy.
 
 Register a factory with `registerParserFactory()` and activate it with
-`selectParser()`. Settings and custom log level changes rebuild the selected
-parser. A failed rebuild preserves the previous parser and settings.
+`selectParser()`. Both `setSettings()` and `setCustomLogLevelMapping()` rebuild
+the selected parser. A failed rebuild preserves the previous parser and settings.
 `getSelectedParserIdentifier()` returns a `std::string` copy that remains valid
 across concurrent parser changes. It is empty before the first selection.
 
@@ -101,7 +106,10 @@ parsed fields and attach field errors to `parsingErrors` under `Ignore` and `War
 fails to parse, `processLine` returns the error for all actions. Direct
 `parseLine` calls under `Ignore` or `Warn` return an `UNKNOWN` entry containing
 the original line and the error. Analyzer ingestion methods apply their own
-per-call action and warning limit.
+per-call action and warning limit. When feeding lines yourself, call `flushRemaining()`
+at EOF to retrieve the last multi-line entry. Use `getCurrentBufferedContent()`
+and `getCurrentBufferedLineCount()` to inspect the pending entry. The default
+source for `ILogParser::processStream` is `stream`. A source capture overrides it.
 
 `JsonLogParser` reads one JSON object per line. Register `JsonLogParserFactory`
 from `core/log/json_parser_factory.h` and call `selectParser("json")` to use
@@ -122,8 +130,9 @@ also keeps the extra fields there with their original JSON types, including null
 
 #### Synchronous Load
 
-Load a log file into memory. It replaces the entries of the analyzer, like `loadAndReplace`;
-use `append` to add the entries of another file.
+Use `load` or `loadAndReplace` to replace the stored entries, or `append` to add another file.
+These methods parse the whole input. Check the returned report for rejected entries,
+even with `Throw`. Apply filters separately with [a query](#filtering).
 
 ```cpp
 ErrorCode::Result<AnalysisReport> load(
@@ -158,6 +167,7 @@ Any rejection sets the status to `PARTIAL_FAILURE`. Even with `Throw`, parsing
 continues past bad entries. `Warn` still prints up to ten warnings per input
 and the number suppressed. The reports from `parseAndReport`, `load`,
 `loadAndReplace`, `append`, and `streamIn` keep every rejection.
+Use `parseAndReport` to get a vector and report from a stream without replacing the stored entries.
 
 To combine files, append each visited entry to one vector and call
 `sortByTimestamp` once. It returns `false` for chronological input. Otherwise
@@ -179,12 +189,13 @@ std::future<ErrorCode::Result<AnalysisReport>> loadAsync(
 
 #### Stream Processing
 
-`streamIn` appends entries from a stream just as `append` does for a file.
-Both take the progress callback by value and forward it by move. They merge
+`streamIn` appends entries from a stream just as `append` does for a file. They merge
 entries in timestamp order, keeping existing entries first on ties, and update
 statistics and the last report together. A read error leaves all three unchanged.
 
-Use `streamAnalyze` to yield entries as they are parsed.
+Use `analyzeStream(paths, callback, action)` to visit files in order. Return
+`false` from the callback to stop. With `Throw`, the first parse error ends the call.
+Use `streamAnalyze` to yield entries from an input stream as they are parsed.
 With `ParserErrorAction::Throw`, iterating `streamAnalyze` throws
 `ErrorCode::Error` at the failed line. `Warn` reports parse failures to standard error and
 `Ignore` handles them silently. Both yield usable entries with field errors attached.
@@ -193,7 +204,9 @@ with `Code::FileNotReadable` for every parser action. The generator discards any
 incomplete entry and skips the `Complete` progress notification.
 A missing or null cancellation token leaves parsing enabled. Cancellation is checked between
 lines. Cancelling `streamAnalyze` ends iteration without reporting a read error.
-A load that waits for a pipe ends when the next line arrives or the pipe closes.
+A cancelled load waiting on a pipe can finish when the next line arrives or the pipe closes.
+
+#### Stored entries and reports
 
 Use `getEntriesSnapshot()` and `getLastReportSnapshot()` when another thread may
 change the analyzer. `getEntries()`, `getEntriesView()`, `getLastReport()` and
@@ -203,7 +216,9 @@ settings update or custom level mapping replaces the parser.
 `replaceEntries()` sorts by timestamp, preserves the order of equal
 timestamps and rebuilds statistics from the replacement entries.
 `takeEntries()` moves the entries out without a copy and leaves the analyzer empty,
-with its statistics and last report reset.
+with its statistics and last report reset. Use `clear()` to discard the entries instead.
+
+#### Stream method signatures
 
 ```cpp
 ErrorCode::Result<AnalysisReport> streamIn(
@@ -229,14 +244,24 @@ std::generator<const LogEntry&> streamAnalyze(
 
 ### Filtering
 
+Use `filter::parseQuery` from `filter/parser.h` for a [CLI expression](cli-reference.md#expression-filter-reference).
+For a [JSON filter tree](configuration.md#rootfilterexpression), call `filter::from_json(json, expression)`
+and check the result. Save the tree with `nlohmann::json saved = expression`.
+To build a tree in C++, combine `FilterExpression::makeCondition` leaves with
+`makeAnd`, `makeOr` and `makeNot` in namespace `filter`. For existing `FilterCriteria`,
+use `createFilterExpressionFromCriteria()`.
+
 The query generators own their filters and projections from the time of the call.
 You can pass temporaries or change the original arguments before iteration.
 Keep the analyzer alive during iteration. The filtered generators take a snapshot
-of the matching entries when iteration starts, so the analyzer can then change.
+of the matching stored entries when iteration starts, so the analyzer can then change.
+`filter`, `transform` and `project` process the supplied generator one entry at a time.
+Pass the names to include in `FieldProjection::fieldsToInclude`. Missing fields are omitted.
 
 The sorted queries reorder only the matching entries in their own result. Equal keys retain
 their input order in both directions. If filtering fails, `getSortedFilteredEntries` returns
-the filter error and `streamSortedFilteredEntries` yields no entries.
+the filter error and `streamSortedFilteredEntries` yields no entries. Use `LogAnalyzer::lessByField`
+for the same ascending comparison in your own sort.
 
 ```cpp
 virtual ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries(const filter::FilterExpression& expression) const;
@@ -247,6 +272,8 @@ std::generator<const LogEntry&> streamSortedFilteredEntries(
     filter::FilterExpression expression, filter::SortBy sortBy, filter::SortOrder sortOrder) const;
 std::generator<const LogEntry&> filter(
     std::generator<const LogEntry&> input, filter::FilterExpression expression) const;
+std::generator<LogEntry> transform(
+    std::generator<const LogEntry&> input, std::function<LogEntry(LogEntry)> transformer) const;
 std::generator<nlohmann::json> project(
     std::generator<const LogEntry&> input, FieldProjection projection) const;
 ```
@@ -277,7 +304,10 @@ ErrorCode::Result<std::vector<LogEntry>> filterErrors(const LogAnalyzer& analyze
 
 Export filtered logs directly from `LogAnalyzer` as JSON or CSV. For `PLAINTEXT`, `NDJSON`, `XML`, custom delimiters, or field selection, use `Exporter` from `include/export/core.h`.
 
+The analyzer's JSON uses `LogEntry::toJson()`. Its CSV columns are `id,timestamp,level,message,source_file`.
 `Exporter::exportLogEntries(out, entries, settings)` writes entries to the supplied stream in their original order.
+For text, CSV or NDJSON, use `exportLogEntry` for a single entry. For CSV, call
+`exportCsvHeader` once with the same fields and separator.
 The CLI opens `outputPath` in either mode and applies `sortBy` and `sortOrder` before batch export.
 
 | Output | `ExportSettings` members |
@@ -288,7 +318,6 @@ The CLI opens `outputPath` in either mode and applies `sortBy` and `sortOrder` b
 | JSON | `jsonIndent` sets the indentation width. Leave it unset or use `-1` in C++ for compact output. `includeSummary` controls the entry count summary. |
 
 `ExportSettings::merge` applies each supplied value, including `false`, and replaces the field list when the incoming list is nonempty.
-The CLI keeps its separate CSV and JSON lists in `CLIConfig::CLIOptions` until it knows the output format.
 
 Both `exportAsJson` and `exportAsCsv` return a `Code::Unexpected` error if the
 output stream rejects a write or throws a write exception.
@@ -324,6 +353,9 @@ ErrorCode::Result<void> exportAllAsJson(const LogAnalyzer& analyzer, std::ostrea
 
 Register collectors before calling `load`, `append` or `streamIn`. These operations
 update the collectors as part of ingestion. Read the reports afterwards.
+For entries received in a callback, use `processEntryForStatistics`.
+`resetStatisticCollectors()` clears the counts and samples. To stop collecting,
+use `removeStatisticCollector` or `clearStatisticCollectors()`.
 
 ```cpp
 #include "analyzer/core.h"
@@ -401,7 +433,7 @@ struct LogEntry {
     std::map<std::string, std::string> customFields;
     std::optional<std::string> structuredData;
     std::vector<ErrorCode::Error> parsingErrors;
-    std::optional<std::string> raw; // The lines as read, when the parser was created with retainRaw = true.
+    std::optional<std::string> raw;
 
     bool hasParsingErrors() const;
     std::string getParsingErrorsAsString() const;
@@ -409,6 +441,9 @@ struct LogEntry {
     nlohmann::json toJson() const;
 };
 ```
+
+To retain `raw`, set a [text template containing `{raw}`](configuration.md#exportsettings)
+before loading. Direct parser users can pass `retainRaw = true`.
 
 ### `AnalysisReport`
 
@@ -442,6 +477,6 @@ void loadOrReport(LogAnalyzer& analyzer) {
 ### Error Boundary Policy
 
 - `load`, `loadAndReplace`, `append`, `streamIn`, `analyzeStream`, `getFilteredEntries` and `setSettings` report recoverable failures via `ErrorCode::Result<T>`. The `streamAnalyze` generator reports failures during iteration as described under Stream Processing.
-- Invalid user input (bad files, invalid regex/settings, malformed expression/config data) surfaces as structured error codes and messages.
-- Constructors may throw only for unrecoverable initialization failures after fallback attempts.
+- The settings loaders return a list of messages on failure. Check `validate()` when building settings by hand.
+- If the `LogAnalyzer` constructor cannot create the requested parser, it warns and tries the built-in defaults. Use `setSettings()` to handle a parser setup error explicitly.
 - Deprecated legacy overloads returning `std::expected<void, LogParseError>` preserve their existing contract.
