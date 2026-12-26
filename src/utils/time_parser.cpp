@@ -523,12 +523,14 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseAbso
     if (fixed || fixed.error().code == Code::ConversionError) {
         return fixed;
     }
-    // The formats below accept a time without a blank in front of it, and a blank in front of a day.
-    const auto blank = timeStr.find_first_of(" \t");
-    if (timeStr.contains(':') != (blank != std::string::npos) || blank <= timeStr.rfind('-') + 1) {
+    // get_time can skip blanks before %d and match no space before %H.
+    const auto dayStart = timeStr.rfind('-') + 1;
+    const auto dateEnd = std::min(timeStr.find_first_of(" \t\n\r\f\v"), timeStr.size());
+    if (dateEnd <= dayStart || dateEnd - dayStart > 2) {
         return fixed;
     }
-    static const std::vector<std::string> localFormats{"%Y-%m-%d %H:%M:%S", "%Y-%m-%d"};
+    static const std::vector<std::string> localFormats{
+        "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%d %H"};
     auto local = parseTimeWithFormats(timeStr, localFormats);
     if (local || local.error().code == Code::ConversionError) {
         return local;

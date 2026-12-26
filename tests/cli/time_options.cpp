@@ -128,6 +128,47 @@ TEST(CliTimeOptionsTest, RepeatedHourMatchesLocalBoundsInEitherInputOrder) {
     }
 }
 
+TEST(CliTimeOptionsTest, ShortLocalTimesMatchWholeSecondBoundsAndTimestampFilters) {
+    TempDir tmp;
+    const auto logFile = tmp.write("app.log",
+        "2026-01-01 00:00:59 INFO: before\n"
+        "2026-01-01 00:01:00 INFO: boundary\n"
+        "2026-01-01 00:01:01 INFO: after\n");
+    const auto config = tmp.write("filter.json", R"({
+        "filterRules": [{"field":"timestamp","op":"GTE","value":"2026-01-01 00:01"}],
+        "rootFilterExpression": {"condition":{"field":"timestamp","op":"LTE","value":"2026-01-01 00:01"}}
+    })");
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        const auto check = [&](const char* option, const std::string& value, const char* expected) {
+            std::vector<std::string> args{logFile, option, value, "--text-format", "{message}"};
+            if (stream) args.push_back("--stream");
+            const auto result = runProgram(args, {.env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, expected) << option << " " << value;
+        };
+        check("--start", "2026-01-01 00:01", "boundary\nafter\n");
+        check("--end", "2026-01-01 00:01", "before\n");
+        check("--expression", "timestamp = '2026-01-01 00:01'", "boundary\n");
+        check("--config", config, "boundary\n");
+    }
+}
+
+TEST(CliTimeOptionsTest, PatternCapturesLocalTimesWithoutMinutesOrSeconds) {
+    TempDir tmp;
+    const auto logFile = tmp.write("app.log", "[2026-01-01 00] hour\n[2026-01-01 00:01] minute\n");
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{logFile, "--pattern", R"(^\[([^\]]+)\] (.*)$)",
+            "--field-map", "1=timestamp", "--field-map", "2=message", "--on-parse-error", "fail",
+            "--text-format", "{timestamp} {message}"};
+        if (stream) args.push_back("--stream");
+        const auto result = runProgram(args, {.env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "2026-01-01 00:00:00 hour\n2026-01-01 00:01:00 minute\n");
+    }
+}
+
 TEST(CliTimeOptionsTest, SinceOverflowFailsWithClearMessage) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

@@ -103,6 +103,7 @@ Maps 1-based capture groups from `lineParsePattern` to standard or custom log en
 | `formats` | array of strings or `null` | no | Timestamp parse formats for `TIMESTAMP`; required non-empty regex pattern(s) for `STRUCTURED_FIELD`. |
 | `customFieldType` | string or `null` | no | Optional type hint (non-empty after trimming). Allowed only on custom fields; rejected on standard fields. |
 
+Without `formats`, a timestamp capture accepts the same times as `--start`, including `2026-01-01 10` and `2026-01-01 10:30`.
 Timestamp `formats` are tried in order. The first match within the system clock's range wins.
 For example, `["%Y-%m-%d", "%y-%m-%d"]` reads both `2026-12-25` and `26-12-25` as 25 December 2026.
 If a match is out of range and no later format succeeds, the parser reports the first range error.
@@ -176,7 +177,9 @@ All rules in `filterRules` must match. They are combined with `AND` alongside `r
 
 In both `filterRules` and `rootFilterExpression`, inferred text is ordered lexicographically by byte. By default (`caseSensitive: false`), equality and ordering fold ASCII uppercase letters to lowercase, so `A` and `a` compare equal. With `caseSensitive: true`, `A` precedes `a`.
 
-Relational rules on `TIMESTAMP` accept the same times as `--start`. Use local time (`YYYY-MM-DD HH:MM:SS` or `YYYY-MM-DD` at midnight), ISO 8601 with `Z` or an offset, Unix seconds or 13-digit milliseconds, or a relative time such as `today`, `yesterday`, `tomorrow`, `30m ago` or `in 1h`.
+Relational rules on `TIMESTAMP` accept the same times as `--start`. A local date (`YYYY-MM-DD`) starts at midnight.
+You can append a space and `HH`, `HH:MM` or `HH:MM:SS`. Omitted minutes and seconds default to zero.
+You can also use ISO 8601 with `Z` or an offset, Unix seconds or 13-digit milliseconds, or a relative time such as `today`, `yesterday`, `tomorrow`, `30m ago` or `in 1h`.
 
 For `LEVEL` rules, every member of an `IN` or `NOT_IN` array must be a recognized log level.
 

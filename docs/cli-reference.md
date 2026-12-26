@@ -79,7 +79,8 @@ and group 3 contains every byte after the required space following the colon. Gr
 An embedded carriage return breaks the match. A final carriage return in a CRLF line ending is removed
 before parsing. You can remap any of these groups with `--field-map` alone.
 
-For a custom timestamp, `--field-map` tries the format as written first. It also accepts a dot or comma
+With a custom `--pattern`, use `--field-map 1=timestamp` to read the same times as `--start` from group 1.
+If you specify a format, `--field-map` tries it as written first. It also accepts a dot or comma
 and one to nine digits immediately after the seconds (`%S` or the seconds in `%T`).
 The rest of the format must still match. For example, `%a %b %d %H:%M:%S %Y` reads both
 `Sun Dec 06 10:03:00 2026` and `Sun Dec 06 10:03:00.123456 2026`. The year is required.
@@ -116,11 +117,14 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--min-level LEVEL` | | Includes entries at or above `LEVEL` (e.g., `--min-level WARNING` includes `WARNING`, `ERROR`, `CRITICAL`, `FATAL`). Case-insensitive. | |
 | `--max-level LEVEL` | | Includes entries at or below `LEVEL` (e.g., `--max-level WARNING` includes `TRACE`, `DEBUG`, `INFO`, `WARNING`). Case-insensitive. | |
 | `--map-level KEY=LEVEL` | | Maps a custom level string (`KEY`) in log lines to a built-in `LEVEL` (e.g., `WRN=WARNING`). Repeat as needed. Surrounding whitespace is trimmed; `LEVEL` is case-insensitive. | |
-| `--start TIME` | | Includes entries at or after `TIME`. Accepts `YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD`, ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ` or with offset), Unix timestamps (seconds or 13-digit milliseconds), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
+| `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ` or with offset), Unix timestamps (seconds or 13-digit milliseconds), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
 | `--end TIME` | | Includes entries before `TIME`; an entry at exactly `TIME` is not included. Accepts the same formats as `--start`. | |
 | `--since DURATION` | | Shorthand for `--start "DURATION ago"`. Accepts `s`, `m`, `h`, or `d` (e.g., `30m`, `1h`, `2d`). Cannot be combined with `--start`. | |
 | `--duration DURATION` | | Sets the window length (`s`, `m`, `h`, `d`). Pair with exactly one of `--start`, `--since` or `--end`. With `--end`, the window runs backwards from that time. | |
 | `--expression "EXPR"` | | Filters entries with a boolean expression. Example: `(level = ERROR and msg contains_i "database") or status not in ("200", "304")`. See [Expression Filter Reference](#expression-filter-reference). | |
+
+Omitted local time fields default to zero. For example, `--start '2026-01-01 10' --end '2026-01-01 10:30'`
+includes 10:00:00 and excludes 10:30:00. Times with a `T` separator require seconds.
 
 `--start` or `--since` alone sets only a lower bound, so future entries also match.
 For the last hour, use `--since 1h --duration 1h`. The start (one hour ago) is
@@ -168,7 +172,7 @@ Any other name looks up a custom field key (exact case). Use `custom.KEY` when a
 - Inside single or double quotes, a backslash escapes either quote character or another backslash and stays literal before any other character, as in `msg regex "\d+"`.
 - Integers compare exactly across the signed and unsigned 64-bit ranges. Floating-point comparisons allow a relative difference of four times double precision epsilon (about `8.9e-16`). Only zero compares equal to zero.
 - With automatic typing, `status != 200` matches `status=abc` and skips entries without a `status` field. An explicit `INT` or `DOUBLE` in a JSON condition reports a conversion error for a nonnumeric field.
-- For `timestamp`, relational operators parse the right-hand value as a timestamp (`YYYY-MM-DD HH:MM:SS`, ISO 8601, Unix timestamp, or relative time).
+- For `timestamp`, relational operators accept the same times as `--start`, for example `timestamp >= "2026-01-01 10:30"`.
 
 **Logic and precedence:** `not` / `!` > `and` / `&&` > `or` / `||`. Parentheses override precedence: `(A or B) and C`.
 

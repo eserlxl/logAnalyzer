@@ -321,6 +321,28 @@ TEST(ValidateTimestampCliOption, AcceptsValidAndRejectsInvalid) {
     EXPECT_FALSE(bad.has_value());
 }
 
+TEST(ParseTimeEdgeCases, LocalTimesCanOmitWholeTrailingFields) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC-3", 1);
+    tzset();
+    const auto midnight = sys_days{2026y/January/1} - 3h;
+    EXPECT_EQ(Utils::parseAbsoluteTime("2026-01-01 00"), midnight);
+    EXPECT_EQ(Utils::parseAbsoluteTime("2026-01-01 00:01"), midnight + 1min);
+    EXPECT_EQ(Utils::parseTime("2026-01-01 23"), midnight + 23h);
+    EXPECT_EQ(Utils::parseTime("2026-01-01 23:59"), midnight + 23h + 59min);
+    EXPECT_EQ(Utils::parseTime("2026-1-1\t9:5"), midnight + 9h + 5min);
+
+    for (const char* text : {"2026-01-0110", "2026-01-0110:30", "2026-01-0112:34:56",
+                             "2026-12- 01", "2026-12- 01 10", "2026-01-\n1 00:01",
+                             "2026-01-01 10: 30", "2026-01-01 10 :30", "2026-01-01 1 0",
+                             "2026-01-01 10:", "2026-01-01 10:30:", "2026-01-01 24",
+                             "2026-01-01 10:60", "2026-02-29 10", "2026-01-01 10:30Z",
+                             "2026-01-01T10", "2026-01-01T10:30", "2026-01-01T10:30Z"}) {
+        SCOPED_TRACE(text);
+        EXPECT_FALSE(Utils::parseTime(text));
+    }
+}
+
 TEST(ParseTimeEdgeCases, WhitespaceOnlyReportsEmptyValue) {
     auto result = Utils::parseTime("   ");
     ASSERT_FALSE(result.has_value());
