@@ -474,6 +474,34 @@ TEST(CliConfigFileTest, TextRangesRespectCaseSensitivityInBothFilterForms) {
     }
 }
 
+TEST(CliConfigFileTest, WarningAliasesAgreeAcrossLevelFilters) {
+    TempDir dir;
+    const auto path = dir.write("app.log", "2026-01-01 00:00:00 WARN: retry\n");
+    const auto check = [&](const char* option, const std::string& value, const char* expected) {
+        SCOPED_TRACE(value);
+        const auto result = runProgram({path, option, value, "--count"});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_TRUE(result.err.empty()) << result.err;
+        EXPECT_EQ(result.out, expected);
+    };
+    check("--level", "warn", "1\n");
+    check("--expression", "level = warn", "1\n");
+    check("--expression", "level equals_i warn", "1\n");
+    check("--expression", "level in (warn)", "1\n");
+    check("--expression", "level not_equals_i warn", "0\n");
+
+    for (const char* value : {"WARN", "WARNING"}) {
+        for (bool inverse : {false, true}) {
+            const json condition = {{"field", "level"}, {"op", inverse ? "NOT_EQUALS_I" : "EQUALS_I"}, {"value", value}};
+            for (const auto& config : {json{{"filterRules", {condition}}},
+                                       json{{"rootFilterExpression", {{"condition", condition}}}}}) {
+                SCOPED_TRACE(config.dump());
+                check("--config", dir.write("config.json", config.dump()), inverse ? "0\n" : "1\n");
+            }
+        }
+    }
+}
+
 TEST(CliConfigFileTest, FilterRuleMatchesOnlyTheMaximumUnsignedId) {
     TempDir dir;
     const auto logPath = dir.write("app.log", "18446744073709551614\n18446744073709551615\n");

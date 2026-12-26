@@ -96,6 +96,15 @@ ErrorCode::Result<bool> compareValues(const T& field, const T& value, FilterOper
     }
 }
 
+FilterValueType comparisonType(const FilterCondition& cond) {
+    if (cond.field == LogEntryField::LEVEL &&
+        (cond.valueType == FilterValueType::STRING || cond.valueType == FilterValueType::AUTO) &&
+        (cond.op == FilterOperator::EQUALS_I || cond.op == FilterOperator::NOT_EQUALS_I)) {
+        return FilterValueType::LOG_LEVEL;
+    }
+    return cond.valueType;
+}
+
 detail::PreparedAutoValue classifyAutoConstant(const std::string& condValue) {
     if (auto version = Utils::parseSemanticVersion(condValue)) return std::move(*version);
     if (auto address = Utils::parseIpAddress(condValue)) return *address;
@@ -270,7 +279,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
         }
         // These types still require parsing the field value at evaluation time, but the condition value is a string.
         else if constexpr (std::is_same_v<T, std::string>) {
-             switch (cond.valueType) {
+             switch (comparisonType(cond)) {
                 case FilterValueType::STRING:
                     return compareText(cond, prepared, fieldValue, condValue);
 
@@ -346,6 +355,10 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                         ? *prepared->logLevel
                         : detail::parseFilterLevel(condValue);
                     if (!condLevel) return std::unexpected(condLevel.error());
+                    if (cond.field == LogEntryField::LEVEL) {
+                        if (cond.op == FilterOperator::EQUALS_I) return entry.level == *condLevel;
+                        if (cond.op == FilterOperator::NOT_EQUALS_I) return entry.level != *condLevel;
+                    }
                     return compareOrder(detail::compareLogLevel(fieldLevel, *condLevel), cond.op);
                 }
 
@@ -468,7 +481,7 @@ std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition&
         }
     }
 
-    switch (cond.valueType) {
+    switch (comparisonType(cond)) {
         case FilterValueType::INT:
             prepared->number = detail::parseFilterInteger(*condValue);
             break;

@@ -108,6 +108,22 @@ TEST(QueryValues, TimestampFromJsonUsesItsFormatForTheConstant) {
     EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
 }
 
+TEST(QueryValues, CaseInsensitiveLevelEqualityResolvesOnlyStandardLevelAliases) {
+    LogEntry entry;
+    entry.level = LogLevel::WARNING;
+    entry.customFields["level"] = "WARNING";
+    for (const std::string alias : {"WaRn", "wArNiNg"}) {
+        expectQuery("level EqUaLs_I " + alias, entry, true);
+        expectQuery("level NoT_EquALs_i " + alias, entry, false);
+    }
+    expectQuery("custom.level equals_i warn", entry, false);
+    expectQuery("custom.level not_equals_i warn", entry, true);
+    expectQuery("custom.level equals_i warning", entry, true);
+    entry.level = LogLevel::INFO;
+    expectQuery("level equals_i warn", entry, false);
+    expectQuery("level not_equals_i warn", entry, true);
+}
+
 TEST(QueryValues, QuotedDigitsStayText) {
     LogEntry entry;
     entry.customFields = {{"code", "007"}, {"flag", "true"}};

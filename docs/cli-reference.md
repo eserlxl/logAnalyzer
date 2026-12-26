@@ -105,7 +105,7 @@ Any other name looks up a custom field key (exact case). Use `custom.KEY` when a
 | Presence / null | `is present`, `is absent`, `is null`, `is not null` | `is_present`, `present`, `exists`, `is_absent`, `absent`, `missing`, `is_null`, `null`, `is_not_null`, `not_null`, `non_null` | Unary (no value). `is present` and `is not null` match when the field exists; `is absent` and `is null` match when it is missing. |
 
 **Case sensitivity and automatic type inference:**
-- `=` and `in` respect letter case on text fields (use `equals_i` for case-insensitive equality). For `level`, level names and aliases such as `warn` match case-insensitively.
+- `=` and `in` respect letter case on text fields (use `equals_i` for case-insensitive equality). On the standard `level` field, `=`, `!=`, `equals_i`, `not_equals_i`, `in` and `not in` treat `WARN` and `WARNING` as the same severity in any case. On `custom.level`, `equals_i` ignores case but keeps those spellings distinct.
 - There are no cast functions. For relational operators (`=`, `!=`, `<`, `>`, `<=`, `>=`) on non-`timestamp`/non-`level` fields, the value type is inferred automatically in this order: semantic version (`X.Y.Z`), IPv4/IPv6 address, decimal number, boolean (`true`/`false`), then plain text.
 - Quoting a number or boolean with `=` or `!=` (for example, `code = "007"` or `flag = "true"`) forces an exact case-sensitive text comparison.
 - Inside single or double quotes, a backslash escapes either quote character or another backslash and stays literal before any other character, as in `msg regex "\d+"`.
