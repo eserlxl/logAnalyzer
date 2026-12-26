@@ -439,7 +439,8 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
 std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromJson(const std::string& jsonContent) {
     try {
         const auto config = nlohmann::json::parse(jsonContent);
-        if (config.contains("includes")) {
+        if (const auto includes = config.find("includes");
+            includes != config.end() && (!includes->is_array() || !includes->empty())) {
             return std::unexpected<std::vector<std::string>>({"'includes' requires a file path. Use fromFile instead."});
         }
         if (auto message = findUnknownKey(config); !message.empty()) {

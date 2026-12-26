@@ -51,8 +51,20 @@ TEST_F(LogAnalyzerConfigTest, FromJsonNamesInvalidExportOption) {
     }
 }
 
+TEST_F(LogAnalyzerConfigTest, FromJsonTreatsEmptyIncludesAsAbsent) {
+    const auto defaults = LogAnalyzerSettings::fromJson(R"({"includes":[]})");
+    ASSERT_TRUE(defaults) << defaults.error().front();
+    EXPECT_EQ(defaults->toJson(), LogAnalyzerSettings::createDefault().toJson());
+
+    const auto configured = LogAnalyzerSettings::fromJson(R"({"includes":[],"caseSensitiveParsing":true})");
+    ASSERT_TRUE(configured) << configured.error().front();
+    EXPECT_EQ(configured->caseSensitiveParsing, true);
+}
+
 TEST_F(LogAnalyzerConfigTest, FromJsonDirectsIncludesToFileLoader) {
-    for (const auto* input : {R"({"includes": ["base.json"]})", R"({"includes": []})"}) {
+    for (const auto* input : {R"({"includes": ["base.json"]})", R"({"includes": null})",
+                              R"({"includes": "base.json"})", R"({"includes": {}})"}) {
+        SCOPED_TRACE(input);
         const auto result = LogAnalyzerSettings::fromJson(input);
         ASSERT_FALSE(result);
         EXPECT_THAT(result.error(), testing::Contains(testing::AllOf(

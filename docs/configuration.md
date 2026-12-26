@@ -77,7 +77,7 @@ This configuration parses a custom log format with a custom `session` field, map
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `version` | string | `"1.0"` | Configuration schema version (non-empty after trimming). |
-| `includes` | array of strings | none | Other JSON configuration files to load and merge before this file (file loading only). |
+| `includes` | array of strings | none | Other JSON configuration files to load and merge before this file. An empty array lists no files. |
 | `lineParsePattern` | string | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` | Regular expression used to parse each log entry. |
 | `fieldMappings` | array of objects | `TIMESTAMP` (1), `LEVEL` (2), `MESSAGE` (3) | Maps capture groups in `lineParsePattern` to entry fields. Replaces defaults when specified. Must not be empty. |
 | `customLogLevelMappings` | object | `{}` | Maps custom level strings to internal log levels. |
@@ -404,7 +404,10 @@ defaults to plain text even when the filename ends in `.json`.
 
 ### Configuration Includes
 
-`includes` lists paths to other JSON object files. Paths are resolved relative to the file that declares them, after environment variable expansion. Circular includes are rejected. In C++, use `LogAnalyzerSettings::fromFile` for configurations with `includes`. The string loader `fromJson` rejects this key.
+`includes` lists paths to other JSON object files. Paths are resolved relative to the file that declares them, after environment variable expansion. Circular includes are rejected.
+
+In C++, `LogAnalyzerSettings::fromJson` accepts `"includes": []` just like an omitted key.
+Use `LogAnalyzerSettings::fromFile` when the list contains paths.
 
 ```json
 {
