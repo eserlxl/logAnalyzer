@@ -2,18 +2,77 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include <gtest/gtest.h>
+#include "core/log/json_parser.h"
 #include "core/log/parser.h"
 #include "core/log/types.h"
 #include "core/error.h"
 #include "utils/time.h"
 #include <cstdlib>
+#include <new>
 #include <sstream>
 #include <memory>
 #include <iostream> // Already present.
 
 using namespace ErrorCode;
 
-// Test fixture for LogParser, if needed. For now, a simple TEST is enough.
+namespace {
+constexpr std::size_t rejectedLineSize = 256 * 1024;
+thread_local std::size_t largeAllocations = 0;
+}
+
+void* operator new(std::size_t size) {
+    if (size >= rejectedLineSize) ++largeAllocations;
+    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* ptr) noexcept { std::free(ptr); }
+void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
+
+TEST(LogParserErrorHandling, RejectedLineAllocatesOnlyTheFinalMessage) {
+    const std::string line(rejectedLineSize, '!');
+    const std::string preview = std::string(200, '!') + "...";
+    for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
+        SCOPED_TRACE(static_cast<int>(action));
+        std::vector<std::string> warnings;
+        auto logger = [&](const std::string& warning) { warnings.push_back(warning); };
+        auto regex = DefaultLogParser::create("^LOG", {}, {}, std::nullopt, true, action,
+                                              DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, logger);
+        ASSERT_TRUE(regex);
+        JsonLogParser json({}, action, logger);
+        auto check = [&](const ILogParser& parser, const std::string& prefix, const Error& error,
+                         const std::string& warning) {
+            SCOPED_TRACE(prefix);
+            warnings.clear();
+            largeAllocations = 0;
+            const auto result = parser.parseLine(line, 37, "app.log");
+            EXPECT_EQ(largeAllocations, action == ParserErrorAction::Throw ? 0u : 1u);
+            if (action == ParserErrorAction::Throw) {
+                ASSERT_FALSE(result);
+                EXPECT_EQ(result.error(), error);
+            } else {
+                ASSERT_TRUE(result);
+                EXPECT_EQ(result->sourceFile, "app.log");
+                EXPECT_EQ(result->sourceLineNumber, 37u);
+                EXPECT_EQ(result->level, LogLevel::UNKNOWN);
+                EXPECT_EQ(result->message, prefix + line);
+                EXPECT_EQ(result->parsingErrors, std::vector<Error>{error});
+            }
+            if (action == ParserErrorAction::Warn) {
+                EXPECT_EQ(warnings, std::vector<std::string>{warning});
+            } else {
+                EXPECT_TRUE(warnings.empty());
+            }
+        };
+        const bool warn = action == ParserErrorAction::Warn;
+        const Error mismatch(Code::MalformedLogEntry, "Line does not match log pattern: " + preview, "37");
+        check(**regex, warn ? "Parse failed (warn): " : "Parse ignored: ", mismatch,
+              "Warning: Failed to parse line 37 in app.log: " + mismatch.message);
+        const Error malformed(Code::JsonParseError, "JSON parse error at byte 1: " + preview, "37");
+        check(json, warn ? "WARNING (parse error): " : "IGNORED LINE (parse error): ", malformed,
+              "Error parsing line 37 in app.log: " + malformed.message + " Line content: " + preview);
+    }
+}
 
 TEST(LogParserErrorHandling, VariousActions) {
     ::setenv("TZ", "UTC0", 1);
@@ -649,6 +708,8 @@ TEST(LogParserErrorHandling, CompleteFailureActions) {
     EXPECT_NE(warnEntry.parsingErrors.front().message.find("does not match log pattern"), std::string::npos);
 
     const std::string warnOutput = cerrBufferWarn.str();
+    EXPECT_EQ(warnOutput, "Warning: Failed to parse line 100 in non_matching.log: " +
+                          warnEntry.parsingErrors.front().message + "\n");
     EXPECT_NE(warnOutput.find(sourceFile), std::string::npos);
     EXPECT_NE(warnOutput.find(std::to_string(lineNumber)), std::string::npos);
 

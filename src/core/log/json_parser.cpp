@@ -135,21 +135,34 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
 
 ErrorCode::Result<LogEntry> JsonLogParser::parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
     auto res = parseLineInternal(line, lineNumber, sourceFile);
-    if (!res.has_value()) {
-        if (parserErrorAction_ == ParserErrorAction::Throw) {
-            return std::unexpected(res.error());
-        }
-        return applyParserErrorAction(res, line, lineNumber, sourceFile);
+    if (res && !res->hasParsingErrors()) {
+        return res;
     }
 
-    if (res->hasParsingErrors()) {
-        if (parserErrorAction_ == ParserErrorAction::Throw) {
-            return std::unexpected(res->parsingErrors.front());
-        }
-        return applyParserErrorAction(std::unexpected(res->parsingErrors.front()), line, lineNumber, sourceFile);
+    auto& error = res ? res->parsingErrors.front() : res.error();
+    if (parserErrorAction_ == ParserErrorAction::Throw) {
+        return std::unexpected(std::move(error));
     }
 
-    return res;
+    if (parserErrorAction_ == ParserErrorAction::Warn) {
+        const std::string errorMessage = "Error parsing line " + std::to_string(lineNumber) +
+                                         " in " + sourceFile + ": " + error.message;
+        if (warningLogger_) {
+            (*warningLogger_)(errorMessage + " Line content: " + Utils::formatErrorPreview(line));
+        } else {
+            std::cerr << "Warning: " << errorMessage << '\n';
+        }
+    }
+
+    const std::string_view prefix = parserErrorAction_ == ParserErrorAction::Ignore
+        ? "IGNORED LINE (parse error): " : "WARNING (parse error): ";
+    LogEntry entry;
+    entry.sourceFile = sourceFile;
+    entry.sourceLineNumber = lineNumber;
+    entry.message.reserve(prefix.size() + line.size());
+    entry.message.append(prefix).append(line);
+    entry.parsingErrors.push_back(std::move(error));
+    return entry;
 }
 
 std::unique_ptr<ILogParser> JsonLogParser::clone() const {
@@ -180,60 +193,4 @@ void JsonLogParser::processStream(std::istream& inputStream,
             onEntry(*result);
         }
     }
-}
-
-LogEntry JsonLogParser::applyParserErrorAction(const ErrorCode::Result<LogEntry>& parseResult,
-                                                std::string_view originalLine,
-                                                size_t lineNumber,
-                                                const std::string& sourceFile) const {
-    if (parseResult.has_value()) {
-        return parseResult.value();
-    }
-
-    const ErrorCode::Error& error = parseResult.error();
-    std::string errorMessage = "Error parsing line " + std::to_string(lineNumber) + " in " + sourceFile + ": " + error.message;
-
-    switch (parserErrorAction_) {
-        case ParserErrorAction::Ignore: {
-            LogEntry errorEntry;
-            errorEntry.sourceFile = sourceFile;
-            errorEntry.sourceLineNumber = lineNumber;
-            errorEntry.message = "IGNORED LINE (parse error): " + std::string(originalLine);
-            errorEntry.level = LogLevel::UNKNOWN;
-            errorEntry.parsingErrors.push_back(error);
-            return errorEntry;
-        }
-        case ParserErrorAction::Warn: {
-            if (warningLogger_) {
-                (*warningLogger_)(errorMessage + " Line content: " + Utils::formatErrorPreview(originalLine));
-            } else {
-                // Fallback warning to stderr if no logger provided
-                std::cerr << "Warning: " << errorMessage << '\n';
-            }
-            LogEntry errorEntry; // Still return an entry, potentially with UNKNOWN level
-            errorEntry.sourceFile = sourceFile;
-            errorEntry.sourceLineNumber = lineNumber;
-            errorEntry.message = "WARNING (parse error): " + std::string(originalLine);
-            errorEntry.level = LogLevel::UNKNOWN;
-            errorEntry.parsingErrors.push_back(error);
-            return errorEntry;
-        }
-        case ParserErrorAction::Throw: {
-            LogEntry errorEntry;
-            errorEntry.sourceFile = sourceFile;
-            errorEntry.sourceLineNumber = lineNumber;
-            errorEntry.message = "THROW MODE parse error: " + std::string(originalLine);
-            errorEntry.level = LogLevel::UNKNOWN;
-            errorEntry.parsingErrors.push_back(error);
-            return errorEntry;
-        }
-    }
-    // Should not be reached
-    LogEntry defaultErrorEntry;
-    defaultErrorEntry.sourceFile = sourceFile;
-    defaultErrorEntry.sourceLineNumber = lineNumber;
-    defaultErrorEntry.message = "Unhandled parser error action for line: " + std::string(originalLine);
-    defaultErrorEntry.level = LogLevel::UNKNOWN;
-    defaultErrorEntry.parsingErrors.push_back(error);
-    return defaultErrorEntry;
 }

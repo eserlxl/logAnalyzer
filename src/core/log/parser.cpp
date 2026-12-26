@@ -335,50 +335,29 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLine(std::string_view line, s
     }
 
     if (_parserErrorAction == ParserErrorAction::Throw) {
-        return std::unexpected(result.error());
+        return result;
     }
-
-    return applyParserErrorAction(result, line, lineNumber, sourceFile);
-}
-
-// Helper to apply _parserErrorAction
-LogEntry DefaultLogParser::applyParserErrorAction(const ErrorCode::Result<LogEntry>& parseResult,
-                                                std::string_view originalLine,
-                                                size_t lineNumber,
-                                                const std::string& sourceFile) const {
-    if (parseResult.has_value()) {
-        return parseResult.value();
-    }
-
-    // Handle error based on _parserErrorAction
-    LogEntry partialEntry;
-    partialEntry.level = LogLevel::UNKNOWN;
-    if (parseResult.error().code == Code::BufferLimitExceeded && !currentLogEntryBuffer.empty()) {
-        partialEntry.message = currentLogEntryBuffer;
-    } else {
-        if (_parserErrorAction == ParserErrorAction::Ignore) {
-            partialEntry.message = "Parse ignored: " + std::string(originalLine);
-        } else if (_parserErrorAction == ParserErrorAction::Throw) {
-            partialEntry.message = "Parse failed (throw): " + std::string(originalLine);
-        } else { // Warn
-            partialEntry.message = "Parse failed (warn): " + std::string(originalLine);
-        }
-    }
-    partialEntry.sourceFile = sourceFile;
-    partialEntry.sourceLineNumber = lineNumber;
-    partialEntry.parsingErrors.push_back(parseResult.error());
 
     if (_parserErrorAction == ParserErrorAction::Warn) {
+        const std::string warning = "Warning: Failed to parse line " + std::to_string(lineNumber) +
+                                    " in " + sourceFile + ": " + result.error().message;
         if (_warningLogger) {
-            _warningLogger.value()("Warning: Failed to parse line " + std::to_string(lineNumber) + " in " + sourceFile + ": " + parseResult.error().message);
+            (*_warningLogger)(warning);
         } else {
-            std::cerr << "Warning: Failed to parse line " << lineNumber << " in " << sourceFile << ": " << parseResult.error().message << '\n';
+            std::cerr << warning << '\n';
         }
     }
-    // If action is Ignore or Warn, return the partial entry
-    return partialEntry;
-}
 
+    const std::string_view prefix = _parserErrorAction == ParserErrorAction::Ignore
+        ? "Parse ignored: " : "Parse failed (warn): ";
+    LogEntry entry;
+    entry.sourceFile = sourceFile;
+    entry.sourceLineNumber = lineNumber;
+    entry.message.reserve(prefix.size() + line.size());
+    entry.message.append(prefix).append(line);
+    entry.parsingErrors.push_back(std::move(result.error()));
+    return entry;
+}
 
 ErrorCode::Result<LogEntry> DefaultLogParser::parseBufferedEntry() const {
     auto res = parseLineInternal(currentLogEntryBuffer, currentLogEntryStartLineNumber, currentLogEntrySourceFile);

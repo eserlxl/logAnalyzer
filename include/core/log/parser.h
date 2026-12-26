@@ -172,11 +172,5 @@ public:
 private:
 
     ErrorCode::Result<LogEntry> parseBufferedEntry() const;
-
-    // Helper to apply _parserErrorAction
-    LogEntry applyParserErrorAction(const ErrorCode::Result<LogEntry>& parseResult,
-                                    std::string_view originalLine,
-                                    size_t lineNumber,
-                                    const std::string& sourceFile) const;
 };
 #endif // LOG_PARSER_H

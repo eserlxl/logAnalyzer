@@ -41,12 +41,6 @@ private:
 
     // Internal line parser returning error for non-objects and partial LogEntry for field errors
     ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const;
-
-    // Helper to apply parserErrorAction
-    LogEntry applyParserErrorAction(const ErrorCode::Result<LogEntry>& parseResult,
-                                    std::string_view originalLine,
-                                    size_t lineNumber,
-                                    const std::string& sourceFile) const;
 };
 
 #endif // JSON_LOG_PARSER_H

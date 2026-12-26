@@ -5,6 +5,7 @@
 #include "core/log/json_parser.h"
 #include "filter/parser.h"
 #include <cstdlib>
+#include <iostream>
 #include <sstream>
 
 TEST(JsonLogParserTest, ParseValidJsonLine) {
@@ -67,13 +68,18 @@ TEST(JsonLogParserTest, WarnModeReturnsErrorEntryForMalformedJson) {
     JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
     const std::string line = R"({"timestamp":"2023-01-01 10:00:00","level":"INFO","message":"missing brace")";
 
+    std::ostringstream warnings;
+    auto* previous = std::cerr.rdbuf(warnings.rdbuf());
     auto result = parser.parseLine(line, 10, "json.log");
+    std::cerr.rdbuf(previous);
     ASSERT_TRUE(result.has_value());
     const auto& entry = result.value();
     EXPECT_EQ(entry.level, LogLevel::UNKNOWN);
     EXPECT_TRUE(entry.hasParsingErrors());
     ASSERT_FALSE(entry.parsingErrors.empty());
     EXPECT_EQ(entry.parsingErrors.front().code, Code::JsonParseError);
+    EXPECT_EQ(warnings.str(), "Warning: Error parsing line 10 in json.log: " +
+                              entry.parsingErrors.front().message + "\n");
 }
 
 TEST(JsonLogParserTest, ThrowModeReturnsUnexpectedForMalformedJson) {
