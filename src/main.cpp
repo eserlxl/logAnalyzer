@@ -512,7 +512,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     return streamMatchCount;
 }
 
-std::optional<std::size_t> runBatchMode(const RunContext& run) {
+std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFirst) {
     const auto& [analyzer, exportSettings, cliOptions, inputPaths, rootFilter, expression,
                  parserErrorAction, statisticConfigs, output] = run;
     Exporter exporter;
@@ -590,6 +590,9 @@ std::optional<std::size_t> runBatchMode(const RunContext& run) {
             }
         }
         analyzer.processEntriesForStatistics(filteredEntries);
+        if (writeStatsFirst && !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1))) {
+            return std::nullopt;
+        }
     }
 
     if (cliOptions.countOnly) {
@@ -693,11 +696,14 @@ int main(int argc, char *argv[]) {
 
     const RunContext run{analyzer, exportSettings, cliOptions, inputPaths, rootFilter, expression,
                          parserErrorAction, statisticConfigs, output};
-    const auto matchCount = cliOptions.streamMode ? runStreamMode(run, hasLiveInput) : runBatchMode(run);
+    // A reader like head can close stdout before the batch finishes printing.
+    const bool writeStatsFirst = !cliOptions.streamMode && outputPath.empty() && !cliOptions.statsOutputPath.empty();
+    const auto matchCount = cliOptions.streamMode ? runStreamMode(run, hasLiveInput) : runBatchMode(run, writeStatsFirst);
     if (!matchCount || !output.writeOk()) {
         return 1;
     }
-    if (!statisticConfigs.empty() && !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1))) {
+    if (!writeStatsFirst && !statisticConfigs.empty() &&
+        !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1))) {
         return 1;
     }
     return CLIConfigHelpers::resolveExitCode(cliOptions.exitCodeMode, *matchCount);

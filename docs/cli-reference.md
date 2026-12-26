@@ -295,7 +295,14 @@ Compact output puts [one object per line](usage-examples.md#reading-multiple-rep
 With `--pretty` or a nonnegative `exportSettings.jsonIndent`, objects span multiple
 lines. Use a parser that reads successive JSON values in that case.
 
-Without `--stats-output`, final reports follow `--- Statistics ---` on stderr.
+When batch results go to stdout, the program writes the `--stats-output` file before
+printing the first row or count. Piping the results to `head` leaves the full report intact.
+If the report cannot be written, the program exits with status `1` before printing results.
+With `--output` or `--stream`, the program writes the report file only after writing
+the results successfully.
+
+Without `--stats-output`, the program prints the results first, then writes
+`--- Statistics ---` and the final reports to stderr.
 Streaming interval reports always go to stderr without a heading, even when
 the final reports go to a file.
 

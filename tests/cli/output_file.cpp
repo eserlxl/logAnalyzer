@@ -4,6 +4,7 @@
 #include "run_program.h"
 
 #include <gtest/gtest.h>
+#include <csignal>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -233,18 +235,85 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToStdinRedirectedFile) {
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
 }
 
+pid_t startBatchWithStatistics(const std::string& log, int out, const char* statsPath) {
+    const auto pid = ::fork();
+    if (pid != 0) return pid;
+    run_program_detail::redirectStdFd(out, STDOUT_FILENO);
+    run_program_detail::redirectStdFd(out, STDERR_FILENO);
+    ::signal(SIGPIPE, SIG_DFL);
+    ::alarm(10);
+    ::setenv("TZ", "UTC0", 1);
+    ::execl(LOGANALYZER_PROGRAM, LOGANALYZER_PROGRAM, log.c_str(), "--stats", "count_by_level",
+            statsPath ? "--stats-output" : nullptr, statsPath, nullptr);
+    ::_exit(127);
+}
+
+TEST(CliBatchOutputTest, StatisticsSurviveAReaderClosingAfterOneRow) {
+    TempDir dir;
+    const std::string row = "2026-01-01 10:00:00 INFO: " + std::string(100, 'x') + "\n";
+    std::string lines;
+    for (int i = 0; i < 10000; ++i) lines += row;
+    const auto log = dir.write("app.log", lines);
+    const auto stats = (dir.path() / "stats.json").string();
+
+    run_program_detail::ScopedFd reader, writer;
+    run_program_detail::makePipe(reader, writer);
+    const auto pid = startBatchWithStatistics(log, writer.get(), stats.c_str());
+    ASSERT_GE(pid, 0);
+    writer.close();
+    std::string first;
+    char ch;
+    while (::read(reader.get(), &ch, 1) == 1) {
+        first += ch;
+        if (ch == '\n') break;
+    }
+    reader.close();
+    int status = 0;
+    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
+    EXPECT_EQ(first, row);
+    EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGPIPE);
+    ASSERT_TRUE(std::filesystem::exists(stats));
+    const auto report = nlohmann::json::parse(readFileBytes(stats));
+    EXPECT_EQ(report.at("total_entries"), 10000);
+    EXPECT_EQ(report.at("counts").at("INFO"), 10000);
+}
+
+TEST(CliBatchOutputTest, FileReportPrecedesRowsAndStderrReportFollowsThem) {
+    TempDir dir;
+    const std::string row = "2026-01-01 10:00:00 INFO: ready\n";
+    const auto log = dir.write("app.log", row);
+    const std::string report = R"({"counts":{"INFO":1},"name":"log_level_count","total_entries":1})" "\n";
+    // One FIFO preserves write order and exposes duplicate reports that a file reopen would erase.
+    const auto fifo = dir.path() / "combined";
+    ASSERT_EQ(::mkfifo(fifo.c_str(), 0600), 0);
+    run_program_detail::ScopedFd pipe(::open(fifo.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC));
+    ASSERT_TRUE(pipe.valid());
+    for (bool toFile : {true, false}) {
+        const auto pid = startBatchWithStatistics(log, pipe.get(), toFile ? fifo.c_str() : nullptr);
+        ASSERT_GE(pid, 0);
+        int status = 0;
+        ASSERT_EQ(::waitpid(pid, &status, 0), pid);
+        std::string combined;
+        run_program_detail::drainPipe(pipe, combined);
+        EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << combined;
+        EXPECT_EQ(combined, toFile ? report + row : row + "\n--- Statistics ---\n" + report);
+    }
+}
+
 TEST_P(CliOutputFileTest, StatisticsOpenAndWriteFailuresSetAnErrorStatus) {
     TempDir dir;
     const auto path = (dir.path() / "counts.json").string();
     const auto open = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", dir.path().string()}),
                                  {.input = kSampleLog});
     EXPECT_EQ(open.exitCode, 1) << open.err;
+    EXPECT_EQ(open.out, GetParam() ? kSampleLog : "");
     EXPECT_NE(open.err.find("Could not open stats output"), std::string::npos) << open.err;
     EXPECT_EQ(open.err.find("failed to write stats output"), std::string::npos) << open.err;
 
     const auto write = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", path}),
                                   {.input = kSampleLog, .failFileWrites = true});
     EXPECT_EQ(write.exitCode, 1) << write.err;
+    EXPECT_EQ(write.out, GetParam() ? kSampleLog : "");
     EXPECT_NE(write.err.find("failed to write stats output"), std::string::npos) << write.err;
 }
 
