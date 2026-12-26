@@ -474,6 +474,37 @@ TEST(CliConfigFileTest, TextRangesRespectCaseSensitivityInBothFilterForms) {
     }
 }
 
+TEST(CliConfigFileTest, ExplicitStringRangesRunWithoutWarningsInBothModes) {
+    TempDir dir;
+    const auto path = dir.write("app.log",
+        "2026-01-01 00:00:00 INFO: a\n"
+        "2026-01-01 00:00:01 INFO: b\n"
+        "2026-01-01 00:00:02 INFO: 10\n"
+        "2026-01-01 00:00:03 INFO: 2\n");
+    const struct { const char* op; const char* bound; const char* expected; } cases[] = {
+        {"LESS_THAN", "b", "a\n10\n2\n"},
+        {"LESS_THAN_OR_EQUAL", "10", "10\n"},
+        {"GREATER_THAN", "10", "a\nb\n2\n"},
+        {"GREATER_THAN_OR_EQUAL", "b", "b\n"},
+    };
+    for (const auto& [op, bound, expected] : cases) {
+        SCOPED_TRACE(op);
+        const json config = {{"rootFilterExpression", {{"condition", {
+            {"field", "message"}, {"op", op}, {"value", bound}, {"value_type", "STRING"}
+        }}}}};
+        const auto configPath = dir.write("config.json", config.dump());
+        for (bool stream : {false, true}) {
+            SCOPED_TRACE(stream);
+            std::vector<std::string> args{path, "--config", configPath, "--text-format", "{message}"};
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args);
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_TRUE(result.err.empty()) << result.err;
+            EXPECT_EQ(result.out, expected);
+        }
+    }
+}
+
 TEST(CliConfigFileTest, WarningAliasesAgreeAcrossLevelFilters) {
     TempDir dir;
     const auto path = dir.write("app.log", "2026-01-01 00:00:00 WARN: retry\n");

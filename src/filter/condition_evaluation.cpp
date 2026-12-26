@@ -136,6 +136,19 @@ ErrorCode::Result<bool> compareText(const FilterCondition& cond, const detail::P
         case FilterOperator::EQUALS_I: return Utils::caseInsensitiveEquals(fieldValue, condValue);
         case FilterOperator::NOT_EQUALS: return cond.caseSensitive ? (fieldValue != condValue) : !Utils::caseInsensitiveEquals(fieldValue, condValue);
         case FilterOperator::NOT_EQUALS_I: return !Utils::caseInsensitiveEquals(fieldValue, condValue);
+        case FilterOperator::LESS_THAN:
+        case FilterOperator::GREATER_THAN:
+        case FilterOperator::LESS_THAN_OR_EQUAL:
+        case FilterOperator::GREATER_THAN_OR_EQUAL: {
+            if (cond.caseSensitive) return compareOrder(fieldValue <=> condValue, cond.op);
+            const auto order = std::lexicographical_compare_three_way(
+                fieldValue.begin(), fieldValue.end(), condValue.begin(), condValue.end(),
+                [](char a, char b) {
+                    return static_cast<unsigned char>(Utils::asciiToLower(a)) <=>
+                           static_cast<unsigned char>(Utils::asciiToLower(b));
+                });
+            return compareOrder(order, cond.op);
+        }
         case FilterOperator::CONTAINS: return cond.caseSensitive ? (fieldValue.find(condValue) != std::string::npos) : Utils::caseInsensitiveSearch(fieldValue, condValue);
         case FilterOperator::CONTAINS_I: return Utils::caseInsensitiveSearch(fieldValue, condValue);
         case FilterOperator::NOT_CONTAINS: return cond.caseSensitive ? (fieldValue.find(condValue) == std::string::npos) : !Utils::caseInsensitiveSearch(fieldValue, condValue);
@@ -399,17 +412,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                         if (cond.op == FilterOperator::NOT_EQUALS) return field != *boolean;
                         return false;
                     }
-                    if (cond.op == FilterOperator::EQUALS || cond.op == FilterOperator::NOT_EQUALS) {
-                        return compareText(cond, prepared, fieldValue, condValue);
-                    }
-                    if (cond.caseSensitive) return compareOrder(fieldValue <=> condValue, cond.op);
-                    const auto order = std::lexicographical_compare_three_way(
-                        fieldValue.begin(), fieldValue.end(), condValue.begin(), condValue.end(),
-                        [](char a, char b) {
-                            return static_cast<unsigned char>(Utils::asciiToLower(a)) <=>
-                                   static_cast<unsigned char>(Utils::asciiToLower(b));
-                        });
-                    return compareOrder(order, cond.op);
+                    return compareText(cond, prepared, fieldValue, condValue);
                 }
 
                 default:

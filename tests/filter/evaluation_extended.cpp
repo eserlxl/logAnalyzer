@@ -166,6 +166,26 @@ TEST_F(FilterTestFixture, IntegerConstantsRemainExactAcrossNumericTypes) {
     }
 }
 
+TEST_F(FilterTestFixture, ExplicitStringBoundsAlwaysCompareText) {
+    const auto check = [&](const char* field, const char* op, const char* bound, bool sensitive, bool expected) {
+        SCOPED_TRACE(op);
+        const auto expression = createExprFromJson({
+            {"field", "message"}, {"op", op}, {"value", bound}, {"value_type", "STRING"}, {"caseSensitive", sensitive}
+        });
+        EXPECT_EQ(expression.evaluate(createLogEntry(LogLevel::INFO, field)), expected);
+    };
+    for (bool sensitive : {false, true}) {
+        SCOPED_TRACE(sensitive);
+        check("a", "LESS_THAN", "b", sensitive, true);
+        check("10", "LESS_THAN", "2", sensitive, true);
+        check("2", "GREATER_THAN", "10", sensitive, true);
+        check("A", "LESS_THAN", "a", sensitive, sensitive);
+        check("a", "GREATER_THAN", "A", sensitive, sensitive);
+        check("a", "LTE", "A", sensitive, !sensitive);
+        check("A", "GTE", "a", sensitive, !sensitive);
+    }
+}
+
 TEST_F(FilterTestFixture, EvaluateExplicitCaseInsensitiveOperators) {
     auto entry = createLogEntry(LogLevel::INFO, "Hello World", "test.log");
 
