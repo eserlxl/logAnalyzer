@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "cli_helper.h"
+#include "analyzer/core.h"
 #include "filter/types.h"
+#include "utils/time.h"
 
 using filter::SortOrder;
 
@@ -102,9 +104,38 @@ TEST_F(CLIConfigTest, StatsWindow) {
     ASSERT_TRUE(options.statsWindow.has_value());
     ASSERT_EQ(options.statsWindow.value(), std::chrono::seconds(300));
     ASSERT_EQ(settings.statisticConfigs.size(), 1);
-    ASSERT_EQ(settings.statisticConfigs[0].type, StatisticType::ENTRY_RATE);
-    ASSERT_TRUE(settings.statisticConfigs[0].params.contains("window"));
-    ASSERT_EQ(settings.statisticConfigs[0].params.at("window"), "300s");
+    ASSERT_EQ(settings.statisticConfigs[0].type, StatisticType::TIME_BUCKET_HISTOGRAM);
+    ASSERT_TRUE(settings.statisticConfigs[0].params.contains("bucket"));
+    ASSERT_EQ(settings.statisticConfigs[0].params.at("bucket"), "300");
+}
+
+TEST_F(CLIConfigTest, StatsWindowReportsSixtySecondBuckets) {
+    auto result = parse({"log_analyzer", "dummy_log_file.log", "--stats-window", "60"});
+    ASSERT_TRUE(result.has_value());
+    LogAnalyzerSettings settings;
+    settings.merge(result->first);
+    ASSERT_TRUE(settings.validate().empty());
+    LogAnalyzer analyzer(settings);
+    for (const char* text : {"1969-12-31T23:59:59Z", "1970-01-01T00:00:00Z",
+                             "1970-01-01T00:00:59Z", "1970-01-01T00:01:00Z"}) {
+        const auto timestamp = Utils::parseTime(text);
+        ASSERT_TRUE(timestamp.has_value()) << text;
+        LogEntry entry;
+        entry.timestamp = *timestamp;
+        analyzer.processEntryForStatistics(entry);
+    }
+
+    const auto reports = analyzer.getAllStatisticReports();
+    ASSERT_TRUE(reports.contains("time_bucket_histogram"));
+    const auto& report = reports.at("time_bucket_histogram");
+    EXPECT_EQ(report["name"], "time_bucket_histogram");
+    EXPECT_EQ(report["bucket_seconds"], 60);
+    const json expectedBuckets = {
+        {{"start_time", -60}, {"count", 1}},
+        {{"start_time", 0}, {"count", 2}},
+        {{"start_time", 60}, {"count", 1}},
+    };
+    EXPECT_EQ(report["buckets"], expectedBuckets);
 }
 
 TEST_F(CLIConfigTest, FindGapsDuration) {

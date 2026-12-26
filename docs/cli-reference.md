@@ -122,5 +122,7 @@ ip(client_ip) = 10.0.0.1
 | `--stats-output PATH` |         | Writes the statistics JSON report to PATH instead of stderr. When omitted, statistics are written to stderr (both batch and stream mode), so log entry output can be piped without interleaving. Stats are written even if no entries match. |  |
 | `--stats-interval N` |         | In `--stream` mode, emit an intermediate statistics report to stderr every N matching entries (N must be > 0). Has no effect without `--stream`. |  |
 | `--top-n N`        | Sets the number of top items to display for statistics like `top_messages` if not specified directly (e.g., `top_messages:10`). (Deprecated) | `10`    |
-| `--stats-window SEC` | Shows log frequency distribution over a time window in seconds. (Deprecated)                                                   |         |
+| `--stats-window SEC` | Counts log entries in SEC-second time buckets. Equivalent to `--stats time_bucket_histogram:SEC`. (Deprecated) |         |
 | `--find-gaps MS`   | Detects and reports time gaps in logs longer than MS milliseconds. Creates a `gap_detector` statistic collector reporting each gap's start, end, and duration. Equivalent to `--stats find_gaps:MS`. (Deprecated) |         |
+
+Percentile statistics use the standard fields `id` and `lineNumber` (aliases `line` and `line_number`) and look up other names in custom fields. Values must be finite decimal numbers and may have a unit. For example, `12ms`, `1.5 s`, `40µs` and `85%` contribute 12, 1.5, 40 and 85: units are not converted.

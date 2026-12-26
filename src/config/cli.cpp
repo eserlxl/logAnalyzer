@@ -204,7 +204,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     // Stats (Legacy options)
     int statsWindowSec = 0;
-    app.add_option("--stats-window", statsWindowSec, "Show log frequency distribution over a time window (seconds) (Deprecated)")
+    app.add_option("--stats-window", statsWindowSec, "Count log entries in time buckets of the given size in seconds (Deprecated)")
        ->check(CLI::PositiveNumber);
     
     int gapDurationMs = 0;
@@ -252,7 +252,6 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
             std::cerr << "Warning: --top-n is deprecated. Please use --stats \"type=TOP_MESSAGES,top_n="
                       << appOptions.topMessagesCount << "\" instead." << '\n';
         }
-        // stats-window and find-gaps can be checked similarly if they map to new stats
     }
 
     // Parse --max-multiline-buffer
@@ -289,17 +288,14 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         }
     }
     
-    // Map legacy stats flags to StatisticConfig if not already present?
-    // The design says: "The simple --stats NAME syntax ... will be retained ... mapping to a default StatisticConfig"
-    // What about --stats-window?
     if (statsWindowSec > 0) {
-        std::cerr << "Warning: --stats-window is deprecated; prefer --stats entry_rate. A basic entry_rate collector will still be activated.\n";
+        std::cerr << "Warning: --stats-window is deprecated. Use --stats time_bucket_histogram:"
+                  << statsWindowSec << " instead.\n";
         StatisticConfig sc;
-        sc.type = StatisticType::ENTRY_RATE; // Assuming this maps to entry rate over window?
-        // Actually ENTRY_RATE usually implies a window.
-        sc.params["window"] = std::to_string(statsWindowSec) + "s";
+        sc.type = StatisticType::TIME_BUCKET_HISTOGRAM;
+        sc.params["bucket"] = std::to_string(statsWindowSec);
         settings.statisticConfigs.push_back(sc);
-        appOptions.statsWindow = std::chrono::seconds(statsWindowSec); // Keep for legacy compatibility if used elsewhere
+        appOptions.statsWindow = std::chrono::seconds(statsWindowSec);
     }
     
     if (gapDurationMs > 0) {

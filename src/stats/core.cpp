@@ -3,6 +3,9 @@
 
 #include "stats/core.h"
 #include "stats/helpers.h"
+#include "utils/string.h"
+#include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -15,6 +18,16 @@ using stats::detail::tryParseStrictPositiveInt;
 using stats::detail::extractFieldValue;
 using stats::detail::parsePercentileList;
 using stats::detail::percentileKey;
+
+namespace {
+constexpr int kDefaultTopN = 10;
+
+long long bucketStart(std::chrono::system_clock::time_point timestamp, int bucketSeconds) {
+    const auto epoch = std::chrono::floor<std::chrono::seconds>(timestamp.time_since_epoch()).count();
+    const auto remainder = epoch % bucketSeconds;
+    return epoch - remainder - (remainder < 0 ? bucketSeconds : 0);
+}
+} // namespace
 
 // UniqueMessagesCollector implementation
 void UniqueMessagesCollector::collect(const LogEntry& entry) {
@@ -30,7 +43,7 @@ json UniqueMessagesCollector::generateReport() const {
 }
 
 // TopMessagesCollector implementation
-TopMessagesCollector::TopMessagesCollector(int topN) : _topN(topN) {}
+TopMessagesCollector::TopMessagesCollector(int topN) : _topN(topN > 0 ? topN : kDefaultTopN) {}
 
 void TopMessagesCollector::collect(const LogEntry& entry) {
     _counts[entry.message]++;
@@ -140,10 +153,12 @@ json FieldValueCountCollector::generateReport() const {
 
 // TopNFieldValuesCollector implementation
 TopNFieldValuesCollector::TopNFieldValuesCollector(int topN, const std::string& targetFieldName)
-    : _topN(topN), _targetFieldName(normalizeTargetFieldName(targetFieldName).value_or(targetFieldName)) {}
+    : TopNFieldValuesCollector(topN, targetFieldName, "") {}
 
 TopNFieldValuesCollector::TopNFieldValuesCollector(int topN, const std::string& targetFieldName, const std::string& customFieldKey)
-    : _topN(topN), _targetFieldName(normalizeTargetFieldName(targetFieldName).value_or(targetFieldName)), _customFieldKey(customFieldKey) {}
+    : _topN(topN > 0 ? topN : kDefaultTopN),
+      _targetFieldName(normalizeTargetFieldName(targetFieldName).value_or(targetFieldName)),
+      _customFieldKey(customFieldKey) {}
 
 std::string TopNFieldValuesCollector::getFieldValueAsString(const LogEntry& entry) const {
     return stats::detail::extractFieldValue(entry, _targetFieldName, _customFieldKey);
@@ -191,10 +206,7 @@ TimeBucketHistogramCollector::TimeBucketHistogramCollector(int bucketSeconds)
 
 void TimeBucketHistogramCollector::collect(const LogEntry& entry) {
     if (!entry.timestamp) return;
-    long long epoch = std::chrono::duration_cast<std::chrono::seconds>(
-        entry.timestamp->time_since_epoch()).count();
-    long long bucket = (epoch / _bucketSeconds) * _bucketSeconds;
-    _counts[bucket]++;
+    _counts[bucketStart(*entry.timestamp, _bucketSeconds)]++;
 }
 
 json TimeBucketHistogramCollector::generateReport() const {
@@ -220,6 +232,7 @@ PercentileStatsCollector::PercentileStatsCollector(std::string fieldName)
 
 PercentileStatsCollector::PercentileStatsCollector(std::string fieldName, std::vector<double> percentiles)
     : _fieldName(std::move(fieldName)), _percentiles(std::move(percentiles)) {
+    std::erase_if(_percentiles, [](double p) { return !(p > 0.0 && p <= 100.0); });
     if (_percentiles.empty()) {
         _percentiles = kDefaultPercentiles;
     }
@@ -228,17 +241,28 @@ PercentileStatsCollector::PercentileStatsCollector(std::string fieldName, std::v
 void PercentileStatsCollector::collect(const LogEntry& entry) {
     std::string valueStr;
     auto normalized = normalizeTargetFieldName(_fieldName);
-    if (normalized) {
+    if (normalized == "id" || normalized == "lineNumber") {
         valueStr = extractFieldValue(entry, *normalized, "");
     } else {
         auto it = entry.customFields.find(_fieldName);
         if (it == entry.customFields.end()) return;
-        valueStr = it->second;
+        valueStr = Utils::trim(it->second);
     }
-    if (valueStr.empty()) return;
-    try {
-        _values.push_back(std::stod(valueStr));
-    } catch (...) {}
+    std::string_view text = valueStr;
+    if (text.starts_with('+') && !text.starts_with("+-")) text.remove_prefix(1); // from_chars takes no plus sign.
+    double value;
+    const char* end = text.data() + text.size();
+    const auto [ptr, ec] = std::from_chars(text.data(), end, value);
+    if (ec != std::errc{} || !std::isfinite(value)) return;
+
+    // Only a unit may follow, such as ms, % or µs. An x is the rest of a hexadecimal number.
+    const std::string unit = Utils::trim(std::string(ptr, end));
+    const bool hexadecimal = unit.size() > 1 && (unit[0] == 'x' || unit[0] == 'X');
+    if (unit == "%" || (!hexadecimal && std::ranges::all_of(unit, [](unsigned char c) {
+            return c >= 0x80 || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+        }))) {
+        _values.push_back(value);
+    }
 }
 
 json PercentileStatsCollector::generateReport() const {
@@ -321,10 +345,7 @@ MovingAverageRateCollector::MovingAverageRateCollector(int bucketSeconds)
 
 void MovingAverageRateCollector::collect(const LogEntry& entry) {
     if (!entry.timestamp) return;
-    long long epoch = std::chrono::duration_cast<std::chrono::seconds>(
-        entry.timestamp->time_since_epoch()).count();
-    long long bucket = (epoch / _bucketSeconds) * _bucketSeconds;
-    _counts[bucket]++;
+    _counts[bucketStart(*entry.timestamp, _bucketSeconds)]++;
     _total++;
 }
 
@@ -363,7 +384,7 @@ namespace Statistics {
             case StatisticType::UNIQUE_MESSAGES:
                 return std::make_unique<UniqueMessagesCollector>();
             case StatisticType::TOP_MESSAGES: {
-                int topN = 10; // Default value
+                int topN = kDefaultTopN;
                 if (config.params.count("top_n")) {
                     int parsedTopN = 0;
                     if (tryParseStrictPositiveInt(config.params.at("top_n"), parsedTopN)) {

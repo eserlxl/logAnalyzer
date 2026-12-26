@@ -146,6 +146,33 @@ TEST_F(StatisticsTest, TopNFieldValuesCollectorForMessage) {
     EXPECT_TRUE(foundConnFailed);
 }
 
+TEST_F(StatisticsTest, NonPositiveTopCountsDefaultToTen) {
+    for (const int topN : {0, -1}) {
+        SCOPED_TRACE(topN);
+        TopMessagesCollector messages(topN);
+        TopNFieldValuesCollector fields(topN, "message");
+        TopNFieldValuesCollector customFields(topN, "customFields", "value");
+        for (int i = 0; i < 12; ++i) {
+            LogEntry entry;
+            entry.message = std::to_string(i);
+            entry.customFields["value"] = entry.message;
+            messages.collect(entry);
+            fields.collect(entry);
+            customFields.collect(entry);
+        }
+
+        const json messageReport = messages.generateReport();
+        EXPECT_EQ(messageReport["top_n"], 10);
+        EXPECT_EQ(messageReport["messages"].size(), 10u);
+
+        for (const auto* collector : {&fields, &customFields}) {
+            const json report = collector->generateReport();
+            EXPECT_EQ(report["top_n"], 10);
+            EXPECT_EQ(report["values"].size(), 10u);
+        }
+    }
+}
+
 TEST_F(StatisticsTest, CreateCollectorFactory) {
     // Test creating a LogLevelCountCollector
     StatisticConfig logLevelConfig;
@@ -391,6 +418,33 @@ TEST_F(StatisticsTest, PercentileStatsCollectorSkipsNonNumericAndAbsent) {
     ASSERT_DOUBLE_EQ(report["p50"].get<double>(), 100.0);
 }
 
+TEST_F(StatisticsTest, PercentileStatsCollectorAcceptsUnitsAndRejectsInvalidNumbers) {
+    PercentileStatsCollector collector("value");
+    LogEntry entry;
+    for (const auto& [text, expected] : {
+             std::pair{" \t12ms\r\n", 12.0}, {"1.5s", 1.5}, {"85%", 85.0}, {"-2e2", -200.0},
+             {"+12", 12.0}, {"+85%", 85.0}, {"12 ms", 12.0}, {"12µs", 12.0}, {"2x", 2.0}}) {
+        SCOPED_TRACE(text);
+        entry.customFields["value"] = text;
+        collector.collect(entry);
+        const json report = collector.generateReport();
+        ASSERT_EQ(report["count"], 1u);
+        EXPECT_DOUBLE_EQ(report["p50"].get<double>(), expected);
+        collector.reset();
+    }
+
+    for (const char* text : {"192.168.1.1", "10:00:00", "nan", "inf", "-inf", "1e999",
+                             "12ms2", "12%%", "12ms%", "12 34", "0xFF", "0x10", "-0XFF", "+-5", "++5", "+", " \t "}) {
+        SCOPED_TRACE(text);
+        entry.customFields["value"] = text;
+        collector.collect(entry);
+        const json report = collector.generateReport();
+        EXPECT_EQ(report["count"], 0u);
+        EXPECT_TRUE(report["p50"].is_null());
+        collector.reset();
+    }
+}
+
 TEST_F(StatisticsTest, PercentileStatsCollectorEmptyReturnsNullPercentiles) {
     PercentileStatsCollector collector("latency_ms");
     const json report = collector.generateReport();
@@ -549,6 +603,23 @@ TEST_F(StatisticsTest, PercentileStatsCollectorEmptyCustomFallsBackToDefault) {
     EXPECT_TRUE(report.contains("p99"));
 }
 
+TEST_F(StatisticsTest, PercentileStatsCollectorDropsOutOfRangePercentiles) {
+    PercentileStatsCollector collector("latency_ms", {0, 101, -5, 25, 100});
+    const json report = collector.generateReport();
+    EXPECT_FALSE(report.contains("p0"));
+    EXPECT_FALSE(report.contains("p101"));
+    EXPECT_FALSE(report.contains("p-5"));
+    EXPECT_FALSE(report.contains("p50"));
+    EXPECT_TRUE(report.contains("p25"));
+    EXPECT_TRUE(report.contains("p100"));
+
+    PercentileStatsCollector invalidOnly("latency_ms", {0, 101, -5});
+    const json defaultReport = invalidOnly.generateReport();
+    EXPECT_TRUE(defaultReport.contains("p50"));
+    EXPECT_TRUE(defaultReport.contains("p95"));
+    EXPECT_TRUE(defaultReport.contains("p99"));
+}
+
 TEST_F(StatisticsTest, PercentileStatsCollectorReportsMinMaxMean) {
     PercentileStatsCollector collector("latency_ms");
     for (const char* v : {"10.0", "20.0", "30.0"}) {
@@ -638,6 +709,32 @@ TEST_F(StatisticsTest, MovingAverageRateCollectorBasic) {
     ASSERT_DOUBLE_EQ(report["mean_per_bucket"].get<double>(), 2.0);
     ASSERT_EQ(report["min_per_bucket"], 2);
     ASSERT_EQ(report["max_per_bucket"], 2);
+}
+
+TEST_F(StatisticsTest, TimeBucketsAlignAcrossTheEpoch) {
+    TimeBucketHistogramCollector histogram(60);
+    MovingAverageRateCollector rate(60);
+    const std::chrono::milliseconds offsets[]{-60s, -1s, -1ms, 0s, 59s, 60s};
+    for (const auto offset : offsets) {
+        LogEntry entry;
+        entry.timestamp = std::chrono::system_clock::time_point{} + offset;
+        histogram.collect(entry);
+        rate.collect(entry);
+    }
+
+    const json histogramReport = histogram.generateReport();
+    const json expectedBuckets = {
+        {{"start_time", -60}, {"count", 3}},
+        {{"start_time", 0}, {"count", 2}},
+        {{"start_time", 60}, {"count", 1}},
+    };
+    EXPECT_EQ(histogramReport["buckets"], expectedBuckets);
+
+    const json rateReport = rate.generateReport();
+    EXPECT_EQ(rateReport["bucket_count"], 3);
+    EXPECT_DOUBLE_EQ(rateReport["mean_per_bucket"].get<double>(), 2.0);
+    EXPECT_EQ(rateReport["min_per_bucket"], 1);
+    EXPECT_EQ(rateReport["max_per_bucket"], 3);
 }
 
 TEST_F(StatisticsTest, MovingAverageRateCollectorSkipsNoTimestamp) {
@@ -1126,7 +1223,6 @@ TEST_F(StatisticsTest, PercentileStatsCollectorForLineNumber) {
 }
 
 TEST_F(StatisticsTest, PercentileStatsCollectorStandardNonNumericSkipped) {
-    // "message" is a standard field that always returns non-numeric strings — stod throws, entries skipped
     PercentileStatsCollector collector("message");
     for (const auto& entry : entries) {
         collector.collect(entry);
@@ -1134,6 +1230,25 @@ TEST_F(StatisticsTest, PercentileStatsCollectorStandardNonNumericSkipped) {
     json report = collector.generateReport();
     EXPECT_EQ(report["count"], 0u);
     EXPECT_TRUE(report["p50"].is_null());
+}
+
+TEST_F(StatisticsTest, PercentileStatsCollectorUsesCustomFieldsForTimeAndMessage) {
+    LogEntry entry;
+    entry.timestamp = std::chrono::system_clock::time_point{};
+    entry.message = "200";
+    entry.customFields = {{"time", "12ms"}, {"message", "85%"}};
+    LogEntry withoutCustomFields = entry;
+    withoutCustomFields.customFields.clear();
+
+    for (const auto& [field, expected] : {std::pair{"time", 12.0}, {"message", 85.0}}) {
+        SCOPED_TRACE(field);
+        PercentileStatsCollector collector(field);
+        collector.collect(entry);
+        collector.collect(withoutCustomFields);
+        const json report = collector.generateReport();
+        ASSERT_EQ(report["count"], 1u);
+        EXPECT_DOUBLE_EQ(report["p50"].get<double>(), expected);
+    }
 }
 
 TEST_F(StatisticsTest, PercentileStatsCollectorForId) {
