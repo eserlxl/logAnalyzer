@@ -290,7 +290,7 @@ inline ProgramResult runProgram(const std::vector<std::string>& args, const Prog
     if (options.stdinFile.empty()) {
         makePipe(inRead, inWrite);
     } else {
-        inRead.reset(::open(options.stdinFile.c_str(), O_RDONLY | O_CLOEXEC));
+        inRead.reset(::open(options.stdinFile.c_str(), O_RDONLY | O_CLOEXEC | O_NOCTTY));
         if (!inRead.valid()) {
             throw std::runtime_error("cannot open " + options.stdinFile + ": " + std::strerror(errno));
         }

@@ -420,7 +420,8 @@ TEST(LogParserTest, OptionalCapturesDistinguishMissingFromEmptyText) {
     // Only one of two alternatives takes part in the match.
     parser = DefaultLogParser::create(
         R"(^(?:\[line=(\d+)\]|<line=(\d+)>) (.*)$)",
-        {{LogEntryField::LINE_NUMBER, 1}, {LogEntryField::LINE_NUMBER, 2}, {LogEntryField::MESSAGE, 3}},
+        {{LogEntryField::LINE_NUMBER, std::make_optional(1)}, {LogEntryField::LINE_NUMBER, std::make_optional(2)},
+         {LogEntryField::MESSAGE, std::make_optional(3)}},
         {}, std::nullopt, true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
     ASSERT_TRUE(parser);
     EXPECT_EQ((*parser)->parseLine("[line=42] a", 1, "app.log")->sourceLineNumber, 42u);

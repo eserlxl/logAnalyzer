@@ -251,11 +251,12 @@ if(IS_DIRECTORY "${CLI11_DIR}")
 else()
     list(APPEND _configure_args -DCMAKE_DISABLE_FIND_PACKAGE_CLI11=ON)
 endif()
+cmake_path(SET _expected_include_dir NORMALIZE "${_install_prefix}/${INCLUDE_DIR}")
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -S "${SOURCE_DIR}" -B "${_consumer_build}" ${_configure_args}
             "-DCMAKE_PREFIX_PATH=${_install_prefix}"
             "-DlogAnalyzer_DIR=${_install_prefix}/${LIB_DIR}/cmake/logAnalyzer"
-            "-DEXPECTED_INCLUDE_DIR=${_install_prefix}/${INCLUDE_DIR}"
+            "-DEXPECTED_INCLUDE_DIR=${_expected_include_dir}"
             "-DEXPECTED_VERSION=${EXPECTED_VERSION}"
     RESULT_VARIABLE _rc
 )
