@@ -243,6 +243,38 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_Utf8KeysKeepTheirSpelling) {
     expectEntry(results, "e\u0301", "accent");
 }
 
+TEST(ParserUtilsTest, ParseLegacyStructuredData_UnicodeWhitespaceDelimitsKeys) {
+    for (const std::string space : {"\u0085", "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003",
+                                    "\u2004", "\u2005", "\u2006", "\u2007", "\u2008", "\u2009", "\u200a",
+                                    "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"}) {
+        SCOPED_TRACE(::testing::PrintToString(space));
+        std::map<std::string, std::string> results;
+        Utils::parseLegacyStructuredData("login" + space + "user=bob", results);
+        EXPECT_EQ(results.size(), 1u);
+        expectEntry(results, "user", "bob");
+    }
+}
+
+TEST(ParserUtilsTest, ParseLegacyStructuredData_UnicodeKeysAndRepeatedPairsAfterWhitespace) {
+    std::map<std::string, std::string> results;
+    Utils::parseLegacyStructuredData("user=first login\u00a0user=bob size\u202fgröße=42 名\u3000用户=李", results);
+    ASSERT_EQ(results.size(), 3u);
+    expectEntry(results, "user", "bob");
+    expectEntry(results, "größe", "42");
+    expectEntry(results, "用户", "李");
+}
+
+TEST(ParserUtilsTest, ParseLegacyStructuredData_UnicodeSpaceBeforeAnotherPairEndsTheValue) {
+    std::map<std::string, std::string> results;
+    Utils::parseLegacyStructuredData("id=1\u00a0user=bob note= hello\u2009ok=yes amount=12\u202f345", results);
+    ASSERT_EQ(results.size(), 5u);
+    expectEntry(results, "id", "1");
+    expectEntry(results, "user", "bob");
+    expectEntry(results, "note", "hello");
+    expectEntry(results, "ok", "yes");
+    expectEntry(results, "amount", "12\u202f345");
+}
+
 TEST(ParserUtilsTest, ParseLegacyStructuredData_InvalidBytesDelimitKeys) {
     for (const std::string invalid : {"\x80", "\xc0\xaf", "\xe2\x82", "\xe0\x80\x80",
                                       "\xed\xa0\x80", "\xf0\x80\x80\x80", "\xf4\x90\x80\x80", "\xff"}) {

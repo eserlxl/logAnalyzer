@@ -111,6 +111,10 @@ If a match is out of range and no later format succeeds, the parser reports the 
 A month without a year uses the current local year, stepping back up to eight years until the date exists and the timestamp is at most 24 hours in the future.
 Use `%z` for numeric UTC offsets with or without a colon, such as `+03:00` or `-0530`.
 
+The text parser extracts `key=value` pairs from `MESSAGE`. Unicode whitespace, including narrow
+no-break spaces, separates keys from preceding text. Repeated keys take the last value, so
+`user=alice user=bob` sets `user` to `bob`. A capture group mapped to that key takes precedence.
+
 For `STRUCTURED_FIELD`, supply at least one regex in `formats`. Blank strings are
 skipped and every other pattern must be valid. For each capture, the parser tries
 the patterns in order. Group 1 supplies the key, and the first participating group

@@ -81,6 +81,10 @@ and group 3 contains every byte after the required space following the colon. Gr
 An embedded carriage return breaks the match. A final carriage return in a CRLF line ending is removed
 before parsing. You can remap any of these groups with `--field-map` alone.
 
+In message pairs such as `user=bob`, Unicode whitespace (including a no-break space) separates the
+key from preceding text. Keys such as `größe` and `用户` keep their spelling. If a key appears
+more than once, the last pair supplies its value.
+
 With a custom `--pattern`, use `--field-map 1=timestamp` to read the same times as `--start` from group 1.
 If you specify a format, `--field-map` tries it as written first. It also accepts a dot or comma
 and one to nine digits immediately after the seconds (`%S` or the seconds in `%T`).

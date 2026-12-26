@@ -20,38 +20,64 @@ bool isUtf8Continuation(unsigned char c) noexcept {
 size_t utf8MultibyteLength(std::string_view text) noexcept {
     const auto lead = static_cast<unsigned char>(text.front());
     if (lead < 0xC2 || lead > 0xF4) return 0;
-    const size_t length = lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
-    if (text.size() < length) return 0;
-    for (size_t i = 1; i < length; ++i) {
-        if (!isUtf8Continuation(text[i])) return 0;
-    }
+    if (text.size() < 2 || !isUtf8Continuation(text[1])) return 0;
+    if (lead < 0xE0) return 2;
+    if (text.size() < 3 || !isUtf8Continuation(text[2])) return 0;
     // Exclude overlong encodings, surrogates and values above U+10FFFF.
     const auto second = static_cast<unsigned char>(text[1]);
-    if ((lead == 0xE0 && second < 0xA0) || (lead == 0xED && second >= 0xA0) ||
-        (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second >= 0x90)) {
-        return 0;
+    if ((lead == 0xE0 && second < 0xA0) || (lead == 0xED && second >= 0xA0)) return 0;
+    if (lead < 0xF0) return 3;
+    if ((lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second >= 0x90)) return 0;
+    return text.size() >= 4 && isUtf8Continuation(text[3]) ? 4 : 0;
+}
+
+// Match UTF-8 directly so key boundaries do not depend on the process locale.
+size_t unicodeSpaceLength(std::string_view text) noexcept {
+    if (text.size() < 2) return 0;
+    const auto* bytes = text.data();
+    const auto lead = static_cast<unsigned char>(bytes[0]);
+    const auto second = static_cast<unsigned char>(bytes[1]);
+    if (lead == 0xC2) return second == 0x85 || second == 0xA0 ? 2 : 0;
+    if (lead < 0xE1 || lead > 0xE3 || text.size() < 3) return 0;
+    const auto last = static_cast<unsigned char>(bytes[2]);
+    if (lead == 0xE1) return second == 0x9A && last == 0x80 ? 3 : 0;
+    if (lead == 0xE3) return second == 0x80 && last == 0x80 ? 3 : 0;
+    if (second == 0x80) {
+        return (last >= 0x80 && last <= 0x8A) || last == 0xA8 || last == 0xA9 || last == 0xAF ? 3 : 0;
     }
-    return length;
+    return second == 0x81 && last == 0x9F ? 3 : 0;
 }
 
 size_t keyCharLength(std::string_view text) noexcept {
     if (text.empty()) return 0;
     const auto c = static_cast<unsigned char>(text.front());
-    if (c >= 0x80) return utf8MultibyteLength(text);
+    if (c >= 0x80) [[unlikely]] {
+        return unicodeSpaceLength(text) ? 0 : utf8MultibyteLength(text);
+    }
     return (c >= 'A' && c <= 'Z') ||
            (c >= 'a' && c <= 'z') ||
            (c >= '0' && c <= '9') ||
            c == '_' || c == '.' || c == '-';
 }
 
-bool isWhitespace(unsigned char c) noexcept {
-    return std::isspace(c) != 0;
+bool isAsciiSpace(unsigned char c) noexcept {
+    return c == ' ' || (c >= '\t' && c <= '\r');
+}
+
+bool startsPair(std::string_view text) noexcept {
+    size_t pos = 0;
+    while (const size_t length = keyCharLength(text.substr(pos))) {
+        pos += length;
+    }
+    if (pos == 0) return false;
+    while (pos < text.size() && isAsciiSpace(text[pos])) ++pos;
+    return pos < text.size() && text[pos] == '=';
 }
 
 } // namespace
 
 bool isBlank(std::string_view text) {
-    return std::ranges::all_of(text, isWhitespace);
+    return std::ranges::all_of(text, [](unsigned char c) { return std::isspace(c) != 0; });
 }
 
 bool readLogLine(std::istream& input, std::string& line, bool firstLine) {
@@ -157,25 +183,22 @@ bool parseStructuredData(const std::string& data, std::map<std::string, std::str
 void parseLegacyStructuredData(const std::string& message, std::map<std::string, std::string>& targetMap) {
     const std::string_view sv(message);
     const size_t n = sv.size();
+    if (n < 2) return;
     size_t i = 0;
 
-    while (i < n) {
-        const size_t eq = sv.find('=', i);
-        if (eq == std::string_view::npos) {
-            break;
-        }
-
+    for (size_t eq = sv.find('='); eq != std::string_view::npos; eq = sv.find('=', i)) {
+        const char* data = sv.data();
         size_t keyEnd = eq;
-        while (keyEnd > i && isWhitespace(static_cast<unsigned char>(sv[keyEnd - 1]))) {
+        while (keyEnd > i && isAsciiSpace(data[keyEnd - 1])) {
             --keyEnd;
         }
         size_t keyStart = keyEnd;
         while (keyStart > i) {
             size_t prev = keyStart - 1;
-            while (prev > i && keyStart - prev < 4 && isUtf8Continuation(sv[prev])) {
+            while (prev > i && keyStart - prev < 4 && isUtf8Continuation(data[prev])) {
                 --prev;
             }
-            const auto character = sv.substr(prev, keyStart - prev);
+            const std::string_view character(data + prev, keyStart - prev);
             if (keyCharLength(character) != character.size()) break;
             keyStart = prev;
         }
@@ -185,11 +208,11 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
             continue;
         }
 
-        const std::string_view key = sv.substr(keyStart, keyEnd - keyStart);
+        const std::string_view key(data + keyStart, keyEnd - keyStart);
 
         size_t valStart = eq + 1;
         bool hadWhitespaceAfterEq = false;
-        while (valStart < n && isWhitespace(static_cast<unsigned char>(sv[valStart]))) {
+        while (valStart < n && isAsciiSpace(data[valStart])) {
             hadWhitespaceAfterEq = true;
             ++valStart;
         }
@@ -208,7 +231,7 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                 if (sv[closeQuote] == '\\' && closeQuote + 1 < n) {
                     ++closeQuote;
                     if (folderEnd == n && sv[closeQuote] == quote &&
-                        (closeQuote + 1 == n || sv[closeQuote + 1] == ',' || isWhitespace(static_cast<unsigned char>(sv[closeQuote + 1])))) {
+                        (closeQuote + 1 == n || sv[closeQuote + 1] == ',' || isAsciiSpace(data[closeQuote + 1]))) {
                         folderEnd = closeQuote;
                     }
                 }
@@ -223,29 +246,24 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                 continue;
             }
             // No closing quote: read as an unquoted word keeping the opening quote.
-        } else if (hadWhitespaceAfterEq) {
-            size_t probe = valStart;
-            while (const size_t length = keyCharLength(sv.substr(probe))) {
-                probe += length;
-            }
-            if (probe > valStart) {
-                size_t afterWord = probe;
-                while (afterWord < n && isWhitespace(static_cast<unsigned char>(sv[afterWord]))) {
-                    ++afterWord;
-                }
-                if (afterWord < n && sv[afterWord] == '=') {
-                    targetMap.insert_or_assign(std::string(key), std::string{});
-                    i = valStart;
-                    continue;
-                }
-            }
+        } else if (hadWhitespaceAfterEq && startsPair(sv.substr(valStart))) {
+            targetMap.insert_or_assign(std::string(key), std::string{});
+            i = valStart;
+            continue;
         }
 
         size_t valEnd = valStart;
-        while (valEnd < n && !isWhitespace(static_cast<unsigned char>(sv[valEnd])) && sv[valEnd] != ',') {
+        while (valEnd < n) {
+            const auto c = static_cast<unsigned char>(data[valEnd]);
+            if (c == ',' || isAsciiSpace(c)) break;
+            if (c >= 0xC2) {
+                // Keep digit grouping spaces and other whitespace within a value.
+                const size_t space = unicodeSpaceLength({data + valEnd, n - valEnd});
+                if (space && startsPair(sv.substr(valEnd + space))) break;
+            }
             ++valEnd;
         }
-        targetMap.insert_or_assign(std::string(key), std::string(sv.substr(valStart, valEnd - valStart)));
+        targetMap.insert_or_assign(std::string(key), std::string(data + valStart, valEnd - valStart));
         i = valEnd;
     }
 }
