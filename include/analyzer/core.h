@@ -30,7 +30,6 @@
 
 
 // Forward declarations
-class LogReader;
 class LogWriter;
 class ILogParser;
 class ILogParserFactory;
@@ -81,7 +80,6 @@ struct TextOutputFormat {
 };
 
 class LogAnalyzer {
-    friend class LogReader;
     friend class LogWriter;
 
 public:
@@ -280,9 +278,6 @@ private:
     ErrorCode::Result<std::shared_ptr<filter::CompositeFilter>> createFilterFromCriteria_NoLock(const filter::FilterCriteria& criteria) const;
     
     static std::shared_ptr<IStatisticCollector> createStatisticCollector(const StatisticConfig& config);
-    
-    std::unique_ptr<LogReader> logReader_;
-    std::unique_ptr<LogWriter> logWriter_;
 };
 
 #endif // LOG_ANALYZER_H

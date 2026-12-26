@@ -2,8 +2,6 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
-#include "analyzer/log/reader.h"
-#include "analyzer/log/writer.h"
 #include "core/log/parser.h"
 #include "core/log/i_parser_factory.h"
 #include "filter/core.h"
@@ -61,9 +59,7 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> makeConfiguredParser(
 LogAnalyzer::LogAnalyzer()
     : currentSettings_(),
       customLogLevelMapping_(currentSettings_.customLogLevelMappings), // Initialize with settings' mappings
-      currentParser_(nullptr), // Initialize to nullptr, then assign in body
-      logReader_(std::make_unique<LogReader>(*this)),
-      logWriter_(std::make_unique<LogWriter>(*this))
+      currentParser_(nullptr) // Initialize to nullptr, then assign in body
 {
     auto parser_or_error = makeConfiguredParser(currentSettings_, customLogLevelMapping_);
 
@@ -96,9 +92,7 @@ LogAnalyzer::LogAnalyzer()
 LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
     : currentSettings_(settings), // Initialize currentSettings_ with provided settings
       customLogLevelMapping_(settings.customLogLevelMappings), // Initialize customLogLevelMapping_ from settings
-      currentParser_(nullptr), // Initialize to nullptr, then assign in body
-      logReader_(std::make_unique<LogReader>(*this)),
-      logWriter_(std::make_unique<LogWriter>(*this))
+      currentParser_(nullptr) // Initialize to nullptr, then assign in body
 {
     auto parser_or_error = makeConfiguredParser(currentSettings_, customLogLevelMapping_);
 
