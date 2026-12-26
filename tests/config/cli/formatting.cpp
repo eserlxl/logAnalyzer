@@ -7,6 +7,7 @@
 #include "config/cli_helpers.h"
 #include "config/common_types.h"
 #include "utils/core.h"
+#include "utils/string.h"
 #include "export/core.h"
 #include "filter/types.h" // For SortBy, SortOrder
 
@@ -240,11 +241,21 @@ TEST_F(CLIConfigTest, JsonFields) {
 }
 
 TEST_F(CLIConfigTest, OutputFormatCaseInsensitivity) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--format", "JSON"});
-    ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
-    ASSERT_EQ(options.outputFormat, "json"); // Stored as lowercase
-    ASSERT_EQ(settings.exportSettings.format, ExportFormat::JSON);
+    for (const auto& [name, expected] : {std::pair{"TEXT", ExportFormat::PLAINTEXT},
+                                         std::pair{"JSON", ExportFormat::JSON},
+                                         std::pair{"NdJson", ExportFormat::NDJSON},
+                                         std::pair{"Csv", ExportFormat::CSV},
+                                         std::pair{"Xml", ExportFormat::XML}}) {
+        SCOPED_TRACE(name);
+        const auto result = parse({"log_analyzer", "-", "--format", name});
+        ASSERT_TRUE(result) << result.error().message;
+        const auto& [settings, options] = *result;
+        EXPECT_EQ(options.outputFormat, Utils::toLower(name));
+        EXPECT_EQ(settings.exportSettings.format, expected);
+    }
+    // PLAINTEXT is a configuration spelling. Only text is accepted on the command line.
+    EXPECT_EQ(Utils::stringToExportFormat("PLAINTEXT"), ExportFormat::PLAINTEXT);
+    EXPECT_FALSE(parse({"log_analyzer", "-", "--format", "PLAINTEXT"}));
 }
 
 TEST_F(CLIConfigTest, ColorOptionCaseInsensitivity) {

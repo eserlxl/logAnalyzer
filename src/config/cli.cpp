@@ -51,6 +51,31 @@ CLI::Validator decimalInteger(T minimum) {
     }, minimum == 0 ? "NONNEGATIVE" : "POSITIVE");
 }
 
+void addTimeBound(CLI::App& app, const char* name,
+                  std::optional<std::chrono::system_clock::time_point>& bound, const std::string& label) {
+    app.add_option_function<std::string>(name, [name, &bound](const std::string& text) {
+        auto time = Utils::parseTime(text);
+        if (!time) throw CLI::ValidationError(name, time.error().message);
+        bound = *time;
+    }, label + " time filter (YYYY-MM-DD HH:MM:SS, ISO 8601, Unix timestamp, or relative like '1h ago')");
+}
+
+void addFieldList(CLI::App& app, const char* name, std::vector<std::string>& fields,
+                  const std::string& description) {
+    app.add_option(name, fields, description)->delimiter(',')->each([name](const std::string& raw) {
+        if (!CLIConfigHelpers::parseFieldAlias(raw).first.empty()) return;
+
+        std::string field = raw;
+        CLIConfigHelpers::trimInPlace(field);
+        const auto message = std::string("Invalid ") + name;
+        if (field.empty()) {
+            throw CLI::ValidationError(message + ": list contains an empty element.");
+        }
+        throw CLI::ValidationError(message + " entry: field '" + raw +
+                                   "' has an empty name in an alias expression.");
+    });
+}
+
 Result<void> applyStatisticsOptions(CLIConfig::CLIOptions& appOptions,
                                     LogAnalyzerSettings& settings, int statsWindowSec, int gapDurationMs) {
     // Process statistics
@@ -88,7 +113,6 @@ Result<void> applyStatisticsOptions(CLIConfig::CLIOptions& appOptions,
 
 Result<void> applyTimeRangeOptions(CLIConfig::CLIOptions& appOptions,
                                    const std::string& sinceStr, const std::string& durationStr) {
-    // Post-processing options
     if (!sinceStr.empty()) {
         if (appOptions.startTime.has_value()) {
             return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "--since and --start cannot be used together."));
@@ -108,35 +132,30 @@ Result<void> applyTimeRangeOptions(CLIConfig::CLIOptions& appOptions,
         appOptions.startTime = *shifted;
     }
 
-    if (!durationStr.empty()) {
-        auto parsedDuration = Utils::parseDuration(durationStr, false);
-        if (parsedDuration) {
-            appOptions.duration = *parsedDuration;
-        } else {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "--duration: " + parsedDuration.error().message));
-        }
+    if (durationStr.empty()) return {};
+    auto duration = Utils::parseDuration(durationStr, false);
+    if (!duration) {
+        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "--duration: " + duration.error().message));
+    }
+    if (!appOptions.startTime && !appOptions.endTime) {
+        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration requires either --start or --end to be specified."));
+    }
+    if (appOptions.startTime && appOptions.endTime) {
+        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration cannot be combined with both --start and --end."));
     }
 
-    if (appOptions.duration.has_value()) {
-        if (appOptions.startTime.has_value() && !appOptions.endTime.has_value()) {
-            auto shifted = Utils::checkedShiftTime(*appOptions.startTime, *appOptions.duration, false);
-            if (!shifted) {
-                return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
-            }
-            appOptions.endTime = *shifted;
-        } else if (!appOptions.startTime.has_value() && appOptions.endTime.has_value()) {
-            auto shifted = Utils::checkedShiftTime(*appOptions.endTime, *appOptions.duration, true);
-            if (!shifted) {
-                return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
-            }
-            appOptions.startTime = *shifted;
-        } else if (!appOptions.startTime.has_value() && !appOptions.endTime.has_value()){
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration requires either --start or --end to be specified."));
-        } else {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration cannot be combined with both --start and --end."));
-        }
+    const bool backwards = appOptions.endTime.has_value();
+    const auto anchor = backwards ? *appOptions.endTime : *appOptions.startTime;
+    auto shifted = Utils::checkedShiftTime(anchor, *duration, backwards);
+    if (!shifted) {
+        return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
     }
-
+    appOptions.duration = *duration;
+    if (backwards) {
+        appOptions.startTime = *shifted;
+    } else {
+        appOptions.endTime = *shifted;
+    }
     return {};
 }
 
@@ -146,14 +165,8 @@ Result<void> resolveInputSources(const CLI::App& app, CLIConfig::CLIOptions& app
         std::cerr << "Warning: --stats-interval has no effect without --stream mode.\n";
     }
 
-    bool stdinViaDash = (std::find(appOptions.filePaths.begin(), appOptions.filePaths.end(), "-") != appOptions.filePaths.end());
-
-    if (stdinViaDash) {
-        // If '-' is present in filePaths, set readFromStdin to true and remove '-'
-        appOptions.readFromStdin = true;
-        auto it = std::remove(appOptions.filePaths.begin(), appOptions.filePaths.end(), "-");
-        appOptions.filePaths.erase(it, appOptions.filePaths.end());
-    }
+    const bool stdinViaDash = std::erase(appOptions.filePaths, "-") != 0;
+    if (stdinViaDash) appOptions.readFromStdin = true;
 
     if (appOptions.readFromStdin && !appOptions.filePaths.empty()) {
         return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: Cannot specify --stdin (or '-') and other file paths simultaneously."));
@@ -199,19 +212,9 @@ Result<void> syncOptionsToSettings(const CLI::App& app, CLIConfig::CLIOptions& a
     }
     
     if (app.count("--format")) {
-        if (appOptions.outputFormat == "json") {
-            settings.exportSettings.format = ExportFormat::JSON;
-        } else if (appOptions.outputFormat == "csv") {
-            settings.exportSettings.format = ExportFormat::CSV;
-        } else if (appOptions.outputFormat == "ndjson") {
-            settings.exportSettings.format = ExportFormat::NDJSON;
-        } else if (appOptions.outputFormat == "xml") {
-            settings.exportSettings.format = ExportFormat::XML;
-        } else if (appOptions.outputFormat == "text") {
-            settings.exportSettings.format = ExportFormat::PLAINTEXT;
-        }
+        settings.exportSettings.format = Utils::stringToExportFormat(appOptions.outputFormat);
     }
-    
+
     if (app.count("--sort-by")) {
         settings.exportSettings.sortBy = appOptions.sortBy;
     }
@@ -308,22 +311,9 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--logic", appOptions.filterLogic, "Logic to combine keyword and regex inclusion filters (AND or OR)")
        ->transform(CLI::CheckedTransformer(Config::FilterLogicMap, CLI::ignore_case));
 
-    app.add_option_function<std::string>("--start", [&](const std::string& tsStr) {
-        auto parsedTime = Utils::parseTime(tsStr);
-        if (!parsedTime) {
-            throw CLI::ValidationError("--start", parsedTime.error().message);
-        }
-        appOptions.startTime = *parsedTime;
-    }, "Start time filter (YYYY-MM-DD HH:MM:SS, ISO 8601, Unix timestamp, or relative like '1h ago')");
+    addTimeBound(app, "--start", appOptions.startTime, "Start");
+    addTimeBound(app, "--end", appOptions.endTime, "End");
 
-    app.add_option_function<std::string>("--end", [&](const std::string& tsStr) {
-        auto parsedTime = Utils::parseTime(tsStr);
-        if (!parsedTime) {
-            throw CLI::ValidationError("--end", parsedTime.error().message);
-        }
-        appOptions.endTime = *parsedTime;
-    }, "End time filter (YYYY-MM-DD HH:MM:SS, ISO 8601, Unix timestamp, or relative like '1h ago')");
-    
     std::string durationStr;
     app.add_option("--duration", durationStr, "Duration for time filtering (e.g., '30m', '1h')");
     std::string sinceStr;
@@ -344,18 +334,28 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--pattern", appOptions.lineParsePattern, "Custom regex for parsing log lines");
     app.add_option("--multiline-start-pattern", appOptions.multilineStartPattern, "Regex to identify the start of a multi-line log entry");
     
-    // Human-readable max multiline buffer size
-    std::string maxBufferStr;
-    app.add_option("--max-multiline-buffer", maxBufferStr, "Max buffer size for multi-line entries (e.g. 10MB, 50KB, 1048576). Default: 10MB")
-       ->check([](const std::string &str) -> std::string {
-           if (Utils::parseHumanReadableSize(str)) return "";
-           return "Invalid size format. Use numeric value optionally followed by B, KB, MB, GB, TB.";
+    // Validate before the generic empty-value check, and keep the parsed size.
+    auto maxBufferSize = appOptions.maxMultilineBufferSize;
+    app.add_option("--max-multiline-buffer", "Max buffer size for multi-line entries (e.g. 10MB, 50KB, 1048576). Default: 10MB")
+       ->type_name("TEXT")
+       ->each([&maxBufferSize](const std::string& text) {
+           auto size = Utils::parseHumanReadableSize(text);
+           if (!size) {
+               throw CLI::ValidationError("Invalid size format. Use numeric value optionally followed by B, KB, MB, GB, TB.");
+           }
+           maxBufferSize = *size;
        });
 
     app.add_option("--field-map", appOptions.fieldMaps, "Map regex capture group to a field (e.g., '1=timestamp:%Y-%m-%d %H:%M:%S')");
 
-    app.add_option("--format", appOptions.outputFormat, "Output format (text, json, ndjson, csv, xml)")
-       ->transform(CLI::IsMember({"text", "json", "ndjson", "csv", "xml"}, CLI::ignore_case));
+    std::vector<const char*> formats{"text", "json", "ndjson", "csv", "xml"};
+    std::string formatNames;
+    for (const auto* format : formats) {
+        if (!formatNames.empty()) formatNames += ", ";
+        formatNames += format;
+    }
+    app.add_option("--format", appOptions.outputFormat, "Output format (" + formatNames + ")")
+       ->transform(CLI::IsMember(std::move(formats), CLI::ignore_case));
     app.add_option("--output", appOptions.outputPath, "Redirect output to a file");
     app.add_option("--text-format", appOptions.textOutputFormat, "Custom format string for text output. Available: {timestamp}, {level}, {message}, {raw}, {id}, {sourceFile}, {lineNumber}, {threadId}, {module}, {host}, {customFields}, {custom.KEY}.")
        ->check([](const std::string &str) -> std::string {
@@ -382,32 +382,10 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
        });
     
     // CSV and JSON Fields
-    app.add_option("--csv-fields", appOptions.csvFields, "Ordered list of fields for CSV output (e.g., 'timestamp as Time, level, message'; custom.KEY for a custom field)")
-       ->delimiter(',')
-       ->each([](const std::string& f_raw) { // Throws on error
-           std::string f = f_raw;
-           CLIConfigHelpers::trimInPlace(f);
-           if (f.empty()) {
-               throw CLI::ValidationError("Invalid --csv-fields: list contains an empty element.");
-           }
-           auto parsed = CLIConfigHelpers::parseFieldAlias(f);
-           if (parsed.first.empty()) {
-                throw CLI::ValidationError("Invalid --csv-fields entry: field '" + f_raw + "' has an empty name in an alias expression.");
-           }
-       });
-    app.add_option("--json-fields", appOptions.jsonFields, "Ordered list of fields for JSON and NDJSON output (e.g., 'timestamp as time, level as severity, message'; custom.KEY for a custom field)")
-       ->delimiter(',')
-       ->each([](const std::string& f_raw) { // Throws on error
-           std::string f = f_raw;
-           CLIConfigHelpers::trimInPlace(f);
-           if (f.empty()) {
-               throw CLI::ValidationError("Invalid --json-fields: list contains an empty element.");
-           }
-           auto parsed = CLIConfigHelpers::parseFieldAlias(f);
-           if (parsed.first.empty()) {
-                throw CLI::ValidationError("Invalid --json-fields entry: field '" + f_raw + "' has an empty name in an alias expression.");
-           }
-       });
+    addFieldList(app, "--csv-fields", appOptions.csvFields,
+                 "Ordered list of fields for CSV output (e.g., 'timestamp as Time, level, message'; custom.KEY for a custom field)");
+    addFieldList(app, "--json-fields", appOptions.jsonFields,
+                 "Ordered list of fields for JSON and NDJSON output (e.g., 'timestamp as time, level as severity, message'; custom.KEY for a custom field)");
 
     // Analysis Options
     app.add_flag("--stdin", appOptions.readFromStdin, "Read log entries from standard input (stdin) if no file paths are provided.");
@@ -557,16 +535,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
                   << appOptions.topMessagesCount << "\" instead." << '\n';
     }
 
-    // Parse --max-multiline-buffer
-    if (!maxBufferStr.empty()) {
-        auto sizeRes = Utils::parseHumanReadableSize(maxBufferStr);
-        if (sizeRes) {
-            appOptions.maxMultilineBufferSize = *sizeRes;
-        } else {
-            // Should be caught by check(), but just in case
-            return std::unexpected(sizeRes.error());
-        }
-    }
+    appOptions.maxMultilineBufferSize = maxBufferSize;
 
     // Process field maps from CLI options
     auto parsedFieldMapsResult = ConfigUtils::parseFieldMappingStrings(appOptions.fieldMaps);
