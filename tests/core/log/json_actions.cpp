@@ -100,10 +100,10 @@ TEST(JsonLogParserActionsTest, CustomFieldsPreserveJsonValueTypes) {
         R"("score":12.5,"active":true,"optional":null,"details":{"code":7}})",
         1, "types.jsonl");
     ASSERT_TRUE(entry) << entry.error().toString();
-    ASSERT_EQ(entry->customFields.size(), 4u);
+    ASSERT_EQ(entry->customFields.size(), 3u);
     EXPECT_EQ(entry->customFields.at("score"), "12.5");
     EXPECT_EQ(entry->customFields.at("active"), "true");
-    EXPECT_EQ(entry->customFields.at("optional"), "null");
+    EXPECT_FALSE(entry->customFields.contains("optional"));
     EXPECT_EQ(entry->customFields.at("details"), R"({"code":7})");
     ASSERT_TRUE(entry->structuredData);
     EXPECT_EQ(nlohmann::json::parse(*entry->structuredData),

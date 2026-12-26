@@ -3,9 +3,12 @@
 
 #include <gtest/gtest.h>
 #include "core/log/json_parser.h"
+#include "filter/parser.h"
+#include <cstdlib>
 #include <sstream>
 
 TEST(JsonLogParserTest, ParseValidJsonLine) {
+    ::setenv("TZ", "UTC0", 1);
     JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
     const std::string line = R"({"timestamp":"2023-01-01 10:00:00","level":"INFO","message":"hello","request_id":"abc-123"})";
 
@@ -18,7 +21,44 @@ TEST(JsonLogParserTest, ParseValidJsonLine) {
     EXPECT_EQ(entry.sourceLineNumber, 7);
     EXPECT_EQ(entry.sourceFile, "json.log");
     ASSERT_TRUE(entry.customFields.contains("request_id"));
-    EXPECT_EQ(entry.customFields.at("request_id"), "\"abc-123\"");
+    EXPECT_EQ(entry.customFields.at("request_id"), "abc-123");
+    const auto query = filter::parseQuery("request_id = 'abc-123'");
+    ASSERT_TRUE(query) << query.error().toString();
+    const auto matches = query->evaluate(entry);
+    ASSERT_TRUE(matches) << matches.error().toString();
+    EXPECT_TRUE(*matches);
+    const auto json = entry.toJson();
+    EXPECT_EQ(json.at("customFields").at("request_id"), "abc-123");
+    EXPECT_EQ(json.at("structuredData").at("request_id"), "abc-123");
+}
+
+TEST(JsonLogParserTest, DecodesStringEscapesAndDistinguishesNullFromText) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const auto entry = parser.parseLine(
+        R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":"hello",)"
+        R"("note":"a\n\"b\"","empty":"","text":"null","missing":null,"count":2,"tags":["a"],"data":{"x":1}})",
+        1, "json.log");
+    ASSERT_TRUE(entry) << entry.error().toString();
+    EXPECT_EQ(entry->customFields.at("note"), "a\n\"b\"");
+    EXPECT_EQ(entry->customFields.at("empty"), "");
+    EXPECT_EQ(entry->customFields.at("text"), "null");
+    EXPECT_FALSE(entry->customFields.contains("missing"));
+    EXPECT_EQ(entry->customFields.at("count"), "2");
+    EXPECT_EQ(entry->customFields.at("tags"), R"(["a"])");
+    EXPECT_EQ(entry->customFields.at("data"), R"({"x":1})");
+}
+
+TEST(JsonLogParserTest, SkipsBlankLinesWithoutRenumberingErrors) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    EXPECT_FALSE(parser.processLine("", 1, "json.log"));
+    EXPECT_FALSE(parser.processLine(" \t\r", 2, "json.log"));
+    std::istringstream input("\n \t\r\nbad\n");
+    std::vector<ErrorCode::Result<LogEntry>> results;
+    parser.processStream(input, [&](auto result) { results.push_back(std::move(result)); }, "json.log");
+    ASSERT_EQ(results.size(), 1u);
+    ASSERT_FALSE(results[0]);
+    EXPECT_EQ(results[0].error().code, Code::JsonParseError);
+    EXPECT_EQ(results[0].error().jsonPath, "3");
 }
 
 TEST(JsonLogParserTest, WarnModeReturnsErrorEntryForMalformedJson) {
@@ -230,7 +270,7 @@ TEST(JsonLogParserTest, PopulatesStructuredDataAndCustomFieldsConsistently) {
     ASSERT_TRUE(explicitRes.has_value()) << explicitRes.error().toString();
     EXPECT_EQ(explicitRes->structuredData, "raw-structured");
     EXPECT_EQ(explicitRes->customFields.size(), 1u);
-    EXPECT_EQ(explicitRes->customFields.at("extra"), "\"val\"");
+    EXPECT_EQ(explicitRes->customFields.at("extra"), "val");
 
     // With only standard fields, structuredData stays unset and customFields stays empty.
     const std::string standardOnlyLine =

@@ -73,6 +73,25 @@ TEST_F(ParserSelectionTest, JsonFactorySurvivesSettingsAndLevelChanges) {
     EXPECT_EQ(analyzer.getSettings().customLogLevelMappings.at("INFO"), LogLevel::DEBUG);
 }
 
+TEST_F(ParserSelectionTest, JsonStreamSkipsEmptyAndBlankLines) {
+    auto factory = std::make_shared<JsonLogParserFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));
+    ASSERT_TRUE(analyzer.selectParser("json"));
+    const auto path = writeJsonLog();
+    std::ofstream(path, std::ios::app) << "\n \t\r\n" << kJsonLine << '\n';
+    std::ifstream input(path);
+    auto report = analyzer.streamIn(input, path, ParserErrorAction::Throw);
+    ASSERT_TRUE(report) << report.error().toString();
+    EXPECT_EQ(report->status, ParseError::SUCCESS);
+    EXPECT_TRUE(report->parseErrors.empty());
+    EXPECT_EQ(report->linesProcessed, 4u);
+    EXPECT_EQ(report->successfulParses, 2u);
+    const auto entries = analyzer.getEntriesSnapshot();
+    ASSERT_EQ(entries.size(), 2u);
+    EXPECT_EQ(entries[0].sourceLineNumber, 1u);
+    EXPECT_EQ(entries[1].sourceLineNumber, 4u);
+}
+
 class NullParserFactory : public ILogParserFactory {
 public:
     std::unique_ptr<ILogParser> createParser(const LogAnalyzerSettings&) override { return nullptr; }

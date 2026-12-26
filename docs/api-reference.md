@@ -87,6 +87,14 @@ Register a factory with `registerParserFactory()` and activate it with
 `selectParser()`. Settings and custom log level changes rebuild the selected
 parser. A failed rebuild preserves the previous parser and settings.
 
+`JsonLogParser` reads one JSON object per line. Its `processLine` and
+`processStream` methods skip empty and whitespace-only lines while preserving
+physical line numbers. In `LogEntry::customFields`, strings contain the decoded
+text, null values are absent, and numbers, booleans, objects and arrays use
+compact JSON text. For example, `"request_id":"abc-123"` matches
+`request_id = 'abc-123'`. When the input omits `structuredData`, the parser
+also keeps the extra fields there with their original JSON types, including null.
+
 ### Loading Logs
 
 #### Synchronous Load

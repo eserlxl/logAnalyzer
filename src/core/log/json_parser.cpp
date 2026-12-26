@@ -119,7 +119,9 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
             key == "structuredData") {
             continue;
         }
-        entry.customFields[key] = it.value().dump();
+        if (!it->is_null()) {
+            entry.customFields[key] = it->is_string() ? it->get<std::string>() : it->dump();
+        }
         if (collectStructuredData) {
             otherFields.emplace(key, std::move(it.value()));
         }
@@ -155,7 +157,9 @@ std::unique_ptr<ILogParser> JsonLogParser::clone() const {
 }
 
 std::optional<ErrorCode::Result<LogEntry>> JsonLogParser::processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) {
-    // JSON parser processes line by line, keeping parsed fields on per-field errors.
+    if (Utils::isBlank(line)) {
+        return std::nullopt;
+    }
     return parseLineInternal(line, lineNumber, sourceFile);
 }
 
@@ -171,9 +175,6 @@ void JsonLogParser::processStream(std::istream& inputStream,
     size_t lineNumber = 0;
     while (Utils::readLogLine(inputStream, line, lineNumber == 0)) {
         lineNumber++;
-        if (line.empty()) {
-            continue;
-        }
         auto result = processLine(line, lineNumber, sourceFile);
         if (result) {
             onEntry(*result);
