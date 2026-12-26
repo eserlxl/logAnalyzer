@@ -46,6 +46,11 @@ If both paths lead to the same new file, or a link forms a loop, the program exi
 | `--field-map MAPPING` | Maps a 1-based regex capture group to a field: `INDEX=FIELD[:FORMAT]`. Standard names (case-insensitive): `timestamp` (`time`), `level` (`lvl`, `severity`), `message` (`msg`, `text`), `id` (`pid`), `source_file` (`source`, `sourceFile`, `file`, `filename`), `line_number` (`line`, `lineNumber`, `line_no`, `lineno`), `thread_id` (`thread`, `threadId`, `tid`, `thread-id`), `module`, `host`, `structured_field`. Unknown names become custom fields. Repeat for each group. | `1=timestamp:%Y-%m-%d %H:%M:%S`, `2=level`, `3=message` |
 | `--on-parse-error OPT` | Action on parse error. Unparseable lines are never emitted: `skip`/`ignore` drops them silently; `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line (entries with field errors are kept and counted toward the cap); `fail`/`throw` exits with status `1` on the first unparseable line or field error, printing `Error: <file> line <n>: <reason>` to stderr. | `warn` |
 
+For a custom timestamp, `--field-map` tries the format as written first. It also accepts a dot or comma
+and one to nine digits immediately after the seconds (`%S` or the seconds in `%T`).
+The rest of the format must still match. For example, `%a %b %d %H:%M:%S %Y` reads both
+`Sun Dec 06 10:03:00 2026` and `Sun Dec 06 10:03:00.123456 2026`. The year is required.
+
 ### Monitoring
 
 | Option | Description | Default |

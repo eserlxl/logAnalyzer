@@ -37,6 +37,18 @@ bool parseFixedUnsignedDigits(std::string_view sv, int& out) {
     return ec == std::errc{} && ptr == sv.data() + sv.size();
 }
 
+bool readFraction(std::string_view input, size_t& pos, std::chrono::nanoseconds& fraction) {
+    if (pos >= input.size() || (input[pos] != '.' && input[pos] != ',')) return true;
+    const size_t start = ++pos;
+    while (pos < input.size() && isAsciiDigit(input[pos])) ++pos;
+    const auto digits = input.substr(start, pos - start);
+    int value = 0;
+    if (digits.size() > 9 || !parseFixedUnsignedDigits(digits, value)) return false;
+    for (size_t i = digits.size(); i < 9; ++i) value *= 10;
+    fraction = std::chrono::nanoseconds(value);
+    return true;
+}
+
 } // namespace
 
 ErrorCode::Result<std::chrono::system_clock::time_point>
@@ -96,6 +108,35 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStric
         return checkedEpochTime(whole.count(), input, millis - whole);
     }
     return checkedEpochTime(value, input);
+}
+
+std::optional<std::string> withoutFraction(const std::string& text, const std::string& format,
+                                           size_t zone, std::chrono::nanoseconds& fraction) {
+    const auto seconds = detail::findTimeSpecifier(format, "ST");
+    if (seconds == std::string::npos || text.find_first_of(".,") == std::string::npos) return std::nullopt;
+
+    // The prefix can contain variable-width fields and decimal separators of its own.
+    std::istringstream stream(text);
+    auto prefix = format.substr(0, seconds + 1);
+    if (zone == std::string::npos) {
+        std::tm tm{};
+        stream >> std::get_time(&tm, prefix.c_str());
+    } else {
+        std::chrono::seconds elapsed{};
+        std::chrono::from_stream(stream, prefix.c_str(), elapsed);
+        if (stream.fail() && zone < seconds && prefix[zone - 1] == '%') {
+            stream.clear();
+            stream.seekg(0);
+            std::chrono::from_stream(stream, prefix.insert(zone, "E").c_str(), elapsed);
+        }
+    }
+    if (stream.fail() || stream.eof()) return std::nullopt;
+    const auto start = static_cast<size_t>(stream.tellg());
+    size_t end = start;
+    if (!readFraction(text, end, fraction) || end == start) return std::nullopt;
+    auto whole = std::move(stream).str();
+    whole.erase(start, end - start);
+    return whole;
 }
 
 std::optional<std::chrono::sys_seconds>
@@ -258,25 +299,8 @@ parseFixedDateTime(std::string_view input, bool iso) {
 
     size_t pos = 19;
     std::chrono::nanoseconds frac{0};
-    if (pos < input.size() && (input[pos] == '.' || input[pos] == ',')) {
-        ++pos;
-        const size_t fracStart = pos;
-        while (pos < input.size() && isAsciiDigit(input[pos])) {
-            ++pos;
-        }
-        const size_t fracLen = pos - fracStart;
-        if (fracLen == 0 || fracLen > 9) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid fractional seconds in timestamp: " + formatErrorPreview(input)));
-        }
-        long long fracVal = 0;
-        const auto [fptr, fec] = std::from_chars(input.data() + fracStart, input.data() + pos, fracVal);
-        if (fec != std::errc{} || fptr != input.data() + pos) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid fractional seconds in timestamp: " + formatErrorPreview(input)));
-        }
-        for (size_t i = fracLen; i < 9; ++i) {
-            fracVal *= 10;
-        }
-        frac = std::chrono::nanoseconds(fracVal);
+    if (!readFraction(input, pos, frac)) {
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid fractional seconds in timestamp: " + formatErrorPreview(input)));
     }
 
     enum class TzMode { Local, Utc, Offset };
@@ -562,26 +586,35 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
         if (isBlank(fmt)) {
             continue;
         }
-        // Formats omitting date fields start at the Unix epoch.
         std::tm tm{};
-        tm.tm_year = 70;
-        tm.tm_mday = 1;
         const bool utc = detail::endsWithLiteralZ(fmt);
         bool dateOnly = false;
+        nanoseconds fraction{};
         std::optional<sys_seconds> instant;
         if (!parseStandardDateTimeTm(timeStr, fmt, tm)) {
             const bool hasYear = detail::findTimeSpecifier(fmt, "YyCGgDFcxs") != std::string::npos;
             const bool inferYear = !hasYear && detail::findTimeSpecifier(fmt, "mbBh") != std::string::npos;
             const auto zone = detail::findTimeSpecifier(fmt, "z");
-            if (zone != std::string::npos) {
+            const auto read = [&](const std::string& text) {
+                if (zone == std::string::npos) {
+                    // Formats omitting date fields start at the Unix epoch.
+                    tm = {};
+                    tm.tm_year = 70;
+                    tm.tm_mday = 1;
+                    return detail::readFormattedTime(text, fmt, tm);
+                }
                 // from_stream needs a complete date. A leap year keeps February 29 available.
                 instant = hasYear
-                    ? readOffsetTime(timeStr, fmt, zone, false)
-                    : readOffsetTime(timeStr + (inferYear ? " 2000" : " 1970-01-01"),
+                    ? readOffsetTime(text, fmt, zone, false)
+                    : readOffsetTime(text + (inferYear ? " 2000" : " 1970-01-01"),
                                      fmt + (inferYear ? " %Y" : " %F"), zone, inferYear);
-                if (!instant) continue;
-            } else {
-                if (!detail::readFormattedTime(timeStr, fmt, tm)) continue;
+                return instant.has_value();
+            };
+            if (!read(timeStr)) {
+                const auto whole = withoutFraction(timeStr, fmt, zone, fraction);
+                if (!whole || !read(*whole)) continue;
+            }
+            if (!instant) {
                 dateOnly = detail::findTimeSpecifier(fmt, "HIklMSpPrRTXcs") == std::string::npos;
                 if (inferYear) {
                     const auto offset = utc ? std::optional{minutes::zero()} : std::nullopt;
@@ -595,7 +628,7 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
             if (!convertFormattedTime(tm, utc, t, dateOnly)) continue;
             instant = sys_seconds{seconds(t)};
         }
-        auto result = checkedEpochTime(instant->time_since_epoch().count(), timeStr);
+        auto result = checkedEpochTime(instant->time_since_epoch().count(), timeStr, fraction);
         if (result) return result;
         if (!firstConversionError) firstConversionError = std::move(result.error());
     }

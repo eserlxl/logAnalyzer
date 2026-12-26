@@ -101,6 +101,35 @@ TEST(CliFieldMapTest, SyslogTimestampPassesStartFilter) {
     EXPECT_EQ(entries[0]["MESSAGE"], "x");
 }
 
+TEST(CliFieldMapTest, ApacheErrorFallsInExactlyOneMicrosecondInBothModes) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.write("error.log",
+        "[Sun Dec 06 10:03:00.123456 2026] [core:error] access denied\n"
+        "[Sun Dec 06 10:03:00 2026] [core:error] whole second\n");
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        const auto check = [&](const char* start, const char* end, const char* count) {
+            SCOPED_TRACE(start);
+            std::vector<std::string> args{
+                logFile, "--pattern", R"(^\[([^\]]+)\] \[([^:]+):(\w+)\] (.*)$)",
+                "--field-map", "1=timestamp:%a %b %d %H:%M:%S %Y", "--field-map", "2=module",
+                "--field-map", "3=level", "--field-map", "4=message", "--on-parse-error", "fail",
+                "--start", std::string("2026-12-06T10:03:00.") + start + "Z",
+                "--end", std::string("2026-12-06T10:03:00.") + end + "Z", "--count"
+            };
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args, {.env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, count);
+        };
+        check("123455", "123456", "0\n");
+        check("123456", "123457", "1\n");
+        check("123457", "123458", "0\n");
+        check("000000", "000001", "1\n");
+    }
+}
+
 TEST(CliFieldMapTest, NginxCombinedTimestampUsesNumericOffset) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

@@ -115,6 +115,45 @@ TEST(TimeParserWithFormats, FallsBackThroughFormatsUntilOneMatches) {
     EXPECT_EQ(result.value(), localTimePoint(2023, 6, 20, 0, 0, 0));
 }
 
+TEST(TimeParserWithFormats, ApacheSecondsAcceptFractionsBeforeTheYear) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC", 1);
+    tzset();
+    const auto base = sys_days{2026y/December/6} + 10h + 3min;
+    const std::vector<std::string> formats{"%a %b %d %H:%M:%S %Y"};
+    EXPECT_EQ(Utils::parseTimeWithFormats("Sun Dec 06 10:03:00.123456 2026", formats), base + 123456us);
+    EXPECT_EQ(Utils::parseTimeWithFormats("Sun Dec 06 10:03:00 2026", formats), base);
+    EXPECT_EQ(Utils::parseTimeWithFormats("Sun Dec 06 10:03:00,5 2026", formats), base + 500ms);
+    EXPECT_EQ(Utils::parseTimeWithFormats("Sun Dec 06 10:03:00.000000001 2026", formats), base + 1ns);
+    EXPECT_EQ(Utils::parseTimeWithFormats("Sun Dec 06 10:03:00.123 2026", {"%a %b %d %H:%M:%S.123 %Y"}), base);
+    for (const char* text : {"Sun Dec 06 10:03:00. 2026", "Sun Dec 06 10:03:00.1234567890 2026",
+                             "Sun Dec 06 10:03:00.123456", "Sun Dec 06 10:03:00.123456 2026 junk",
+                             "Sun Dec 06 10:03:00 .123456 2026", "Sun Dec 06 10:03:00 2026.123456"}) {
+        SCOPED_TRACE(text);
+        EXPECT_FALSE(Utils::parseTimeWithFormats(text, formats));
+    }
+    EXPECT_FALSE(Utils::parseTimeWithFormats("2026-12-06 %S.5", {"%Y-%m-%d %%S"}));
+}
+
+TEST(TimeParserWithFormats, FractionsPreserveOffsetsAndClockLimits) {
+    using namespace std::chrono;
+    setenv("TZ", "Asia/Kathmandu", 1);
+    tzset();
+    const auto base = sys_days{2026y/December/6} + 10h + 3min;
+    EXPECT_EQ(Utils::parseTimeWithFormats("06.12.2026 10:03:00.25", {"%d.%m.%Y %H:%M:%S"}),
+              base - 5h - 45min + 250ms);
+    EXPECT_EQ(Utils::parseTimeWithFormats("06/Dec/2026:12:03:00.25 +02:00", {"%d/%b/%Y:%H:%M:%S %z"}),
+              base + 250ms);
+    EXPECT_EQ(Utils::parseTimeWithFormats("+02:00 06/Dec/2026 12:03:00.25", {"%z %d/%b/%Y %T"}),
+              base + 250ms);
+    const std::vector<std::string> formats{"%d/%m/%Y %H:%M:%SZ"};
+    EXPECT_EQ(Utils::parseTimeWithFormats("21/09/1677 00:12:43.145224192Z", formats), system_clock::time_point::min());
+    const auto overflow = Utils::parseTimeWithFormats("11/04/2262 23:47:16.854775808Z", formats);
+    ASSERT_FALSE(overflow);
+    EXPECT_EQ(overflow.error().code, Code::ConversionError);
+    EXPECT_FALSE(Utils::parseTimeWithFormats("06/12/2026 10:03:00.123", formats));
+}
+
 TEST(TimeParserWithFormats, UsesFirstRepresentableDateAndKeepsRangeErrors) {
     using namespace std::chrono;
     setenv("TZ", "UTC", 1);

@@ -168,6 +168,28 @@ TZ=UTC logAnalyzer access.log \
   --field-map 3=message --field-map 4=status --format json
 ```
 
+### Filtering an Apache error log by microsecond
+
+Suppose Apache writes UTC timestamps without a zone in `error.log` and the file contains this line.
+
+```text
+[Sun Dec 06 10:03:00.123456 2026] [core:error] access denied
+```
+
+Set `TZ=UTC` so the timestamp matches the UTC bounds. Capture the entire first bracketed field,
+including the year. The `%S` directive accepts the optional fraction.
+
+```bash
+TZ=UTC logAnalyzer error.log \
+  --pattern '^\[([^\]]+)\] \[([^:]+):(\w+)\] (.*)$' \
+  --field-map '1=timestamp:%a %b %d %H:%M:%S %Y' \
+  --field-map 2=module --field-map 3=level --field-map 4=message \
+  --start 2026-12-06T10:03:00.123456Z --end 2026-12-06T10:03:00.123457Z --count
+```
+
+This prints `1` in batch mode and with `--stream`. The start is inclusive and the end is exclusive,
+so the preceding and following microseconds each give `0`.
+
 ### Advanced Expression Examples
 
 `--expression` accepts standard fields and custom `key=value` fields extracted from messages. Values for `in` and `not in` go inside parentheses `(...)`. Both `=` and `in` respect letter case on text fields.
