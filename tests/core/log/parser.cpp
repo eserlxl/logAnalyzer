@@ -159,6 +159,73 @@ TEST(LogParserTest, DefaultLayoutAndCloneSkipRegexAllocations) {
     }
 }
 
+TEST(LogParserTest, BufferedDefaultLayoutSkipsRegexAllocations) {
+    auto parser = DefaultLogParser::create(std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL),
+        {{LogEntryField::MESSAGE, std::make_optional(3)}}, {}, "^2026-", true,
+        ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+    ASSERT_TRUE(parser);
+    const std::string message(400, 'x');
+    const std::string first = "2026-01-01 10:00:00 ERROR: " + message;
+    const std::string expected = message + "\nabc";
+    for (size_t i = 1; i <= 4000; i += 2) {
+        ASSERT_FALSE((*parser)->processLine(first, i, "app.log"));
+        ASSERT_FALSE((*parser)->processLine("abc", i + 1, "app.log"));
+        const auto before = allocations;
+        const auto entries = (*parser)->flushRemaining();
+        const auto used = allocations - before;
+        ASSERT_EQ(entries.size(), 1u);
+        ASSERT_TRUE(entries.front());
+        ASSERT_EQ(entries.front()->message, expected);
+        // The message can grow once, and the result vector owns one entry.
+        ASSERT_LE(used, 3u);
+    }
+}
+
+TEST(LogParserTest, BufferedDefaultLayoutMatchesRegexEntriesErrorsAndWarnings) {
+    ::setenv("TZ", "UTC0", 1);
+    LogAnalyzerSettings settings;
+    settings.fieldMappings.emplace_back("first", 3);
+    const auto& pattern = settings.lineParsePattern;
+    const std::string start = "^2026-";
+    for (auto limit : {size_t{40}, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE}) {
+        for (auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
+            SCOPED_TRACE(::testing::Message() << limit << " " << static_cast<int>(action));
+            std::vector<std::string> warnings;
+            auto logger = [&](const std::string& warning) { warnings.push_back(warning); };
+            auto parser = DefaultLogParser::create(pattern, settings.fieldMappings, {}, start, false,
+                                                   action, limit, true, logger, true);
+            ASSERT_TRUE(parser);
+            const auto flags = std::regex::optimize | std::regex::icase;
+            DefaultLogParser reference(pattern, std::regex(pattern, flags), settings.fieldMappings, {},
+                                       std::regex(start, flags), start, false, action, limit, true, logger, true);
+            auto read = [&](ILogParser& candidate) {
+                std::istringstream input(
+                    "2026-01-01 10:00:00 error: a=1\r\n\r\n  a=2\r\n  at frame()\r\n"
+                    "2026-bad start\r\n  bad tail\r\n"
+                    "2026-01-01 11:00:00 BOGUS: oops\r\n  trace\r\n"
+                    "2026-01-01 12:00:00 INFO: \r\n\r\n");
+                std::vector<Result<LogEntry>> entries;
+                warnings.clear();
+                candidate.processStream(input, [&](Result<LogEntry> entry) {
+                    entries.push_back(std::move(entry));
+                }, "app.log");
+                return std::pair{std::move(entries), warnings};
+            };
+            const auto before = allocations;
+            const auto expected = read(reference);
+            const auto afterRegex = allocations;
+            const auto actual = read(**parser);
+            const auto used = allocations - afterRegex;
+            ASSERT_EQ(actual.first.size(), 4u);
+            ASSERT_FALSE(actual.first[1]);
+            EXPECT_EQ(actual.first[1].error(), Error(Code::MalformedLogEntry,
+                "Line does not match log pattern: 2026-bad start\\n  bad tail", "5"));
+            EXPECT_EQ(actual, expected);
+            EXPECT_LT(used, afterRegex - before);
+        }
+    }
+}
+
 TEST(LogParserTest, DefaultLayoutRespectsDigitClassAtCompilation) {
     using CType = std::ctype<char>;
     std::array<CType::mask, CType::table_size> table;

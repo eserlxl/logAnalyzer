@@ -190,20 +190,22 @@ std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
 ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
     std::match_results<std::string_view::const_iterator> matches;
     DefaultCaptures captures;
-    const bool fixed = useDefaultLayout && matchDefaultLayout(line, caseSensitive.value_or(true), captures);
     std::string_view continuation;
 
-    if (!fixed && !std::regex_match(line.begin(), line.end(), matches, logPattern)) {
-        // A single-line pattern can still match the first line of a buffered entry.
-        const auto newline = line.find('\n');
-        if (!logEntryStartRegex || newline == std::string_view::npos ||
-            !std::regex_match(line.begin(), line.begin() + newline, matches, logPattern)) {
+    // Only a custom pattern can consume the continuation itself.
+    if (useDefaultLayout || !std::regex_match(line.begin(), line.end(), matches, logPattern)) {
+        const auto newline = logEntryStartRegex ? line.find('\n') : std::string_view::npos;
+        const auto firstLine = line.substr(0, newline);
+        const bool matched = useDefaultLayout
+            ? matchDefaultLayout(firstLine, caseSensitive.value_or(true), captures)
+            : newline != std::string_view::npos && std::regex_match(firstLine.begin(), firstLine.end(), matches, logPattern);
+        if (!matched) {
             return std::unexpected(ErrorCode::Error(
                 Code::MalformedLogEntry,
                 "Line does not match log pattern: " + Utils::formatErrorPreview(line),
                 std::to_string(lineNumber)));
         }
-        continuation = line.substr(newline);
+        if (newline != std::string_view::npos) continuation = line.substr(newline);
     }
 
     LogEntry entry;
@@ -211,7 +213,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
     std::vector<std::pair<const std::string&, std::string>> namedCaptures;
-    const size_t groupCount = fixed ? captures.size() : matches.size() - 1;
+    const size_t groupCount = useDefaultLayout ? captures.size() : matches.size() - 1;
     bool skippedTimestamp = false, skippedLevel = false;
     bool matchedTimestamp = false, matchedLevel = false;
     const auto emptyTimestamp = [&] {
@@ -244,13 +246,13 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         
         std::string extractedValue;
         if (mapping.groupIndex.has_value()) {
-            if (!fixed && !matches[groupIndex].matched) {
+            if (!useDefaultLayout && !matches[groupIndex].matched) {
                 const auto* field = std::get_if<LogEntryField>(&mapping.field);
                 if (field && *field == LogEntryField::TIMESTAMP) skippedTimestamp = true;
                 if (field && *field == LogEntryField::LEVEL) skippedLevel = true;
                 continue;
             }
-            if (fixed) {
+            if (useDefaultLayout) {
                 extractedValue = captures[groupIndex - 1];
             } else {
                 extractedValue = matches[groupIndex].str();
