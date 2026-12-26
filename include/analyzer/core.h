@@ -101,8 +101,7 @@ public:
     // New: Select a parser by its identifier for subsequent loading operations.
     ErrorCode::Result<void> selectParser(std::string_view formatIdentifier);
 
-    // The identifier view is valid until the next parser selection.
-    std::string_view getSelectedParserIdentifier() const;
+    std::string getSelectedParserIdentifier() const;
 
     ErrorCode::Result<AnalysisReport> loadAndReplace(
         const std::string& filePath, 
@@ -230,6 +229,7 @@ public:
     void processEntriesForStatistics(std::generator<const LogEntry&> entries);
     std::map<std::string, nlohmann::json> getAllStatisticReports() const;
 
+    // For single-threaded use. The pointer expires when the parser is replaced.
     ILogParser* getCurrentParser() const { return currentParser_.get(); }
 
     static bool lessByField(const LogEntry& lhs, const LogEntry& rhs, filter::SortBy key);

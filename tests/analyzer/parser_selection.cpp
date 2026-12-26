@@ -7,11 +7,13 @@
 #include "filter/expression.h"
 #include "stats/core.h"
 #include <gtest/gtest.h>
+#include <barrier>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
 namespace {
 
@@ -44,6 +46,31 @@ protected:
 private:
     std::filesystem::path dir;
 };
+
+TEST_F(ParserSelectionTest, IdentifierSnapshotSurvivesConcurrentParserSelections) {
+    EXPECT_TRUE(analyzer.getSelectedParserIdentifier().empty());
+    auto factory = std::make_shared<JsonLogParserFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory("json-a", factory));
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory("json-b", factory));
+    ASSERT_TRUE(analyzer.selectParser("json-a"));
+    const auto first = analyzer.getSelectedParserIdentifier();
+
+    std::barrier start(2);
+    std::jthread writer([&] {
+        start.arrive_and_wait();
+        for (int i = 0; i < 500; ++i) {
+            ASSERT_TRUE(analyzer.selectParser(i % 2 ? "json-b" : "json-a"));
+        }
+    });
+    start.arrive_and_wait();
+    for (int i = 0; i < 500; ++i) {
+        const auto id = analyzer.getSelectedParserIdentifier();
+        EXPECT_TRUE(id == "json-a" || id == "json-b");
+    }
+    writer.join();
+    EXPECT_EQ(first, "json-a");
+    EXPECT_EQ(analyzer.getSelectedParserIdentifier(), "json-b");
+}
 
 TEST_F(ParserSelectionTest, JsonFactorySurvivesSettingsAndLevelChanges) {
     auto factory = std::make_shared<JsonLogParserFactory>();

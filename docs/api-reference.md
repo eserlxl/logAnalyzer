@@ -87,6 +87,8 @@ result to `auto&` must change.
 Register a factory with `registerParserFactory()` and activate it with
 `selectParser()`. Settings and custom log level changes rebuild the selected
 parser. A failed rebuild preserves the previous parser and settings.
+`getSelectedParserIdentifier()` returns a `std::string` copy that remains valid
+across concurrent parser changes. It is empty before the first selection.
 
 `JsonLogParser` reads one JSON object per line. Its `processLine` and
 `processStream` methods skip empty and whitespace-only lines while preserving
@@ -169,9 +171,11 @@ lines. Cancelling `streamAnalyze` ends iteration without reporting a read error.
 A load that waits for a pipe ends when the next line arrives or the pipe closes.
 
 Use `getEntriesSnapshot()` and `getLastReportSnapshot()` when another thread may
-change the analyzer. `getEntries()`, `getEntriesView()` and `getLastReport()`
-are for single-threaded use. The view and report reference are valid until the
-next change. `replaceEntries()` sorts by timestamp, preserves the order of equal
+change the analyzer. `getEntries()`, `getEntriesView()`, `getLastReport()` and
+`getCurrentParser()` are for single-threaded use. The view and report reference
+are valid until the next change. The parser pointer expires when a selection,
+settings update or custom level mapping replaces the parser.
+`replaceEntries()` sorts by timestamp, preserves the order of equal
 timestamps and rebuilds statistics from the replacement entries.
 `takeEntries()` moves the entries out without a copy and leaves the analyzer empty,
 with its statistics and last report reset.

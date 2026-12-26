@@ -226,9 +226,9 @@ ErrorCode::Result<void> LogAnalyzer::selectParser(std::string_view formatIdentif
     return {};
 }
 
-std::string_view LogAnalyzer::getSelectedParserIdentifier() const {
-    std::shared_lock<std::shared_mutex> lock(stateMutex_);
-    return currentParserIdentifier_ ? std::string_view(*currentParserIdentifier_) : std::string_view{};
+std::string LogAnalyzer::getSelectedParserIdentifier() const {
+    std::shared_lock lock(stateMutex_);
+    return currentParserIdentifier_.value_or("");
 }
 
 ErrorCode::Result<std::unique_ptr<ILogParser>> LogAnalyzer::makeConfiguredParser(
