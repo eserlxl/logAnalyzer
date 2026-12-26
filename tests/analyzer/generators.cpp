@@ -367,7 +367,7 @@ TEST_F(GeneratorsTest, DestructionReturnsAfterALoadThatThrew) {
     }});
     load.wait();
     owned.reset();
-    EXPECT_THROW(load.get(), std::runtime_error);
+    EXPECT_THROW((void)load.get(), std::runtime_error);
 }
 
 #pragma GCC diagnostic pop
