@@ -30,6 +30,248 @@
 
 using namespace ErrorCode;
 
+namespace {
+
+Result<void> applyStatisticsOptions(const CLI::App& app, CLIConfig::CLIOptions& appOptions,
+                                    LogAnalyzerSettings& settings, int statsWindowSec, int gapDurationMs) {
+    // Process statistics
+    for (const auto& statStr : appOptions.enabledStatistics) {
+        auto statConfig = CLIConfigHelpers::parseStatisticConfig(statStr);
+        if (statConfig) {
+            // Backward compatibility for top_n
+            if (statConfig->type == StatisticType::TOP_MESSAGES && statConfig->params.find("top_n") == statConfig->params.end()) {
+                if (app.count("--top-n")) {
+                    statConfig->params["top_n"] = std::to_string(appOptions.topMessagesCount);
+                }
+            }
+            settings.statisticConfigs.push_back(*statConfig);
+        } else {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid statistic configuration: " + statStr));
+        }
+    }
+    
+    if (statsWindowSec > 0) {
+        std::cerr << "Warning: --stats-window is deprecated. Use --stats time_bucket_histogram:"
+                  << statsWindowSec << " instead.\n";
+        StatisticConfig sc;
+        sc.type = StatisticType::TIME_BUCKET_HISTOGRAM;
+        sc.params["bucket"] = std::to_string(statsWindowSec);
+        settings.statisticConfigs.push_back(sc);
+        appOptions.statsWindow = std::chrono::seconds(statsWindowSec);
+    }
+    
+    if (gapDurationMs > 0) {
+        appOptions.findGapsDuration = std::chrono::milliseconds(gapDurationMs);
+        StatisticConfig sc;
+        sc.type = StatisticType::FIND_GAPS;
+        sc.params["threshold_ms"] = std::to_string(gapDurationMs);
+        settings.statisticConfigs.push_back(sc);
+    }
+
+    return {};
+}
+
+Result<void> applyTimeRangeOptions(CLIConfig::CLIOptions& appOptions,
+                                   const std::string& sinceStr, const std::string& durationStr) {
+    // Post-processing options
+    if (!sinceStr.empty()) {
+        if (appOptions.startTime.has_value()) {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "--since and --start cannot be used together."));
+        }
+        auto parsedSince = Utils::parseDuration(sinceStr, false);
+        if (!parsedSince) {
+            std::string message = "--since: " + parsedSince.error().message;
+            if (parsedSince.error().code != ::Code::ConversionError) {
+                message += "; use --start for a date or timestamp";
+            }
+            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, std::move(message)));
+        }
+        auto shifted = Utils::checkedShiftTime(std::chrono::system_clock::now(), *parsedSince, true);
+        if (!shifted) {
+            return std::unexpected(ErrorCode::Error(shifted.error().code, "--since: " + shifted.error().message));
+        }
+        appOptions.startTime = *shifted;
+    }
+
+    if (!durationStr.empty()) {
+        auto parsedDuration = Utils::parseDuration(durationStr, false);
+        if (parsedDuration) {
+            appOptions.duration = *parsedDuration;
+        } else {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "--duration: " + parsedDuration.error().message));
+        }
+    }
+
+    if (appOptions.duration.has_value()) {
+        if (appOptions.startTime.has_value() && !appOptions.endTime.has_value()) {
+            auto shifted = Utils::checkedShiftTime(*appOptions.startTime, *appOptions.duration, false);
+            if (!shifted) {
+                return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
+            }
+            appOptions.endTime = *shifted;
+        } else if (!appOptions.startTime.has_value() && appOptions.endTime.has_value()) {
+            auto shifted = Utils::checkedShiftTime(*appOptions.endTime, *appOptions.duration, true);
+            if (!shifted) {
+                return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
+            }
+            appOptions.startTime = *shifted;
+        } else if (!appOptions.startTime.has_value() && !appOptions.endTime.has_value()){
+            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration requires either --start or --end to be specified."));
+        } else {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration cannot be combined with both --start and --end."));
+        }
+    }
+
+    return {};
+}
+
+Result<void> resolveInputSources(const CLI::App& app, CLIConfig::CLIOptions& appOptions) {
+    // Logic Validation for input sources and mode compatibility
+    if (app.count("--stats-interval") && !appOptions.streamMode) {
+        std::cerr << "Warning: --stats-interval has no effect without --stream mode.\n";
+    }
+
+    bool stdinViaDash = (std::find(appOptions.filePaths.begin(), appOptions.filePaths.end(), "-") != appOptions.filePaths.end());
+
+    if (stdinViaDash) {
+        // If '-' is present in filePaths, set readFromStdin to true and remove '-'
+        appOptions.readFromStdin = true;
+        auto it = std::remove(appOptions.filePaths.begin(), appOptions.filePaths.end(), "-");
+        appOptions.filePaths.erase(it, appOptions.filePaths.end());
+    }
+
+    if (appOptions.readFromStdin && !appOptions.filePaths.empty()) {
+        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: Cannot specify --stdin (or '-') and other file paths simultaneously."));
+    }
+
+    if (!appOptions.readFromStdin && appOptions.filePaths.empty()) {
+        const bool stdinIsTerminal =
+#if defined(_WIN32)
+            _isatty(_fileno(stdin)) != 0;
+#else
+            ::isatty(STDIN_FILENO) != 0;
+#endif
+        if (!stdinIsTerminal) {
+            appOptions.readFromStdin = true;
+        } else {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument,
+                "No input files provided. Use '-' for stdin, specify file paths, or pipe data into the program."));
+        }
+    }
+
+    if (appOptions.tailMode && appOptions.readFromStdin) {
+        // If it was automatically set to readFromStdin, but tailMode is on, and no files were provided, we have an error.
+        // But if the user explicitly provided --stdin and --tail, it's also an error.
+        if (app.count("--stdin") || stdinViaDash) {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --tail mode is not compatible with --stdin."));
+        } else {
+            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --tail mode requires file paths and is not compatible with stdin."));
+        }
+    }
+
+    return {};
+}
+
+Result<void> syncOptionsToSettings(const CLI::App& app, CLIConfig::CLIOptions& appOptions, LogAnalyzerSettings& settings) {
+    // Sync appOptions to settings
+    appOptions.parsePatternSpecified = app.count("--pattern") != 0;
+    if (appOptions.parsePatternSpecified) {
+        settings.lineParsePattern = appOptions.lineParsePattern;
+    }
+
+    if (app.count("--output")) {
+        settings.exportSettings.outputPath = appOptions.outputPath;
+    }
+    
+    if (app.count("--format")) {
+        if (appOptions.outputFormat == "json") {
+            settings.exportSettings.format = ExportFormat::JSON;
+        } else if (appOptions.outputFormat == "csv") {
+            settings.exportSettings.format = ExportFormat::CSV;
+        } else if (appOptions.outputFormat == "ndjson") {
+            settings.exportSettings.format = ExportFormat::NDJSON;
+        } else if (appOptions.outputFormat == "xml") {
+            settings.exportSettings.format = ExportFormat::XML;
+        } else if (appOptions.outputFormat == "text") {
+            settings.exportSettings.format = ExportFormat::PLAINTEXT;
+        }
+    }
+    
+    if (app.count("--sort-by")) {
+        settings.exportSettings.sortBy = appOptions.sortBy;
+    }
+    if (app.count("--order")) {
+        settings.exportSettings.sortOrder = appOptions.sortOrder;
+    }
+    if (app.count("--color")) {
+        settings.exportSettings.outputNoColor = (appOptions.colorOption == CLIConfig::ColorOption::NEVER);
+    }
+    if (app.count("--text-format")) {
+        settings.exportSettings.textOutputFormat = appOptions.textOutputFormat;
+    }
+    if (app.count("--include-summary")) {
+        settings.exportSettings.includeSummary = appOptions.includeSummary;
+    }
+    if (app.count("--pretty")) {
+        settings.exportSettings.prettyPrint = appOptions.prettyPrint;
+    }
+    if (app.count("--csv-sep")) {
+        settings.exportSettings.csvSeparator = appOptions.csvSeparator;
+    }
+    
+    // Convert CSV/JSON fields to aliases
+    if (app.count("--csv-fields")) {
+        settings.exportSettings.csvFields.clear();
+        for (const auto& f : appOptions.csvFields) {
+            auto parsed = CLIConfigHelpers::parseFieldAlias(f);
+            if (!ExportFieldMapping::fromName(parsed.first)) {
+                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --csv-fields entry '" + f + "': field name cannot be empty."));
+            }
+            settings.exportSettings.csvFields.push_back(std::move(parsed));
+        }
+    }
+    
+    if (app.count("--json-fields")) {
+        settings.exportSettings.jsonFields.clear();
+        for (const auto& f : appOptions.jsonFields) {
+            auto parsed = CLIConfigHelpers::parseFieldAlias(f);
+            if (!ExportFieldMapping::fromName(parsed.first)) {
+                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --json-fields entry '" + f + "': field name cannot be empty."));
+            }
+            settings.exportSettings.jsonFields.push_back(std::move(parsed));
+        }
+    }
+
+    if (app.count("--top-n")) {
+        settings.exportSettings.topMessagesCount = appOptions.topMessagesCount;
+    }
+    if (app.count("--stream")) {
+        settings.exportSettings.streamMode = appOptions.streamMode;
+    }
+    if (app.count("--tail")) {
+        settings.exportSettings.tailMode = appOptions.tailMode;
+    }
+    if (app.count("--tail-interval")) {
+        settings.exportSettings.tailInterval = appOptions.tailInterval;
+    }
+
+    if (app.count("--on-parse-error")) {
+        settings.parserErrorAction = appOptions.parserErrorAction;
+    }
+    
+    if (app.count("--multiline-start-pattern")) {
+        settings.logEntryStartPattern = appOptions.multilineStartPattern;
+    }
+    
+    if (app.count("--max-multiline-buffer")) {
+        settings.maxMultilineBufferSize = appOptions.maxMultilineBufferSize;
+    }
+
+    return {};
+}
+
+} // namespace
+
 // CLI Parsing
 Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCLI(int argc, const char *const *argv) {
     LogAnalyzerSettings settings;
@@ -277,227 +519,22 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     }
     settings.fieldMappings = *parsedFieldMapsResult;
 
-    // Process statistics
-    for (const auto& statStr : appOptions.enabledStatistics) {
-        auto statConfig = CLIConfigHelpers::parseStatisticConfig(statStr);
-        if (statConfig) {
-            // Backward compatibility for top_n
-            if (statConfig->type == StatisticType::TOP_MESSAGES && statConfig->params.find("top_n") == statConfig->params.end()) {
-                if (app.count("--top-n")) {
-                    statConfig->params["top_n"] = std::to_string(appOptions.topMessagesCount);
-                }
-            }
-            settings.statisticConfigs.push_back(*statConfig);
-        } else {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid statistic configuration: " + statStr));
-        }
-    }
-    
-    if (statsWindowSec > 0) {
-        std::cerr << "Warning: --stats-window is deprecated. Use --stats time_bucket_histogram:"
-                  << statsWindowSec << " instead.\n";
-        StatisticConfig sc;
-        sc.type = StatisticType::TIME_BUCKET_HISTOGRAM;
-        sc.params["bucket"] = std::to_string(statsWindowSec);
-        settings.statisticConfigs.push_back(sc);
-        appOptions.statsWindow = std::chrono::seconds(statsWindowSec);
-    }
-    
-    if (gapDurationMs > 0) {
-        appOptions.findGapsDuration = std::chrono::milliseconds(gapDurationMs);
-        StatisticConfig sc;
-        sc.type = StatisticType::FIND_GAPS;
-        sc.params["threshold_ms"] = std::to_string(gapDurationMs);
-        settings.statisticConfigs.push_back(sc);
+    if (auto res = applyStatisticsOptions(app, appOptions, settings, statsWindowSec, gapDurationMs); !res) {
+        return std::unexpected(res.error());
     }
 
-
-    // Post-processing options
-    if (!sinceStr.empty()) {
-        if (appOptions.startTime.has_value()) {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "--since and --start cannot be used together."));
-        }
-        auto parsedSince = Utils::parseDuration(sinceStr, false);
-        if (!parsedSince) {
-            std::string message = "--since: " + parsedSince.error().message;
-            if (parsedSince.error().code != ::Code::ConversionError) {
-                message += "; use --start for a date or timestamp";
-            }
-            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, std::move(message)));
-        }
-        auto shifted = Utils::checkedShiftTime(std::chrono::system_clock::now(), *parsedSince, true);
-        if (!shifted) {
-            return std::unexpected(ErrorCode::Error(shifted.error().code, "--since: " + shifted.error().message));
-        }
-        appOptions.startTime = *shifted;
-    }
-
-    if (!durationStr.empty()) {
-        auto parsedDuration = Utils::parseDuration(durationStr, false);
-        if (parsedDuration) {
-            appOptions.duration = *parsedDuration;
-        } else {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "--duration: " + parsedDuration.error().message));
-        }
-    }
-
-    if (appOptions.duration.has_value()) {
-        if (appOptions.startTime.has_value() && !appOptions.endTime.has_value()) {
-            auto shifted = Utils::checkedShiftTime(*appOptions.startTime, *appOptions.duration, false);
-            if (!shifted) {
-                return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
-            }
-            appOptions.endTime = *shifted;
-        } else if (!appOptions.startTime.has_value() && appOptions.endTime.has_value()) {
-            auto shifted = Utils::checkedShiftTime(*appOptions.endTime, *appOptions.duration, true);
-            if (!shifted) {
-                return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
-            }
-            appOptions.startTime = *shifted;
-        } else if (!appOptions.startTime.has_value() && !appOptions.endTime.has_value()){
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration requires either --start or --end to be specified."));
-        } else {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration cannot be combined with both --start and --end."));
-        }
+    if (auto res = applyTimeRangeOptions(appOptions, sinceStr, durationStr); !res) {
+        return std::unexpected(res.error());
     }
 
     if(appOptions.tailMode) appOptions.tailInterval = std::chrono::milliseconds(tailIntervalMs);
 
-    // Logic Validation for input sources and mode compatibility
-    if (app.count("--stats-interval") && !appOptions.streamMode) {
-        std::cerr << "Warning: --stats-interval has no effect without --stream mode.\n";
+    if (auto res = resolveInputSources(app, appOptions); !res) {
+        return std::unexpected(res.error());
     }
 
-    bool stdinViaDash = (std::find(appOptions.filePaths.begin(), appOptions.filePaths.end(), "-") != appOptions.filePaths.end());
-
-    if (stdinViaDash) {
-        // If '-' is present in filePaths, set readFromStdin to true and remove '-'
-        appOptions.readFromStdin = true;
-        auto it = std::remove(appOptions.filePaths.begin(), appOptions.filePaths.end(), "-");
-        appOptions.filePaths.erase(it, appOptions.filePaths.end());
-    }
-
-    if (appOptions.readFromStdin && !appOptions.filePaths.empty()) {
-        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: Cannot specify --stdin (or '-') and other file paths simultaneously."));
-    }
-
-    if (!appOptions.readFromStdin && appOptions.filePaths.empty()) {
-        const bool stdinIsTerminal =
-#if defined(_WIN32)
-            _isatty(_fileno(stdin)) != 0;
-#else
-            ::isatty(STDIN_FILENO) != 0;
-#endif
-        if (!stdinIsTerminal) {
-            appOptions.readFromStdin = true;
-        } else {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument,
-                "No input files provided. Use '-' for stdin, specify file paths, or pipe data into the program."));
-        }
-    }
-
-    if (appOptions.tailMode && appOptions.readFromStdin) {
-        // If it was automatically set to readFromStdin, but tailMode is on, and no files were provided, we have an error.
-        // But if the user explicitly provided --stdin and --tail, it's also an error.
-        if (app.count("--stdin") || stdinViaDash) {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --tail mode is not compatible with --stdin."));
-        } else {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --tail mode requires file paths and is not compatible with stdin."));
-        }
-    }
-
-    // Sync appOptions to settings
-    appOptions.parsePatternSpecified = app.count("--pattern") != 0;
-    if (appOptions.parsePatternSpecified) {
-        settings.lineParsePattern = appOptions.lineParsePattern;
-    }
-
-    if (app.count("--output")) {
-        settings.exportSettings.outputPath = appOptions.outputPath;
-    }
-    
-    if (app.count("--format")) {
-        if (appOptions.outputFormat == "json") {
-            settings.exportSettings.format = ExportFormat::JSON;
-        } else if (appOptions.outputFormat == "csv") {
-            settings.exportSettings.format = ExportFormat::CSV;
-        } else if (appOptions.outputFormat == "ndjson") {
-            settings.exportSettings.format = ExportFormat::NDJSON;
-        } else if (appOptions.outputFormat == "xml") {
-            settings.exportSettings.format = ExportFormat::XML;
-        } else if (appOptions.outputFormat == "text") {
-            settings.exportSettings.format = ExportFormat::PLAINTEXT;
-        }
-    }
-    
-    if (app.count("--sort-by")) {
-        settings.exportSettings.sortBy = appOptions.sortBy;
-    }
-    if (app.count("--order")) {
-        settings.exportSettings.sortOrder = appOptions.sortOrder;
-    }
-    if (app.count("--color")) {
-        settings.exportSettings.outputNoColor = (appOptions.colorOption == CLIConfig::ColorOption::NEVER);
-    }
-    if (app.count("--text-format")) {
-        settings.exportSettings.textOutputFormat = appOptions.textOutputFormat;
-    }
-    if (app.count("--include-summary")) {
-        settings.exportSettings.includeSummary = appOptions.includeSummary;
-    }
-    if (app.count("--pretty")) {
-        settings.exportSettings.prettyPrint = appOptions.prettyPrint;
-    }
-    if (app.count("--csv-sep")) {
-        settings.exportSettings.csvSeparator = appOptions.csvSeparator;
-    }
-    
-    // Convert CSV/JSON fields to aliases
-    if (app.count("--csv-fields")) {
-        settings.exportSettings.csvFields.clear();
-        for (const auto& f : appOptions.csvFields) {
-            auto parsed = CLIConfigHelpers::parseFieldAlias(f);
-            if (!ExportFieldMapping::fromName(parsed.first)) {
-                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --csv-fields entry '" + f + "': field name cannot be empty."));
-            }
-            settings.exportSettings.csvFields.push_back(std::move(parsed));
-        }
-    }
-    
-    if (app.count("--json-fields")) {
-        settings.exportSettings.jsonFields.clear();
-        for (const auto& f : appOptions.jsonFields) {
-            auto parsed = CLIConfigHelpers::parseFieldAlias(f);
-            if (!ExportFieldMapping::fromName(parsed.first)) {
-                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --json-fields entry '" + f + "': field name cannot be empty."));
-            }
-            settings.exportSettings.jsonFields.push_back(std::move(parsed));
-        }
-    }
-
-    if (app.count("--top-n")) {
-        settings.exportSettings.topMessagesCount = appOptions.topMessagesCount;
-    }
-    if (app.count("--stream")) {
-        settings.exportSettings.streamMode = appOptions.streamMode;
-    }
-    if (app.count("--tail")) {
-        settings.exportSettings.tailMode = appOptions.tailMode;
-    }
-    if (app.count("--tail-interval")) {
-        settings.exportSettings.tailInterval = appOptions.tailInterval;
-    }
-
-    if (app.count("--on-parse-error")) {
-        settings.parserErrorAction = appOptions.parserErrorAction;
-    }
-    
-    if (app.count("--multiline-start-pattern")) {
-        settings.logEntryStartPattern = appOptions.multilineStartPattern;
-    }
-    
-    if (app.count("--max-multiline-buffer")) {
-        settings.maxMultilineBufferSize = appOptions.maxMultilineBufferSize;
+    if (auto res = syncOptionsToSettings(app, appOptions, settings); !res) {
+        return std::unexpected(res.error());
     }
 
     return std::make_pair(settings, appOptions);
