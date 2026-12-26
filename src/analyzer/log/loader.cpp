@@ -136,7 +136,8 @@ std::future<ErrorCode::Result<AnalysisReport>> LogAnalyzer::launchLoad(
     });
     pendingAsyncTasks_.push_back(done.get_future());
     return std::async(std::launch::async, [task = std::move(task), done = std::move(done)]() mutable {
-        done.set_value_at_thread_exit();
+        // The end of this call abandons the promise, which ends the wait of the destructor, also after an exception.
+        const std::promise<void> running = std::move(done);
         return task();
     });
 }

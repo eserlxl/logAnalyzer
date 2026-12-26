@@ -213,7 +213,7 @@ endforeach()
 # Some of these calls once waited for a lock that their own thread held.
 set_tests_properties(analyzer_log_reader PROPERTIES TIMEOUT 60)
 
-if(NOT ENABLE_ASAN AND NOT ENABLE_UBSAN AND NOT ENABLE_COVERAGE)
+if(NOT ENABLE_ASAN AND NOT ENABLE_UBSAN AND NOT ENABLE_COVERAGE AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
     add_test(NAME package_consumer
         COMMAND ${CMAKE_COMMAND}
             -DBUILD_DIR=${CMAKE_BINARY_DIR}

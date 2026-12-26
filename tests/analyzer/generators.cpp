@@ -359,6 +359,17 @@ TEST_F(GeneratorsTest, DestructionWaitsForBothAsyncLoadOverloads) {
     }
 }
 
+TEST_F(GeneratorsTest, DestructionReturnsAfterALoadThatThrew) {
+    const auto path = writeLog("2026-02-12 10:00:00 INFO: first\n");
+    auto owned = std::make_unique<LogAnalyzer>();
+    auto load = owned->loadAsync(path, kIgnore, nullptr, ProgressCallback{[](double, std::string_view) {
+        throw std::runtime_error("stop");
+    }});
+    load.wait();
+    owned.reset();
+    EXPECT_THROW(load.get(), std::runtime_error);
+}
+
 #pragma GCC diagnostic pop
 
 TEST_F(GeneratorsTest, EmptyProgressCallbackIsIgnored) {
