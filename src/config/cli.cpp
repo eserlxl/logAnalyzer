@@ -369,7 +369,13 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--color", appOptions.colorOption, "Control output color (always, auto, never)")
        ->transform(CLI::CheckedTransformer(Config::ColorOptionMap, CLI::ignore_case));
 
-    app.add_option("--csv-sep", appOptions.csvSeparator, "Custom separator for CSV output (defaults to ',')");
+    app.add_option("--csv-sep", appOptions.csvSeparator, "Custom separator for CSV output (defaults to ',')")
+       ->check([](const std::string& value) -> std::string {
+           if (value.size() != 1 || value[0] == '"' || value[0] == '\r' || value[0] == '\n' || value[0] == '\0') {
+               return "Expected one character other than double quote, CR, LF or NUL.";
+           }
+           return "";
+       });
     
     // CSV and JSON Fields
     app.add_option("--csv-fields", appOptions.csvFields, "Ordered list of fields for CSV output (e.g., 'timestamp as Time, level, message'; custom.KEY for a custom field)")
@@ -475,14 +481,30 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
        ->check(CLI::NonNegativeNumber);
     app.add_flag("--count", appOptions.countOnly, "Print only the count of matching entries, then exit");
 
-    // Only the positional file list may consume more than one argument per use.
+    static constexpr auto emptyValue = "Value cannot be empty.";
     for (auto* option : app.get_options()) {
-        if (!option->get_positional()) {
+        if (!option->get_positional() && option->get_expected_min() > 0) {
+            // Only the positional file list may consume more than one argument per use.
             option->allow_extra_args(false);
+            option->check([](const std::string& value) { return value.empty() ? emptyValue : ""; });
         }
     }
 
     try {
+        // CLI11 treats --name= as --name and would take the next argument as its value.
+        for (int i = 1; i < argc; ++i) {
+            const std::string_view arg(argv[i]);
+            if (arg == "--") break;
+            if (!arg.starts_with("--")) continue;
+            const auto eq = arg.find('=');
+            const auto* option = app.get_option_no_throw(std::string(arg.substr(0, eq)));
+            if (!option) continue;
+            if (eq == std::string_view::npos) {
+                i += option->get_expected_min();
+            } else if (eq + 1 == arg.size()) {
+                throw CLI::ValidationError(option->get_name(), emptyValue);
+            }
+        }
         app.parse(argc, argv);
     } catch (const CLI::CallForHelp &e) {
         appOptions.exitAfterParse = true;

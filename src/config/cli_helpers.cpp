@@ -133,11 +133,11 @@ std::optional<StatisticConfig> parseStatisticConfig(const std::string& statStr) 
 }
 
 std::pair<std::string, std::string> parseFieldAlias(const std::string& fieldStr) {
-    static const std::regex aliasPattern(R"(^\s*(.*?)\s+[aA][sS]\s+(.*?)\s*$)");
+    static const std::regex aliasPattern(R"((^|\s+)[aA][sS](\s+|$))");
     std::smatch match;
-    if (std::regex_match(fieldStr, match, aliasPattern)) {
-        std::string field = match[1].str();
-        std::string alias = match[2].str();
+    if (std::regex_search(fieldStr, match, aliasPattern)) {
+        std::string field = match.prefix().str();
+        std::string alias = match.suffix().str();
         trimInPlace(field);
         trimInPlace(alias);
         if (field.empty() || alias.empty()) return {"", ""};
@@ -145,7 +145,7 @@ std::pair<std::string, std::string> parseFieldAlias(const std::string& fieldStr)
     }
     std::string field = fieldStr;
     trimInPlace(field);
-    return {field, field};
+    return {std::move(field), ""};
 }
 
 } // namespace CLIConfigHelpers

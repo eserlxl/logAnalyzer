@@ -56,6 +56,33 @@ TEST_F(CLIConfigTest, OptionValueMissing) {
     ASSERT_EQ(result.error().code, Code::InvalidCLIOption); // CLI11 throws RequiredError
 }
 
+TEST_F(CLIConfigTest, EmptyValuesAreRejectedBeforeTheyCanConsumeAFileName) {
+    for (const std::string option : {"--config", "--keyword", "--exclude-keyword", "--regex", "--exclude-regex",
+                                     "--pattern", "--multiline-start-pattern", "--field-map", "--map-level",
+                                     "--text-format", "--output", "--csv-fields", "--json-fields", "--csv-sep",
+                                     "--stats", "--stats-output", "--dedup-field", "--expression", "--since", "--duration"}) {
+        SCOPED_TRACE(option);
+        for (const auto& args : {std::vector<std::string>{"log_analyzer", option, "", "dummy_log_file.log"},
+                                 std::vector<std::string>{"log_analyzer", option + "=", "dummy_log_file.log"}}) {
+            auto result = parse(args);
+            ASSERT_FALSE(result.has_value());
+            EXPECT_EQ(result.error().code, Code::InvalidCLIOption);
+            EXPECT_NE(result.error().message.find(option), std::string::npos);
+        }
+    }
+}
+
+TEST_F(CLIConfigTest, EmptyRepeatedValueIsRejectedButLiteralEqualsSignsArePreserved) {
+    auto invalid = parse({"log_analyzer", "--keyword", "first", "--keyword", "", "dummy_log_file.log"});
+    ASSERT_FALSE(invalid.has_value());
+    EXPECT_NE(invalid.error().message.find("--keyword"), std::string::npos);
+
+    auto valid = parse({"log_analyzer", "--keyword", "--output=", "--keyword=key=", "--", "--config="});
+    ASSERT_TRUE(valid.has_value()) << valid.error().message;
+    EXPECT_EQ(valid->second.filterKeywords, (std::vector<std::string>{"--output=", "key="}));
+    EXPECT_EQ(valid->second.filePaths, (std::vector<std::string>{"--config="}));
+}
+
 TEST_F(CLIConfigTest, UnknownOptionError) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--unknown-option"});
     ASSERT_FALSE(result.has_value());

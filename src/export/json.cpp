@@ -84,7 +84,7 @@ void from_json(const nlohmann::json& j, ExportFieldMapping& efm) {
 // Build the per-entry JSON object shared by the JSON and NDJSON exporters.
 // Expects resolvedFields to be pre-resolved via resolveExportFieldMappings.
 json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>& resolvedFields) {
-    json entryJson;
+    json entryJson = json::object();
     for (const auto& fieldMapping : resolvedFields) {
         std::string key;
         json value_json;

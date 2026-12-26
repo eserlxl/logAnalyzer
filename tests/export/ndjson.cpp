@@ -38,6 +38,19 @@ TEST(ExporterNdjsonTest, EachEntryOnOwnLine) {
     ASSERT_EQ(json::parse(lines[2])["MESSAGE"], "Gamma");
 }
 
+TEST(ExporterNdjsonTest, MissingSelectedCustomFieldProducesAnEmptyObject) {
+    Exporter exporter;
+    ExportSettings settings;
+    settings.format = ExportFormat::NDJSON;
+    settings.fieldsToExport = {{"nokey"}};
+    const auto entry = createLogEntry(1, LogLevel::INFO, "hello");
+    std::stringstream batch, single;
+    exporter.exportLogEntries(batch, {entry}, settings);
+    exporter.exportLogEntry(single, entry, settings);
+    EXPECT_EQ(batch.str(), "{}\n");
+    EXPECT_EQ(single.str(), "{}\n");
+}
+
 TEST(ExporterNdjsonTest, NoArrayWrapper) {
     Exporter exporter;
     std::vector<LogEntry> entries;

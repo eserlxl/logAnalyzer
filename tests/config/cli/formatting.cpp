@@ -349,12 +349,14 @@ TEST_F(CLIConfigTest, CsvFieldsWithQuotedSpecialChars) {
 }
 */
 
-TEST_F(CLIConfigTest, CsvAliasWithoutFieldName) {
-    // The CLI parser itself accepts "as Alias" as a valid field.
-    // Deeper validation in post-processing logic is intended to catch this,
-    // but this test only verifies the initial parsing step.
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--csv-fields", "as Alias"});
-    ASSERT_TRUE(result.has_value());
+TEST_F(CLIConfigTest, FieldListsRejectIncompleteAliases) {
+    for (const std::string option : {"--csv-fields", "--json-fields"}) {
+        for (const auto* fields : {"as Alias", " as Alias", "level,AS\tAlias", "level as"}) {
+            auto result = parse({"log_analyzer", "dummy_log_file.log", option, fields});
+            ASSERT_FALSE(result.has_value()) << option << " " << fields;
+            EXPECT_NE(result.error().message.find(option), std::string::npos);
+        }
+    }
 }
 
 // --- Default Option Behavior ---
@@ -468,10 +470,10 @@ TEST(CliHelpersParseFieldAlias, AsKeywordIsCaseInsensitive) {
     EXPECT_EQ(alias, "L");
 }
 
-TEST(CliHelpersParseFieldAlias, BareFieldAliasesToItself) {
+TEST(CliHelpersParseFieldAlias, BareFieldHasNoAlias) {
     const auto [field, alias] = CLIConfigHelpers::parseFieldAlias("message");
     EXPECT_EQ(field, "message");
-    EXPECT_EQ(alias, "message");
+    EXPECT_EQ(alias, "");
 }
 
 TEST(CliHelpersParseFieldAlias, TrimsSurroundingWhitespace) {
@@ -492,8 +494,7 @@ TEST(CliHelpersParseFieldAlias, EmptyFieldYieldsEmptyPair) {
     EXPECT_EQ(alias, "");
 }
 
-TEST(CliHelpersParseFieldAlias, NonGreedyFieldSplitsOnFirstAs) {
-    // The field group is non-greedy, so the first " as " splits field from alias.
+TEST(CliHelpersParseFieldAlias, SplitsOnFirstAs) {
     const auto [field, alias] = CLIConfigHelpers::parseFieldAlias("a as b as c");
     EXPECT_EQ(field, "a");
     EXPECT_EQ(alias, "b as c");

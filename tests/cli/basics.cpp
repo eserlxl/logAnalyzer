@@ -147,13 +147,56 @@ TEST(CliBasicsTest, ConfigurationSelectsCustomIdWithoutAlias) {
     EXPECT_EQ(nlohmann::json::parse(result.out).at("entries").at(0).at("custom.id"), "5");
 }
 
-TEST(CliBasicsTest, ExportFieldListsRejectEmptyCustomKeys) {
+TEST(CliBasicsTest, ExportFieldListsRejectMissingFieldNames) {
     for (const std::string option : {"--csv-fields", "--json-fields"}) {
-        const auto result = runProgram({"-", option, "custom."});
+        for (const auto* field : {"custom.", "as Alias"}) {
+            const auto result = runProgram({"-", option, field});
+            EXPECT_EQ(result.exitCode, 1);
+            EXPECT_NE(result.err.find(option), std::string::npos) << result.err;
+            EXPECT_NE(result.err.find(field), std::string::npos) << result.err;
+        }
+    }
+}
+
+TEST(CliBasicsTest, EmptyOptionValuesNameTheOptionAndExitWithAnError) {
+    for (const std::string option : {"--since", "--duration", "--expression", "--config", "--output",
+                                     "--keyword", "--dedup-field", "--pattern", "--csv-sep"}) {
+        SCOPED_TRACE(option);
+        const auto result = runProgram({"-", option, ""});
         EXPECT_EQ(result.exitCode, 1);
         EXPECT_NE(result.err.find(option), std::string::npos) << result.err;
-        EXPECT_NE(result.err.find("custom."), std::string::npos) << result.err;
     }
+}
+
+TEST(CliBasicsTest, CsvSeparatorMustBeOneUsableCharacter) {
+    for (const auto* separator : {"\"", "\r", "\n", "00", "10", "||"}) {
+        const auto result = runProgram({"-", "--format", "csv", "--csv-sep", separator});
+        EXPECT_EQ(result.exitCode, 1);
+        EXPECT_NE(result.err.find("--csv-sep"), std::string::npos) << result.err;
+        EXPECT_TRUE(result.out.empty());
+    }
+    const auto tab = runProgram({"-", "--format", "csv", "--csv-sep", "\t", "--csv-fields", "level,message"});
+    ASSERT_EQ(tab.exitCode, 0) << tab.err;
+    EXPECT_EQ(tab.out, "LEVEL\tMESSAGE\n");
+}
+
+TEST(CliBasicsTest, ExplicitAliasEqualToFieldNameKeepsItsSpelling) {
+    const ProgramOptions opts{.input = "2026-01-01 10:00:00 INFO: hello\n"};
+    const auto csv = runProgram({"-", "--format", "csv", "--csv-fields", "level as level,message"}, opts);
+    ASSERT_EQ(csv.exitCode, 0) << csv.err;
+    EXPECT_EQ(csv.out, "level,MESSAGE\nINFO,hello\n");
+
+    const auto json = runProgram({"-", "--format", "json", "--json-fields", "level as level,message"}, opts);
+    ASSERT_EQ(json.exitCode, 0) << json.err;
+    EXPECT_EQ(nlohmann::json::parse(json.out).at("entries").at(0),
+              (nlohmann::json{{"level", "INFO"}, {"MESSAGE", "hello"}}));
+}
+
+TEST(CliBasicsTest, MissingSelectedFieldLeavesAnEmptyNdjsonObject) {
+    const auto missing = runProgram({"-", "--format", "ndjson", "--json-fields", "nokey"},
+                                    {.input = "2026-01-01 10:00:00 INFO: hello\n"});
+    ASSERT_EQ(missing.exitCode, 0) << missing.err;
+    EXPECT_EQ(missing.out, "{}\n");
 }
 
 TEST(CliBasicsTest, ExitCodeReturnsOneWhenNothingMatches) {

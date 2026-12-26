@@ -179,7 +179,7 @@ void prepareExportSettings(ExportSettings& exportSettings, const CLIConfig::CLIO
         exportSettings.fieldsToExport.clear();
         for (const auto& [field, alias] : cliFields) {
             // The command line parser has refused names that are not valid.
-            if (auto mapping = ExportFieldMapping::fromName(field, field == alias ? "" : alias)) {
+            if (auto mapping = ExportFieldMapping::fromName(field, alias)) {
                 exportSettings.fieldsToExport.push_back(std::move(*mapping));
             }
         }

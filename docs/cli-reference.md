@@ -2,6 +2,9 @@
 
 Command-line options for `logAnalyzer`. Run `logAnalyzer --help` for the built-in summary.
 
+Every option that takes a value requires nonempty text. Both `--keyword ""` and `--keyword=` are errors.
+Omit an option to keep its default or the value from the configuration file.
+
 ### General Options
 
 | Option | Shorthand | Description | Default |
@@ -113,7 +116,7 @@ client_ip = "10.0.0.1"
 | :--- | :--- | :--- | :--- |
 | `--format [text\|json\|ndjson\|csv\|xml]` | | Output format. `ndjson` writes one JSON object per line. In `--stream` mode only `text`, `csv`, and `ndjson` are supported. | `text` |
 | `--text-format FORMAT_STRING` | | Format string for `text` output. Placeholders: `{timestamp}`, `{level}`, `{message}`, `{id}`, `{sourceFile}`, `{lineNumber}`, `{threadId}`, `{module}`, `{host}`, `{customFields}`, `{custom.KEY}` (empty when `KEY` is absent). | `{timestamp} {level}: {message}` |
-| `--csv-sep CHAR` | | Single-character field separator for `csv` output. | `,` |
+| `--csv-sep CHAR` | | One single-byte character for `csv` output. Double quotes, carriage returns, line feeds and NUL are invalid. | `,` |
 | `--csv-fields "FIELDS"` | | Comma-separated list of fields for `csv` output, with optional `as Alias` headers (e.g., `timestamp as Time, level, message`). | Batch: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `--stream`: `Timestamp, Level, Message, File` |
 | `--json-fields "FIELDS"` | | Comma-separated list of fields for `json` and `ndjson` output, with optional `as Alias` keys (e.g., `timestamp as time, level as severity, message`). | `json`: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `ndjson`: `ID, TIMESTAMP, LEVEL, MESSAGE, SOURCE_FILE, LINE_NUMBER, THREAD_ID, MODULE, HOST` + custom fields |
 | `--pretty` | | Pretty-prints `json` output and statistics JSON with 4-space indentation. | `false` |
@@ -124,7 +127,11 @@ client_ip = "10.0.0.1"
 | `--dedup-field FIELD` | | Keeps only the first entry per unique value of `FIELD`. Standard names (case-insensitive): `level`, `message`, `sourceFile` (`source`, `source_file`), `id`, `lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host`, `timestamp` (`time`). Custom keys are case-sensitive; prefix with `custom.` if a custom key shares a standard name. Entries missing `FIELD` are always kept. Applied before `--offset` and `--limit`. | `(disabled)` |
 | `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per unique value instead of the first, preserving original order. Batch mode only; ignored with a warning under `--stream`. | `false` |
 
-In `--csv-fields` and `--json-fields`, use `custom.KEY` to select a custom field even if its key matches a standard field.
+In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are required. The alias keeps its spelling.
+For example, `level` produces `LEVEL` and `level as level` produces `level`.
+JSON and NDJSON omit missing custom fields, leaving `{}` if none of the selected fields are present.
+
+Use `custom.KEY` to select a custom field even if its key matches a standard field.
 Without an alias, the output name is `custom.KEY`. Use `custom.custom.x` for a key literally named `custom.x`.
 Unprefixed names still resolve to a standard field first, then to a custom field.
 
