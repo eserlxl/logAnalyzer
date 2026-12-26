@@ -5,6 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+#include <string>
+#include <utility>
+
 TEST(CliUnsupportedOptionsTest, TailReportsHowToFollowAFile) {
     TempDir dir;
     const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: New message\n");
@@ -39,14 +43,18 @@ TEST(CliUnsupportedOptionsTest, PositiveIntegerOptionsReportClearMinimumAndKeepH
     TempDir dir;
     const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: New message\n");
 
-    for (const std::string& opt : {"--limit", "--top-n", "--stats-interval",
-                                   "--stats-window", "--find-gaps", "--tail-interval"}) {
+    const std::string sizeRange = "[1 - " + std::to_string(std::numeric_limits<std::size_t>::max()) + "]";
+    const std::string intRange = "[1 - " + std::to_string(std::numeric_limits<int>::max()) + "]";
+    const std::pair<std::string, std::string> options[] = {
+        {"--limit", sizeRange}, {"--stats-interval", sizeRange}, {"--top-n", intRange},
+        {"--stats-window", intRange}, {"--find-gaps", intRange}, {"--tail-interval", intRange}};
+    for (const auto& [opt, range] : options) {
         SCOPED_TRACE(opt);
         const auto res = runProgram({path, opt, "0"});
         ASSERT_FALSE(res.timedOut);
         EXPECT_EQ(res.exitCode, 1);
         EXPECT_NE(res.err.find(opt), std::string::npos) << res.err;
-        EXPECT_NE(res.err.find("Value 0 not in range [1 - "), std::string::npos) << res.err;
+        EXPECT_NE(res.err.find("Value 0 not in range " + range), std::string::npos) << res.err;
     }
 
     for (const std::string& bad : {"-3", "x"}) {

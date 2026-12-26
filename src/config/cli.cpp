@@ -172,12 +172,13 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     // CLI::PositiveNumber names the smallest double as the lower limit.
     const CLI::Range positiveInteger(std::size_t{1}, std::numeric_limits<std::size_t>::max(), "POSITIVE");
+    const CLI::Range positiveInt(1, std::numeric_limits<int>::max(), "POSITIVE"); // For the options stored in an int.
 
     app.add_option("--stats-interval", appOptions.statsInterval, "In stream mode: emit a partial stats report every N matching entries (N must be > 0)")
        ->check(positiveInteger);
 
     app.add_option("--top-n", appOptions.topMessagesCount, "Number of top messages to show for top_messages statistic (Deprecated: use --stats \"type=TOP_MESSAGES,top_n=X\")")
-       ->check(positiveInteger);
+       ->check(positiveInt);
 
     app.add_flag("--stream", appOptions.streamMode, "Enable streaming mode for large files");
 
@@ -209,11 +210,11 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     // Stats (Legacy options)
     int statsWindowSec = 0;
     app.add_option("--stats-window", statsWindowSec, "Count log entries in time buckets of the given size in seconds (Deprecated)")
-       ->check(positiveInteger);
+       ->check(positiveInt);
     
     int gapDurationMs = 0;
     app.add_option("--find-gaps", gapDurationMs, "Find time gaps longer than X ms (Deprecated)")
-       ->check(positiveInteger);
+       ->check(positiveInt);
 
     // New options from Iteration 7 Design
     app.add_option("--on-parse-error", appOptions.parserErrorAction, "Action on parse error: skip/ignore, warn/log (default), or fail/throw")
@@ -222,7 +223,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_flag("--tail", appOptions.tailMode, "Not implemented; use 'tail -F FILE | logAnalyzer - --stream'");
     int tailIntervalMs = 1000;
     app.add_option("--tail-interval", tailIntervalMs, "Reserved for tail mode (not implemented)")
-       ->check(positiveInteger);
+       ->check(positiveInt);
 
     app.add_option("--expression", appOptions.complexFilterExpression, "Complex filter expression");
 
