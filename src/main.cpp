@@ -369,12 +369,19 @@ bool checkInputs(const CLIConfig::CLIOptions& cliOptions, bool& hasLiveInput) {
             std::cerr << "Error: Input path is a directory: " << inputPath << '\n';
             return false;
         }
-        // Only regular files are tried: a named pipe loses its writer when it is opened and closed.
-        if (std::filesystem::is_regular_file(status) && !std::ifstream(inputPath).is_open()) {
+        if (!std::filesystem::is_regular_file(status)) {
+#if !defined(_WIN32)
+            // Opening and closing a named pipe here would disconnect its writer.
+            if (std::filesystem::is_socket(status) || ::access(inputPath.c_str(), R_OK) != 0) {
+                std::cerr << "Error: File not readable: " << inputPath << '\n';
+                return false;
+            }
+#endif
+            hasLiveInput = true;
+        } else if (!std::ifstream(inputPath).is_open()) {
             std::cerr << "Error: Could not open input file: " << inputPath << '\n';
             return false;
         }
-        hasLiveInput = hasLiveInput || !std::filesystem::is_regular_file(status);
     }
     return true;
 }

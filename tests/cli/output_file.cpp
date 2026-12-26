@@ -491,6 +491,34 @@ TEST_P(CliOutputFileTest, DirectoryInputPreservesExistingOutputFile) {
     EXPECT_EQ(readFileBytes(outPath), kExistingContent);
 }
 
+TEST_P(CliOutputFileTest, UnreadablePipePreservesExistingOutputFile) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root bypasses pipe read permissions";
+    TempDir dir;
+    const auto pipe = (dir.path() / "pipe").string();
+    ASSERT_EQ(::mkfifo(pipe.c_str(), 0200), 0);
+    const auto output = dir.write("old.txt", kExistingContent);
+
+    const auto res = runProgram(withMode({pipe, "--output", output}),
+                                {.env = {"HOME=" + dir.path().string()}, .limit = std::chrono::seconds(2)});
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_EQ(res.exitCode, 1) << res.err;
+    EXPECT_TRUE(res.err.contains(pipe)) << res.err;
+    EXPECT_EQ(readFileBytes(output), kExistingContent);
+}
+
+TEST_P(CliOutputFileTest, SocketInputPreservesExistingOutputFile) {
+    TempDir dir;
+    const auto path = (dir.path() / "input.sock").string();
+    ASSERT_EQ(::mknod(path.c_str(), S_IFSOCK | 0600, 0), 0);
+    const auto log = dir.write("good.log", kSampleLog);
+    const auto output = dir.write("old.txt", kExistingContent);
+    const auto res = runProgram(withMode({log, path, "--output", output}), {.env = {"HOME=" + dir.path().string()}});
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_EQ(res.exitCode, 1) << res.err;
+    EXPECT_TRUE(res.err.contains(path)) << res.err;
+    EXPECT_EQ(readFileBytes(output), kExistingContent);
+}
+
 TEST_P(CliOutputFileTest, NormalRunWritesSameBytesAsStdout) {
     TempDir dir;
     const std::string logPath = dir.write("app.log", kSampleLog);
