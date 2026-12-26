@@ -217,10 +217,51 @@ TEST_F(CLIConfigTest, PageSizesUseWholeDecimalTokens) {
     EXPECT_FALSE(parse({"log_analyzer", "-", "--limit", "000"}));
     for (const auto* option : {"--limit", "--offset"}) {
         SCOPED_TRACE(option);
-        for (const auto* value : {"-1", " -1", "+1", "1 ", "2x", "0x10", "1.5"}) {
+        for (const auto* value : {"-1", " -1", "+1 ", "1 ", "2x", "0x10", "1.5"}) {
             EXPECT_FALSE(parse({"log_analyzer", "-", option, value})) << value;
         }
         EXPECT_FALSE(parse({"log_analyzer", "-", option, maximum + "0"}));
+    }
+}
+
+TEST_F(CLIConfigTest, WholeNumberOptionsAcceptOneLeadingPlus) {
+    const auto result = parse({"log_analyzer", "-", "--stream", "--offset", "+1", "--limit", "+1",
+                               "--stats-interval", "+1", "--top-n", "+1", "--stats", "top_messages"});
+    ASSERT_TRUE(result) << result.error().message;
+    EXPECT_EQ(result->second.offset, 1u);
+    EXPECT_EQ(result->second.limit, 1u);
+    EXPECT_EQ(result->second.statsInterval, 1u);
+    EXPECT_EQ(result->second.topMessagesCount, 1);
+    ASSERT_EQ(result->first.statisticConfigs.size(), 1u);
+    EXPECT_EQ(result->first.statisticConfigs[0].params.at("top_n"), "1");
+
+    const auto padded = parse({"log_analyzer", "dummy_log_file.log", "--offset=+0", "--limit=+010",
+                               "--stats-window", "+010", "--find-gaps", "+08", "--tail", "--tail-interval=+010"});
+    ASSERT_TRUE(padded) << padded.error().message;
+    EXPECT_EQ(padded->second.offset, 0u);
+    EXPECT_EQ(padded->second.limit, 10u);
+    EXPECT_EQ(padded->second.statsWindow, std::chrono::seconds(10));
+    EXPECT_EQ(padded->second.findGapsDuration, std::chrono::milliseconds(8));
+    EXPECT_EQ(padded->second.tailInterval, std::chrono::milliseconds(10));
+}
+
+TEST_F(CLIConfigTest, LeadingPlusPreservesIntegerRangesAndErrorText) {
+    for (const std::string option : {"--offset", "--limit", "--stats-interval", "--top-n"}) {
+        SCOPED_TRACE(option);
+        const auto maximum = option == "--top-n" ? std::to_string(std::numeric_limits<int>::max())
+                                                 : std::to_string(std::numeric_limits<std::size_t>::max());
+        const auto range = (option == "--offset" ? "[0 - " : "[1 - ") + maximum + "]";
+        EXPECT_TRUE(parse({"log_analyzer", "-", option, "+" + maximum}));
+        const std::string invalid[] = {"+", "++1", "+-1", "-1", "+ 1", "+1x", "+0", "+" + maximum + "0"};
+        for (const auto& value : invalid) {
+            if (option == "--offset" && value == "+0") continue;
+            SCOPED_TRACE(value);
+            const auto bad = parse({"log_analyzer", "-", option, value});
+            ASSERT_FALSE(bad);
+            EXPECT_EQ(bad.error().code, Code::InvalidCLIOption);
+            EXPECT_EQ(bad.error().message, option + ": Value " + value + " not in range " + range +
+                      "\nRun with --help for more information.\n");
+        }
     }
 }
 

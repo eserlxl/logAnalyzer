@@ -10,8 +10,9 @@ For example, `logAnalyzer '[app]' --regex '[0-9]'` reads the file named `[app]` 
 Use `--keyword '[app]'` to match the literal text including the brackets.
 
 `--limit`, `--offset`, `--stats-interval`, `--top-n`, `--stats-window`, `--find-gaps` and `--tail-interval`
-accept decimal digits only. Leading zeros are allowed, so `08` means eight and `010` means ten.
-Only `--offset` accepts zero.
+accept decimal digits with an optional leading `+`. The sign must touch the first digit.
+Leading zeros are allowed, so `08` means eight and both `010` and `+010` mean ten.
+Only `--offset` accepts zero, including `+0`.
 
 ### General Options
 

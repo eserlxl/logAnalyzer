@@ -37,8 +37,10 @@ template <typename T>
 CLI::Validator decimalInteger(T minimum) {
     return CLI::Validator([minimum](std::string& value) -> std::string {
         T number{};
-        const auto end = value.data() + value.size();
-        const auto [ptr, ec] = std::from_chars(value.data(), end, number);
+        const char* begin = value.data();
+        const char* end = begin + value.size();
+        if (value.size() > 1 && value[0] == '+' && value[1] >= '0' && value[1] <= '9') ++begin;
+        const auto [ptr, ec] = std::from_chars(begin, end, number);
         if (ec != std::errc{} || ptr != end || number < minimum) {
             return "Value " + value + " not in range [" + std::to_string(minimum) + " - " +
                    std::to_string(std::numeric_limits<T>::max()) + "]";
