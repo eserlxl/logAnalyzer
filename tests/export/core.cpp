@@ -220,7 +220,7 @@ TEST(ExporterXmlTest, StructuredFieldExpandsToNestedXml) {
     ASSERT_EQ(output.find("</name\n"), std::string::npos);
 }
 
-// Structured data that is not valid JSON falls back to a CDATA section.
+// Structured data that is not valid JSON falls back to XML-escaped text.
 TEST(ExporterXmlTest, StructuredFieldInvalidJsonUsesCdata) {
     Exporter exporter;
     std::vector<LogEntry> entries;
@@ -237,5 +237,6 @@ TEST(ExporterXmlTest, StructuredFieldInvalidJsonUsesCdata) {
     const std::string output = ss.str();
     SCOPED_TRACE(output);
 
-    ASSERT_NE(output.find("<![CDATA[{not valid json]]>"), std::string::npos);
+    ASSERT_NE(output.find("<STRUCTURED_FIELD>{not valid json</STRUCTURED_FIELD>"), std::string::npos);
+    ASSERT_EQ(output.find("<![CDATA["), std::string::npos);
 }

@@ -65,6 +65,7 @@ set(TEST_SOURCES
     "export/json.cpp"
     "export/ndjson.cpp"
     "export/csv.cpp"
+    "export/xml.cpp"
     "export/text.cpp"
     "export/field_mapping.cpp"
     "export/settings.cpp"
