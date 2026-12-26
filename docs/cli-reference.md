@@ -249,11 +249,21 @@ of distinct keys, occupied time buckets, numeric samples or timestamps retained.
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `--stats NAME` | Enables a statistic collector. Repeat to enable more than one. Names and shorthands: `unique_messages`, `top_messages[:N]`, `entry_rate`, `count_by_level`, `time_bucket_histogram[:BUCKET_SECONDS]`, `percentile_stats:FIELD` (`id`, `lineNumber`, or a custom field; reports `count`, `min`, `max`, `mean`, `stddev`, and P50/P95/P99 by default, or custom percentiles via `type=PERCENTILE_STATS,field=FIELD,percentiles=50;90;99.9`), `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`. Also accepts key-value form such as `type=TOP_MESSAGES,top_n=5`, which two statistics need: `type=FIELD_VALUE_COUNT,target_field=level` and `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`. Works in batch and `--stream` mode. | |
-| `--stats-output PATH` | Writes the statistics JSON report to `PATH` instead of stderr. When omitted, statistics go to stderr so log output on stdout can be piped cleanly. Written even if zero entries match. | `(stderr)` |
+| `--stats-output PATH` | Writes the final reports to `PATH`, one JSON object per enabled collector, even when no entries match. | `(stderr)` |
 | `--stats-interval N` | In `--stream` mode, writes cumulative reports to stderr every `N` results (`N > 0`) without resetting the collectors. Ignored with a warning in batch mode. | |
 | `--top-n N` | Deprecated. Supplies a fallback size for every `TOP_MESSAGES` collector from the configuration file or `--stats`. A collector's own `top_n` or inline size (e.g., `top_messages:5`) takes precedence. | `10` |
 | `--stats-window SEC` | Counts entries in `SEC`-second buckets. Equivalent to `--stats time_bucket_histogram:SEC`. Deprecated. | |
 | `--find-gaps MS` | Reports gaps between adjacent entries longer than `MS` milliseconds. Equivalent to `--stats find_gaps:MS`. Deprecated. | |
+
+With several collectors, the file contains a sequence of JSON values. A parser
+expecting a single document will encounter extra data after the first object.
+Compact output puts [one object per line](usage-examples.md#reading-multiple-reports).
+With `--pretty` or a nonnegative `exportSettings.jsonIndent`, objects span multiple
+lines. Use a parser that reads successive JSON values in that case.
+
+Without `--stats-output`, final reports follow `--- Statistics ---` on stderr.
+Streaming interval reports always go to stderr without a heading, even when
+the final reports go to a file.
 
 Unknown `--stats` parameters are errors. The [configuration guide](configuration.md#statisticconfigs) lists the parameters supported by each statistic.
 

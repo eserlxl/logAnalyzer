@@ -273,7 +273,7 @@ Configures output format, destination, sorting, and field selection. Every prope
 | `outputPath` | string or `null` | `stdout` | Output file path. |
 | `fieldsToExport` | array of objects or `null` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus custom fields | Ordered list of fields to emit for `JSON`, `NDJSON`, `CSV`, and `XML`. Default `NDJSON` also includes `SOURCE_FILE`, `LINE_NUMBER`, `THREAD_ID`, `MODULE`, and `HOST`. Default `CSV` with `--stream` has the columns `Timestamp`, `Level`, `Message`, and `File` only. |
 | `includeHeader` | boolean or `null` | `true` | Writes a header row in `CSV` output. |
-| `jsonIndent` | non-negative integer or `null` | `null` (compact) | Number of spaces for indentation in `JSON` output. The maximum is `INT_MAX` (2,147,483,647 for a 32-bit `int`). |
+| `jsonIndent` | integer from `0` to `2147483647` or `null` | `null` (compact) | Spaces per indentation level for JSON exports and statistics. Even `0` inserts line breaks. NDJSON entries stay on one line. |
 | `separator` | 1-byte string or `null` | `,` | Field delimiter for `CSV` output. Double quote (`"`), carriage return (`\r`), line feed (`\n`), and NUL (`\u0000`) are forbidden. |
 | `textFormatString` | string or `null` | `{timestamp} {level}: {message}` (CLI) | Format template for `PLAINTEXT` output. |
 | `useAnsiColors` | boolean or `null` | auto (terminal and `NO_COLOR`) | Enables or disables ANSI colors on `{level}` in `PLAINTEXT` output. |
@@ -311,6 +311,10 @@ Other export formats use local time. Use `%Z` for the local zone name or `%z` fo
 - `{custom.KEY}`: value of custom field `KEY` (empty if absent)
 
 #### `statisticConfigs`
+
+Each collector produces a separate JSON object. For [one report per line](usage-examples.md#reading-multiple-reports)
+in `--stats-output`, leave `exportSettings.jsonIndent` unset or `null` and omit `--pretty`.
+The file holds final reports only. Streaming interval reports go to stderr.
 
 Each entry has a case-insensitive `type` string and an optional `params` object. Parameter values can be strings, numbers, or booleans. The loader converts numbers and booleans to text before checking the parameters for the selected statistic. For example, `"top_n": 5` and `"top_n": "5"` both select five messages for `TOP_MESSAGES`. Arrays, objects, and `null` are invalid parameter values.
 

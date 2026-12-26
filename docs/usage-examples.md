@@ -127,10 +127,10 @@ logAnalyzer app.log --stats "moving_average_rate:30"
 # Count quiet minutes in the average error rate
 logAnalyzer app.log --level ERROR --stats "moving_average_rate:60"
 
-# Stream and emit a percentile report to stderr every 500 matching entries
+# Report cumulative percentiles to stderr every 500 results and at the end
 logAnalyzer app.log --stream --stats "percentile_stats:response_time" --stats-interval 500
 
-# Stream and emit a moving average rate report every 1000 entries (60s buckets)
+# Report cumulative rates in 60-second buckets every 1000 results and at the end
 logAnalyzer app.log --stream --stats "moving_average_rate:60" --stats-interval 1000
 
 # Count entries per log level
@@ -147,6 +147,30 @@ logAnalyzer app.log --stats "find_gaps:5000"
 ```
 
 With one error at 10:00 and one at 10:03, the one-minute buckets contain 1, 0, 0, and 1 errors. The report divides two errors by four minutes, giving a mean of 0.5 errors per minute, a minimum of 0, and a maximum of 1.
+
+#### Reading multiple reports
+
+Write the final reports to a compact file and read each line independently.
+The count goes to stdout. Every 1000 results, both collectors also send
+cumulative reports to stderr.
+
+```bash
+logAnalyzer app.log --stream --count \
+  --stats entry_rate --stats count_by_level \
+  --stats-interval 1000 --stats-output stats.jsonl
+
+python3 - <<'PY'
+import json
+
+with open("stats.jsonl", encoding="utf-8") as reports:
+    for line in reports:
+        print(json.loads(line)["name"])
+PY
+```
+
+The Python reader prints `entry_rate` and `log_level_count`, one name per line.
+The file contains two JSON objects. With `--pretty` or a numeric `jsonIndent`,
+each object spans several lines, so use a [reader for successive JSON values](cli-reference.md#statistics).
 
 ### Example 7: Custom Export
 
