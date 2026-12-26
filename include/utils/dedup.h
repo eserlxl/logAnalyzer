@@ -8,6 +8,7 @@
 #include "utils/string.h"
 #include <algorithm>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -52,13 +53,28 @@ inline std::optional<std::string> getDedupKey(const LogEntry& entry, const std::
     return it->second;
 }
 
+inline std::optional<std::string> getDedupKey(const LogEntry& entry, const std::string& field,
+                                              std::span<const std::string> additionalFields) {
+    if (additionalFields.empty()) return getDedupKey(entry, field);
+
+    std::string key;
+    for (std::size_t i = 0; i <= additionalFields.size(); ++i) {
+        const auto value = getDedupKey(entry, i == 0 ? field : additionalFields[i - 1]);
+        if (!value) return std::nullopt;
+        key += std::to_string(value->size());
+        key += ':';
+        key += *value;
+    }
+    return key;
+}
+
 inline void applyDedupField(std::vector<LogEntry>& entries, std::string_view field,
-                            bool keepLast = false) {
+                            bool keepLast = false, std::span<const std::string> additionalFields = {}) {
     if (field.empty()) return;
     const std::string fieldStr(field);
     std::unordered_set<std::string> seen;
     const auto isDuplicate = [&](const LogEntry& entry) {
-        auto key = getDedupKey(entry, fieldStr);
+        auto key = getDedupKey(entry, fieldStr, additionalFields);
         return key && !seen.insert(std::move(*key)).second;
     };
     if (!keepLast) {

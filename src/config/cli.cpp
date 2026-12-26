@@ -396,8 +396,12 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     app.add_option("--stats-output", appOptions.statsOutputPath, "Write statistics JSON to this file instead of stderr");
 
-    app.add_option("--dedup-field", appOptions.dedupField, "Keep only the first entry per unique value of FIELD. Standard fields: level, message, source (alias: source_file), id, lineNumber (alias: line_number, line), threadId (alias: thread_id, tid), module, host, timestamp (alias: time). Any other name is treated as a custom field key.");
-    app.add_flag("--dedup-keep-last", appOptions.dedupKeepLast, "With --dedup-field, keep the last entry per unique value instead of the first (batch mode only; ignored with --stream).");
+    app.add_option_function<std::string>("--dedup-field", [&](const std::string& field) {
+        if (appOptions.dedupField.empty()) appOptions.dedupField = field;
+        else appOptions.additionalDedupFields.push_back(field);
+    }, "Keep the first entry per unique value. Repeat to match all fields together. Standard fields: level, message, source (alias: source_file), id, lineNumber (alias: line_number, line), threadId (alias: thread_id, tid), module, host, timestamp (alias: time). Any other name is treated as a custom field key.")
+       ->trigger_on_parse();
+    app.add_flag("--dedup-keep-last", appOptions.dedupKeepLast, "With --dedup-field, keep the last entry per key (batch mode only; ignored with --stream).");
     app.add_flag("--exit-code", appOptions.exitCodeMode, "Exit with status 0 if at least one entry matched, 1 if none (grep-style, for scripting). Errors still exit non-zero.");
 
     const auto positiveSize = decimalInteger(std::size_t{1});

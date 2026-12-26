@@ -220,7 +220,7 @@ client_ip = "10.0.0.1"
 1. Batch mode waits for the end of input (EOF) and orders matches by timestamp, earliest first by default.
    Ties on another sort key keep timestamp order. Remaining ties retain file and line order.
    With `--stream`, matches stay in input order.
-2. `--dedup-field` keeps the first match for each value in that order. In batch mode,
+2. `--dedup-field` keeps the first match for each combination of values in that order. In batch mode,
    `--dedup-keep-last` keeps the last instead. Descending timestamp order makes the newest match first.
 3. `--offset` skips entries after deduplication. `--limit` caps the remaining page.
    Only `--stream` stops reading as soon as the page is full. See the [pipe example](usage-examples.md#example-5-process-logs-from-standard-input).
@@ -260,8 +260,13 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 | `--offset N` | | Skips the first `N` matches after deduplication (`N >= 0`). | `0` |
 | `--last N` | | Returns the last `N` matches (`N > 0`), or all matches if fewer remain. Cannot be combined with `--limit`, `--offset` or `--stream`. | `(disabled)` |
 | `--count` | | Prints only the size of the [result page](#processing-order) in every format, without a CSV header. Requested statistics still run. | `false` |
-| `--dedup-field FIELD` | | Keeps only the first entry per unique value of `FIELD`. Standard names (case-insensitive): `level`, `message`, `sourceFile` (`source`, `source_file`), `id`, `lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host`, `timestamp` (`time`). Custom keys are case-sensitive; prefix with `custom.` if a custom key shares a standard name. Entries missing `FIELD` are always kept. Applied before `--offset` and `--limit`. | `(disabled)` |
-| `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per value in batch sort order. Streaming warns and keeps the first. | `false` |
+| `--dedup-field FIELD` | | Keeps the first entry for each distinct value. Repeat to group by several fields together. Entries missing any selected field are always kept. | `(disabled)` |
+| `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per key in batch sort order. Streaming warns and keeps the first. | `false` |
+
+For example, `--dedup-field host --dedup-field req` keeps one entry per request ID on each host.
+Standard names ignore case and include `level`, `message`, `sourceFile` (`source`, `source_file`), `id`,
+`lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host` and `timestamp` (`time`).
+Custom keys are case-sensitive. Use `custom.` when a custom key shares a standard name.
 
 In `--text-format`, placeholders can repeat. Braces in field values and unknown placeholders stay literal.
 

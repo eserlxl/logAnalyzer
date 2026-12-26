@@ -111,6 +111,27 @@ TEST_F(DedupFieldTest, GetDedupKeyCustom) {
     ASSERT_EQ(Utils::getDedupKey(e, "txid"), "abc123");
 }
 
+TEST_F(DedupFieldTest, SingleFieldKeyStaysUnencoded) {
+    const auto entry = makeEntry(LogLevel::INFO, "first:second");
+    EXPECT_EQ(Utils::getDedupKey(entry, "message", {}), "first:second");
+}
+
+TEST_F(DedupFieldTest, CompositeKeysRespectBoundariesAndRequireEveryField) {
+    const std::vector<std::string> more{"y", "custom.level"};
+    auto entry = makeEntry(LogLevel::INFO, "one", "f.cpp", {{"x", "a:b"}, {"y", "c"}, {"level", ""}});
+    const auto first = Utils::getDedupKey(entry, "x", more);
+    ASSERT_TRUE(first);
+    entry.customFields["x"] = "a";
+    entry.customFields["y"] = "b:c";
+    const auto second = Utils::getDedupKey(entry, "x", more);
+    ASSERT_TRUE(second);
+    EXPECT_NE(first, second);
+    entry.customFields["level"] = "debug";
+    EXPECT_NE(Utils::getDedupKey(entry, "x", more), second);
+    entry.customFields.erase("y");
+    EXPECT_EQ(Utils::getDedupKey(entry, "x", more), std::nullopt);
+}
+
 TEST_F(DedupFieldTest, LiteralCustomKeyWinsEvenWhenEmptyAndFallbackStopsAfterOnePrefix) {
     auto entry = makeEntry(LogLevel::INFO, "msg", "f.cpp", {{"x", "plain"}, {"custom.x", ""}});
     EXPECT_EQ(Utils::getDedupKey(entry, "custom.x"), "");

@@ -467,7 +467,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     auto streamEntryCallback = [&](const LogEntry &entry) -> bool {
         if (rootFilter.matches(entry) && expressionMatches(expression, entry)) {
             if (!cliOptions.dedupField.empty()) {
-                auto key = Utils::getDedupKey(entry, cliOptions.dedupField);
+                auto key = Utils::getDedupKey(entry, cliOptions.dedupField, cliOptions.additionalDedupFields);
                 if (key && !streamDedupSeen.insert(std::move(*key)).second) return true;
             }
             if (cliOptions.offset && streamSkipCount < *cliOptions.offset) {
@@ -567,7 +567,8 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
             });
         }
 
-        Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast);
+        Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast,
+                               cliOptions.additionalDedupFields);
         matchCount = filteredEntries.size();
     }
 

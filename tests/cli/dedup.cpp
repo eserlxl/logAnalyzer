@@ -7,6 +7,45 @@
 
 namespace {
 
+TEST(CliDedupTest, RepeatedFieldsGroupRequestsByHostAndId) {
+    const ProgramOptions input{
+        .input = "a 7 first\nb 7 second\na 7 third\nb 8 fourth\n",
+        .env = {"TZ=UTC"}};
+    std::vector<std::string> args{"-", "--pattern", R"(^(\S+) (\S+) (.*)$)", "--field-map", "1=host",
+        "--field-map", "2=req", "--field-map", "3=message", "--text-format", "{message}",
+        "--dedup-field", "host", "--dedup-field", "req"};
+    const auto first = runProgram(args, input);
+    ASSERT_EQ(first.exitCode, 0) << first.err;
+    EXPECT_EQ(first.out, "first\nsecond\nfourth\n");
+    args.emplace_back("--stream");
+    const auto stream = runProgram(args, input);
+    ASSERT_EQ(stream.exitCode, 0) << stream.err;
+    EXPECT_EQ(stream.out, first.out);
+    args.back() = "--dedup-keep-last";
+    const auto last = runProgram(args, input);
+    ASSERT_EQ(last.exitCode, 0) << last.err;
+    EXPECT_EQ(last.out, "second\nthird\nfourth\n");
+}
+
+TEST(CliDedupTest, SeparatorsAndMissingFieldsDoNotMergeUnrelatedEntries) {
+    const ProgramOptions input{
+        .input = "2026-01-01 10:00:00 INFO: x=a:b y=c\n"
+                 "2026-01-01 10:00:01 INFO: x=a y=b:c\n"
+                 "2026-01-01 10:00:02 INFO: x=a:b y=c\n"
+                 "2026-01-01 10:00:03 INFO: x=a\n"
+                 "2026-01-01 10:00:04 INFO: x=a\n"
+                 "2026-01-01 10:00:05 INFO: y=c\n"
+                 "2026-01-01 10:00:06 INFO: y=c\n",
+        .env = {"TZ=UTC"}};
+    std::vector<std::string> args{"-", "--dedup-field", "x", "--dedup-field", "y", "--count"};
+    for (bool stream : {false, true}) {
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, input);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "6\n");
+    }
+}
+
 TEST(CliDedupTest, BatchCountAppliesDeduplicationBeforePagination) {
     TempDir dir;
     const auto first = dir.write("first.log",

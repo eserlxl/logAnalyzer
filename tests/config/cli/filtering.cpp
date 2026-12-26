@@ -342,6 +342,17 @@ TEST_F(CLIConfigTest, DedupFieldOption) {
     ASSERT_TRUE(result.has_value());
     auto& options = result.value().second;
     ASSERT_EQ(options.dedupField, "session_id");
+    EXPECT_TRUE(options.additionalDedupFields.empty());
+}
+
+TEST_F(CLIConfigTest, RepeatedDedupFieldsPreserveOrderAndConsumeOneValueEach) {
+    const auto result = parse({"log_analyzer", "--dedup-field", "host", "--dedup-field=req",
+                               "--dedup-field", "custom.User", "dummy_log_file.log"});
+    ASSERT_TRUE(result) << result.error().message;
+    EXPECT_EQ(result->second.dedupField, "host");
+    EXPECT_EQ(result->second.additionalDedupFields, (std::vector<std::string>{"req", "custom.User"}));
+    EXPECT_EQ(result->second.filePaths, (std::vector<std::string>{"dummy_log_file.log"}));
+    EXPECT_FALSE(parse({"log_analyzer", "-", "--dedup-field", "host", "--dedup-field", ""}));
 }
 
 TEST_F(CLIConfigTest, MinLevel) {
