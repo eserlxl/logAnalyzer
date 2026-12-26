@@ -197,6 +197,23 @@ TEST(CliFieldMapTest, NamedCaptureOverridesMessagePairInBothOrdersAndModes) {
     }
 }
 
+TEST(CliFieldMapTest, SeveralMappingsOfOneFieldReplaceTheConfiguredOnes) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto config = tmp.write("fields.json",
+        R"({"fieldMappings":[{"field":"a","groupIndex":1},{"field":"a","groupIndex":2}]})");
+    const ProgramOptions options{.input = "1|2\n3\n"};
+    for (const char* mode : {"--count=false", "--stream"}) {
+        std::vector<std::string> args{"-", "--pattern", R"((\d)(?:\|(\d))?)", "--field-map", "1=a",
+                                      "--format", "ndjson", "--json-fields", "a", mode};
+        const auto replaced = runProgram([&] { auto a = args; a.insert(a.end(), {"--config", config}); return a; }(), options);
+        EXPECT_EQ(replaced.out, "{\"a\":\"1\"}\n{\"a\":\"3\"}\n") << replaced.err;
+        args.insert(args.end(), {"--field-map", "2=a"});
+        const auto both = runProgram(args, options);
+        EXPECT_EQ(both.out, "{\"a\":\"2\"}\n{\"a\":\"3\"}\n") << both.err;
+    }
+}
+
 TEST(CliFieldMapTest, GroupIndexZeroRefusedOnCli) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

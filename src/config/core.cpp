@@ -6,14 +6,11 @@
 #include <algorithm>
 
 void ConfigUtils::mergeFieldMappings(std::vector<FieldMapping>& base, const std::vector<FieldMapping>& mappings) {
-    for (const auto& mapping : mappings) {
-        auto it = std::ranges::find(base, mapping.field, &FieldMapping::field);
-        if (it != base.end()) {
-            *it = mapping;
-        } else {
-            base.push_back(mapping);
-        }
-    }
+    // The new list replaces a field as a whole: it may name one field several times.
+    std::erase_if(base, [&](const FieldMapping& old) {
+        return std::ranges::contains(mappings, old.field, &FieldMapping::field);
+    });
+    base.insert(base.end(), mappings.begin(), mappings.end());
 }
 
 void LogAnalyzerSettings::merge(const LogAnalyzerSettings& other) {
