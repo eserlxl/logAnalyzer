@@ -87,8 +87,12 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--start TIME` | | Includes entries at or after `TIME`. Accepts `YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD`, ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ` or with offset), Unix timestamps (seconds or 13-digit milliseconds), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
 | `--end TIME` | | Includes entries before `TIME`; an entry at exactly `TIME` is not included. Accepts the same formats as `--start`. | |
 | `--since DURATION` | | Shorthand for `--start "DURATION ago"`. Accepts `s`, `m`, `h`, or `d` (e.g., `30m`, `1h`, `2d`). Cannot be combined with `--start`. | |
-| `--duration DURATION` | | Defines a time window (`s`, `m`, `h`, `d`) starting from `--start`/`--since` or ending at `--end`. Cannot be combined with both `--start` and `--end`. | |
+| `--duration DURATION` | | Sets the window length (`s`, `m`, `h`, `d`). Pair with exactly one of `--start`, `--since` or `--end`. With `--end`, the window runs backwards from that time. | |
 | `--expression "EXPR"` | | Filters entries with a boolean expression. Example: `(level = ERROR and msg contains_i "database") or status not in ("200", "304")`. See [Expression Filter Reference](#expression-filter-reference). | |
+
+`--start` or `--since` alone sets only a lower bound, so future entries also match.
+For the last hour, use `--since 1h --duration 1h`. The start (one hour ago) is
+inclusive and the end (now) is exclusive. Both bounds stay fixed while streaming.
 
 When clocks move back and a local time occurs twice, log entries and `--start` and `--end` bounds
 use the earlier occurrence. In Berlin, `2026-10-25 02:00:00` means `2026-10-25T02:00:00+02:00`.

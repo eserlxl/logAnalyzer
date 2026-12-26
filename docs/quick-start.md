@@ -99,10 +99,11 @@ When run on an interactive terminal with no file paths, `logAnalyzer` exits with
 
 ### Export filtered logs to JSON
 
-Export `ERROR` entries from the last 2 hours into a pretty-printed JSON file:
+Export `ERROR` entries from the last 2 hours into a pretty-printed JSON file.
+The matching duration excludes future timestamps.
 
 ```bash
-logAnalyzer app.log --start "2h ago" --level ERROR --format json --pretty --output errors.json
+logAnalyzer app.log --since 2h --duration 2h --level ERROR --format json --pretty --output errors.json
 ```
 
 ---

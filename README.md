@@ -98,7 +98,7 @@ By default, `logAnalyzer` reads lines formatted as `YYYY-MM-DD HH:MM:SS LEVEL: m
 
 - **Export errors from the last 30 minutes to JSON**:
   ```bash
-  logAnalyzer system.log --level ERROR --start "30m ago" --format json --pretty
+  logAnalyzer system.log --level ERROR --since 30m --duration 30m --format json --pretty
   ```
 
 For more examples, see the [Quick Start Guide](docs/quick-start.md) and [Usage Examples](docs/usage-examples.md).
@@ -126,7 +126,7 @@ logAnalyzer app.log --keyword error --keyword warning --logic OR
 Show logs from the last 2 hours:
 
 ```bash
-logAnalyzer app.log --start "2h ago"
+logAnalyzer app.log --since 2h --duration 2h
 ```
 
 ### Output Formatting

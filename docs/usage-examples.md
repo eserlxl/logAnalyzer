@@ -42,7 +42,7 @@ The examples below assume `logAnalyzer` is in your `PATH` and that log lines use
 
 - **Export errors from the last 2 hours to a JSON file:**
   ```bash
-  logAnalyzer app.log --start "2h ago" --level ERROR --format json --pretty --output errors.json
+  logAnalyzer app.log --since 2h --duration 2h --level ERROR --format json --pretty --output errors.json
   ```
 
 ### Example 1: Basic Filtering
@@ -261,13 +261,15 @@ Accepted timestamp formats for `--start` and `--end`:
 #### Using `--since`
 
 `--since DURATION` is shorthand for `--start "DURATION ago"`. Accepted units are `s`, `m`, `h`, and `d`.
+Either option alone includes future entries. For a window ending now, give
+`--duration` the same value as `--since`. The start is inclusive and the end is exclusive.
 
 ```bash
 # Entries from the last hour
-logAnalyzer app.log --since 1h
+logAnalyzer app.log --since 1h --duration 1h
 
 # Errors from the last 30 minutes
-logAnalyzer app.log --since 30m --level ERROR
+logAnalyzer app.log --since 30m --duration 30m --level ERROR
 ```
 
 #### Using `--duration`
@@ -278,7 +280,7 @@ logAnalyzer app.log --since 30m --level ERROR
 
 ```bash
 # Logs from the last 2 hours
-logAnalyzer app.log --start "2h ago"
+logAnalyzer app.log --since 2h --duration 2h
 
 # Logs from yesterday (yesterday 00:00:00 to today 00:00:00 local time)
 logAnalyzer app.log --start "yesterday" --end "today"
@@ -335,7 +337,7 @@ Streaming always keeps the first match in input order, here `late`.
 
 - **Count entries from the last hour:**
   ```bash
-  logAnalyzer app.log --since 1h --count
+  logAnalyzer app.log --since 1h --duration 1h --count
   ```
 
 - **Count matching entries and write statistics to a file:**
