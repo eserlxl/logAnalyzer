@@ -25,10 +25,10 @@
 
 ## Why logAnalyzer?
 
-- **Streaming mode** works on large files and live pipes. A plain `--stream --count` uses a fixed-size counter. Deduplication and some statistics [retain data as input grows](docs/why-loganalyzer.md#what-stays-in-memory), even with `--stats top_messages:1`.
+- **Streaming mode** works on large files and live pipes. A plain `--stream --count` uses a fixed-size counter. Deduplication and some statistics [retain data as input grows](docs/why-loganalyzer.md#what-stays-in-memory).
 - **Expression filtering**: Combine field comparisons, regex, sets, presence checks, and `and`/`or`/`not` logic in one command.
 - **Automatic type inference**: Numeric, boolean, semantic version, IP address, and timestamp comparisons work without cast functions.
-- **Multiple output formats**: Export filtered results as text, JSON, NDJSON, CSV, or XML, and compute statistics in the same pass.
+- **Multiple output formats**: Export filtered results as text, JSON, NDJSON, CSV, or XML and compute statistics in the same run.
 - **C++23 library**: Use the parser, filter engine, exporters, and statistics collectors directly in C++ applications.
 
 ## Features
@@ -70,22 +70,17 @@ Build `logAnalyzer` from source on Linux, macOS, or Windows (via WSL).
    cmake --build build --parallel
    ```
 
-3. Install the executable (optional):
+3. Install the program and library (optional):
    ```bash
    sudo cmake --install build
    ```
 
 For more details, see the [Build Guide](docs/build.md) and [Installation Guide](docs/installation.md).
+If you skip installation, use `./build/bin/logAnalyzer` from the repository root in the examples below.
 
 ### Quick Start
 
 By default, `logAnalyzer` reads `YYYY-MM-DD HH:MM:SS LEVEL: message` and extracts `key=value` pairs from the message. Use `--pattern` and `--field-map` for other text layouts.
-
-For [one JSON object per line](docs/usage-examples.md#reading-json-lines), select JSON input independently of the output format.
-
-```bash
-logAnalyzer app.jsonl --input-format json --level ERROR --format csv
-```
 
 - **Filter by log level**:
   ```bash
@@ -105,6 +100,11 @@ logAnalyzer app.jsonl --input-format json --level ERROR --format csv
 - **Export errors from the last 30 minutes to JSON**:
   ```bash
   logAnalyzer system.log --level ERROR --since 30m --duration 30m --format json --pretty
+  ```
+
+- **Export errors from [JSON Lines](docs/usage-examples.md#reading-json-lines) to CSV**:
+  ```bash
+  logAnalyzer app.jsonl --input-format json --level ERROR --format csv
   ```
 
 For more examples, see the [Quick Start Guide](docs/quick-start.md) and [Usage Examples](docs/usage-examples.md).

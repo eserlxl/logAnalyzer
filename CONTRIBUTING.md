@@ -40,8 +40,8 @@ directory, set `LOGANALYZER_TEST_DATA_DIR` during configuration.
 cmake -S . -B build -DBUILD_TESTING=ON -DLOGANALYZER_TEST_DATA_DIR=/path/to/your/test/data
 ```
 
-Rebuild the tests after changing the directory. The sanitizer and coverage
-options in `CMakeLists.txt` and `cmake/compiler_settings.cmake` also apply to tests.
+Rebuild the tests after changing the directory. The [sanitizer and coverage options](docs/build.md#build-options)
+also apply to tests. Test targets use C++23 by default (`LOGANALYZER_TEST_CXX_STANDARD=23`).
 
 ### Code Formatting and Quality
 
