@@ -206,6 +206,32 @@ TEST(LogParserTest, RejectsPartialNumericLineNumberField) {
     EXPECT_EQ(entry.parsingErrors.back().code, Code::ConversionError);
 }
 
+TEST(LogParserTest, RejectsPartialNumericIdField) {
+    std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (\w+): (.*) \[id=(\S+)\]$)";
+    std::vector<FieldMapping> mappings = {
+        FieldMapping{LogEntryField::TIMESTAMP, std::make_optional(1), {"%Y-%m-%d %H:%M:%S"}},
+        FieldMapping{LogEntryField::LEVEL, std::make_optional(2), {}},
+        FieldMapping{LogEntryField::MESSAGE, std::make_optional(3), {}},
+        FieldMapping{LogEntryField::ID, std::make_optional(4), {}}
+    };
+
+    auto parserResult = DefaultLogParser::create(
+        pattern, mappings, {}, std::nullopt, std::nullopt,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parserResult.has_value()) << parserResult.error().message;
+    std::unique_ptr<ILogParser> parser = std::move(parserResult.value());
+
+    auto result = parser->parseLine(
+        "2023-01-01 10:00:00 INFO: Sample payload [id=12abc]",
+        999,
+        "id_partial.log");
+    ASSERT_TRUE(result.has_value());
+    const auto& entry = result.value();
+    EXPECT_FALSE(entry.id.has_value());
+    ASSERT_TRUE(entry.hasParsingErrors());
+    EXPECT_EQ(entry.parsingErrors.back().code, Code::ConversionError);
+}
+
 // Comprehensive Multi-line Log Entry Scenarios
 // Test 1: A log file with only a single log entry (no logEntryStartPattern encountered after the first line).
 TEST(LogParserTest, MultiLineSingleEntryFile) {
@@ -496,6 +522,7 @@ TEST(LogParserErrorHandling, CompleteFailureActions) {
     // parseLine returns a partial LogEntry (UNKNOWN level, the original line in the
     // message, and the parse error captured in parsingErrors) so the stream keeps going.
     Result<LogEntry> warnEntryResult = warnParser->parseLine(nonMatchingLogLine, lineNumber, sourceFile);
+    std::cerr.rdbuf(oldCerrWarn); // Restore cerr
     ASSERT_TRUE(warnEntryResult.has_value()) << "Expected parseLine to return a partial LogEntry (not unexpected) under the Warn action.";
 
     // Verify the partial-entry contract. This was previously unchecked: the deeper
@@ -510,13 +537,10 @@ TEST(LogParserErrorHandling, CompleteFailureActions) {
     ASSERT_FALSE(warnEntry.parsingErrors.empty());
     EXPECT_EQ(warnEntry.parsingErrors.front().code, Code::MalformedLogEntry);
     EXPECT_NE(warnEntry.parsingErrors.front().message.find("does not match log pattern"), std::string::npos);
- 
 
-    // Test Warn action logging (this is separate from the return value).
-    // The warning is logged in applyParserErrorAction, which is NOT called here for simple parse failures.
-    // For now, we test the return value logic.
-
-    std::cerr.rdbuf(oldCerrWarn); // Restore cerr
+    const std::string warnOutput = cerrBufferWarn.str();
+    EXPECT_NE(warnOutput.find(sourceFile), std::string::npos);
+    EXPECT_NE(warnOutput.find(std::to_string(lineNumber)), std::string::npos);
 
 
     // --- Test Throw action for complete failure ---
@@ -537,6 +561,7 @@ TEST(LogParserErrorHandling, CompleteFailureActions) {
     std::streambuf* oldCerrIgnore = std::cerr.rdbuf(cerrBufferIgnore.rdbuf());
 
     Result<LogEntry> ignoreEntryResult = ignoreParser->parseLine(nonMatchingLogLine, lineNumber, sourceFile);
+    std::cerr.rdbuf(oldCerrIgnore); // Restore cerr
     ASSERT_TRUE(ignoreEntryResult.has_value()); // Should return a LogEntry
     LogEntry ignoreEntry = ignoreEntryResult.value();
     ASSERT_EQ(ignoreEntry.sourceLineNumber, lineNumber);
@@ -547,8 +572,7 @@ TEST(LogParserErrorHandling, CompleteFailureActions) {
     ASSERT_EQ(ignoreEntry.parsingErrors.size(), 1);
     ASSERT_EQ(ignoreEntry.parsingErrors[0].code, Code::MalformedLogEntry);
     ASSERT_EQ(cerrBufferIgnore.str().find("Warning (LogParser)"), std::string::npos); // No warning logged
-
-    std::cerr.rdbuf(oldCerrIgnore); // Restore cerr
+    EXPECT_TRUE(cerrBufferIgnore.str().empty());
 }
 
 TEST(LogParserTest, TimestampUsesMappingFormatsWithFallbackAndSkipsBlankFirstFormat) {

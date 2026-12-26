@@ -134,3 +134,11 @@ TEST(QuerySyntax, ErrorsIdentifyThePositionOrWord) {
     ASSERT_FALSE(wrongOperator.has_value());
     EXPECT_NE(wrongOperator.error().message.find("EQQ"), std::string::npos);
 }
+
+TEST(QuerySyntax, EscapedQuotesInStringLiterals) {
+    LogEntry entry;
+    entry.message = R"(Bob says "stop")";
+    expectQuery(R"(message = "Bob says \"stop\"")", entry, true);
+    entry.message = "Bob says stop";
+    expectQuery(R"(message = "Bob says \"stop\"")", entry, false);
+}

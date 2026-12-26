@@ -31,13 +31,18 @@ TEST(MergeTest, CollectionMergeIsAdditive) {
     LogAnalyzerSettings base;
     base.clearFieldMappings();
     base.addFieldMapping(LogEntryField::TIMESTAMP, 1);
+    base.customLogLevelMappings["WRN"] = LogLevel::ERROR;
 
     LogAnalyzerSettings overlay;
     overlay.clearFieldMappings();
     overlay.addFieldMapping(LogEntryField::MESSAGE, 2);
+    overlay.customLogLevelMappings["wrn"] = LogLevel::INFO;
 
     base.merge(overlay);
 
     // Should be 2, because we append now
     EXPECT_EQ(base.fieldMappings.size(), 2);
+    ASSERT_EQ(base.customLogLevelMappings.size(), 1u);
+    EXPECT_EQ(base.customLogLevelMappings.at("wrn"), LogLevel::INFO);
+    EXPECT_EQ(base.customLogLevelMappings.at("WRN"), LogLevel::INFO);
 }

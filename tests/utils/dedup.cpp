@@ -260,6 +260,16 @@ TEST_F(DedupFieldTest, DedupByTimestamp) {
     ASSERT_EQ(entries[0].message, "a"); // first t0 kept
     ASSERT_EQ(entries[1].message, "b"); // t1 kept
     ASSERT_EQ(entries[2].message, "d"); // t2 kept
+
+    std::vector<LogEntry> untimed = {
+        makeEntry(LogLevel::INFO, "no-time-1"),
+        makeEntry(LogLevel::WARNING, "no-time-2"),
+    };
+    EXPECT_EQ(Utils::getDedupKey(untimed[0], "timestamp"), std::nullopt);
+    Utils::applyDedupField(untimed, "timestamp");
+    ASSERT_EQ(untimed.size(), 2u);
+    EXPECT_EQ(untimed[0].message, "no-time-1");
+    EXPECT_EQ(untimed[1].message, "no-time-2");
 }
 
 TEST_F(DedupFieldTest, DedupByTimestampPreservesSubsecondPrecision) {

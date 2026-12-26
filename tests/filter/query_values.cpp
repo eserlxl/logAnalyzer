@@ -176,4 +176,23 @@ TEST(QueryValues, FormattedDatetimeConditionsAgreeWithEntryTimestamps) {
             EXPECT_EQ(expression.evaluate(entry), false);
         }
     }
+
+    const nlohmann::json customJson = {
+        {"field", "expires_at"}, {"op", "EQUALS"}, {"value", "27/10/2023 10:00:00Z"},
+        {"value_type", "DATETIME"}, {"datetimeFormat", "%d/%m/%Y %H:%M:%SZ"}
+    };
+    FilterCondition customCondition;
+    auto customParsed = from_json(customJson, customCondition);
+    ASSERT_TRUE(customParsed.has_value()) << customParsed.error().message;
+    EXPECT_TRUE(std::holds_alternative<std::string>(customCondition.value));
+    const auto customExpr = FilterExpression::makeCondition(customCondition);
+
+    LogEntry entry;
+    entry.timestamp = local;
+    entry.customFields["expires_at"] = "27/10/2023 10:00:00Z";
+    EXPECT_EQ(customExpr.evaluate(entry), true);
+
+    entry.timestamp = utc;
+    entry.customFields["expires_at"] = "27/10/2023 07:00:00Z";
+    EXPECT_EQ(customExpr.evaluate(entry), false);
 }

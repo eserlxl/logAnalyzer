@@ -87,6 +87,47 @@ TEST_F(FilterExpressionJsonTest, AndExpressionFromJson) {
     EXPECT_EQ(expr.getExpressions().size(), 2);
 }
 
+TEST_F(FilterExpressionJsonTest, NegatedAndExpressionFromJson) {
+    nlohmann::json j = {
+        {"operator", "AND"},
+        {"negated", true},
+        {"operands", {
+            {{"condition", {
+                {"field", "LEVEL"},
+                {"op", "EQUALS"},
+                {"value", "ERROR"},
+                {"value_type", "STRING"}
+            }}},
+            {{"condition", {
+                {"field", "MESSAGE"},
+                {"op", "CONTAINS"},
+                {"value", "database"},
+                {"value_type", "STRING"}
+            }}}
+        }}
+    };
+
+    FilterExpression expr;
+    auto result = from_json(j, expr);
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    EXPECT_TRUE(expr.isLogical());
+    EXPECT_TRUE(expr.isNegated());
+
+    LogEntry matching;
+    matching.level = LogLevel::ERROR;
+    matching.message = "database connection lost";
+    auto matchRes = expr.evaluate(matching);
+    ASSERT_TRUE(matchRes.has_value()) << matchRes.error().toString();
+    EXPECT_FALSE(*matchRes);
+
+    LogEntry nonMatching;
+    nonMatching.level = LogLevel::INFO;
+    nonMatching.message = "database connection ok";
+    auto nonMatchRes = expr.evaluate(nonMatching);
+    ASSERT_TRUE(nonMatchRes.has_value()) << nonMatchRes.error().toString();
+    EXPECT_TRUE(*nonMatchRes);
+}
+
 TEST_F(FilterExpressionJsonTest, NestedExpressionFromJson) {
     nlohmann::json j = {
         {"operator", "OR"},

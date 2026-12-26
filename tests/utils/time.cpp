@@ -156,6 +156,13 @@ TEST(UtilsTime, ParseRelativeTime) {
     EXPECT_GE((parseRelativeTime("in 2h").value() - now).count(), 7200);
     EXPECT_GE((parseRelativeTime("in 1d").value() - now).count(), 86400);
 
+    const auto beforeMs = std::chrono::system_clock::now();
+    const auto in500ms = parseRelativeTime("in 500ms");
+    const auto afterMs = std::chrono::system_clock::now();
+    ASSERT_TRUE(in500ms.has_value());
+    EXPECT_GE(*in500ms, beforeMs + std::chrono::milliseconds(500));
+    EXPECT_LE(*in500ms, afterMs + std::chrono::milliseconds(500));
+
     // Helper to compute local midnight offset by dayOffset days from now.
     auto localMidnight = [](int dayOffset) {
         std::time_t nowT = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
