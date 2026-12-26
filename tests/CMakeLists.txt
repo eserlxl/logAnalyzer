@@ -215,15 +215,20 @@ set_tests_properties(analyzer_log_reader PROPERTIES TIMEOUT 60)
 if(NOT ENABLE_ASAN AND NOT ENABLE_UBSAN AND NOT ENABLE_COVERAGE AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
     add_test(NAME package_consumer
         COMMAND ${CMAKE_COMMAND}
-            -DBUILD_DIR=${CMAKE_BINARY_DIR}
+            -DBUILD_DIR=${PROJECT_BINARY_DIR}
             -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/package/consumer
             -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
             -DGENERATOR=${CMAKE_GENERATOR}
-            -DBIN_DIR=${CMAKE_INSTALL_BINDIR}
+            "-DINSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
+            "-DBIN_DIR=${CMAKE_INSTALL_BINDIR}"
+            "-DLIB_DIR=${CMAKE_INSTALL_LIBDIR}"
+            "-DINCLUDE_DIR=${CMAKE_INSTALL_INCLUDEDIR}"
+            "-DDATA_DIR=${CMAKE_INSTALL_DATADIR}"
             -DEXPECTED_VERSION=${PROJECT_VERSION}
             "-DJSON_DIR=${nlohmann_json_DIR}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/package/check.cmake
     )
+    set_tests_properties(package_consumer PROPERTIES SKIP_REGULAR_EXPRESSION "Cannot isolate package installation")
 endif()
 
 

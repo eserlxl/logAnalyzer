@@ -81,4 +81,9 @@ Run the test suite after building:
 ctest --test-dir build --output-on-failure
 ```
 
+The `package_consumer` test installs into a private `DESTDIR`, including when
+`CMAKE_INSTALL_BINDIR` is absolute. It restores the build's install manifest
+even if installation fails. CTest skips layouts that cannot be isolated, such
+as absolute library or header paths embedded in the exported target.
+
 For additional test configuration options, see [Contributing Guide](../CONTRIBUTING.md#running-the-test-suite).
