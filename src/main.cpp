@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -24,6 +25,7 @@
 #if defined(_WIN32)
 #include <io.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -34,6 +36,37 @@ CompositeFilter::Logic toCompositeLogic(filter::FilterLogicalOperator op) {
     return op == filter::FilterLogicalOperator::OR
         ? CompositeFilter::Logic::OR
         : CompositeFilter::Logic::AND;
+}
+
+// Whether writing to outputPath would write to the file otherPath. Devices and pipes hold no content that could be lost.
+bool pathsReferToSameFile(const std::filesystem::path& otherPath, const std::filesystem::path& outputPath) {
+    std::error_code ec;
+    const auto outputStatus = std::filesystem::status(outputPath, ec);
+    if (std::filesystem::exists(outputStatus)) {
+        return std::filesystem::is_regular_file(outputStatus) && std::filesystem::equivalent(otherPath, outputPath, ec);
+    }
+    // Absolute first: weakly_canonical keeps the relative path of a new file relative, "./" in front of it or not.
+    const auto fullPath = [&ec](const std::filesystem::path& path) {
+        return std::filesystem::weakly_canonical(std::filesystem::absolute(path), ec);
+    };
+    return fullPath(otherPath) == fullPath(outputPath) && !ec;
+}
+
+bool stdinMatchesOutputFile(const std::string& outputPath) {
+#if defined(_WIN32)
+    (void)outputPath;
+    return false;
+#else
+    if (outputPath.empty()) {
+        return false;
+    }
+    struct stat stdinStat {};
+    struct stat outStat {};
+    if (::fstat(STDIN_FILENO, &stdinStat) != 0 || ::stat(outputPath.c_str(), &outStat) != 0) {
+        return false;
+    }
+    return S_ISREG(outStat.st_mode) && stdinStat.st_dev == outStat.st_dev && stdinStat.st_ino == outStat.st_ino;
+#endif
 }
 } // namespace
 
@@ -48,6 +81,9 @@ int main(int argc, char *argv[]) {
     }
 
     auto [cliSettings, cliOptions] = std::move(expectedConfig.value());
+    if (cliOptions.exitAfterParse) {
+        return 0;
+    }
 
     if (!cliOptions.configPath.empty()) {
         auto loadedSettings = LogAnalyzerSettings::fromFile(cliOptions.configPath);
@@ -75,19 +111,54 @@ int main(int argc, char *argv[]) {
 
     const bool statisticsEnabled = !analyzerSettings.statisticConfigs.empty();
 
+    // Refuse conflicting output paths before opening or truncating any file.
+    if (!cliOptions.outputPath.empty() && !cliOptions.statsOutputPath.empty() &&
+        pathsReferToSameFile(cliOptions.outputPath, cliOptions.statsOutputPath)) {
+        std::cerr << "Error: --output and --stats-output cannot refer to the same file: "
+                  << cliOptions.outputPath << '\n';
+        return 1;
+    }
+    for (const auto& inputPath : cliOptions.filePaths) {
+        if (!cliOptions.outputPath.empty() && pathsReferToSameFile(inputPath, cliOptions.outputPath)) {
+            std::cerr << "Error: --output cannot overwrite input file: " << cliOptions.outputPath << '\n';
+            return 1;
+        }
+        if (!cliOptions.statsOutputPath.empty() && pathsReferToSameFile(inputPath, cliOptions.statsOutputPath)) {
+            std::cerr << "Error: --stats-output cannot overwrite input file: " << cliOptions.statsOutputPath << '\n';
+            return 1;
+        }
+    }
+    if (cliOptions.readFromStdin) {
+        if (stdinMatchesOutputFile(cliOptions.outputPath)) {
+            std::cerr << "Error: --output cannot overwrite standard input file: " << cliOptions.outputPath << '\n';
+            return 1;
+        }
+        if (stdinMatchesOutputFile(cliOptions.statsOutputPath)) {
+            std::cerr << "Error: --stats-output cannot overwrite standard input file: "
+                      << cliOptions.statsOutputPath << '\n';
+            return 1;
+        }
+    }
+
     LogAnalyzer analyzer(analyzerSettings); // Construct with settings
     LogWriter logWriter(analyzer); // New: Create LogWriter instance
 
     std::ofstream outFile;
     std::ostream *outputStream = &std::cout;
-    if (!cliOptions.outputPath.empty()) {
+    bool outputOpened = cliOptions.outputPath.empty();
+    auto ensureOutputOpen = [&]() -> bool {
+        if (outputOpened) {
+            return true;
+        }
         outFile.open(cliOptions.outputPath);
         if (!outFile.is_open()) {
             std::cerr << "Error: Could not open output file: " << cliOptions.outputPath << '\n';
-            return 1;
+            return false;
         }
         outputStream = &outFile;
-    }
+        outputOpened = true;
+        return true;
+    };
 
     // operator<< does not throw on a failed write (disk full, broken pipe); it only
     // sets failbit/badbit. Flush and check so a truncated/failed write is reported and
@@ -197,6 +268,25 @@ int main(int argc, char *argv[]) {
         return *evalResult;
     };
 
+    // Verify all named inputs before opening any output file.
+    for (const auto& inputPath : cliOptions.filePaths) {
+        std::error_code ec;
+        const auto status = std::filesystem::status(inputPath, ec);
+        if (ec) {
+            std::cerr << "Error: Cannot access input file: " << inputPath << " (" << ec.message() << ")\n";
+            return 1;
+        }
+        if (std::filesystem::is_directory(status)) {
+            std::cerr << "Error: Input path is a directory: " << inputPath << '\n';
+            return 1;
+        }
+        // Only regular files are tried: a named pipe loses its writer when it is opened and closed.
+        if (std::filesystem::is_regular_file(status) && !std::ifstream(inputPath).is_open()) {
+            std::cerr << "Error: Could not open input file: " << inputPath << '\n';
+            return 1;
+        }
+    }
+
     auto inputPaths = cliOptions.filePaths;
     if (cliOptions.readFromStdin) {
         inputPaths.push_back(std::string(Utils::STDIN_FILE_PATH));
@@ -248,6 +338,9 @@ int main(int argc, char *argv[]) {
             }
             
             // Print Header
+            if (!ensureOutputOpen()) {
+                return 1;
+            }
             for (size_t i = 0; i < csvFieldsToExport.size(); ++i) {
                 std::string header = csvFieldsToExport[i].customHeader;
                 if (header.empty()) {
@@ -272,6 +365,7 @@ int main(int argc, char *argv[]) {
         size_t streamMatchCount = 0;
         size_t streamSkipCount = 0;
         size_t streamDedupIdx = 0;
+        bool outputOpenFailed = false;
         std::unordered_set<std::string> streamDedupSeen;
         auto streamEntryCallback = [&](const LogEntry &entry) -> bool {
             if (rootFilter->matches(entry) && expressionMatches(entry)) {
@@ -297,6 +391,10 @@ int main(int argc, char *argv[]) {
                     }
                 }
                 if (!cliOptions.countOnly) {
+                    if (!ensureOutputOpen()) {
+                        outputOpenFailed = true;
+                        return false;
+                    }
                     if (cliOptions.outputFormat == "text") {
                         FormattingOptions fmtOptions;
                         fmtOptions.useColor = useColors;
@@ -357,10 +455,18 @@ int main(int argc, char *argv[]) {
             std::cerr << "Error during stream analysis: " << res.error().toString() << '\n';
             return 1;
         }
+        if (outputOpenFailed) {
+            return 1;
+        }
         matchCount = streamMatchCount;
 
         if (cliOptions.countOnly) {
+            if (!ensureOutputOpen()) {
+                return 1;
+            }
             *outputStream << streamMatchCount << '\n';
+        } else if (!ensureOutputOpen()) {
+            return 1;
         }
 
         if (statisticsEnabled) {
@@ -466,6 +572,9 @@ int main(int argc, char *argv[]) {
 
         // Apply --count: print count and exit (after stats so --count + --stats both work)
         if (cliOptions.countOnly) {
+            if (!ensureOutputOpen()) {
+                return 1;
+            }
             *outputStream << filteredEntries.size() << '\n';
             if (!outputWriteOk()) {
                 return 1;
@@ -517,6 +626,10 @@ int main(int argc, char *argv[]) {
         } else {
              std::cerr << "Error: Unknown output format: " << cliOptions.outputFormat << '\n';
              return 1;
+        }
+
+        if (!ensureOutputOpen()) {
+            return 1;
         }
 
         // Use the Exporter class for all non-text outputs

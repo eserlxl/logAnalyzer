@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include "run_program.h"
+
+#include <gtest/gtest.h>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+
+std::string readFileBytes(const std::string& path) {
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs.is_open()) {
+        throw std::runtime_error("Failed to read file: " + path);
+    }
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    return oss.str();
+}
+
+class CliOutputFileTest : public ::testing::TestWithParam<bool> {
+protected:
+    std::vector<std::string> withMode(std::vector<std::string> args) const {
+        if (GetParam()) {
+            args.emplace_back("--stream");
+        }
+        return args;
+    }
+
+    static constexpr const char* kSampleLog =
+        "2026-01-01 10:00:01 INFO: First line\n"
+        "2026-01-01 10:00:02 ERROR: Second line\n";
+    static constexpr const char* kExistingContent = "existing report bytes\nline two\n";
+};
+
+TEST_P(CliOutputFileTest, RefusesOutputEqualToInputSameSpelling) {
+    TempDir dir;
+    const std::string logPath = dir.write("same.log", kSampleLog);
+
+    const auto res = runProgram(withMode({logPath, "--output", logPath}));
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_NE(res.err.find("--output cannot overwrite"), std::string::npos) << res.err;
+    EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, RefusesOutputEqualToInputDotSlashSpelling) {
+    TempDir dir;
+    const std::string logPath = dir.write("same.log", kSampleLog);
+    const std::string dotSlashPath = (dir.path() / "." / "same.log").string();
+
+    const auto res = runProgram(withMode({logPath, "--output", dotSlashPath}));
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_NE(res.err.find("--output cannot overwrite"), std::string::npos) << res.err;
+    EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, RefusesOutputEqualToInputViaSymlink) {
+    TempDir dir;
+    const std::string logPath = dir.write("same.log", kSampleLog);
+    const std::string linkPath = (dir.path() / "link.log").string();
+    std::filesystem::create_symlink(logPath, linkPath);
+
+    const auto res = runProgram(withMode({logPath, "--output", linkPath}));
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_NE(res.err.find("--output cannot overwrite"), std::string::npos) << res.err;
+    EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, RefusesStatsOutputEqualToInput) {
+    TempDir dir;
+    const std::string logPath = dir.write("same.log", kSampleLog);
+
+    const auto res = runProgram(withMode({logPath, "--stats", "unique_messages", "--stats-output", logPath}));
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_NE(res.err.find("--stats-output cannot overwrite"), std::string::npos) << res.err;
+    EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, RefusesOutputAndStatsOutputSameNewFileTwoSpellings) {
+    TempDir dir;
+    const std::string logPath = dir.write("app.log", kSampleLog);
+
+    const auto startDir = std::filesystem::current_path();
+    std::filesystem::current_path(dir.path());
+    const auto res = runProgram(withMode(
+        {logPath, "--stats", "unique_messages", "--output", "combined.txt", "--stats-output", "./combined.txt"}));
+    std::filesystem::current_path(startDir);
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_NE(res.err.find("cannot refer to the same file"), std::string::npos) << res.err;
+    EXPECT_FALSE(std::filesystem::exists(dir.path() / "combined.txt"));
+    EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, RefusesOutputEqualToStdinRedirectedFile) {
+    TempDir dir;
+    const std::string logPath = dir.write("app.log", kSampleLog);
+
+    ProgramOptions opts;
+    opts.stdinFile = logPath;
+    const auto res = runProgram(withMode({"-", "--output", logPath}), opts);
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_NE(res.err.find("--output cannot overwrite standard input"), std::string::npos) << res.err;
+    EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, BadRegexPreservesExistingOutputFile) {
+    TempDir dir;
+    const std::string logPath = dir.write("app.log", kSampleLog);
+    const std::string outPath = dir.write("old.txt", kExistingContent);
+
+    const auto res = runProgram(withMode({logPath, "--regex", "[", "--output", outPath}));
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_FALSE(res.err.empty());
+    EXPECT_EQ(readFileBytes(outPath), kExistingContent);
+}
+
+TEST_P(CliOutputFileTest, BadExpressionPreservesExistingOutputFile) {
+    TempDir dir;
+    const std::string logPath = dir.write("app.log", kSampleLog);
+    const std::string outPath = dir.write("old.txt", kExistingContent);
+
+    const auto res = runProgram(withMode({logPath, "--expression", "(((", "--output", outPath}));
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_FALSE(res.err.empty());
+    EXPECT_EQ(readFileBytes(outPath), kExistingContent);
+}
+
+TEST_P(CliOutputFileTest, MissingInputPreservesExistingOutputFile) {
+    TempDir dir;
+    const std::string goodPath = dir.write("good.log", kSampleLog);
+    const std::string missingPath = (dir.path() / "missing.log").string();
+    const std::string outPath = dir.write("old.txt", kExistingContent);
+
+    const auto res = runProgram(withMode({goodPath, missingPath, "--output", outPath}));
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_FALSE(res.err.empty());
+    EXPECT_EQ(readFileBytes(outPath), kExistingContent);
+}
+
+TEST_P(CliOutputFileTest, DirectoryInputPreservesExistingOutputFile) {
+    TempDir dir;
+    const auto subDir = dir.path() / "subdir";
+    std::filesystem::create_directory(subDir);
+    const std::string outPath = dir.write("old.txt", kExistingContent);
+
+    const auto res = runProgram(withMode({subDir.string(), "--output", outPath}));
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_NE(res.exitCode, 0);
+    EXPECT_FALSE(res.err.empty());
+    EXPECT_EQ(readFileBytes(outPath), kExistingContent);
+}
+
+TEST_P(CliOutputFileTest, NormalRunWritesSameBytesAsStdout) {
+    TempDir dir;
+    const std::string logPath = dir.write("app.log", kSampleLog);
+    const std::string outPath = (dir.path() / "out.txt").string();
+
+    const auto stdoutRes = runProgram(withMode({logPath}));
+    ASSERT_FALSE(stdoutRes.timedOut);
+    ASSERT_EQ(stdoutRes.exitCode, 0) << stdoutRes.err;
+
+    const auto fileRes = runProgram(withMode({logPath, "--output", outPath}));
+    ASSERT_FALSE(fileRes.timedOut);
+    ASSERT_EQ(fileRes.exitCode, 0) << fileRes.err;
+    EXPECT_TRUE(fileRes.out.empty());
+    EXPECT_EQ(readFileBytes(outPath), stdoutRes.out);
+}
+
+TEST_P(CliOutputFileTest, RunWithoutMatchesCreatesEmptyFile) {
+    TempDir dir;
+    const std::string logPath = dir.write("app.log", kSampleLog);
+    const std::string outPath = (dir.path() / "empty.txt").string();
+
+    const auto res = runProgram(withMode({logPath, "--level", "FATAL", "--output", outPath}));
+    ASSERT_FALSE(res.timedOut);
+    ASSERT_EQ(res.exitCode, 0) << res.err;
+    ASSERT_TRUE(std::filesystem::exists(outPath));
+    EXPECT_TRUE(readFileBytes(outPath).empty());
+}
+
+TEST_P(CliOutputFileTest, BothOutputsMayNameOneDevice) {
+    TempDir dir;
+    const std::string logPath = dir.write("app.log", kSampleLog);
+
+    const auto res = runProgram(withMode(
+        {logPath, "--stats", "unique_messages", "--output", "/dev/null", "--stats-output", "/dev/null"}));
+    ASSERT_FALSE(res.timedOut);
+    EXPECT_EQ(res.exitCode, 0) << res.err;
+}
+
+TEST_P(CliOutputFileTest, ReadsNamedPipe) {
+    TempDir dir;
+    const std::string pipePath = (dir.path() / "pipe").string();
+    const std::string outPath = (dir.path() / "out.txt").string();
+    ASSERT_EQ(::mkfifo(pipePath.c_str(), 0600), 0);
+    // Opening one end waits for the other one.
+    std::thread writer([&] { std::ofstream(pipePath) << kSampleLog; });
+
+    ProgramOptions opts;
+    opts.limit = std::chrono::seconds(10);
+    const auto res = runProgram(withMode({pipePath, "--output", outPath}), opts);
+    const int release = ::open(pipePath.c_str(), O_RDONLY | O_NONBLOCK); // In case the program never opened the pipe.
+    writer.join();
+    ::close(release);
+
+    ASSERT_FALSE(res.timedOut);
+    ASSERT_EQ(res.exitCode, 0) << res.err;
+    EXPECT_EQ(readFileBytes(outPath), kSampleLog);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BatchAndStream,
+    CliOutputFileTest,
+    ::testing::Values(false, true),
+    [](const ::testing::TestParamInfo<bool>& info) {
+        return info.param ? "Stream" : "Batch";
+    });
+
+} // namespace

@@ -110,6 +110,7 @@ set(TEST_SOURCES
     "analyzer/log_writer_correctness.cpp"
     "config/cli/new_feature.cpp"
     "cli/basics.cpp"
+    "cli/output_file.cpp"
 )
 
 # Loop through each test source file
