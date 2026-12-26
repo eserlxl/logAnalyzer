@@ -111,6 +111,9 @@ logAnalyzer api.log --level ERROR --stats "percentile_stats:response_time"
 # Moving average rate of log entries per 30-second bucket
 logAnalyzer app.log --stats "moving_average_rate:30"
 
+# Count quiet minutes in the average error rate
+logAnalyzer app.log --level ERROR --stats "moving_average_rate:60"
+
 # Stream and emit a percentile report to stderr every 500 matching entries
 logAnalyzer app.log --stream --stats "percentile_stats:response_time" --stats-interval 500
 
@@ -129,6 +132,8 @@ logAnalyzer app.log --level ERROR --stats "type=top_n_field_values,target_field=
 # Detect time gaps longer than 5 seconds (5000 ms)
 logAnalyzer app.log --stats "find_gaps:5000"
 ```
+
+With one error at 10:00 and one at 10:03, the one-minute buckets contain 1, 0, 0, and 1 errors. The report divides two errors by four minutes, giving a mean of 0.5 errors per minute, a minimum of 0, and a maximum of 1.
 
 ### Example 7: Custom Export
 

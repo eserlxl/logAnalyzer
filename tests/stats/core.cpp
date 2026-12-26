@@ -816,6 +816,46 @@ TEST_F(StatisticsTest, MovingAverageRateCollectorBasic) {
     ASSERT_EQ(report["max_per_bucket"], 2);
 }
 
+TEST_F(StatisticsTest, MovingAverageIncludesQuietMinutesUntilLateEntriesFillThem) {
+    MovingAverageRateCollector collector(60);
+    const auto base = std::chrono::system_clock::time_point{} + 10h;
+    LogEntry entry;
+    for (const auto offset : {180s, 0s}) {
+        entry.timestamp = base + offset;
+        collector.collect(entry);
+    }
+    const auto sparse = collector.generateReport();
+    EXPECT_EQ(sparse.at("bucket_count"), 4);
+    EXPECT_EQ(sparse.at("total_entries"), 2);
+    EXPECT_EQ(sparse.at("mean_per_bucket"), 0.5);
+    EXPECT_EQ(sparse.at("min_per_bucket"), 0);
+    EXPECT_EQ(sparse.at("max_per_bucket"), 1);
+
+    for (const auto offset : {179s, 61s, 60s}) {
+        entry.timestamp = base + offset;
+        collector.collect(entry);
+    }
+    const auto filled = collector.generateReport();
+    EXPECT_EQ(filled.at("bucket_count"), 4);
+    EXPECT_EQ(filled.at("mean_per_bucket"), 1.25);
+    EXPECT_EQ(filled.at("min_per_bucket"), 1);
+    EXPECT_EQ(filled.at("max_per_bucket"), 2);
+}
+
+TEST_F(StatisticsTest, MovingAverageCountsWideSparseSpansAcrossTheEpoch) {
+    MovingAverageRateCollector collector(1);
+    LogEntry entry;
+    for (const auto offset : {-2000000000s, 2000000000s}) {
+        entry.timestamp = std::chrono::system_clock::time_point{} + offset;
+        collector.collect(entry);
+    }
+    const auto report = collector.generateReport();
+    EXPECT_EQ(report.at("bucket_count"), 4000000001LL);
+    EXPECT_DOUBLE_EQ(report.at("mean_per_bucket").get<double>(), 2.0 / 4000000001.0);
+    EXPECT_EQ(report.at("min_per_bucket"), 0);
+    EXPECT_EQ(report.at("max_per_bucket"), 1);
+}
+
 TEST_F(StatisticsTest, TimeBucketsAlignAcrossTheEpoch) {
     TimeBucketHistogramCollector histogram(60);
     MovingAverageRateCollector rate(60);
@@ -851,6 +891,8 @@ TEST_F(StatisticsTest, MovingAverageRateCollectorSkipsNoTimestamp) {
     ASSERT_EQ(report["bucket_count"], 0);
     ASSERT_EQ(report["total_entries"], 0);
     ASSERT_TRUE(report["mean_per_bucket"].is_null());
+    EXPECT_TRUE(report.at("min_per_bucket").is_null());
+    EXPECT_TRUE(report.at("max_per_bucket").is_null());
 }
 
 TEST_F(StatisticsTest, MovingAverageRateCollectorMinMax) {

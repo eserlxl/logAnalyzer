@@ -366,9 +366,9 @@ json MovingAverageRateCollector::generateReport() const {
     json report;
     report["name"] = "moving_average_rate";
     report["bucket_seconds"] = _bucketSeconds;
-    report["bucket_count"] = static_cast<int>(_counts.size());
     report["total_entries"] = _total;
     if (_counts.empty()) {
+        report["bucket_count"] = 0;
         report["mean_per_bucket"] = nullptr;
         report["min_per_bucket"] = nullptr;
         report["max_per_bucket"] = nullptr;
@@ -380,8 +380,10 @@ json MovingAverageRateCollector::generateReport() const {
         if (count < minCount) minCount = count;
         if (count > maxCount) maxCount = count;
     }
-    report["mean_per_bucket"] = static_cast<double>(_total) / static_cast<double>(_counts.size());
-    report["min_per_bucket"] = minCount;
+    const auto bucketCount = (_counts.rbegin()->first - _counts.begin()->first) / _bucketSeconds + 1;
+    report["bucket_count"] = bucketCount;
+    report["mean_per_bucket"] = static_cast<double>(_total) / static_cast<double>(bucketCount);
+    report["min_per_bucket"] = std::cmp_less(_counts.size(), bucketCount) ? 0 : minCount;
     report["max_per_bucket"] = maxCount;
     return report;
 }

@@ -327,6 +327,8 @@ Message and field statistics replace malformed UTF-8 with U+FFFD (`�`) before 
 
 `FIND_GAPS` compares adjacent timestamps in chronological order. A gap must strictly exceed `threshold_ms`. Its `duration_ms` includes fractional milliseconds. For example, two entries 2.5 ms apart give 800 entries per second and one gap at a 2 ms threshold.
 
+`MOVING_AVERAGE_RATE` counts every fixed-width bucket from the first matching timestamp's bucket through the last, inclusive. `mean_per_bucket` divides the total timestamped matches by this `bucket_count`. A bucket with no matches contributes zero, making `min_per_bucket` zero. With no timestamped matches, the bucket count is zero and the mean, minimum, and maximum are null.
+
 Accepted `target_field` values (case-insensitive): `level`, `message`, `source` (`source_file`, `sourceFile`), `timestamp` (`time`), `line` (`line_number`, `lineNumber`), `thread` (`thread_id`, `threadId`, `tid`), `module`, `host`, `id`, `custom` (`custom_fields`, `customFields`).
 
 ### Environment Variable Expansion
