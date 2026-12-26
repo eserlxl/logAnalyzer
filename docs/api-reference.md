@@ -1,12 +1,13 @@
 # C++ API Reference
 
-The `logAnalyzer` core functionality is exposed through a C++ API, allowing developers to integrate log analysis capabilities directly into their own applications.
+The `logAnalyzer` library exposes configuration, parsing, filtering, statistics, and export classes for C++23 applications.
 
 ## Configuration Class: `LogAnalyzerSettings`
 
-The `LogAnalyzerSettings` class holds all configuration parameters for the analysis process. It provides a fluent API for easy configuration in C++ code.
+`LogAnalyzerSettings` holds parsing, filtering, statistics, and export settings, and provides a fluent API and JSON loaders.
 
 ### Header
+
 ```cpp
 #include "config/settings.h"
 ```
@@ -14,37 +15,48 @@ The `LogAnalyzerSettings` class holds all configuration parameters for the analy
 ### Fluent API Example
 
 ```cpp
-LogAnalyzerSettings settings;
-settings.setLineParsePattern(R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)")
-        .setCaseSensitiveParsing(false)
-        .setLogEntryStartPattern(R"(^\d{4}-\d{2}-\d{2})")
-        .addFieldMapping(LogEntryField::TIMESTAMP, 1, "%Y-%m-%d %H:%M:%S")
-        .addFieldMapping(LogEntryField::LEVEL, 2)
-        .addFieldMapping(LogEntryField::MESSAGE, 3)
-        .addCustomLogLevelMapping("WRN", LogLevel::WARNING)
-        .addFilterRule({LogEntryField::LEVEL, FilterOperator::EQUALS, "ERROR"})
-        .setExportPath("errors.json")
-        .setExportFormat(ExportFormat::JSON);
+#include "config/settings.h"
+
+LogAnalyzerSettings makeSettings() {
+    LogAnalyzerSettings settings;
+    settings.setLineParsePattern(R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)")
+            .setCaseSensitiveParsing(false)
+            .setLogEntryStartPattern(R"(^\d{4}-\d{2}-\d{2})")
+            .addFieldMapping(LogEntryField::TIMESTAMP, 1, "%Y-%m-%d %H:%M:%S")
+            .addFieldMapping(LogEntryField::LEVEL, 2)
+            .addFieldMapping(LogEntryField::MESSAGE, 3)
+            .addCustomLogLevelMapping("WRN", LogLevel::WARNING)
+            .addFilterRule({LogEntryField::LEVEL, filter::FilterOperator::EQUALS, "ERROR"})
+            .setExportPath("errors.json")
+            .setExportFormat(ExportFormat::JSON);
+    return settings;
+}
 ```
 
 ### Key Methods
 
-- `setLineParsePattern(std::string pattern)`: Sets the regex for parsing lines.
-- `setCaseSensitiveParsing(bool)`: Enables/disables case sensitivity for parsing.
-- `setLogEntryStartPattern(std::optional<std::string> pattern)`: Sets the pattern for multi-line log entry starts.
-- `addFieldMapping(LogEntryField field, int groupIndex, const std::string& format = "")`: Maps a regex group to a standard field.
-- `addFieldMapping(const std::string& customFieldName, int groupIndex, const std::string& format = "")`: Maps a regex group to a custom field.
-- `addCustomLogLevelMapping(std::string label, LogLevel level)`: Maps a string in the log to an internal log level.
-- `addFilterRule(filter::FilterRule rule)`: Adds a simple filter rule.
+- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true)`: Loads, expands, and validates a JSON configuration file.
+- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)`: Parses and validates a JSON string.
+- `std::string toJson() const`: Serializes settings to JSON.
+- `std::vector<std::string> validate() const`: Returns validation error messages (empty when valid).
+- `setLineParsePattern(std::string p)`: Sets the regex for parsing lines.
+- `setCaseSensitiveParsing(bool b)`: Enables or disables case sensitivity for parsing.
+- `setLogEntryStartPattern(std::optional<std::string> p)`: Sets the regex for multi-line entry starts (`""` clears it).
+- `addFieldMapping(LogEntryField f, int gi, const std::string& fmt = "")`: Maps a 1-based capture group to a standard field.
+- `addFieldMapping(const std::string& customFieldName, int gi, const std::string& fmt = "")`: Maps a 1-based capture group to a custom field.
+- `addCustomLogLevelMapping(std::string s, LogLevel l)`: Maps a log level string to an internal `LogLevel`.
+- `addFilterRule(filter::FilterRule r)`: Adds a filter rule.
 - `setExportSettings(ExportSettings es)`: Sets the complete export configuration.
-- `setExportPath(std::string path)`: Shortcut to set the export output path.
-- `setExportFormat(ExportFormat format)`: Shortcut to set the export format.
+- `setExportPath(std::string p)`: Sets the export output path.
+- `setExportFormat(ExportFormat f)`: Sets the export format.
+- `addStatisticConfig(StatisticConfig sc)`: Adds a statistic configuration.
 
 ## Core Class: `LogAnalyzer`
 
-The `LogAnalyzer` class is the main entry point for the library. It manages log settings, parsing, filtering, statistics, and export.
+`LogAnalyzer` manages settings, parser selection, log loading, filtering, statistics, and export.
 
 ### Header
+
 ```cpp
 #include "analyzer/core.h"
 ```
@@ -52,13 +64,17 @@ The `LogAnalyzer` class is the main entry point for the library. It manages log 
 ### Initialization
 
 ```cpp
-// Initialize with default settings
-LogAnalyzer analyzer;
+#include "analyzer/core.h"
 
-// Initialize with custom settings
-LogAnalyzerSettings settings;
-// ... configure settings ...
-LogAnalyzer analyzer(settings);
+void initAnalyzers() {
+    // Initialize with default settings
+    LogAnalyzer defaultAnalyzer;
+
+    // Initialize with custom settings
+    LogAnalyzerSettings settings;
+    settings.setCaseSensitiveParsing(false);
+    LogAnalyzer customAnalyzer(settings);
+}
 ```
 
 ### Settings and Parser Selection
@@ -74,30 +90,34 @@ parser. A failed rebuild preserves the previous parser and settings.
 ### Loading Logs
 
 #### Synchronous Load
-Load a log file completely into memory.
+
+Load a log file into memory. It replaces the entries of the analyzer, like `loadAndReplace`;
+use `append` to add the entries of another file.
 
 ```cpp
 ErrorCode::Result<AnalysisReport> load(
-    const std::string& filePath, 
-    CLIConfig::ParserErrorAction errorAction = CLIConfig::ParserErrorAction::LOG,
+    const std::string& filePath,
+    ParserErrorAction errorAction,
     std::optional<CancellationToken*> cancellationToken = std::nullopt,
     std::optional<ProgressCallback> progressCallback = std::nullopt
 );
 ```
 
 #### Asynchronous Load
+
 Load a log file asynchronously. The analyzer waits for in-flight loads during destruction.
 
 ```cpp
 std::future<ErrorCode::Result<AnalysisReport>> loadAsync(
-    const std::string& filePath, 
-    CLIConfig::ParserErrorAction errorAction,
+    const std::string& filePath,
+    ParserErrorAction errorAction,
     std::shared_ptr<CancellationToken> cancellationToken = nullptr,
     std::optional<ProgressCallback> progressCallback = std::nullopt
 );
 ```
 
 #### Stream Processing
+
 Use `streamIn` to read entries into the analyzer, or `streamAnalyze` to yield entries as
 they are parsed. With `ParserErrorAction::Throw`, iterating `streamAnalyze` throws
 `ErrorCode::Error` at the failed line. `Warn` reports parse failures to standard error and
@@ -112,115 +132,179 @@ timestamps and rebuilds statistics from the replacement entries.
 
 ```cpp
 ErrorCode::Result<AnalysisReport> streamIn(
-    std::istream& is, 
-    const std::string& sourceIdentifier, 
-    CLIConfig::ParserErrorAction errorAction,
-    // ...
+    std::istream& is,
+    const std::string& sourceIdentifier,
+    ParserErrorAction errorAction,
+    std::optional<CancellationToken*> cancellationToken = std::nullopt,
+    std::optional<ProgressCallback> progressCallback = std::nullopt
 );
+```
+
+```cpp
+std::generator<const LogEntry&> streamAnalyze(
+    std::istream& is,
+    std::string_view sourceIdentifier,
+    ParserErrorAction errorAction,
+    std::optional<filter::FilterExpression> filter = std::nullopt,
+    std::optional<std::function<LogEntry(LogEntry)>> transform = std::nullopt,
+    std::optional<CancellationToken*> cancellationToken = std::nullopt,
+    std::optional<ProgressCallback> progressCallback = std::nullopt
+) const;
 ```
 
 ### Filtering
 
-Retrieve log entries that match specific criteria. The filtered generator takes a
+Retrieve log entries that match a `filter::FilterExpression`. The filtered generator takes a
 snapshot when iteration starts, so the analyzer can change while the generator is open.
 
 ```cpp
-// Using the new FilterExpression system
-ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries(
-    const filter::FilterExpression& expression
-) const;
+virtual ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries(const filter::FilterExpression& expression) const;
+std::generator<const LogEntry&> streamFilteredEntries(const filter::FilterExpression& expression) const;
+```
 
-// Streaming filtered entries (C++23 generator)
-std::generator<const LogEntry&> streamFilteredEntries(
-    const filter::FilterExpression& expression
-) const;
+Example:
+
+```cpp
+#include "analyzer/core.h"
+#include "filter/condition.h"
+#include "filter/expression.h"
+
+ErrorCode::Result<std::vector<LogEntry>> filterErrors(const LogAnalyzer& analyzer) {
+    auto cond = filter::FilterCondition::createTyped(
+        LogEntryField::LEVEL,
+        filter::FilterOperator::EQUALS,
+        "ERROR",
+        filter::FilterValueType::LOG_LEVEL
+    );
+    if (!cond) {
+        return std::unexpected(cond.error());
+    }
+    const auto expr = filter::FilterExpression::makeCondition(*cond);
+    return analyzer.getFilteredEntries(expr);
+}
 ```
 
 ### Exporting
 
-Export filtered logs to various formats.
+Export filtered logs directly from `LogAnalyzer` as JSON or CSV. For `PLAINTEXT`, `NDJSON`, `XML`, custom delimiters, or field selection, use `Exporter` from `include/export/core.h`.
 
 ```cpp
-// Export to CSV
-void exportAsCsv(
-    std::ostream& out, 
-    const filter::FilterExpression& expression, 
-    char delimiter = ',', 
-    std::string_view timestampFormat = "%Y-%m-%dT%H:%M:%S.%fZ"
+ErrorCode::Result<void> exportAsJson(
+    std::ostream& out,
+    const filter::FilterExpression& expression,
+    bool includeSummary = true
 ) const;
 
-// Export to JSON
-void exportAsJson(
-    std::ostream& out, 
-    const filter::FilterExpression& expression, 
-    bool prettyPrint, 
-    std::string_view timestampFormat = "%Y-%m-%dT%H:%M:%S.%fZ"
+ErrorCode::Result<void> exportAsCsv(
+    std::ostream& out,
+    const filter::FilterExpression& expression,
+    bool includeHeader = true
 ) const;
+```
+
+Example:
+
+```cpp
+#include "analyzer/core.h"
+#include "filter/expression.h"
+#include <ostream>
+
+ErrorCode::Result<void> exportAllAsJson(const LogAnalyzer& analyzer, std::ostream& out) {
+    const auto allEntries = filter::FilterExpression::makeEmpty();
+    return analyzer.exportAsJson(out, allEntries, true);
+}
 ```
 
 ### Statistics
 
-Configure and retrieve statistics.
+Configure collectors, process entries, and retrieve JSON reports.
 
 ```cpp
-// Add a collector
-analyzer.addStatisticCollector(std::make_shared<TopMessagesCollector>(5));
+#include "analyzer/core.h"
+#include "stats/core.h"
+#include <map>
+#include <memory>
+#include <string>
 
-// Process entries
-analyzer.processEntriesForStatistics(analyzer.getEntriesView());
-
-// Get reports
-std::map<std::string, json> reports = analyzer.getAllStatisticReports();
+std::map<std::string, nlohmann::json> collectTopMessages(LogAnalyzer& analyzer) {
+    analyzer.addStatisticCollector(std::make_shared<TopMessagesCollector>(5));
+    analyzer.processEntriesForStatistics(analyzer.getEntriesView());
+    return analyzer.getAllStatisticReports();
+}
 ```
 
 ## Data Structures
 
+Defined in `include/core/log/types.h`.
+
+### `ParserErrorAction`
+
+```cpp
+enum class ParserErrorAction {
+    Ignore,
+    Warn,
+    Throw
+};
+```
+
 ### `LogEntry`
 
-Represents a single log line.
+Represents a single parsed log entry.
 
 ```cpp
 struct LogEntry {
-    std::string id;
-    std::chrono::system_clock::time_point timestamp;
-    LogLevel level;
+    std::optional<size_t> id;
+    std::string sourceFile;
+    std::optional<size_t> sourceLineNumber;
+    std::optional<std::chrono::system_clock::time_point> timestamp;
+    LogLevel level = LogLevel::UNKNOWN;
     std::string message;
-    std::string source; // Filename or identifier
-    size_t lineNumber;
+    std::optional<std::string> threadId;
+    std::optional<std::string> module;
+    std::optional<std::string> host;
     std::map<std::string, std::string> customFields;
-    // ...
+    std::optional<std::string> structuredData;
+    std::vector<ErrorCode::Error> parsingErrors;
+
+    bool hasParsingErrors() const;
+    std::string getParsingErrorsAsString() const;
+    bool operator==(const LogEntry& other) const = default;
+    nlohmann::json toJson() const;
 };
 ```
 
 ### `AnalysisReport`
 
-Contains summary information about a load operation.
+Summary returned by load and stream ingestion operations.
 
 ```cpp
 struct AnalysisReport {
-    size_t totalLines;
-    size_t processedLines;
-    size_t skippedLines;
-    size_t errorLines;
-    std::chrono::milliseconds duration;
-    // ...
+    size_t linesProcessed = 0;
+    size_t successfulParses = 0;
+    std::vector<LogParseError> parseErrors;
+    ParseError status = ParseError::SUCCESS;
 };
 ```
 
 ## Error Handling
 
-The API uses `ErrorCode::Result<T>` (aliased to `std::expected` or similar) to return results or errors.
+The API uses `ErrorCode::Result<T>` (`std::expected<T, ErrorCode::Error>`) to return results or errors.
 
 ```cpp
-auto result = analyzer.load("app.log");
-if (!result) {
-    std::cerr << "Error: " << result.error().message << '\n';
+#include "analyzer/core.h"
+#include <iostream>
+
+void loadOrReport(LogAnalyzer& analyzer) {
+    auto result = analyzer.load("app.log", ParserErrorAction::Warn);
+    if (!result) {
+        std::cerr << "Error: " << result.error().message << '\n';
+    }
 }
 ```
 
 ### Error Boundary Policy
 
-- Public operational APIs are designed to report recoverable failures via `ErrorCode::Result<T>` instead of throwing (for example: `load*`, `append`, `streamIn`, `analyzeStream`, `getFilteredEntries`, `setSettings`).
-- Invalid user input (bad files, invalid regex/settings, malformed expression/config data) should surface as structured error codes/messages.
-- Constructors may still throw only for unrecoverable initialization failures after fallback attempts.
+- Public operational APIs report recoverable failures via `ErrorCode::Result<T>` instead of throwing (for example: `load`, `loadAndReplace`, `append`, `streamIn`, `analyzeStream`, `getFilteredEntries`, `setSettings`).
+- Invalid user input (bad files, invalid regex/settings, malformed expression/config data) surfaces as structured error codes and messages.
+- Constructors may throw only for unrecoverable initialization failures after fallback attempts.
 - Deprecated legacy overloads returning `std::expected<void, LogParseError>` preserve their existing contract.

@@ -53,6 +53,7 @@ set(TEST_SOURCES
     "config/core/json/serialization.cpp"
     "config/core/validation.cpp"
     "config/core/features.cpp"
+    "config/core/documented_example.cpp"
     "config/merge.cpp"
     "config/utils.cpp"
     "core/error.cpp"
@@ -227,3 +228,6 @@ endif()
 
 
 set_tests_properties(analyzer_generators PROPERTIES TIMEOUT 20)
+target_compile_definitions(config_core_documented_example PRIVATE
+    "LOGANALYZER_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+)
