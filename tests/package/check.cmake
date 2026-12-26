@@ -98,30 +98,68 @@ if(NOT _rc EQUAL 0 OR NOT "${_ver_out}" STREQUAL "${EXPECTED_VERSION}")
     _fail_and_cleanup("Installed logAnalyzer --version returned '${_ver_out}' (rc=${_rc}), expected '${EXPECTED_VERSION}'")
 endif()
 
-set(_configure_cmd
-    "${CMAKE_COMMAND}"
-    -S "${SOURCE_DIR}"
-    -B "${_consumer_build}"
-)
+set(_configure_args "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}" -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF)
 if(DEFINED GENERATOR AND NOT "${GENERATOR}" STREQUAL "")
-    list(APPEND _configure_cmd -G "${GENERATOR}")
+    list(APPEND _configure_args -G "${GENERATOR}")
 endif()
-list(APPEND _configure_cmd
-    "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}"
-    "-DCMAKE_PREFIX_PATH=${_install_prefix}"
-    "-DlogAnalyzer_DIR=${_install_prefix}/${LIB_DIR}/cmake/logAnalyzer"
-    "-DEXPECTED_VERSION=${EXPECTED_VERSION}"
-)
-# A nlohmann_json package outside the default places was found through settings that the consumer does not have.
-if(IS_DIRECTORY "${JSON_DIR}")
-    list(APPEND _configure_cmd "-Dnlohmann_json_DIR=${JSON_DIR}")
-else()
+if(NOT IS_DIRECTORY "${JSON_DIR}")
     cmake_path(ABSOLUTE_PATH DATA_DIR BASE_DIRECTORY "${INSTALL_PREFIX}")
-    list(APPEND _configure_cmd "-Dnlohmann_json_DIR=${_stage}${DATA_DIR}/cmake/nlohmann_json")
+    set(JSON_DIR "${_stage}${DATA_DIR}/cmake/nlohmann_json")
 endif()
+list(APPEND _configure_args "-Dnlohmann_json_DIR=${JSON_DIR}")
+
+set(_host "${_tmp_root}/host")
+file(WRITE "${_host}/src/sample.cpp" "// SPDX-License-Identifier: GPL-3.0-only\n// Copyright (c) 2026 Eser KUBALI\nint   sample;\n")
+file(SHA256 "${_host}/src/sample.cpp" _original)
+file(WRITE "${_host}/CMakeLists.txt" [=[
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Eser KUBALI
+cmake_minimum_required(VERSION 3.21)
+project(host LANGUAGES CXX)
+include(CTest)
+if(METHOD STREQUAL "FetchContent")
+    include(FetchContent)
+    FetchContent_Declare(logAnalyzer SOURCE_DIR "${PROJECT_DIR}")
+    FetchContent_MakeAvailable(logAnalyzer)
+else()
+    add_subdirectory("${PROJECT_DIR}" logAnalyzer)
+endif()
+if(DEFINED CLANG_FORMAT_BIN)
+    message(FATAL_ERROR "Dependency searched for the host's formatter")
+endif()
+add_custom_target(format)
+get_target_property(includes analyzer_stream INCLUDE_DIRECTORIES)
+get_target_property(definitions config_core_documented_example COMPILE_DEFINITIONS)
+if(NOT PROJECT_DIR IN_LIST includes
+        OR NOT "LOGANALYZER_SOURCE_DIR=\"${PROJECT_DIR}\"" IN_LIST definitions
+        OR NOT "LOGANALYZER_TEST_DATA_DIR=\"${PROJECT_DIR}/tests/data\"" IN_LIST definitions)
+    message(FATAL_ERROR "Embedded tests use the wrong source or fixture directory")
+endif()
+]=])
+foreach(_method IN ITEMS add_subdirectory FetchContent)
+    set(_host_build "${_tmp_root}/${_method}")
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -S "${_host}" -B "${_host_build}" ${_configure_args}
+                "-DPROJECT_DIR=${PROJECT_DIR}" "-DMETHOD=${_method}" -DBUILD_TESTING=ON
+                -DLOGANALYZER_OFFLINE_DEPS=ON "-DCLI11_DIR=${CLI11_DIR}" "-DGTest_DIR=${GTest_DIR}"
+                "-DLOGANALYZER_CLI11_SOURCE_DIR=${CLI11_SOURCE}" "-DLOGANALYZER_GTEST_SOURCE_DIR=${GTEST_SOURCE}"
+        RESULT_VARIABLE _rc
+    )
+    if(NOT _rc EQUAL 0)
+        _fail_and_cleanup("${_method} host configure failed")
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" --build "${_host_build}" --target format RESULT_VARIABLE _rc)
+    file(SHA256 "${_host}/src/sample.cpp" _formatted)
+    if(NOT _rc EQUAL 0 OR NOT _original STREQUAL _formatted)
+        _fail_and_cleanup("${_method} changed the host's format target or source")
+    endif()
+endforeach()
 
 execute_process(
-    COMMAND ${_configure_cmd}
+    COMMAND "${CMAKE_COMMAND}" -S "${SOURCE_DIR}" -B "${_consumer_build}" ${_configure_args}
+            "-DCMAKE_PREFIX_PATH=${_install_prefix}"
+            "-DlogAnalyzer_DIR=${_install_prefix}/${LIB_DIR}/cmake/logAnalyzer"
+            "-DEXPECTED_VERSION=${EXPECTED_VERSION}"
     RESULT_VARIABLE _rc
 )
 if(NOT _rc EQUAL 0)

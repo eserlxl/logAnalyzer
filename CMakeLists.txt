@@ -248,28 +248,20 @@ else()
     target_compile_options(logAnalyzer PRIVATE -Wall -Wextra -Wpedantic -Werror -Wno-uninitialized)
 endif()
 
-
-
-
-
-
-
-
-
 # Formatting target
-find_program(CLANG_FORMAT_BIN "clang-format")
-if(CLANG_FORMAT_BIN)
-    file(GLOB_RECURSE ALL_CPP_FILES "${CMAKE_SOURCE_DIR}/src/*.cpp" "${CMAKE_SOURCE_DIR}/include/*.h")
-    add_custom_target(format
-        COMMAND ${CLANG_FORMAT_BIN} -i ${ALL_CPP_FILES}
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        COMMENT "Formatting C++ source code with clang-format"
-    )
-else()
-    message(WARNING "clang-format not found. 'format' target will not be available.")
+if(PROJECT_IS_TOP_LEVEL)
+    find_program(CLANG_FORMAT_BIN "clang-format")
+    if(CLANG_FORMAT_BIN)
+        file(GLOB_RECURSE ALL_CPP_FILES "${PROJECT_SOURCE_DIR}/src/*.cpp" "${PROJECT_SOURCE_DIR}/include/*.h")
+        add_custom_target(format
+            COMMAND ${CLANG_FORMAT_BIN} -i ${ALL_CPP_FILES}
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+            COMMENT "Formatting C++ source code with clang-format"
+        )
+    else()
+        message(WARNING "clang-format not found. 'format' target will not be available.")
+    endif()
 endif()
-
-
 
 # Installation
 include(GNUInstallDirs)

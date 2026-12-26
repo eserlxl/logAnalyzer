@@ -27,7 +27,9 @@ ctest --verbose
 
 #### Test Data and Advanced Configuration
 
-The test suite relies on data files, which are expected in `tests/data` by default. If you need to specify an alternative location for test data (e.g., for specific development setups or debugging), you can set the `LOGANALYZER_TEST_DATA_DIR` CMake cache variable during configuration:
+Tests use `tests/data` in the logAnalyzer source tree, including when a parent
+project uses `add_subdirectory` or `FetchContent`. To use a different fixture
+directory, set `LOGANALYZER_TEST_DATA_DIR` during configuration.
 
 ```bash
 cmake -B build -S . -DLOGANALYZER_TEST_DATA_DIR=/path/to/your/test/data
@@ -39,7 +41,8 @@ Additionally, tests are configured to support various build options. For instanc
 
 ### Code Formatting and Quality
 
-To ensure consistent code style and quality, `logAnalyzer` uses `clang-format`. A `format` target is provided to automatically format the C++ source code.
+Standalone builds look for `clang-format` and provide a `format` target when
+it is available. Embedded builds leave formatting to the parent project.
 
 After configuring the project, you can run the formatter with:
 

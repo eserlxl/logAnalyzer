@@ -7,9 +7,9 @@ if(NOT DEFINED LOGANALYZER_TEST_CXX_STANDARD)
 endif()
 
 # Default test data directory if not explicitly set
+set(_default_test_data_dir "${PROJECT_SOURCE_DIR}/tests/data")
 if(NOT DEFINED LOGANALYZER_TEST_DATA_DIR)
-    set(_default_test_data_dir "${CMAKE_SOURCE_DIR}/tests/data")
-    set(_legacy_test_data_dir "${CMAKE_SOURCE_DIR}/test_data")
+    set(_legacy_test_data_dir "${PROJECT_SOURCE_DIR}/test_data")
 
     if(EXISTS "${_default_test_data_dir}")
         set(LOGANALYZER_TEST_DATA_DIR "${_default_test_data_dir}" CACHE PATH "Directory for shared test data")
@@ -26,7 +26,6 @@ if(NOT DEFINED LOGANALYZER_TEST_DATA_DIR)
 endif()
 
 if(NOT EXISTS "${LOGANALYZER_TEST_DATA_DIR}")
-    set(_default_test_data_dir "${CMAKE_SOURCE_DIR}/tests/data")
     if(EXISTS "${_default_test_data_dir}")
         message(WARNING
             "LOGANALYZER_TEST_DATA_DIR='${LOGANALYZER_TEST_DATA_DIR}' does not exist."
@@ -154,7 +153,9 @@ foreach(TEST_SOURCE IN LISTS TEST_SOURCES)
     loganalyzer_apply_sanitizers_and_coverage(${TEST_NAME})
 
     # Add project root and tests/include to include path for 'tests/...' includes
-    target_include_directories(${TEST_NAME} PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/support)
+    target_include_directories(${TEST_NAME} PRIVATE
+        "${PROJECT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/support"
+    )
 
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${TEST_NAME}_options.cmake")
         message(STATUS "Including test-specific options for ${TEST_NAME} from ${CMAKE_CURRENT_SOURCE_DIR}/${TEST_NAME}_options.cmake")
@@ -216,6 +217,7 @@ if(NOT ENABLE_ASAN AND NOT ENABLE_UBSAN AND NOT ENABLE_COVERAGE AND NOT CMAKE_CX
     add_test(NAME package_consumer
         COMMAND ${CMAKE_COMMAND}
             -DBUILD_DIR=${PROJECT_BINARY_DIR}
+            -DPROJECT_DIR=${PROJECT_SOURCE_DIR}
             -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/package/consumer
             -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
             -DGENERATOR=${CMAKE_GENERATOR}
@@ -226,6 +228,10 @@ if(NOT ENABLE_ASAN AND NOT ENABLE_UBSAN AND NOT ENABLE_COVERAGE AND NOT CMAKE_CX
             "-DDATA_DIR=${CMAKE_INSTALL_DATADIR}"
             -DEXPECTED_VERSION=${PROJECT_VERSION}
             "-DJSON_DIR=${nlohmann_json_DIR}"
+            "-DCLI11_DIR=${CLI11_DIR}"
+            "-DCLI11_SOURCE=${CLI11_SOURCE_DIR}"
+            "-DGTest_DIR=${GTest_DIR}"
+            "-DGTEST_SOURCE=${googletest_SOURCE_DIR}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/package/check.cmake
     )
     set_tests_properties(package_consumer PROPERTIES SKIP_REGULAR_EXPRESSION "Cannot isolate package installation")
@@ -234,5 +240,5 @@ endif()
 
 set_tests_properties(analyzer_generators PROPERTIES TIMEOUT 20)
 target_compile_definitions(config_core_documented_example PRIVATE
-    "LOGANALYZER_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+    "LOGANALYZER_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
 )
