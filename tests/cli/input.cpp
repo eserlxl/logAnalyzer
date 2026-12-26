@@ -5,111 +5,16 @@
 #include "analyzer/core.h"
 
 #include <gtest/gtest.h>
+#include <chrono>
+#include <fstream>
 #include <pty.h>
 #include <stdexcept>
 #include <streambuf>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace {
-
-ProgramResult runProgramWithPtyStdin(const std::vector<std::string>& args) {
-    using namespace run_program_detail;
-
-    int masterFd = -1;
-    int slaveFd = -1;
-    if (::openpty(&masterFd, &slaveFd, nullptr, nullptr, nullptr) != 0) {
-        throw std::runtime_error("openpty failed: " + std::string(std::strerror(errno)));
-    }
-    ScopedFd master(masterFd);
-    ScopedFd slave(slaveFd);
-    setCloexec(master.get());
-    setCloexec(slave.get());
-
-    ScopedFd outRead, outWrite;
-    ScopedFd errRead, errWrite;
-    makePipe(outRead, outWrite);
-    makePipe(errRead, errWrite);
-
-    std::vector<std::string> argvStorage;
-    argvStorage.emplace_back(LOGANALYZER_PROGRAM);
-    for (const auto& arg : args) {
-        argvStorage.push_back(arg);
-    }
-    std::vector<char*> argv;
-    for (auto& s : argvStorage) {
-        argv.push_back(s.data());
-    }
-    argv.push_back(nullptr);
-
-    std::vector<std::string> envStorage = buildEnvironment({});
-    std::vector<char*> envp;
-    for (auto& s : envStorage) {
-        envp.push_back(s.data());
-    }
-    envp.push_back(nullptr);
-
-    const pid_t pid = ::fork();
-    if (pid < 0) {
-        throw std::runtime_error("fork failed: " + std::string(std::strerror(errno)));
-    }
-    if (pid == 0) {
-        ::setpgid(0, 0);
-        redirectStdFd(slave.get(), STDIN_FILENO);
-        redirectStdFd(outWrite.get(), STDOUT_FILENO);
-        redirectStdFd(errWrite.get(), STDERR_FILENO);
-        ::execve(argvStorage[0].c_str(), argv.data(), envp.data());
-        ::_exit(127);
-    }
-
-    ::setpgid(pid, pid);
-    slave.close();
-    outWrite.close();
-    errWrite.close();
-    setNonblock(outRead.get());
-    setNonblock(errRead.get());
-
-    ProgramResult result;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (outRead.valid() || errRead.valid()) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
-            ::kill(-pid, SIGKILL);
-            result.timedOut = true;
-            break;
-        }
-        struct pollfd fds[2];
-        nfds_t nfds = 0;
-        int outIdx = -1;
-        int errIdx = -1;
-        if (outRead.valid()) {
-            outIdx = static_cast<int>(nfds);
-            fds[nfds++] = {outRead.get(), POLLIN, 0};
-        }
-        if (errRead.valid()) {
-            errIdx = static_cast<int>(nfds);
-            fds[nfds++] = {errRead.get(), POLLIN, 0};
-        }
-        const int ready = ::poll(fds, nfds, 100);
-        if (ready < 0 && errno != EINTR) {
-            break;
-        }
-        if (outIdx >= 0 && (fds[outIdx].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            drainPipe(outRead, result.out);
-        }
-        if (errIdx >= 0 && (fds[errIdx].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            drainPipe(errRead, result.err);
-        }
-    }
-
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    if (!result.timedOut && WIFEXITED(status)) {
-        result.exitCode = WEXITSTATUS(status);
-    }
-    return result;
-}
 
 class FailingStreambuf : public std::streambuf {
 public:
@@ -245,7 +150,17 @@ TEST(CliInputTest, DirectoryInputFailsWithMessageNamingDirectory) {
 }
 
 TEST(CliInputTest, TerminalWithoutFilesStopsWithUsageError) {
-    const auto res = runProgramWithPtyStdin({});
+    int masterFd = -1;
+    int slaveFd = -1;
+    ASSERT_EQ(::openpty(&masterFd, &slaveFd, nullptr, nullptr, nullptr), 0);
+    run_program_detail::ScopedFd master(masterFd);
+    run_program_detail::ScopedFd slave(slaveFd);
+    run_program_detail::setCloexec(master.get());
+    run_program_detail::setCloexec(slave.get());
+
+    const char* terminal = ::ttyname(slave.get());
+    ASSERT_NE(terminal, nullptr);
+    const auto res = runProgram({}, {.stdinFile = terminal, .limit = std::chrono::seconds(5)});
     ASSERT_FALSE(res.timedOut);
     EXPECT_EQ(res.exitCode, 1);
     EXPECT_NE(res.err.find("No input files provided"), std::string::npos) << res.err;

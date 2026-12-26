@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -40,6 +41,10 @@ struct ProgramResult {
     std::string err;
     bool timedOut = false;
 };
+
+inline std::size_t countLines(std::string_view text) {
+    return std::ranges::count(text, '\n') + (!text.empty() && text.back() != '\n');
+}
 
 class TempDir {
 public:

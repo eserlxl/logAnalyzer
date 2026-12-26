@@ -173,11 +173,7 @@ foreach(TEST_SOURCE IN LISTS TEST_SOURCES)
     # Pass LOGANALYZER_TEST_DATA_DIR and executable path as compile definitions
     target_compile_definitions(${TEST_NAME} PRIVATE
         "LOGANALYZER_TEST_DATA_DIR=\"${LOGANALYZER_TEST_DATA_DIR}\""
-        "LOGANALYZER_EXECUTABLE=\"$<TARGET_FILE:logAnalyzer>\""
     )
-    if(TEST_SOURCE MATCHES "^cli/")
-        add_dependencies(${TEST_NAME} logAnalyzer)
-    endif()
 
     if(TEST_SOURCE MATCHES "^cli/")
         add_dependencies(${TEST_NAME} logAnalyzer)
