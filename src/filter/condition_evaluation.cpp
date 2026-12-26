@@ -256,16 +256,32 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
         return (cond.op == FilterOperator::IN) ? found : !found;
     }
 
+    const auto invalidField = [&] {
+        return std::unexpected(ErrorCode::Error(Code::ConversionError,
+            "Field value is not a valid " + toString(cond.valueType) + ": " + fieldValue));
+    };
+
+    const auto parseNumber = cond.valueType == FilterValueType::INT
+        ? detail::parseFilterInteger : detail::parseFilterNumber;
     const auto compareNumber = [&](const detail::FilterNumber& number) -> ErrorCode::Result<bool> {
-        auto field = detail::parseFilterNumber(fieldValue);
+        const auto field = parseNumber(fieldValue);
         if (!field) {
             if (cond.valueType == FilterValueType::AUTO) return cond.op == FilterOperator::NOT_EQUALS;
-            return std::unexpected(ErrorCode::Error(Code::ConversionError,
-                "Field value is not a valid " + toString(cond.valueType) + ": " + fieldValue));
+            return invalidField();
         }
         const auto order = detail::compareNumbers(*field, number);
         if (order == std::partial_ordering::unordered) return false;
         return compareOrder(order, cond.op);
+    };
+
+    const auto compareBool = [&](bool value) -> ErrorCode::Result<bool> {
+        const bool automatic = cond.valueType == FilterValueType::AUTO;
+        const auto field = detail::parseFilterBool(fieldValue, !automatic);
+        if (!field && !automatic) return invalidField();
+        if (cond.op == FilterOperator::EQUALS) return field == value;
+        if (cond.op == FilterOperator::NOT_EQUALS) return field != value;
+        if (automatic && (!field || detail::isRelationalOperator(cond.op))) return false;
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for BOOL type."));
     };
 
     return std::visit([&](auto&& condValue) -> ErrorCode::Result<bool> {
@@ -278,19 +294,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
             return compareNumber(detail::filterNumberFromFloat(condValue));
         }
         else if constexpr (std::is_same_v<T, bool>) {
-            auto fieldBool = detail::parseFilterBool(fieldValue, cond.valueType != FilterValueType::AUTO);
-            if (cond.valueType == FilterValueType::AUTO) {
-                if (cond.op == FilterOperator::EQUALS) return fieldBool == condValue;
-                if (cond.op == FilterOperator::NOT_EQUALS) return fieldBool != condValue;
-                if (detail::isRelationalOperator(cond.op)) return false;
-            }
-            if (!fieldBool) return false;
-
-            switch (cond.op) {
-                case FilterOperator::EQUALS: return *fieldBool == condValue;
-                case FilterOperator::NOT_EQUALS: return *fieldBool != condValue;
-                default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for BOOL type."));
-            }
+            return compareBool(condValue);
         }
         // These types still require parsing the field value at evaluation time, but the condition value is a string.
         else if constexpr (std::is_same_v<T, std::string>) {
@@ -300,10 +304,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
 
                 case FilterValueType::INT:
                 case FilterValueType::DOUBLE: {
-                    const auto condNum = prepared ? prepared->number
-                        : (cond.valueType == FilterValueType::INT
-                               ? detail::parseFilterInteger(condValue)
-                               : detail::parseFilterNumber(condValue));
+                    const auto condNum = prepared ? prepared->number : parseNumber(condValue);
                     if (!condNum) {
                         return std::unexpected(ErrorCode::Error(Code::ConversionError,
                             "Condition value is not a valid " + toString(cond.valueType) + ": " + condValue));
@@ -312,20 +313,11 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                 }
 
                 case FilterValueType::BOOL: {
-                    auto fieldBool = detail::parseFilterBool(fieldValue, true);
                     const auto condBool = prepared ? prepared->boolean : detail::parseFilterBool(condValue, true);
-                    if (!fieldBool.has_value()) {
-                         return std::unexpected(ErrorCode::Error(Code::ConversionError, "Field value is not a valid BOOL: " + fieldValue));
+                    if (!condBool) {
+                        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Condition value is not a valid BOOL: " + condValue));
                     }
-                    if (!condBool.has_value()) {
-                         return std::unexpected(ErrorCode::Error(Code::ConversionError, "Condition value is not a valid BOOL: " + condValue));
-                    }
-
-                    switch (cond.op) {
-                        case FilterOperator::EQUALS: return *fieldBool == *condBool;
-                        case FilterOperator::NOT_EQUALS: return *fieldBool != *condBool;
-                        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for BOOL type."));
-                    }
+                    return compareBool(*condBool);
                 }
 
                 case FilterValueType::DATETIME: {
@@ -360,7 +352,12 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                 }
                 
                 case FilterValueType::LOG_LEVEL: {
-                    auto fieldLevel = cond.field == LogEntryField::LEVEL ? entry.level : Utils::stringToLogLevel(fieldValue);
+                    auto fieldLevel = entry.level;
+                    if (cond.field != LogEntryField::LEVEL) {
+                        const auto parsed = detail::parseFilterLevel(fieldValue);
+                        if (!parsed) return invalidField();
+                        fieldLevel = *parsed;
+                    }
                     const auto condLevel = (prepared && prepared->logLevel)
                         ? *prepared->logLevel
                         : detail::parseFilterLevel(condValue);
@@ -371,6 +368,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                 }
 
                 case FilterValueType::REGEX: {
+                    if (auto valid = detail::validateRegexOperator(cond.op); !valid) return std::unexpected(valid.error());
                     auto matched = matchRegex(cond, prepared, fieldValue, condValue);
                     if (!matched) return matched;
                     const bool negative = cond.op == FilterOperator::NOT_EQUALS || cond.op == FilterOperator::NOT_EQUALS_I ||
@@ -402,10 +400,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                         return compareNumber(*number);
                     }
                     if (const auto* boolean = std::get_if<bool>(autoVal)) {
-                        auto field = detail::parseFilterBool(fieldValue, false);
-                        if (cond.op == FilterOperator::EQUALS) return field == *boolean;
-                        if (cond.op == FilterOperator::NOT_EQUALS) return field != *boolean;
-                        return false;
+                        return compareBool(*boolean);
                     }
                     return compareText(cond, prepared, fieldValue, condValue);
                 }

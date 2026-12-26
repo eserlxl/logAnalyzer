@@ -82,6 +82,23 @@ inline bool isCaseInsensitiveOperator(FilterOperator op) {
            op == FilterOperator::STARTS_WITH_I || op == FilterOperator::ENDS_WITH_I;
 }
 
+inline ErrorCode::Result<void> validateRegexOperator(FilterOperator op) {
+    switch (op) {
+        case FilterOperator::REGEX:
+        case FilterOperator::EQUALS:
+        case FilterOperator::NOT_EQUALS:
+        case FilterOperator::EQUALS_I:
+        case FilterOperator::NOT_EQUALS_I:
+        case FilterOperator::CONTAINS:
+        case FilterOperator::NOT_CONTAINS:
+        case FilterOperator::CONTAINS_I:
+        case FilterOperator::NOT_CONTAINS_I:
+            return {};
+        default:
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for REGEX: " + toString(op)));
+    }
+}
+
 inline std::optional<bool> parseFilterBool(std::string_view text, bool allowAliases) {
     if (Utils::caseInsensitiveEquals(text, "true")) return true;
     if (Utils::caseInsensitiveEquals(text, "false")) return false;
@@ -315,6 +332,31 @@ struct FilterCondition {
         if (text && valueType == FilterValueType::VERSION && !Utils::parseSemanticVersion(*text)) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid semantic version: " + *text));
         }
+        if (op == FilterOperator::IS_PRESENT || op == FilterOperator::IS_ABSENT ||
+            op == FilterOperator::IS_NULL || op == FilterOperator::IS_NOT_NULL) return {};
+        if (valueType == FilterValueType::REGEX) return detail::validateRegexOperator(op);
+        if (valueType == FilterValueType::INT && !std::holds_alternative<int64_t>(value)) {
+            if (!text || !detail::parseFilterInteger(*text)) {
+                return std::unexpected(ErrorCode::Error(Code::InvalidArgument,
+                    text ? "Type mismatch: value '" + *text + "' is not a valid integer." : "Expected an integer value."));
+            }
+        }
+        if (valueType == FilterValueType::DOUBLE && !std::holds_alternative<int64_t>(value)) {
+            const auto* number = std::get_if<double>(&value);
+            if (number && !std::isfinite(*number)) {
+                return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid float value: " + std::to_string(*number)));
+            }
+            if (!number && (!text || !detail::parseFilterNumber(*text))) {
+                return std::unexpected(ErrorCode::Error(Code::InvalidArgument,
+                    text ? "Invalid float value: " + *text : "Expected a numeric value."));
+            }
+        }
+        if (valueType == FilterValueType::BOOL && !std::holds_alternative<bool>(value)) {
+            if (!text || !detail::parseFilterBool(*text, true)) {
+                return std::unexpected(ErrorCode::Error(Code::InvalidArgument,
+                    text ? "Invalid boolean value: " + *text : "Expected a boolean value."));
+            }
+        }
         return {};
     }
 };
@@ -457,7 +499,8 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     FilterValueType targetType = fc.valueType;
 
     // Skip single value parsing for IN/NOT_IN as it will be handled separately
-    if (fc.op != FilterOperator::IN && fc.op != FilterOperator::NOT_IN) {
+    const bool isSet = fc.op == FilterOperator::IN || fc.op == FilterOperator::NOT_IN;
+    if (!isSet) {
         switch (targetType) {
             case FilterValueType::STRING:
                 if (valJson.is_string()) {
@@ -472,11 +515,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 } else if (valJson.is_number_integer()) {
                     fc.value = valJson.get<int64_t>();
                 } else if (valJson.is_string()) {
-                    std::string s = valJson.get<std::string>();
-                    if (!detail::parseFilterInteger(s)) {
-                        return std::unexpected(makeError(Code::InvalidArgument, "Type mismatch: value '" + s + "' is not a valid integer.", current_path, "value"));
-                    }
-                    fc.value = s; // Store as string — evaluation will parse at runtime
+                    fc.value = valJson.get<std::string>();
                 } else {
                     return std::unexpected(makeError(Code::InvalidArgument, "Invalid type for 'value_type' INT.", current_path, "value_type"));
                 }
@@ -487,17 +526,9 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 } else if (valJson.is_number_integer()) {
                     fc.value = valJson.get<int64_t>();
                 } else if (valJson.is_number()) {
-                    double d = valJson.get<double>();
-                    if (!std::isfinite(d)) {
-                         return std::unexpected(makeError(Code::InvalidArgument, "Invalid float value: " + std::to_string(d), current_path, "value"));
-                    }
-                    fc.value = d;
+                    fc.value = valJson.get<double>();
                 } else if (valJson.is_string()) {
-                    std::string s = valJson.get<std::string>();
-                    if (!detail::parseFilterNumber(s)) {
-                        return std::unexpected(makeError(Code::InvalidArgument, "Invalid float value: " + s, current_path, "value"));
-                    }
-                    fc.value = std::move(s);
+                    fc.value = valJson.get<std::string>();
                 } else {
                     return std::unexpected(makeError(Code::InvalidArgument, "Type mismatch: value for DOUBLE must be a number or string.", current_path, "value"));
                 }
@@ -573,13 +604,13 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
         fc.value = std::move(*values);
     }
 
+    const bool regexValue = fc.valueType == FilterValueType::REGEX && !isSet;
     if (auto result = fc.validate(); !result) {
-        return std::unexpected(makeError(result.error().code, result.error().message, current_path, "value"));
+        return std::unexpected(makeError(result.error().code, result.error().message, current_path, regexValue ? "op" : "value"));
     }
 
     // --- Pre-compile Regex ---
-    if (fc.op == FilterOperator::REGEX ||
-        (fc.valueType == FilterValueType::REGEX && fc.op != FilterOperator::IN && fc.op != FilterOperator::NOT_IN)) {
+    if (fc.op == FilterOperator::REGEX || regexValue) {
         if (auto result = fc.compileRegex(); !result) {
             return std::unexpected(makeError(result.error().code, result.error().message, current_path, "value"));
         }

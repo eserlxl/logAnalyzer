@@ -88,6 +88,38 @@ TEST(CliFilterOptionsTest, SavedOrWarnsOnlyWhenNoOperandMatches) {
     }
 }
 
+TEST(CliFilterOptionsTest, SavedTypesWarnOnInvalidFieldsAndRejectInvalidRegexOperatorsAtStartup) {
+    TempDir dir;
+    const auto check = [&](const std::string& type, const std::string& op, const nlohmann::json& value,
+                           const std::string& field) {
+        SCOPED_TRACE(type);
+        const nlohmann::json condition = {{"field", "x"}, {"op", op}, {"value_type", type}, {"value", value}};
+        const auto config = dir.write("filter.json", nlohmann::json{{"rootFilterExpression", {{"condition", condition}}}}.dump());
+        const ProgramOptions options{.input = "2026-01-01 10:00:00 INFO: x=" + field + "\n",
+                                     .env = {"HOME=" + dir.path().string(), "TZ=UTC0"}};
+        for (bool stream : {false, true}) {
+            SCOPED_TRACE(stream);
+            std::vector<std::string> args{"-", "--config", config};
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args, options);
+            EXPECT_TRUE(result.out.empty()) << result.out;
+            if (type == "REGEX") {
+                EXPECT_EQ(result.exitCode, 1);
+                EXPECT_NE(result.err.find("STARTS_WITH"), std::string::npos) << result.err;
+                EXPECT_NE(result.err.find("REGEX"), std::string::npos) << result.err;
+            } else {
+                EXPECT_EQ(result.exitCode, 0);
+                EXPECT_EQ(result.err, "Warning: Failed to evaluate filter for entry: ConversionError: "
+                                      "Field value is not a valid " + type + ": " + field + "\n");
+            }
+        }
+    };
+    check("INT", "GREATER_THAN", 1, "1.5");
+    check("BOOL", "EQUALS", true, "maybe");
+    check("LOG_LEVEL", "EQUALS", "UNKNOWN", "garbage");
+    check("REGEX", "STARTS_WITH", "tail", "detail");
+}
+
 TEST(CliFilterOptionsTest, InvalidLevelNamesFailBeforeReadingInput) {
     TempDir dir;
     const ProgramOptions options{.input = "malformed first line\n", .env = {"HOME=" + dir.path().string()}};

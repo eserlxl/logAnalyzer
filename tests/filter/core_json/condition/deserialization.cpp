@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 #include "filter_json_fixture.h"
 #include "core/log/types.h"
+#include "filter/expression.h"
+#include <limits>
 #include <nlohmann/json.hpp>
 
 using namespace filter;
@@ -259,11 +261,63 @@ TEST_F(FilterJsonTest, InvalidIpAndVersionReportTheConditionValue) {
 }
 
 TEST_F(FilterJsonTest, ValidateChecksTextValuesWithoutDeserialization) {
-    for (auto type : {FilterValueType::IP_ADDRESS, FilterValueType::VERSION, FilterValueType::DATETIME}) {
+    for (auto type : {FilterValueType::IP_ADDRESS, FilterValueType::VERSION, FilterValueType::DATETIME,
+                      FilterValueType::INT, FilterValueType::DOUBLE, FilterValueType::BOOL}) {
+        SCOPED_TRACE(toString(type));
         FilterCondition condition(LogEntryField::MESSAGE, FilterOperator::EQUALS, "bad-value", type, false, "%Y-%m-%d");
         const auto result = condition.validate();
         ASSERT_FALSE(result.has_value());
         EXPECT_NE(result.error().message.find("bad-value"), std::string::npos);
+    }
+}
+
+TEST_F(FilterJsonTest, TypedFactoriesRejectInvalidConstants) {
+    for (const auto& [type, text] : {std::pair{FilterValueType::INT, "1.0"},
+                                     std::pair{FilterValueType::DOUBLE, "inf"},
+                                     std::pair{FilterValueType::BOOL, "maybe"}}) {
+        SCOPED_TRACE(text);
+        const auto typed = FilterCondition::createTyped(LogEntryField::MESSAGE, FilterOperator::EQUALS, text, type);
+        const auto custom = FilterCondition::createCustomTyped("x", FilterOperator::EQUALS, text, type);
+        ASSERT_FALSE(typed);
+        ASSERT_FALSE(custom);
+        EXPECT_EQ(typed.error().code, Code::InvalidArgument);
+        EXPECT_NE(typed.error().message.find(text), std::string::npos);
+        EXPECT_EQ(typed.error().message, custom.error().message);
+    }
+}
+
+TEST_F(FilterJsonTest, ValidateChecksNativeConstantsAgainstTheirDeclaredTypes) {
+    const auto valid = [](FilterCondition::ValueVariant value, FilterValueType type) {
+        return FilterCondition(LogEntryField::MESSAGE, FilterOperator::EQUALS, value, type).validate().has_value();
+    };
+    EXPECT_FALSE(valid(1.5, FilterValueType::INT));
+    EXPECT_FALSE(valid(std::numeric_limits<double>::infinity(), FilterValueType::DOUBLE));
+    EXPECT_FALSE(valid(true, FilterValueType::DOUBLE));
+    EXPECT_FALSE(valid(int64_t{1}, FilterValueType::BOOL));
+    EXPECT_TRUE(valid(int64_t{1}, FilterValueType::DOUBLE));
+}
+
+TEST_F(FilterJsonTest, RegexRejectsOrderingAndPrefixOrSuffixOperators) {
+    for (const auto op : {FilterOperator::STARTS_WITH, FilterOperator::ENDS_WITH,
+                          FilterOperator::STARTS_WITH_I, FilterOperator::ENDS_WITH_I,
+                          FilterOperator::LESS_THAN, FilterOperator::GREATER_THAN,
+                          FilterOperator::LESS_THAN_OR_EQUAL, FilterOperator::GREATER_THAN_OR_EQUAL}) {
+        SCOPED_TRACE(toString(op));
+        FilterCondition condition(LogEntryField::MESSAGE, op, "^retry$", FilterValueType::REGEX, true);
+        EXPECT_FALSE(condition.validate());
+        const FilterExpression expression(condition);
+        EXPECT_FALSE(expression.validate());
+        LogEntry entry;
+        entry.message = "RETRY";
+        EXPECT_FALSE(expression.evaluate(entry).has_value());
+        EXPECT_FALSE(FilterCondition::createTyped(condition.field, op, "retry", condition.valueType));
+        const nlohmann::json saved = condition;
+        const auto loaded = from_json(saved, condition, "/condition");
+        ASSERT_FALSE(loaded);
+        EXPECT_EQ(loaded.error().code, Code::InvalidArgument);
+        EXPECT_EQ(loaded.error().jsonPath, "/condition/op");
+        EXPECT_NE(loaded.error().message.find(toString(op)), std::string::npos);
+        EXPECT_NE(loaded.error().message.find("REGEX"), std::string::npos);
     }
 }
 

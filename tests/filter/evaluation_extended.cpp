@@ -173,6 +173,68 @@ TEST_F(FilterTestFixture, ExplicitNumbersAndNumericStringsReportTheSameConversio
     }
 }
 
+TEST_F(FilterTestFixture, DeclaredTypesCheckTheFieldInJsonAndFactoryConditions) {
+    const auto check = [](const FilterCondition& condition, const std::string& invalid, const std::string& valid) {
+        LogEntry entry;
+        entry.message = invalid;
+        const FilterExpression expression(condition);
+        for (const auto& result : {evaluateCondition(condition, entry), expression.evaluate(entry)}) {
+            ASSERT_FALSE(result.has_value());
+            EXPECT_EQ(result.error().code, Code::ConversionError);
+            EXPECT_THAT(result.error().message, ::testing::HasSubstr(toString(condition.valueType)));
+            EXPECT_THAT(result.error().message, ::testing::HasSubstr(invalid));
+        }
+        entry.message = valid;
+        EXPECT_EQ(evaluateCondition(condition, entry), true);
+        EXPECT_EQ(expression.evaluate(entry), true);
+    };
+
+    const auto testType = [&](FilterValueType type, FilterOperator op, const nlohmann::json& value,
+                              const std::string& text, const std::string& invalid, const std::string& valid) {
+        SCOPED_TRACE(toString(type) + " " + invalid);
+        FilterCondition condition;
+        for (const auto& constant : {value, nlohmann::json(text)}) {
+            ASSERT_TRUE(from_json({{"field", "message"}, {"op", toString(op)}, {"value", constant},
+                                   {"value_type", toString(type)}}, condition));
+            check(condition, invalid, valid);
+        }
+        const auto typed = FilterCondition::createTyped(LogEntryField::MESSAGE, op, text, type);
+        ASSERT_TRUE(typed);
+        check(*typed, invalid, valid);
+    };
+    for (const char* field : {"1.5", "1.0", "2e0", "18446744073709551616"}) {
+        testType(FilterValueType::INT, FilterOperator::GREATER_THAN, 1, "1", field, "18446744073709551615");
+    }
+    testType(FilterValueType::BOOL, FilterOperator::EQUALS, true, "yes", "maybe", "1");
+    testType(FilterValueType::BOOL, FilterOperator::NOT_EQUALS, false, "no", "maybe", "T");
+    testType(FilterValueType::LOG_LEVEL, FilterOperator::EQUALS, "UNKNOWN", "unknown", "garbage", "Unknown");
+    testType(FilterValueType::LOG_LEVEL, FilterOperator::NOT_EQUALS_I, "INFO", "info", "garbage", "warn");
+}
+
+TEST_F(FilterTestFixture, OnlyDeclaredIntegersRequireIntegerSyntax) {
+    LogEntry entry;
+    for (const auto& number : {nlohmann::json(1), nlohmann::json(1.0), nlohmann::json("1.0")}) {
+        nlohmann::json spec = {{"field", "message"}, {"op", "EQUALS"}, {"value", number}};
+        entry.message = "1.0";
+        EXPECT_EQ(createExprFromJson(spec).evaluate(entry), true);
+        spec["value_type"] = "DOUBLE";
+        EXPECT_EQ(createExprFromJson(spec).evaluate(entry), true);
+        spec["value_type"] = "INT";
+        FilterCondition condition;
+        if (number.is_number_integer()) {
+            ASSERT_TRUE(from_json(spec, condition));
+            EXPECT_FALSE(evaluateCondition(condition, entry).has_value());
+        } else {
+            EXPECT_FALSE(from_json(spec, condition));
+        }
+    }
+    entry.message = "maybe";
+    for (const auto* op : {"EQUALS", "NOT_EQUALS"}) {
+        const auto automatic = createExprFromJson({{"field", "message"}, {"op", op}, {"value", true}});
+        EXPECT_EQ(automatic.evaluate(entry), std::string_view(op) == "NOT_EQUALS");
+    }
+}
+
 TEST_F(FilterTestFixture, IntegerConstantsRemainExactAcrossNumericTypes) {
     LogEntry entry;
     for (const char* type : {"AUTO", "INT", "DOUBLE"}) {
@@ -258,7 +320,7 @@ TEST_F(FilterTestFixture, CaseInsensitiveOperatorsOverrideRegexCaseSensitivity) 
     const std::pair<FilterOperator, bool> cases[] = {
         {FilterOperator::EQUALS_I, true}, {FilterOperator::NOT_EQUALS_I, false},
         {FilterOperator::CONTAINS_I, true}, {FilterOperator::NOT_CONTAINS_I, false},
-        {FilterOperator::STARTS_WITH_I, true}, {FilterOperator::ENDS_WITH_I, true},
+        {FilterOperator::CONTAINS, false}, {FilterOperator::NOT_CONTAINS, true},
         {FilterOperator::EQUALS, false}, {FilterOperator::NOT_EQUALS, true},
     };
     for (const auto& [op, expected] : cases) {

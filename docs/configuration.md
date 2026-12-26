@@ -242,13 +242,25 @@ When saving a filter, the library writes resolved timestamps in UTC, including a
 
 With `value_type: "STRING"`, all four ordering operators use the same lexical order and `caseSensitive` setting as inferred text. Both operands stay text even when they look numeric, so `"10"` precedes `"2"`.
 
+For scalar comparisons, `INT`, `DOUBLE`, `BOOL` and `LOG_LEVEL` apply to both the constant
+and the field. An invalid constant prevents startup. If a field fails to convert and
+the expression returns the error, the CLI warns and skips the entry. A missing field
+simply fails the comparison. Omit `value_type` or use `AUTO` to keep type inference.
+
+- `INT` requires integer syntax. Use `DOUBLE` for values such as `1.0`, `1.5` or `1e3`.
+- `BOOL` accepts `true`, `false`, `yes`, `no`, `t`, `f`, `1` and `0`, ignoring case.
+- `LOG_LEVEL` accepts recognized level names, including `WARN` and the literal `UNKNOWN`, ignoring case. An unrecognized name is an error.
+
 On `LEVEL`, relational operators, `EQUALS_I` and `NOT_EQUALS_I` use the same level checks as
 `filterRules` when `value_type` is `AUTO` or omitted. Set `value_type` to `STRING` to compare
 the level name as text. For example, `EQUALS_I` then matches `WARNING` against `warning` but not `warn`.
 
 Operators ending in `_I` always ignore case, even for a regular expression with `caseSensitive: true`.
 
-With `value_type: "REGEX"`, `EQUALS` and `CONTAINS` search the field for a match. `NOT_EQUALS` and `NOT_CONTAINS` (including their `_I` forms) require a present field with no match. The node's `negated` flag then inverts the result.
+With `value_type: "REGEX"`, `REGEX`, `EQUALS` and `CONTAINS` search the field for a match.
+`NOT_EQUALS` and `NOT_CONTAINS` require a present field with no match. The same rules apply to
+the `_I` variants. The node's `negated` flag then inverts the result. Ordering, prefix and suffix
+operators are invalid with a regex. Use `^` or `$` in the pattern to anchor a match.
 
 Condition node example:
 
