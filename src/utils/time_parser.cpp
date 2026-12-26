@@ -557,6 +557,7 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
     using namespace std::chrono;
     if (formats.empty()) return parseTime(timeStr);
 
+    std::optional<ErrorCode::Error> firstConversionError;
     for (const auto& fmt : formats) {
         if (isBlank(fmt)) {
             continue;
@@ -567,33 +568,38 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
         tm.tm_mday = 1;
         const bool utc = detail::endsWithLiteralZ(fmt);
         bool dateOnly = false;
+        std::optional<sys_seconds> instant;
         if (!parseStandardDateTimeTm(timeStr, fmt, tm)) {
             const bool hasYear = detail::findTimeSpecifier(fmt, "YyCGgDFcxs") != std::string::npos;
             const bool inferYear = !hasYear && detail::findTimeSpecifier(fmt, "mbBh") != std::string::npos;
             const auto zone = detail::findTimeSpecifier(fmt, "z");
             if (zone != std::string::npos) {
                 // from_stream needs a complete date. A leap year keeps February 29 available.
-                const auto result = hasYear
+                instant = hasYear
                     ? readOffsetTime(timeStr, fmt, zone, false)
                     : readOffsetTime(timeStr + (inferYear ? " 2000" : " 1970-01-01"),
                                      fmt + (inferYear ? " %Y" : " %F"), zone, inferYear);
-                if (!result) continue;
-                return checkedEpochTime(result->time_since_epoch().count(), timeStr);
-            }
-            if (!readFormattedTime(timeStr, fmt, tm)) continue;
-            dateOnly = detail::findTimeSpecifier(fmt, "HIklMSpPrRTXcs") == std::string::npos;
-            if (inferYear) {
-                const auto offset = utc ? std::optional{minutes::zero()} : std::nullopt;
-                const auto result = detail::resolveYearlessTime(tm, system_clock::now(), offset, dateOnly);
-                if (!result) continue;
-                return checkedEpochTime(result->time_since_epoch().count(), timeStr);
+                if (!instant) continue;
+            } else {
+                if (!readFormattedTime(timeStr, fmt, tm)) continue;
+                dateOnly = detail::findTimeSpecifier(fmt, "HIklMSpPrRTXcs") == std::string::npos;
+                if (inferYear) {
+                    const auto offset = utc ? std::optional{minutes::zero()} : std::nullopt;
+                    instant = detail::resolveYearlessTime(tm, system_clock::now(), offset, dateOnly);
+                    if (!instant) continue;
+                }
             }
         }
-        std::time_t t;
-        if (convertFormattedTime(tm, utc, t, dateOnly)) {
-            return checkedEpochTime(t, timeStr);
+        if (!instant) {
+            std::time_t t;
+            if (!convertFormattedTime(tm, utc, t, dateOnly)) continue;
+            instant = sys_seconds{seconds(t)};
         }
+        auto result = checkedEpochTime(instant->time_since_epoch().count(), timeStr);
+        if (result) return result;
+        if (!firstConversionError) firstConversionError = std::move(result.error());
     }
+    if (firstConversionError) return std::unexpected(std::move(*firstConversionError));
     return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to parse time with provided formats: " + formatErrorPreview(timeStr)));
 }
 

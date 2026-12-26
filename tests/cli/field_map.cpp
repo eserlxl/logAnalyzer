@@ -49,6 +49,29 @@ TEST(CliFieldMapTest, CustomTimestampFormatAndIsoFallbackInJsonOutput) {
     EXPECT_EQ(entries[1]["MESSAGE"], "iso-entry");
 }
 
+TEST(CliFieldMapTest, ConfiguredYearFormatsWorkInEitherOrder) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.write("dates.log", "26-12-25\n2026-12-25\n");
+    const auto invalid = tmp.write("invalid.log", "9999-12-31\n");
+    const std::vector<std::string> env{"TZ=UTC", "HOME=" + tmp.path().string()};
+    for (const auto& formats : {nlohmann::json{"%Y-%m-%d", "%y-%m-%d"}, nlohmann::json{"%y-%m-%d", "%Y-%m-%d"}}) {
+        SCOPED_TRACE(formats.dump());
+        const nlohmann::json config = {
+            {"lineParsePattern", "^(.+)$"},
+            {"fieldMappings", {{{"field", "timestamp"}, {"groupIndex", 1}, {"formats", formats}}}},
+            {"parserErrorAction", "fail"}
+        };
+        const auto path = tmp.write("config.json", config.dump());
+        const auto result = runProgram({logFile, "--config", path, "--text-format", "{timestamp}"}, {.env = env});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "2026-12-25 00:00:00\n2026-12-25 00:00:00\n");
+        const auto failed = runProgram({invalid, "--config", path}, {.env = env});
+        EXPECT_EQ(failed.exitCode, 1);
+        EXPECT_TRUE(failed.err.contains("out of range")) << failed.err;
+    }
+}
+
 TEST(CliFieldMapTest, SyslogTimestampPassesStartFilter) {
     using namespace std::chrono;
     TempDir tmp;

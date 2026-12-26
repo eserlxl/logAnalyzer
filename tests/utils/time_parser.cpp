@@ -115,6 +115,25 @@ TEST(TimeParserWithFormats, FallsBackThroughFormatsUntilOneMatches) {
     EXPECT_EQ(result.value(), localTimePoint(2023, 6, 20, 0, 0, 0));
 }
 
+TEST(TimeParserWithFormats, UsesFirstRepresentableDateAndKeepsRangeErrors) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC", 1);
+    tzset();
+    const auto christmas = sys_days{2026y/December/25};
+    for (const auto& formats : {std::vector<std::string>{"%Y-%m-%d", "%y-%m-%d"},
+                                std::vector<std::string>{"%y-%m-%d", "%Y-%m-%d"}}) {
+        SCOPED_TRACE(formats.front());
+        EXPECT_EQ(Utils::parseTimeWithFormats("26-12-25", formats), christmas);
+        EXPECT_EQ(Utils::parseTimeWithFormats("2026-12-25", formats), christmas);
+        const auto invalid = Utils::parseTimeWithFormats("9999-12-31", formats);
+        ASSERT_FALSE(invalid);
+        EXPECT_EQ(invalid.error().code, Code::ConversionError);
+        EXPECT_TRUE(invalid.error().message.contains("out of range"));
+    }
+    EXPECT_EQ(Utils::parseTimeWithFormats("26-12-25 +0200", {"%Y-%m-%d %z", "%y-%m-%d %z"}), christmas - 2h);
+    EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-02", {"%Y-%d-%m", "%Y-%m-%d"}), sys_days{2026y/February/1});
+}
+
 TEST(TimeParserWithFormats, RepeatedHourUsesEarlierInstantAfterEitherSideOfTransition) {
     using namespace std::chrono;
     setenv("TZ", "Europe/Berlin", 1);
