@@ -557,18 +557,18 @@ TEST(UtilsTime, RelativeTimeAndCheckedShiftRejectOverflow) {
 
     auto agoOverflow = parseRelativeTime("200000d ago");
     ASSERT_FALSE(agoOverflow.has_value());
-    EXPECT_EQ(agoOverflow.error().code, Code::TimestampParsingFailed);
+    EXPECT_EQ(agoOverflow.error().code, Code::ConversionError);
 
     auto inOverflow = parseRelativeTime("in 200000d");
     ASSERT_FALSE(inOverflow.has_value());
-    EXPECT_EQ(inOverflow.error().code, Code::TimestampParsingFailed);
+    EXPECT_EQ(inOverflow.error().code, Code::ConversionError);
 
     auto directOverflow = checkedShiftTime(
         std::chrono::system_clock::now(),
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::days(200000)),
         true);
     ASSERT_FALSE(directOverflow.has_value());
-    EXPECT_EQ(directOverflow.error().code, Code::TimestampParsingFailed);
+    EXPECT_EQ(directOverflow.error().code, Code::ConversionError);
 }
 
 TEST(UtilsTime, CliTimeAcceptsDateOnlyAndUnpaddedLocalTimes) {

@@ -185,6 +185,48 @@ TEST(CliTimeOptionsTest, InvalidStartShowsParserMessageWithoutInternalError) {
     EXPECT_NE(res.stderrStr.find("Unsupported time format"), std::string::npos) << "stderr: " << res.stderrStr;
 }
 
+TEST(CliTimeOptionsTest, RelativeTimeOutOfRangeAndBadUnitMessages) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.writeFile("app.log", "2023-10-27 10:00:00 INFO: hello\n");
+
+    for (const std::string& expr : {"in 250y", "99999999999 days ago"}) {
+        SCOPED_TRACE(expr);
+        const auto res = runCli(tmp, {logFile.string(), "--start", expr}, {{"TZ", "UTC"}});
+        EXPECT_EQ(res.exitCode, 1);
+        EXPECT_NE(res.stderrStr.find("--start"), std::string::npos) << res.stderrStr;
+        EXPECT_NE(res.stderrStr.find("out of range"), std::string::npos) << res.stderrStr;
+        EXPECT_EQ(res.stderrStr.find("Unsupported time format"), std::string::npos) << res.stderrStr;
+    }
+
+    const auto badUnit = runCli(tmp, {logFile.string(), "--start", "5 foos ago"}, {{"TZ", "UTC"}});
+    EXPECT_EQ(badUnit.exitCode, 1);
+    EXPECT_NE(badUnit.stderrStr.find("Unsupported time format"), std::string::npos) << badUnit.stderrStr;
+}
+
+TEST(CliTimeOptionsTest, SinceDateErrorNamesStartAndAcceptedDurationForms) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.writeFile("app.log", "2023-10-27 10:00:00 INFO: hello\n");
+
+    const auto sinceRes = runCli(tmp, {logFile.string(), "--since", "2026-12-01"}, {{"TZ", "UTC"}});
+    EXPECT_EQ(sinceRes.exitCode, 1);
+    EXPECT_NE(sinceRes.stderrStr.find("--since"), std::string::npos) << sinceRes.stderrStr;
+    EXPECT_NE(sinceRes.stderrStr.find("2026-12-01"), std::string::npos) << sinceRes.stderrStr;
+    EXPECT_NE(sinceRes.stderrStr.find("--start"), std::string::npos) << sinceRes.stderrStr;
+    EXPECT_NE(sinceRes.stderrStr.find("30m"), std::string::npos) << sinceRes.stderrStr;
+    EXPECT_NE(sinceRes.stderrStr.find("2h"), std::string::npos) << sinceRes.stderrStr;
+    EXPECT_NE(sinceRes.stderrStr.find("1d"), std::string::npos) << sinceRes.stderrStr;
+
+    const auto durRes = runCli(tmp, {logFile.string(), "--duration", "2026-12-01"}, {{"TZ", "UTC"}});
+    EXPECT_EQ(durRes.exitCode, 1);
+    EXPECT_NE(durRes.stderrStr.find("--duration"), std::string::npos) << durRes.stderrStr;
+    EXPECT_NE(durRes.stderrStr.find("2026-12-01"), std::string::npos) << durRes.stderrStr;
+    EXPECT_NE(durRes.stderrStr.find("30m"), std::string::npos) << durRes.stderrStr;
+    EXPECT_NE(durRes.stderrStr.find("2h"), std::string::npos) << durRes.stderrStr;
+    EXPECT_NE(durRes.stderrStr.find("1d"), std::string::npos) << durRes.stderrStr;
+}
+
 TEST(CliTimeOptionsTest, FractionalSecondsAndCompactOffsetsViaFieldMap) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

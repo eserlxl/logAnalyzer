@@ -308,8 +308,8 @@ checkedShiftTime(std::chrono::system_clock::time_point base,
     constexpr auto maxUs = std::chrono::duration_cast<std::chrono::microseconds>(SysDur::max());
     if (delta < minUs || delta > maxUs) {
         return std::unexpected(ErrorCode::Error(
-            Code::TimestampParsingFailed,
-            "Duration out of representable system_clock range."));
+            Code::ConversionError,
+            "Time out of range: duration exceeds representable range."));
     }
 
     const SysDur shift = std::chrono::duration_cast<SysDur>(delta);
@@ -322,8 +322,8 @@ checkedShiftTime(std::chrono::system_clock::time_point base,
         if ((shiftCount > 0 && baseCount > maxCount - shiftCount) ||
             (shiftCount < 0 && baseCount < minCount - shiftCount)) {
             return std::unexpected(ErrorCode::Error(
-                Code::TimestampParsingFailed,
-                "Timestamp calculation overflows system_clock range."));
+                Code::ConversionError,
+                "Time out of range: shifted timestamp exceeds representable range."));
         }
         return std::chrono::system_clock::time_point(SysDur(baseCount + shiftCount));
     }
@@ -331,8 +331,8 @@ checkedShiftTime(std::chrono::system_clock::time_point base,
     if ((shiftCount > 0 && baseCount < minCount + shiftCount) ||
         (shiftCount < 0 && baseCount > maxCount + shiftCount)) {
         return std::unexpected(ErrorCode::Error(
-            Code::TimestampParsingFailed,
-            "Timestamp calculation underflows system_clock range."));
+            Code::ConversionError,
+            "Time out of range: shifted timestamp precedes representable range."));
     }
     return std::chrono::system_clock::time_point(SysDur(baseCount - shiftCount));
 }
@@ -346,7 +346,10 @@ std::expected<std::chrono::microseconds, ErrorCode::Error> parseDuration(const s
     std::smatch matches;
 
     if (!std::regex_match(durationStr, matches, duration_regex)) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid duration format: " + durationStr));
+        return std::unexpected(ErrorCode::Error(
+            Code::TimestampParsingFailed,
+            "Invalid duration format: " + formatErrorPreview(durationStr) +
+            " (expected a duration like 30m, 2h, 1d)"));
     }
 
     long long value = 0;
@@ -354,13 +357,17 @@ std::expected<std::chrono::microseconds, ErrorCode::Error> parseDuration(const s
     const auto [ptr, ec] =
         std::from_chars(numberStr.data(), numberStr.data() + numberStr.size(), value);
     if (ec != std::errc{} || ptr != numberStr.data() + numberStr.size()) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Duration value out of range: " + durationStr));
+        return std::unexpected(ErrorCode::Error(
+            Code::ConversionError,
+            "Duration value out of range: " + formatErrorPreview(durationStr)));
     }
 
     const auto toMicroseconds = [&](long long multiplier) -> std::expected<std::chrono::microseconds, ErrorCode::Error> {
         const auto maxMicros = std::chrono::microseconds::max().count();
         if (value < 0 || multiplier <= 0 || value > maxMicros / multiplier) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Duration value out of range: " + durationStr));
+            return std::unexpected(ErrorCode::Error(
+                Code::ConversionError,
+                "Duration value out of range: " + formatErrorPreview(durationStr)));
         }
         return std::chrono::microseconds(value * multiplier);
     };
@@ -392,7 +399,10 @@ std::expected<std::chrono::microseconds, ErrorCode::Error> parseDuration(const s
         if (unit == "y" || unit == "year" || unit == "years") return toMicroseconds(microsPerYearApprox);
     }
 
-    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Unsupported duration unit: " + unit));
+    return std::unexpected(ErrorCode::Error(
+        Code::TimestampParsingFailed,
+        "Unsupported duration unit '" + unit + "' in " + formatErrorPreview(durationStr) +
+        " (expected a duration like 30m, 2h, 1d)"));
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseRelativeTime(const std::string& timeStr) {
@@ -473,7 +483,7 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
         return absolute;
     }
 
-    if (auto res_rel = parseRelativeTime(trimmed); res_rel) {
+    if (auto res_rel = parseRelativeTime(trimmed); res_rel || res_rel.error().code == Code::ConversionError) {
         return res_rel;
     }
 

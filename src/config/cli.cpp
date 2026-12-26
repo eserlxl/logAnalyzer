@@ -14,6 +14,7 @@
 #include <cctype>
 #include <algorithm>
 #include <iostream>
+#include <limits>
 #include <string_view>
 #include <sstream>
 #include <regex>
@@ -169,11 +170,14 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_flag("--dedup-keep-last", appOptions.dedupKeepLast, "With --dedup-field, keep the last entry per unique value instead of the first (batch mode only; ignored with --stream).");
     app.add_flag("--exit-code", appOptions.exitCodeMode, "Exit with status 0 if at least one entry matched, 1 if none (grep-style, for scripting). Errors still exit non-zero.");
 
+    // CLI::PositiveNumber names the smallest double as the lower limit.
+    const CLI::Range positiveInteger(std::size_t{1}, std::numeric_limits<std::size_t>::max(), "POSITIVE");
+
     app.add_option("--stats-interval", appOptions.statsInterval, "In stream mode: emit a partial stats report every N matching entries (N must be > 0)")
-       ->check(CLI::PositiveNumber);
+       ->check(positiveInteger);
 
     app.add_option("--top-n", appOptions.topMessagesCount, "Number of top messages to show for top_messages statistic (Deprecated: use --stats \"type=TOP_MESSAGES,top_n=X\")")
-       ->check(CLI::PositiveNumber); 
+       ->check(positiveInteger);
 
     app.add_flag("--stream", appOptions.streamMode, "Enable streaming mode for large files");
 
@@ -205,11 +209,11 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     // Stats (Legacy options)
     int statsWindowSec = 0;
     app.add_option("--stats-window", statsWindowSec, "Count log entries in time buckets of the given size in seconds (Deprecated)")
-       ->check(CLI::PositiveNumber);
+       ->check(positiveInteger);
     
     int gapDurationMs = 0;
     app.add_option("--find-gaps", gapDurationMs, "Find time gaps longer than X ms (Deprecated)")
-       ->check(CLI::PositiveNumber);
+       ->check(positiveInteger);
 
     // New options from Iteration 7 Design
     app.add_option("--on-parse-error", appOptions.parserErrorAction, "Action on parse error: skip/ignore, warn/log (default), or fail/throw")
@@ -218,12 +222,12 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_flag("--tail", appOptions.tailMode, "Not implemented; use 'tail -F FILE | logAnalyzer - --stream'");
     int tailIntervalMs = 1000;
     app.add_option("--tail-interval", tailIntervalMs, "Reserved for tail mode (not implemented)")
-       ->check(CLI::PositiveNumber);
+       ->check(positiveInteger);
 
     app.add_option("--expression", appOptions.complexFilterExpression, "Complex filter expression");
 
     app.add_option("--limit", appOptions.limit, "Stop after N matching entries")
-       ->check(CLI::PositiveNumber);
+       ->check(positiveInteger);
     app.add_option("--offset", appOptions.offset, "Skip first N matching entries")
        ->check(CLI::NonNegativeNumber);
     app.add_flag("--count", appOptions.countOnly, "Print only the count of matching entries, then exit");
@@ -314,11 +318,15 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         }
         auto parsedSince = Utils::parseDuration(sinceStr, false);
         if (!parsedSince) {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Error parsing --since: " + parsedSince.error().toString()));
+            std::string message = "--since: " + parsedSince.error().message;
+            if (parsedSince.error().code != ::Code::ConversionError) {
+                message += "; use --start for a date or timestamp";
+            }
+            return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, std::move(message)));
         }
         auto shifted = Utils::checkedShiftTime(std::chrono::system_clock::now(), *parsedSince, true);
         if (!shifted) {
-            return std::unexpected(shifted.error());
+            return std::unexpected(ErrorCode::Error(shifted.error().code, "--since: " + shifted.error().message));
         }
         appOptions.startTime = *shifted;
     }
@@ -328,7 +336,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         if (parsedDuration) {
             appOptions.duration = *parsedDuration;
         } else {
-            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error parsing --duration: " + parsedDuration.error().toString()));
+            return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "--duration: " + parsedDuration.error().message));
         }
     }
 
@@ -336,13 +344,13 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         if (appOptions.startTime.has_value() && !appOptions.endTime.has_value()) {
             auto shifted = Utils::checkedShiftTime(*appOptions.startTime, *appOptions.duration, false);
             if (!shifted) {
-                return std::unexpected(shifted.error());
+                return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
             }
             appOptions.endTime = *shifted;
         } else if (!appOptions.startTime.has_value() && appOptions.endTime.has_value()) {
             auto shifted = Utils::checkedShiftTime(*appOptions.endTime, *appOptions.duration, true);
             if (!shifted) {
-                return std::unexpected(shifted.error());
+                return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
             }
             appOptions.startTime = *shifted;
         } else if (!appOptions.startTime.has_value() && !appOptions.endTime.has_value()){

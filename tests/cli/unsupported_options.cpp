@@ -34,3 +34,37 @@ TEST(CliUnsupportedOptionsTest, StreamPrintsWhileProducerIsStillOpen) {
     const std::string contents{std::istreambuf_iterator<char>(output), {}};
     EXPECT_EQ(contents, options.input);
 }
+
+TEST(CliUnsupportedOptionsTest, PositiveIntegerOptionsReportClearMinimumAndKeepHelpLabel) {
+    TempDir dir;
+    const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: New message\n");
+
+    for (const std::string& opt : {"--limit", "--top-n", "--stats-interval",
+                                   "--stats-window", "--find-gaps", "--tail-interval"}) {
+        SCOPED_TRACE(opt);
+        const auto res = runProgram({path, opt, "0"});
+        ASSERT_FALSE(res.timedOut);
+        EXPECT_EQ(res.exitCode, 1);
+        EXPECT_NE(res.err.find(opt), std::string::npos) << res.err;
+        EXPECT_NE(res.err.find("Value 0 not in range [1 - "), std::string::npos) << res.err;
+    }
+
+    for (const std::string& bad : {"-3", "x"}) {
+        SCOPED_TRACE(bad);
+        const auto res = runProgram({path, "--limit", bad});
+        ASSERT_FALSE(res.timedOut);
+        EXPECT_EQ(res.exitCode, 1);
+        EXPECT_NE(res.err.find("--limit"), std::string::npos) << res.err;
+        EXPECT_NE(res.err.find(bad), std::string::npos) << res.err;
+        EXPECT_EQ(res.err.find("e-308"), std::string::npos) << res.err;
+    }
+
+    const auto help = runProgram({"--help"});
+    ASSERT_FALSE(help.timedOut);
+    EXPECT_EQ(help.exitCode, 0);
+    for (const std::string& expected : {"--limit UINT:POSITIVE", "--top-n INT:POSITIVE",
+                                        "--stats-interval UINT:POSITIVE", "--stats-window INT:POSITIVE",
+                                        "--find-gaps INT:POSITIVE", "--tail-interval INT:POSITIVE"}) {
+        EXPECT_NE(help.out.find(expected), std::string::npos) << expected;
+    }
+}

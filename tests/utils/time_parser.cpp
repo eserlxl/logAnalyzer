@@ -98,3 +98,61 @@ TEST(TimeParserWithFormats, RejectsInputThatOmitsPartOfTheFormat) {
     EXPECT_FALSE(Utils::parseTimeWithFormats("2023", {"%Y-%m-%d"}).has_value());
     EXPECT_FALSE(Utils::parseTimeWithFormats("2023-06-20", {"%Y-%m-%d %H:%M:%S"}).has_value());
 }
+
+TEST(ParseDurationErrors, InvalidAndUnsupportedDurationsShowAcceptedForms) {
+    const auto invalid = Utils::parseDuration("2026-12-01", false);
+    ASSERT_FALSE(invalid.has_value());
+    EXPECT_EQ(invalid.error().code, Code::TimestampParsingFailed);
+    EXPECT_NE(invalid.error().message.find("2026-12-01"), std::string::npos) << invalid.error().message;
+    EXPECT_NE(invalid.error().message.find("30m"), std::string::npos) << invalid.error().message;
+    EXPECT_NE(invalid.error().message.find("2h"), std::string::npos) << invalid.error().message;
+    EXPECT_NE(invalid.error().message.find("1d"), std::string::npos) << invalid.error().message;
+
+    const auto unsupported = Utils::parseDuration("1w", false);
+    ASSERT_FALSE(unsupported.has_value());
+    EXPECT_EQ(unsupported.error().code, Code::TimestampParsingFailed);
+    EXPECT_NE(unsupported.error().message.find("30m"), std::string::npos) << unsupported.error().message;
+    EXPECT_NE(unsupported.error().message.find("2h"), std::string::npos) << unsupported.error().message;
+    EXPECT_NE(unsupported.error().message.find("1d"), std::string::npos) << unsupported.error().message;
+}
+
+TEST(ParseDurationErrors, RangeErrorsUseConversionError) {
+    const auto overflow = Utils::parseDuration("99999999999 days", true);
+    ASSERT_FALSE(overflow.has_value());
+    EXPECT_EQ(overflow.error().code, Code::ConversionError);
+    EXPECT_NE(overflow.error().message.find("out of range"), std::string::npos) << overflow.error().message;
+
+    const auto hugeDigits = Utils::parseDuration("999999999999999999999999999s", false);
+    ASSERT_FALSE(hugeDigits.has_value());
+    EXPECT_EQ(hugeDigits.error().code, Code::ConversionError);
+    EXPECT_NE(hugeDigits.error().message.find("out of range"), std::string::npos) << hugeDigits.error().message;
+}
+
+TEST(ParseTimeRangeErrors, RelativeTimeRangeErrorsPropagateWhileBadUnitsRemainUnsupported) {
+    const auto futureOverflow = Utils::parseTime("in 250y");
+    ASSERT_FALSE(futureOverflow.has_value());
+    EXPECT_EQ(futureOverflow.error().code, Code::ConversionError);
+    EXPECT_NE(futureOverflow.error().message.find("out of range"), std::string::npos) << futureOverflow.error().message;
+
+    const auto pastOverflow = Utils::parseTime("99999999999 days ago");
+    ASSERT_FALSE(pastOverflow.has_value());
+    EXPECT_EQ(pastOverflow.error().code, Code::ConversionError);
+    EXPECT_NE(pastOverflow.error().message.find("out of range"), std::string::npos) << pastOverflow.error().message;
+
+    const auto unknownUnit = Utils::parseTime("5 foos ago");
+    ASSERT_FALSE(unknownUnit.has_value());
+    EXPECT_EQ(unknownUnit.error().code, Code::TimestampParsingFailed);
+    EXPECT_NE(unknownUnit.error().message.find("Unsupported time format"), std::string::npos) << unknownUnit.error().message;
+
+    const auto shiftOverflow = Utils::checkedShiftTime(
+        std::chrono::system_clock::time_point::max(), std::chrono::microseconds(1), false);
+    ASSERT_FALSE(shiftOverflow.has_value());
+    EXPECT_EQ(shiftOverflow.error().code, Code::ConversionError);
+    EXPECT_NE(shiftOverflow.error().message.find("out of range"), std::string::npos) << shiftOverflow.error().message;
+
+    const auto shiftUnderflow = Utils::checkedShiftTime(
+        std::chrono::system_clock::time_point::min(), std::chrono::microseconds(1), true);
+    ASSERT_FALSE(shiftUnderflow.has_value());
+    EXPECT_EQ(shiftUnderflow.error().code, Code::ConversionError);
+    EXPECT_NE(shiftUnderflow.error().message.find("out of range"), std::string::npos) << shiftUnderflow.error().message;
+}
