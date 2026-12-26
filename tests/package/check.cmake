@@ -32,6 +32,11 @@ set(_install_prefix "${_stage}${INSTALL_PREFIX}")
 set(_consumer_build "${_tmp_root}/build")
 file(MAKE_DIRECTORY "${_tmp_root}")
 
+if(CONFIG)
+    set(_config_args --config "${CONFIG}")
+    set(_test_config -C "${CONFIG}")
+endif()
+
 macro(_fail_and_cleanup msg)
     file(REMOVE_RECURSE "${_tmp_root}")
     message(FATAL_ERROR "${msg}")
@@ -46,7 +51,7 @@ function(_stage_install build_dir stage bin_dir)
     endif()
     execute_process(
         COMMAND "${CMAKE_COMMAND}" -E env "DESTDIR=${stage}"
-                "${CMAKE_COMMAND}" --install "${build_dir}" --prefix "${INSTALL_PREFIX}"
+                "${CMAKE_COMMAND}" --install "${build_dir}" --prefix "${INSTALL_PREFIX}" ${_config_args}
         RESULT_VARIABLE _rc
     )
     if(DEFINED _before)
@@ -140,6 +145,13 @@ if(_gcc AND GENERATOR MATCHES "Ninja|Makefiles")
     endif()
 endif()
 list(APPEND _configure_args "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}")
+if(CONFIG)
+    if(MULTI_CONFIG)
+        list(APPEND _configure_args "-DCMAKE_CONFIGURATION_TYPES=${CONFIG}")
+    else()
+        list(APPEND _configure_args "-DCMAKE_BUILD_TYPE=${CONFIG}")
+    endif()
+endif()
 
 set(_host "${_tmp_root}/host")
 file(WRITE "${_host}/src/sample.cpp" "// SPDX-License-Identifier: GPL-3.0-only\n// Copyright (c) 2026 Eser KUBALI\nint   sample;\n")
@@ -223,7 +235,7 @@ foreach(_method IN ITEMS add_subdirectory FetchContent)
         _fail_and_cleanup("${_method} host configure failed")
     endif()
     execute_process(
-        COMMAND "${CMAKE_COMMAND}" --build "${_host_build}" --target format check_provider -j2
+        COMMAND "${CMAKE_COMMAND}" --build "${_host_build}" ${_config_args} --target format check_provider -j2
         RESULT_VARIABLE _rc
     )
     if(NOT _rc EQUAL 0)
@@ -253,7 +265,7 @@ if(NOT _rc EQUAL 0)
 endif()
 
 execute_process(
-    COMMAND "${CMAKE_COMMAND}" --build "${_consumer_build}"
+    COMMAND "${CMAKE_COMMAND}" --build "${_consumer_build}" ${_config_args}
     RESULT_VARIABLE _rc
 )
 if(NOT _rc EQUAL 0)
@@ -261,13 +273,11 @@ if(NOT _rc EQUAL 0)
 endif()
 
 execute_process(
-    COMMAND "${_consumer_build}/consumer"
+    COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${_consumer_build}" ${_test_config} --no-tests=error --verbose
     RESULT_VARIABLE _rc
-    OUTPUT_VARIABLE _version
-    OUTPUT_STRIP_TRAILING_WHITESPACE
 )
-if(NOT _rc EQUAL 0 OR NOT _version STREQUAL EXPECTED_VERSION)
-    _fail_and_cleanup("Consumer version was '${_version}' (rc=${_rc}), expected '${EXPECTED_VERSION}'")
+if(NOT _rc EQUAL 0)
+    _fail_and_cleanup("Consumer tests failed with exit code ${_rc}")
 endif()
 
 file(REMOVE_RECURSE "${_tmp_root}")

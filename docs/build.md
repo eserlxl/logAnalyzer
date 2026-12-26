@@ -97,6 +97,16 @@ Run the test suite after building:
 ctest --test-dir build --output-on-failure
 ```
 
+For a multi-configuration generator such as Ninja Multi-Config, use the
+same configuration for the build and CTest. The package check uses that
+configuration to install the program, build the consumer and run its tests.
+
+```bash
+cmake -S . -B build-multi -G "Ninja Multi-Config"
+cmake --build build-multi --config Debug
+ctest --test-dir build-multi -C Debug --output-on-failure
+```
+
 The `package_consumer` test installs into a private `DESTDIR`, including when
 `CMAKE_INSTALL_BINDIR` is absolute. It restores the build's install manifest
 even if installation fails. CTest skips layouts that cannot be isolated, such

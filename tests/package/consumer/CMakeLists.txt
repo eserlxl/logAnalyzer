@@ -17,3 +17,10 @@ endif()
 
 add_executable(consumer main.cpp)
 target_link_libraries(consumer PRIVATE logAnalyzer::LogAnalyzerLib)
+
+enable_testing()
+add_test(NAME consumer COMMAND consumer)
+# A matching PASS_REGULAR_EXPRESSION overrides the exit code, so check both independently.
+add_test(NAME consumer_version COMMAND consumer)
+string(REPLACE "." "[.]" _version_pattern "${EXPECTED_VERSION}")
+set_tests_properties(consumer_version PROPERTIES PASS_REGULAR_EXPRESSION "^${_version_pattern}[\r\n]*$")
