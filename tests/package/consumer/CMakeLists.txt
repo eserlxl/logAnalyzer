@@ -10,5 +10,10 @@ endif()
 
 find_package(logAnalyzer ${EXPECTED_VERSION} EXACT CONFIG REQUIRED)
 
+get_target_property(_includes logAnalyzer::LogAnalyzerLib INTERFACE_INCLUDE_DIRECTORIES)
+if(DEFINED EXPECTED_INCLUDE_DIR AND NOT _includes STREQUAL EXPECTED_INCLUDE_DIR)
+    message(FATAL_ERROR "Expected only '${EXPECTED_INCLUDE_DIR}' in the installed include path, got '${_includes}'")
+endif()
+
 add_executable(consumer main.cpp)
 target_link_libraries(consumer PRIVATE logAnalyzer::LogAnalyzerLib)
