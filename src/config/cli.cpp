@@ -58,38 +58,21 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--logic", appOptions.filterLogic, "Logic to combine multiple filters of the same type (AND or OR)")
        ->transform(CLI::CheckedTransformer(Config::FilterLogicMap, CLI::ignore_case));
 
-    app.add_option("--start", "Start time filter (YYYY-MM-DD HH:MM:SS, ISO 8601, Unix timestamp, or relative like '1h ago')")
-       ->check([](const std::string &str) -> std::string {
-            auto result = Utils::validateTimestampCliOption(str);
-            if (!result) {
-                return result.error().toString();
-            }
-            return "";
-        })
-       ->transform([&](const std::string& tsStr){
-          auto parsedTime = Utils::parseTime(tsStr);
-          if (parsedTime) {
-              appOptions.startTime = *parsedTime;
-              return tsStr; // Return original string for CLI internal use
-          }
-          throw CLI::ValidationError("Internal Error: Timestamp validation passed but parsing failed for --start. This should not happen.");
-       });
-    app.add_option("--end", "End time filter (YYYY-MM-DD HH:MM:SS, ISO 8601, Unix timestamp, or relative like '1h ago')")
-       ->check([](const std::string &str) -> std::string {
-            auto result = Utils::validateTimestampCliOption(str);
-            if (!result) {
-                return result.error().toString();
-            }
-            return "";
-        })
-       ->transform([&](const std::string& tsStr){
-          auto parsedTime = Utils::parseTime(tsStr);
-          if (parsedTime) {
-              appOptions.endTime = *parsedTime;
-              return tsStr; // Return original string for CLI internal use
-          }
-          throw CLI::ValidationError("Internal Error: Timestamp validation passed but parsing failed for --end. This should not happen.");
-       });
+    app.add_option_function<std::string>("--start", [&](const std::string& tsStr) {
+        auto parsedTime = Utils::parseTime(tsStr);
+        if (!parsedTime) {
+            throw CLI::ValidationError("--start", parsedTime.error().message);
+        }
+        appOptions.startTime = *parsedTime;
+    }, "Start time filter (YYYY-MM-DD HH:MM:SS, ISO 8601, Unix timestamp, or relative like '1h ago')");
+
+    app.add_option_function<std::string>("--end", [&](const std::string& tsStr) {
+        auto parsedTime = Utils::parseTime(tsStr);
+        if (!parsedTime) {
+            throw CLI::ValidationError("--end", parsedTime.error().message);
+        }
+        appOptions.endTime = *parsedTime;
+    }, "End time filter (YYYY-MM-DD HH:MM:SS, ISO 8601, Unix timestamp, or relative like '1h ago')");
     
     std::string durationStr;
     app.add_option("--duration", durationStr, "Duration for time filtering (e.g., '30m', '1h')");
@@ -335,9 +318,17 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     if (appOptions.duration.has_value()) {
         if (appOptions.startTime.has_value() && !appOptions.endTime.has_value()) {
-            appOptions.endTime = *appOptions.startTime + *appOptions.duration;
+            auto shifted = Utils::checkedShiftTime(*appOptions.startTime, *appOptions.duration, false);
+            if (!shifted) {
+                return std::unexpected(shifted.error());
+            }
+            appOptions.endTime = *shifted;
         } else if (!appOptions.startTime.has_value() && appOptions.endTime.has_value()) {
-            appOptions.startTime = *appOptions.endTime - *appOptions.duration;
+            auto shifted = Utils::checkedShiftTime(*appOptions.endTime, *appOptions.duration, true);
+            if (!shifted) {
+                return std::unexpected(shifted.error());
+            }
+            appOptions.startTime = *shifted;
         } else if (!appOptions.startTime.has_value() && !appOptions.endTime.has_value()){
             return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration requires either --start or --end to be specified."));
         } else {
@@ -353,7 +344,11 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         if (!parsedSince) {
             return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Error parsing --since: " + parsedSince.error().toString()));
         }
-        appOptions.startTime = std::chrono::system_clock::now() - *parsedSince;
+        auto shifted = Utils::checkedShiftTime(std::chrono::system_clock::now(), *parsedSince, true);
+        if (!shifted) {
+            return std::unexpected(shifted.error());
+        }
+        appOptions.startTime = *shifted;
     }
 
     if(appOptions.tailMode) appOptions.tailInterval = std::chrono::milliseconds(tailIntervalMs);

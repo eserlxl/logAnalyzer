@@ -82,4 +82,14 @@ TEST(ParseDurationEdgeCases, EmptyStringReportsEmptyDuration) {
     EXPECT_EQ(result.error().message, "Empty duration string.");
 }
 
+TEST(TimeParserWithFormats, FormatWithoutDayStartsFrom19700101) {
+    auto timeOnly = Utils::parseTimeWithFormats("12:34:56", {"%H:%M:%S"});
+    ASSERT_TRUE(timeOnly.has_value()) << timeOnly.error().message;
+    EXPECT_EQ(*timeOnly, localTimePoint(1970, 1, 1, 12, 34, 56));
+
+    auto yearMonth = Utils::parseTimeWithFormats("2023-10", {"%Y-%m"});
+    ASSERT_TRUE(yearMonth.has_value()) << yearMonth.error().message;
+    EXPECT_EQ(*yearMonth, localTimePoint(2023, 10, 1, 0, 0, 0));
+}
+
 } // namespace

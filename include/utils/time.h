@@ -120,6 +120,11 @@ std::string formatTimestamp(std::chrono::system_clock::time_point tp, std::strin
 
 std::expected<std::chrono::microseconds, ErrorCode::Error> parseDuration(const std::string& durationStr, bool allowExtendedUnits = false);
 
+std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
+checkedShiftTime(std::chrono::system_clock::time_point base,
+                 std::chrono::microseconds delta,
+                 bool subtract = false);
+
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseRelativeTime(const std::string& timeStr);
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseAbsoluteTime(const std::string& timeStr);

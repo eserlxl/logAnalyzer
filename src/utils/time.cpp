@@ -51,8 +51,11 @@ std::chrono::system_clock::time_point parse_utc(const std::string& time_str, con
     if (ss.fail()) throw std::runtime_error("Failed to parse UTC time string: " + time_str);
     ss >> std::ws;
     if (!ss.eof()) throw std::runtime_error("Trailing characters in UTC time string: " + time_str);
+    tm_utc.tm_wday = -1;
     time_t time = portable_timegm(&tm_utc);
-    if (time == (time_t)-1 || !isTmValid(tm_orig, tm_utc)) throw std::runtime_error("Failed to convert parsed tm to time_t for UTC string: " + time_str);
+    if ((time == static_cast<time_t>(-1) && tm_utc.tm_wday == -1) || !isTmValid(tm_orig, tm_utc)) {
+        throw std::runtime_error("Failed to convert parsed tm to time_t for UTC string: " + time_str);
+    }
     return std::chrono::system_clock::from_time_t(time);
 }
 

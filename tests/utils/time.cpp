@@ -112,15 +112,27 @@ TEST(UtilsTime, ParseRelativeTime) {
     EXPECT_GE((parseRelativeTime("in 2h").value() - now).count(), 7200);
     EXPECT_GE((parseRelativeTime("in 1d").value() - now).count(), 86400);
 
-    // Test special relative times
-    auto yesterday = now - std::chrono::days(1);
-    auto tomorrow = now + std::chrono::days(1);
-    
+    // Helper to compute local midnight offset by dayOffset days from now.
+    auto localMidnight = [](int dayOffset) {
+        std::time_t nowT = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        std::tm tm = *std::localtime(&nowT);
+        tm.tm_hour = 0;
+        tm.tm_min = 0;
+        tm.tm_sec = 0;
+        tm.tm_mday += dayOffset;
+        tm.tm_isdst = -1;
+        return std::chrono::system_clock::from_time_t(std::mktime(&tm));
+    };
+
+    // Test special relative times (local midnight of that day)
+    auto parse_today = parseRelativeTime("today").value();
+    EXPECT_EQ(parse_today, localMidnight(0));
+
     auto parse_yesterday = parseRelativeTime("yesterday").value();
-    EXPECT_EQ(std::chrono::duration_cast<std::chrono::seconds>(parse_yesterday.time_since_epoch()).count(), std::chrono::duration_cast<std::chrono::seconds>(yesterday.time_since_epoch()).count());
+    EXPECT_EQ(parse_yesterday, localMidnight(-1));
 
     auto parse_tomorrow = parseRelativeTime("tomorrow").value();
-    EXPECT_EQ(std::chrono::duration_cast<std::chrono::seconds>(parse_tomorrow.time_since_epoch()).count(), std::chrono::duration_cast<std::chrono::seconds>(tomorrow.time_since_epoch()).count());
+    EXPECT_EQ(parse_tomorrow, localMidnight(1));
 
     // Test invalid formats
     EXPECT_FALSE(parseRelativeTime("10x ago").has_value());
@@ -135,15 +147,28 @@ TEST(UtilsTime, ParseRelativeTimeCaseInsensitiveKeywordsAndUnits) {
 
     auto now = std::chrono::system_clock::now();
 
+    auto localMidnight = [](int dayOffset) {
+        std::time_t nowT = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        std::tm tm = *std::localtime(&nowT);
+        tm.tm_hour = 0;
+        tm.tm_min = 0;
+        tm.tm_sec = 0;
+        tm.tm_mday += dayOffset;
+        tm.tm_isdst = -1;
+        return std::chrono::system_clock::from_time_t(std::mktime(&tm));
+    };
+
+    auto today = parseRelativeTime("ToDaY");
+    ASSERT_TRUE(today.has_value());
+    EXPECT_EQ(*today, localMidnight(0));
+
     auto yesterday = parseRelativeTime("Yesterday");
     ASSERT_TRUE(yesterday.has_value());
-    EXPECT_EQ(std::chrono::duration_cast<std::chrono::seconds>(yesterday->time_since_epoch()).count(),
-              std::chrono::duration_cast<std::chrono::seconds>((now - std::chrono::days(1)).time_since_epoch()).count());
+    EXPECT_EQ(*yesterday, localMidnight(-1));
 
     auto tomorrow = parseRelativeTime("ToMoRrOw");
     ASSERT_TRUE(tomorrow.has_value());
-    EXPECT_EQ(std::chrono::duration_cast<std::chrono::seconds>(tomorrow->time_since_epoch()).count(),
-              std::chrono::duration_cast<std::chrono::seconds>((now + std::chrono::days(1)).time_since_epoch()).count());
+    EXPECT_EQ(*tomorrow, localMidnight(1));
 
     auto inUpper = parseRelativeTime("IN 10s");
     ASSERT_TRUE(inUpper.has_value());
@@ -276,17 +301,22 @@ TEST(UtilsTime, ParseDayRange) {
     EXPECT_FALSE(parseDayRange("2023-13-27").has_value());
     EXPECT_FALSE(parseDayRange("2023-02-30").has_value());
 
-    // Test DST transition (Spring Forward - day is 23 hours)
-    auto start_before_dst = createTimePoint(2023, 3, 11, 0, 0, 0);
-    auto range_before_dst = parseDayRange("2023-03-11").value();
-    EXPECT_EQ(range_before_dst.first, start_before_dst);
-    EXPECT_EQ(range_before_dst.second, start_before_dst + std::chrono::days(1));
+    // Test DST transitions in America/New_York
+    {
+        ScopedTimezone tz("America/New_York");
 
-    // Test DST transition (Fall Back - day is 25 hours)
-    auto start_during_dst_end = createTimePoint(2023, 11, 5, 0, 0, 0);
-    auto range_during_dst_end = parseDayRange("2023-11-05").value();
-    EXPECT_EQ(range_during_dst_end.first, start_during_dst_end);
-    EXPECT_EQ(range_during_dst_end.second, start_during_dst_end + std::chrono::days(1));
+        // Spring Forward (2023-03-12): day is 23 hours
+        auto start_spring = createTimePoint(2023, 3, 12, 0, 0, 0);
+        auto range_spring = parseDayRange("2023-03-12").value();
+        EXPECT_EQ(range_spring.first, start_spring);
+        EXPECT_EQ(range_spring.second - range_spring.first, std::chrono::hours(23));
+
+        // Fall Back (2023-11-05): day is 25 hours
+        auto start_fall = createTimePoint(2023, 11, 5, 0, 0, 0);
+        auto range_fall = parseDayRange("2023-11-05").value();
+        EXPECT_EQ(range_fall.first, start_fall);
+        EXPECT_EQ(range_fall.second - range_fall.first, std::chrono::hours(25));
+    }
 }
 
 TEST(UtilsTime, FormatTimestamp) {
@@ -387,4 +417,112 @@ TEST(HighResTimerTest, RunningTimerAccumulates) {
 
     EXPECT_GE(second, first);
     EXPECT_GT(second, 0.0);
+}
+
+TEST(UtilsTime, ParseFractionalSecondsAndCompactOffsets) {
+    using namespace Utils;
+    ScopedTimezone tz("UTC");
+
+    std::tm tm_utc{};
+    tm_utc.tm_year = 2023 - 1900;
+    tm_utc.tm_mon = 10 - 1;
+    tm_utc.tm_mday = 27;
+    tm_utc.tm_hour = 10;
+    tm_utc.tm_min = 0;
+    tm_utc.tm_sec = 0;
+    const auto base = std::chrono::system_clock::from_time_t(portable_timegm(&tm_utc));
+
+    auto msDot = parseTime("2023-10-27T10:00:00.123Z");
+    ASSERT_TRUE(msDot.has_value()) << msDot.error().message;
+    EXPECT_EQ(*msDot, base + std::chrono::milliseconds(123));
+
+    auto lowerTz = parseTime("2023-10-27t10:00:00.5z");
+    ASSERT_TRUE(lowerTz.has_value()) << lowerTz.error().message;
+    EXPECT_EQ(*lowerTz, base + std::chrono::milliseconds(500));
+
+    auto nanoFrac = parseTime("2023-10-27T10:00:00.123456789Z");
+    ASSERT_TRUE(nanoFrac.has_value()) << nanoFrac.error().message;
+    EXPECT_EQ(*nanoFrac, base + std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                              std::chrono::nanoseconds(123456789)));
+
+    auto commaLocal = parseTime("2023-10-27 10:00:00,123");
+    ASSERT_TRUE(commaLocal.has_value()) << commaLocal.error().message;
+    EXPECT_EQ(*commaLocal, base + std::chrono::milliseconds(123));
+
+    auto compactPlus = parseTime("2023-10-27T13:00:00+0300");
+    ASSERT_TRUE(compactPlus.has_value()) << compactPlus.error().message;
+    EXPECT_EQ(*compactPlus, base);
+
+    auto compactMinus = parseTime("2023-10-27T04:30:00-0530");
+    ASSERT_TRUE(compactMinus.has_value()) << compactMinus.error().message;
+    EXPECT_EQ(*compactMinus, base);
+
+    auto hourOnlyPlus = parseTime("2023-10-27T13:00:00+03");
+    ASSERT_TRUE(hourOnlyPlus.has_value()) << hourOnlyPlus.error().message;
+    EXPECT_EQ(*hourOnlyPlus, base);
+
+    auto hourOnlyMinus = parseTime("2023-10-27T05:00:00-05");
+    ASSERT_TRUE(hourOnlyMinus.has_value()) << hourOnlyMinus.error().message;
+    EXPECT_EQ(*hourOnlyMinus, base);
+
+    // Invalid fractions and offsets
+    EXPECT_FALSE(parseTime("2023-10-27T10:00:00.Z").has_value());
+    EXPECT_FALSE(parseTime("2023-10-27T10:00:00.1234567890Z").has_value());
+    EXPECT_FALSE(parseTime("2023-10-27T10:00:00+25").has_value());
+    EXPECT_FALSE(parseTime("2023-02-30T10:00:00.123Z").has_value());
+    EXPECT_FALSE(parseTime("2023-13-01T10:00:00Z").has_value());
+}
+
+TEST(UtilsTime, ParseUnixEpochsAndMinusOneInstant) {
+    using namespace Utils;
+    ScopedTimezone tz("UTC");
+
+    // 13-digit millisecond epoch
+    auto msEpoch = parseTime("1700000000123");
+    ASSERT_TRUE(msEpoch.has_value()) << msEpoch.error().message;
+    EXPECT_EQ(*msEpoch, std::chrono::system_clock::time_point(std::chrono::milliseconds(1700000000123LL)));
+
+    // Seconds epochs including 0, -1, 946684800
+    auto zeroEpoch = parseTime("0");
+    ASSERT_TRUE(zeroEpoch.has_value());
+    EXPECT_EQ(*zeroEpoch, std::chrono::system_clock::time_point(std::chrono::seconds(0)));
+
+    auto minusOneEpoch = parseTime("-1");
+    ASSERT_TRUE(minusOneEpoch.has_value());
+    EXPECT_EQ(*minusOneEpoch, std::chrono::system_clock::time_point(std::chrono::seconds(-1)));
+
+    auto y2kEpoch = parseTime("946684800");
+    ASSERT_TRUE(y2kEpoch.has_value());
+    EXPECT_EQ(*y2kEpoch, std::chrono::system_clock::time_point(std::chrono::seconds(946684800)));
+
+    // 1969-12-31T23:59:59Z maps to time_t(-1) and must succeed
+    const auto minusOneTp = std::chrono::system_clock::from_time_t(static_cast<std::time_t>(-1));
+    auto isoMinusOne = parseISO8601("1969-12-31T23:59:59Z");
+    ASSERT_TRUE(isoMinusOne.has_value()) << isoMinusOne.error().message;
+    EXPECT_EQ(*isoMinusOne, minusOneTp);
+
+    auto absMinusOne = parseAbsoluteTime("1969-12-31 23:59:59");
+    ASSERT_TRUE(absMinusOne.has_value()) << absMinusOne.error().message;
+    EXPECT_EQ(*absMinusOne, minusOneTp);
+
+    EXPECT_EQ(parse_utc("1969-12-31 23:59:59 UTC"), minusOneTp);
+}
+
+TEST(UtilsTime, RelativeTimeAndCheckedShiftRejectOverflow) {
+    using namespace Utils;
+
+    auto agoOverflow = parseRelativeTime("200000d ago");
+    ASSERT_FALSE(agoOverflow.has_value());
+    EXPECT_EQ(agoOverflow.error().code, Code::TimestampParsingFailed);
+
+    auto inOverflow = parseRelativeTime("in 200000d");
+    ASSERT_FALSE(inOverflow.has_value());
+    EXPECT_EQ(inOverflow.error().code, Code::TimestampParsingFailed);
+
+    auto directOverflow = checkedShiftTime(
+        std::chrono::system_clock::now(),
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::days(200000)),
+        true);
+    ASSERT_FALSE(directOverflow.has_value());
+    EXPECT_EQ(directOverflow.error().code, Code::TimestampParsingFailed);
 }
