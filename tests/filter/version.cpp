@@ -7,6 +7,7 @@
 #include "filter/types.h" // Added
 #include "filter/concrete_filters.h" // Added for filter types used in createExpr
 #include "core/log/types.h" // Added for LogEntry and LogLevel
+#include <chrono>
 
 using namespace filter;
 
@@ -123,6 +124,30 @@ TEST_F(FilterTestFixture, EvaluateVersionRejectsInvalidSemverForms) {
     checkInvalid("1.2.3+build..7");  // Empty build identifier
     checkInvalid("1.2.3+build.");    // Trailing build separator
     checkInvalid("1.2.3-ä");         // Non-ASCII identifier char
+}
+
+TEST_F(FilterTestFixture, LongPrereleaseIdentifiersScaleLinearly) {
+    using Clock = std::chrono::steady_clock;
+    for (int count : {10, 100, 1000, 4000}) {
+        std::string version = "1.0.0-";
+        for (int i = 0; i < count; ++i) version += "abc.";
+        version += "123456789012345678!";
+
+        auto fastest = Clock::duration::max();
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            const auto start = Clock::now();
+            const auto parsed = Utils::parseSemanticVersion(version);
+            fastest = std::min(fastest, Clock::now() - start);
+            EXPECT_FALSE(parsed);
+        }
+        ASSERT_LT(fastest, std::chrono::milliseconds(1)) << version.size();
+        version.back() = '.';
+        EXPECT_FALSE(Utils::parseSemanticVersion(version + "01"));
+        version += "01A-.0+001.-";
+        const auto parsed = Utils::parseSemanticVersion(version);
+        ASSERT_TRUE(parsed);
+        EXPECT_EQ(parsed->toString(), version);
+    }
 }
 
 TEST_F(FilterTestFixture, LargeVersionComponentsPreserveDigitsAndSyntax) {

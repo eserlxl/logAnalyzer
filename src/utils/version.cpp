@@ -3,21 +3,23 @@
 
 #include "utils/version.h"
 #include "utils/string.h" // For Utils::split
-#include <regex>
-#include <charconv> // For std::from_chars in C++17
+#include <charconv>
 #include <cctype>
+#include <string_view>
 
 namespace Utils {
 
-static bool parseComponent(std::string digits, unsigned int& value, std::string& large) {
-    const auto end = digits.data() + digits.size();
-    const auto [ptr, ec] = std::from_chars(digits.data(), end, value);
-    if (ptr != end) return false;
+static bool parseComponent(std::string_view& text, unsigned int& value, std::string& large) {
+    const auto begin = text.data();
+    const auto [ptr, ec] = std::from_chars(begin, begin + text.size(), value);
+    if (ptr == begin || (ptr - begin > 1 && *begin == '0')) return false;
     if (ec == std::errc::result_out_of_range) {
-        large = std::move(digits);
-        return true;
+        large.assign(begin, ptr);
+    } else if (ec != std::errc{}) {
+        return false;
     }
-    return ec == std::errc{};
+    text.remove_prefix(ptr - begin);
+    return true;
 }
 
 static int compareDigits(const std::string& a, const std::string& b) {
@@ -109,34 +111,45 @@ std::string SemanticVersion::toString() const {
 }
 
 std::optional<SemanticVersion> parseSemanticVersion(const std::string& versionStr) {
-    if (versionStr.empty() || !std::isdigit(static_cast<unsigned char>(versionStr.front()))) {
-        return std::nullopt;
-    }
-    const size_t firstDot = versionStr.find('.');
-    if (firstDot == std::string::npos || versionStr.find('.', firstDot + 1) == std::string::npos) {
-        return std::nullopt;
-    }
-
-    // Strict SemVer 2.0.0 regex:
-    // - Major/minor/patch: no leading zeros unless the number is exactly zero.
-    // - Prerelease identifiers: dot-separated, non-empty, [0-9A-Za-z-], numeric identifiers
-    //   cannot include leading zeros unless equal to "0".
-    // - Build identifiers: dot-separated, non-empty, [0-9A-Za-z-].
-    static const std::regex semverRegex(
-        R"(^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$)"
-    );
-
-    std::smatch matches;
-    if (!std::regex_match(versionStr, matches, semverRegex)) return std::nullopt;
+    std::string_view text = versionStr;
+    const auto consume = [&](char c) {
+        if (!text.starts_with(c)) return false;
+        text.remove_prefix(1);
+        return true;
+    };
 
     SemanticVersion sv;
-    if (!parseComponent(matches[1].str(), sv.major, sv.largeMajor) ||
-        !parseComponent(matches[2].str(), sv.minor, sv.largeMinor) ||
-        !parseComponent(matches[3].str(), sv.patch, sv.largePatch)) {
+    if (!parseComponent(text, sv.major, sv.largeMajor) || !consume('.') ||
+        !parseComponent(text, sv.minor, sv.largeMinor) || !consume('.') ||
+        !parseComponent(text, sv.patch, sv.largePatch)) {
         return std::nullopt;
     }
-    sv.prerelease = matches[4].str();
-    sv.build = matches[5].str();
+
+    const auto parseIdentifiers = [&](char prefix, std::string& identifiers) {
+        if (!consume(prefix)) return true;
+        const auto start = text.data();
+        do {
+            const auto token = text.data();
+            bool numeric = true;
+            while (!text.empty()) {
+                const char c = text.front();
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-') {
+                    numeric = false;
+                } else if (c < '0' || c > '9') {
+                    break;
+                }
+                text.remove_prefix(1);
+            }
+            if (text.data() == token) return false;
+            if (prefix == '-' && numeric && text.data() - token > 1 && *token == '0') return false;
+        } while (consume('.'));
+        identifiers.assign(start, text.data());
+        return true;
+    };
+
+    if (!parseIdentifiers('-', sv.prerelease) || !parseIdentifiers('+', sv.build) || !text.empty()) {
+        return std::nullopt;
+    }
     return sv;
 }
 
