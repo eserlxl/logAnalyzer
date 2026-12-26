@@ -364,6 +364,49 @@ TEST_F(GeneratorsTest, ThrowReportsFailureDuringReadAndAtEndOfInput) {
     }
 }
 
+TEST_F(GeneratorsTest, QueryGeneratorsKeepTemporaryFiltersAndProjectionsUntilIteration) {
+    using namespace filter;
+    std::istringstream input(kLog);
+    ASSERT_TRUE(analyzer.streamIn(input, "input", kIgnore));
+    const auto condition = FilterCondition::createString(LogEntryField::MESSAGE, FilterOperator::EQUALS, "second");
+    ASSERT_TRUE(condition);
+
+    auto filtered = analyzer.streamFilteredEntries(FilterExpression::makeCondition(*condition));
+    auto sorted = analyzer.streamSortedFilteredEntries(
+        FilterExpression::makeCondition(*condition), SortBy::MESSAGE, SortOrder::DESCENDING);
+    auto matches = analyzer.filter(analyzer.streamFilteredEntries(all), FilterExpression::makeCondition(*condition));
+    auto projected = analyzer.project(std::move(matches), FieldProjection{{"message", "level"}});
+
+    for (auto* entries : {&filtered, &sorted}) {
+        std::vector<std::string> messages;
+        for (const auto& entry : *entries) messages.push_back(entry.message);
+        EXPECT_EQ(messages, std::vector<std::string>{"second"});
+    }
+    auto rows = nlohmann::json::array();
+    for (const auto& row : projected) rows.push_back(row);
+    EXPECT_EQ(rows, nlohmann::json::parse(R"([{"message":"second","level":"INFO"}])"));
+}
+
+TEST_F(GeneratorsTest, ChangingQueryArgumentsBeforeIterationLeavesGeneratorsUnchanged) {
+    using namespace filter;
+    std::istringstream input(kLog);
+    ASSERT_TRUE(analyzer.streamIn(input, "input", kIgnore));
+    auto expression = FilterExpression::makeEmpty();
+    FieldProjection fields{{"message"}};
+    auto sorted = analyzer.streamSortedFilteredEntries(expression, SortBy::MESSAGE, SortOrder::DESCENDING);
+    auto filtered = analyzer.filter(analyzer.streamFilteredEntries(expression), expression);
+    auto projected = analyzer.project(std::move(filtered), fields);
+    expression = FilterExpression::makeEmpty(true);
+    fields.fieldsToInclude.clear();
+
+    std::vector<std::string> messages;
+    for (const auto& entry : sorted) messages.push_back(entry.message);
+    EXPECT_EQ(messages, (std::vector<std::string>{"second", "first"}));
+    auto rows = nlohmann::json::array();
+    for (const auto& row : projected) rows.push_back(row);
+    EXPECT_EQ(rows, nlohmann::json::parse(R"([{"message":"first"},{"message":"second"}])"));
+}
+
 TEST_F(GeneratorsTest, ProjectionYieldsObjectsAndStructuredFields) {
     LogEntry entry;
     entry.structuredData = "request_id=37";

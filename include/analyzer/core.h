@@ -155,12 +155,10 @@ public:
     [[deprecated("Use analyzeStream(const std::vector<std::string>&, std::function<bool(const LogEntry&)>, ParserErrorAction) instead.")]]
     std::expected<void, LogParseError> analyzeStream(const std::vector<std::string>& filePaths, std::function<bool(const LogEntry&)> entryCallback, const std::string& pattern);
     
-    // New: Stream filtered entries using std::generator
-    std::generator<const LogEntry&> streamFilteredEntries(const filter::FilterExpression& expression) const;
+    std::generator<const LogEntry&> streamFilteredEntries(filter::FilterExpression expression) const;
 
-    // New: Stream sorted and filtered entries using std::generator
     std::generator<const LogEntry&> streamSortedFilteredEntries(
-        const filter::FilterExpression& expression, 
+        filter::FilterExpression expression,
         filter::SortBy sortBy, 
         filter::SortOrder sortOrder
     ) const;
@@ -210,13 +208,13 @@ public:
     ) const;
 
     // New: Apply a filter, returning a new view (generator)
-    std::generator<const LogEntry&> filter(std::generator<const LogEntry&> input, const filter::FilterExpression& expression) const;
+    std::generator<const LogEntry&> filter(std::generator<const LogEntry&> input, filter::FilterExpression expression) const;
 
     // New: Apply a transformation, returning a new view (generator)
     std::generator<LogEntry> transform(std::generator<const LogEntry&> input, std::function<LogEntry(LogEntry)> transformer) const; 
     
     // New: Apply a projection (select specific fields), returning a new view of a simplified structure
-    std::generator<nlohmann::json> project(std::generator<const LogEntry&> input, const FieldProjection& projection) const;
+    std::generator<nlohmann::json> project(std::generator<const LogEntry&> input, FieldProjection projection) const;
 
     // Statistics Refactoring
     void addStatisticCollector(std::shared_ptr<IStatisticCollector> collector);

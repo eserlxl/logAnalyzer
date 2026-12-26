@@ -204,7 +204,7 @@ std::expected<void, LogParseError> LogAnalyzer::analyzeStream(const std::vector<
     return {};
 }
 
-std::generator<const LogEntry&> LogAnalyzer::streamFilteredEntries(const filter::FilterExpression& expression) const {
+std::generator<const LogEntry&> LogAnalyzer::streamFilteredEntries(filter::FilterExpression expression) const {
     std::vector<LogEntry> matching;
     {
         std::shared_lock lock(stateMutex_);
@@ -221,7 +221,7 @@ std::generator<const LogEntry&> LogAnalyzer::streamFilteredEntries(const filter:
 }
 
 std::generator<const LogEntry&> LogAnalyzer::streamSortedFilteredEntries(
-    const filter::FilterExpression& expression, 
+    filter::FilterExpression expression,
     filter::SortBy sortBy, 
     filter::SortOrder sortOrder
 ) const {
@@ -343,7 +343,7 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
     }
 }
 
-std::generator<const LogEntry&> LogAnalyzer::filter(std::generator<const LogEntry&> input, const filter::FilterExpression& expression) const {
+std::generator<const LogEntry&> LogAnalyzer::filter(std::generator<const LogEntry&> input, filter::FilterExpression expression) const {
     for (const auto& entry : input) {
         auto evalResult = expression.evaluate(entry);
         if (evalResult && *evalResult) {
@@ -358,7 +358,7 @@ std::generator<LogEntry> LogAnalyzer::transform(std::generator<const LogEntry&> 
     }
 }
 
-std::generator<nlohmann::json> LogAnalyzer::project(std::generator<const LogEntry&> input, const FieldProjection& projection) const {
+std::generator<nlohmann::json> LogAnalyzer::project(std::generator<const LogEntry&> input, FieldProjection projection) const {
     for (const auto& entry : input) {
         auto j = nlohmann::json::object();
         for (const auto& fieldName : projection.fieldsToInclude) {

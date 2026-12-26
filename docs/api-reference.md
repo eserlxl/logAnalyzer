@@ -200,8 +200,10 @@ std::generator<const LogEntry&> streamAnalyze(
 
 ### Filtering
 
-Retrieve log entries that match a `filter::FilterExpression`. The filtered generator takes a
-snapshot when iteration starts, so the analyzer can change while the generator is open.
+The query generators own their filters and projections from the time of the call.
+You can pass temporaries or change the original arguments before iteration.
+Keep the analyzer alive during iteration. The filtered generators take a snapshot
+of the matching entries when iteration starts, so the analyzer can then change.
 
 The sorted queries reorder only the matching entries in their own result. Equal keys retain
 their input order in both directions. If filtering fails, `getSortedFilteredEntries` returns
@@ -209,11 +211,15 @@ the filter error and `streamSortedFilteredEntries` yields no entries.
 
 ```cpp
 virtual ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries(const filter::FilterExpression& expression) const;
-std::generator<const LogEntry&> streamFilteredEntries(const filter::FilterExpression& expression) const;
+std::generator<const LogEntry&> streamFilteredEntries(filter::FilterExpression expression) const;
 ErrorCode::Result<std::vector<LogEntry>> getSortedFilteredEntries(
     const filter::FilterExpression& expression, filter::SortBy sortBy, filter::SortOrder sortOrder) const;
 std::generator<const LogEntry&> streamSortedFilteredEntries(
-    const filter::FilterExpression& expression, filter::SortBy sortBy, filter::SortOrder sortOrder) const;
+    filter::FilterExpression expression, filter::SortBy sortBy, filter::SortOrder sortOrder) const;
+std::generator<const LogEntry&> filter(
+    std::generator<const LogEntry&> input, filter::FilterExpression expression) const;
+std::generator<nlohmann::json> project(
+    std::generator<const LogEntry&> input, FieldProjection projection) const;
 ```
 
 Example:
