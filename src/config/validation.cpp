@@ -59,8 +59,9 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
     std::vector<std::string> errors;
 
     // Validate regex patterns
+    std::optional<size_t> groupCount;
     try {
-        std::regex re(lineParsePattern);
+        groupCount = std::regex(lineParsePattern).mark_count();
     } catch (const std::regex_error& e) {
         errors.push_back("Invalid regex pattern for 'lineParsePattern': " + std::string(e.what()));
     }
@@ -80,8 +81,21 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
     for (const auto& fm : fieldMappings) {
         if (!fm.groupIndex) {
             errors.push_back("FieldMapping is missing required 'groupIndex'.");
-        } else if (*fm.groupIndex == 0) {
-            errors.push_back("FieldMapping 'groupIndex' cannot be 0 (capture groups start at 1).");
+        } else if (*fm.groupIndex == 0 || (groupCount && *fm.groupIndex > *groupCount)) {
+            const auto* field = std::get_if<LogEntryField>(&fm.field);
+            const auto name = field ? Utils::logEntryFieldToString(*field) : std::get<std::string>(fm.field);
+            auto message = "FieldMapping for '" + name + "' uses invalid group " + std::to_string(*fm.groupIndex) + ".";
+            if (groupCount) {
+                message += " 'lineParsePattern' has " + std::to_string(*groupCount) +
+                           (*groupCount == 1 ? " capture group." : " capture groups.");
+            }
+            if (*fm.groupIndex == 0) {
+                message += " Capture groups start at 1.";
+            }
+            errors.push_back(std::move(message));
+        }
+        if (auto pattern = fm.compileKvPattern(); !pattern) {
+            errors.push_back(pattern.error().message);
         }
     }
 

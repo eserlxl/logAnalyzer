@@ -36,7 +36,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonValid) {
 
 TEST_F(LogAnalyzerConfigTest, FromJsonRootFilterExpression) {
     std::string jsonContent = R"({
-        "lineParsePattern": ".*",
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]},
         "rootFilterExpression": {
             "operator": "AND",
@@ -80,7 +79,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonRootFilterExpression) {
 
 TEST_F(LogAnalyzerConfigTest, FromJsonOptionalFields) {
     std::string jsonContent1 = R"({
-        "lineParsePattern": ".*",
         "logEntryStartPattern": "^START",
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
@@ -90,7 +88,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonOptionalFields) {
     ASSERT_EQ(result1.value().logEntryStartPattern.value(), "^START");
 
     std::string jsonContent2 = R"({
-        "lineParsePattern": ".*",
         "logEntryStartPattern": null,
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
@@ -99,7 +96,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonOptionalFields) {
     ASSERT_FALSE(result2.value().logEntryStartPattern.has_value());
 
     std::string jsonContent3 = R"({
-        "lineParsePattern": ".*",
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
     auto result3 = LogAnalyzerSettings::fromJson(jsonContent3);
@@ -107,7 +103,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonOptionalFields) {
     ASSERT_FALSE(result3.value().logEntryStartPattern.has_value());
 
     std::string jsonContent4 = R"({
-        "lineParsePattern": ".*",
         "rootFilterExpression": null,
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
@@ -116,7 +111,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonOptionalFields) {
     ASSERT_FALSE(result4.value().rootFilterExpression.has_value());
 
     std::string jsonContent5 = R"({
-        "lineParsePattern": ".*",
         "statisticConfigs": null,
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
@@ -160,7 +154,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonMalformedInternalStructures) {
     ASSERT_THAT(result3.error()[0], testing::HasSubstr("Error parsing 'exportSettings':"));
 
     std::string jsonContent4 = R"({
-        "lineParsePattern": ".*",
         "statisticConfigs": [
             {}
         ],
@@ -326,7 +319,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonInvalidCustomLogLevelMapping) {
 
 TEST_F(LogAnalyzerConfigTest, FromJsonParserErrorActionValueIsTrimmed) {
     std::string jsonContent = R"({
-        "lineParsePattern": ".*",
         "parserErrorAction": "  warn  ",
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
@@ -337,7 +329,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonParserErrorActionValueIsTrimmed) {
 
 TEST_F(LogAnalyzerConfigTest, FromJsonMaxMultilineBufferSizeAcceptsInteger) {
     std::string jsonContent = R"({
-        "lineParsePattern": ".*",
         "maxMultilineBufferSize": 4096,
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
@@ -359,7 +350,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonMaxMultilineBufferSizeRejectsNegativeInteg
 
 TEST_F(LogAnalyzerConfigTest, FromJsonMaxMultilineBufferSizeAcceptsNull) {
     std::string jsonContent = R"({
-        "lineParsePattern": ".*",
         "maxMultilineBufferSize": null,
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
@@ -381,7 +371,6 @@ TEST_F(LogAnalyzerConfigTest, FromJsonRejectsEmptyCustomLogLevelMappingKey) {
 
 TEST_F(LogAnalyzerConfigTest, FromJsonCustomLogLevelMappingValueIsTrimmed) {
     std::string jsonContent = R"({
-        "lineParsePattern": ".*",
         "customLogLevelMappings": {"DBG": "  DEBUG  "},
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";

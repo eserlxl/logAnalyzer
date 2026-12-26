@@ -179,6 +179,69 @@ TEST(LogParserTest, StructuredFieldQuotedValuesAndSpecialChars) {
     ASSERT_EQ(result2.value().customFields["topping"], "Chocolate Sauce");
 }
 
+TEST(LogParserTest, OptionalCapturesDistinguishMissingFromEmptyText) {
+    const std::vector<FieldMapping> mappings = {
+        {LogEntryField::HOST, std::make_optional(1)},
+        {LogEntryField::MODULE, std::make_optional(1)},
+        {LogEntryField::THREAD_ID, std::make_optional(1)},
+        {LogEntryField::STRUCTURED_FIELD, std::make_optional(1), {R"((\w+)=(\w+))"}},
+        {LogEntryField::SOURCE_FILE, std::make_optional(1)},
+        {LogEntryField::ID, std::make_optional(1)},
+        {LogEntryField::LINE_NUMBER, std::make_optional(1)},
+        {"user", 1},
+        {LogEntryField::MESSAGE, std::make_optional(2)}
+    };
+    auto parser = DefaultLogParser::create(
+        R"(^(?:\[(\d*)\] )?(.*)$)", mappings, {}, std::nullopt, true,
+        ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+    ASSERT_TRUE(parser);
+
+    const auto missing = (*parser)->parseLine("hello", 7, "stdin");
+    ASSERT_TRUE(missing);
+    EXPECT_FALSE(missing->host);
+    EXPECT_FALSE(missing->module);
+    EXPECT_FALSE(missing->threadId);
+    EXPECT_FALSE(missing->structuredData);
+    EXPECT_FALSE(missing->id);
+    EXPECT_FALSE(missing->sourceLineNumber);
+    EXPECT_EQ(missing->sourceFile, "stdin");
+    EXPECT_FALSE(missing->customFields.contains("user"));
+    EXPECT_EQ(missing->message, "hello");
+
+    const auto empty = (*parser)->parseLine("[] hello", 8, "app.log");
+    ASSERT_TRUE(empty);
+    EXPECT_EQ(empty->host, "");
+    EXPECT_EQ(empty->module, "");
+    EXPECT_EQ(empty->threadId, "");
+    EXPECT_EQ(empty->structuredData, "");
+    EXPECT_EQ(empty->customFields.at("user"), "");
+    EXPECT_EQ(empty->sourceFile, "app.log");
+
+    const auto present = (*parser)->parseLine("[42] hello", 9, "stream");
+    ASSERT_TRUE(present);
+    EXPECT_EQ(present->id, 42u);
+    EXPECT_EQ(present->sourceLineNumber, 42u);
+    EXPECT_EQ(present->sourceFile, "42");
+}
+
+TEST(LogParserTest, MissingTimestampAndLevelStillReportErrors) {
+    auto parser = DefaultLogParser::create(
+        R"(^(?:(\S+) (\w+) )?(.*)$)",
+        {{LogEntryField::TIMESTAMP, std::make_optional(1)}, {LogEntryField::LEVEL, std::make_optional(2)},
+         {LogEntryField::HOST, std::make_optional(2)}, {LogEntryField::MESSAGE, std::make_optional(3)}},
+        {}, std::nullopt, true, ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+    ASSERT_TRUE(parser);
+    const auto entry = (*parser)->parseLine("a=1", 4, "app.log");
+    ASSERT_TRUE(entry);
+    EXPECT_FALSE(entry->host);
+    EXPECT_EQ(entry->customFields.at("a"), "1");
+    ASSERT_EQ(entry->parsingErrors.size(), 2u);
+    EXPECT_EQ(entry->parsingErrors[0].code, Code::TimestampParsingFailed);
+    EXPECT_TRUE(entry->parsingErrors[0].message.contains("Timestamp field empty"));
+    EXPECT_EQ(entry->parsingErrors[1].code, Code::MalformedLogEntry);
+    EXPECT_TRUE(entry->parsingErrors[1].message.contains("Unknown log level"));
+}
+
 TEST(LogParserTest, RejectsPartialNumericLineNumberField) {
     std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (\w+): (.*) \[line=(\S+)\]$)";
     std::vector<FieldMapping> mappings = {
@@ -698,6 +761,37 @@ TEST(LogParserTest, MultiLineDefaultDotStarAppendsContinuationsAndFlushReturnsEr
     ASSERT_FALSE(flushed[0].has_value());
     EXPECT_EQ(flushed[0].error().code, Code::MalformedLogEntry);
     EXPECT_EQ(flushed[0].error().jsonPath, "3");
+}
+
+TEST(LogParserTest, MessagePairsIncludeContinuationsAndUseLastValue) {
+    for (const bool enabled : {true, false}) {
+        SCOPED_TRACE(enabled);
+        auto parser = DefaultLogParser::create(
+            R"(^\d{4}-\S+ ERROR: (.*)$)", {{LogEntryField::MESSAGE, std::make_optional(1)}},
+            {}, R"(^\d{4}-)", true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, enabled);
+        ASSERT_TRUE(parser);
+        std::istringstream input(
+            "2026-01-01 ERROR: req failed a=1 status=400\n"
+            "  user=alice status=500\n"
+            "  detail='not found'\n"
+            "2026-01-02 ERROR: next a=2\n");
+        std::vector<LogEntry> entries;
+        (*parser)->processStream(input, [&](Result<LogEntry> result) {
+            ASSERT_TRUE(result);
+            entries.push_back(std::move(*result));
+        }, "app.log");
+        ASSERT_EQ(entries.size(), 2u);
+        EXPECT_EQ(entries[0].message, "req failed a=1 status=400\n  user=alice status=500\n  detail='not found'");
+        EXPECT_EQ(entries[1].message, "next a=2");
+        if (enabled) {
+            EXPECT_EQ(entries[0].customFields, (std::map<std::string, std::string>{
+                {"a", "1"}, {"user", "alice"}, {"status", "500"}, {"detail", "not found"}}));
+            EXPECT_EQ(entries[1].customFields, (std::map<std::string, std::string>{{"a", "2"}}));
+        } else {
+            EXPECT_TRUE(entries[0].customFields.empty());
+            EXPECT_TRUE(entries[1].customFields.empty());
+        }
+    }
 }
 
 TEST(LogParserTest, ClonedParserProducesSameEntries) {

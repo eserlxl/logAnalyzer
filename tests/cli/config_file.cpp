@@ -142,7 +142,7 @@ TEST(CliConfigFileTest, BuiltInPatternCanBeAnExplicitOverride) {
     TempDir dir;
     const std::string line = "2026-01-01 10:00:00 INFO: Message\n";
     const auto path = dir.write("app.log", line);
-    const auto config = dir.write("app.json", R"({"lineParsePattern": "^invalid$"})");
+    const auto config = dir.write("app.json", R"({"lineParsePattern": "^custom (.+) ([A-Z]+): (.*)$"})");
     const auto result = runProgram({path, "--config", config, "--pattern",
         std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL), "--on-parse-error", "fail"});
     ASSERT_EQ(result.exitCode, 0) << result.err;

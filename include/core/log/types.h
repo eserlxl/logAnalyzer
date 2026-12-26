@@ -7,6 +7,7 @@
 #include <chrono>
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -104,6 +105,24 @@ struct FieldMapping {
   FieldMapping(FieldMapping&&) = default;
   FieldMapping& operator=(const FieldMapping&) = default;
   FieldMapping& operator=(FieldMapping&&) = default;
+
+  ErrorCode::Result<std::shared_ptr<const std::regex>> compileKvPattern() const {
+    const auto* type = std::get_if<LogEntryField>(&field);
+    if (!type || *type != LogEntryField::STRUCTURED_FIELD) {
+        return {};
+    }
+    const auto pattern = std::ranges::find_if_not(formats, Utils::isBlank);
+    if (pattern == formats.end()) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument,
+            "FieldMapping for STRUCTURED_FIELD requires at least one non-empty regex format"));
+    }
+    try {
+        return std::make_shared<const std::regex>(*pattern, std::regex::optimize);
+    } catch (const std::regex_error& e) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidRegex,
+            "Invalid regex pattern for STRUCTURED_FIELD: " + *pattern + " - " + e.what()));
+    }
+  }
 };
 
 // Forward declarations to break circular dependency with Utils.h
@@ -213,19 +232,11 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
         throw nlohmann::json::type_error::create(302, "FieldMapping 'field' must be a string", &j);
     }
 
-    // Handle regex compilation for structured fields
-    if (std::holds_alternative<LogEntryField>(fm.field) && std::get<LogEntryField>(fm.field) == LogEntryField::STRUCTURED_FIELD) {
-        auto selectedPatternIt = std::ranges::find_if_not(fm.formats, Utils::isBlank);
-        if (selectedPatternIt != fm.formats.end()) {
-            try {
-                fm.compiledKvPattern = std::make_shared<const std::regex>(*selectedPatternIt, std::regex::optimize);
-            } catch (const std::regex_error& e) {
-                throw nlohmann::json::parse_error::create(101, 0, "Invalid regex pattern for STRUCTURED_FIELD: " + std::string(e.what()), &j);
-            }
-        } else {
-            throw nlohmann::json::parse_error::create(101, 0, "FieldMapping for STRUCTURED_FIELD requires at least one non-empty regex format", &j);
-        }
+    auto pattern = fm.compileKvPattern();
+    if (!pattern) {
+        throw nlohmann::json::parse_error::create(101, 0, pattern.error().message, &j);
     }
+    fm.compiledKvPattern = std::move(*pattern);
 }
 
 // LogEntry structure enhancement

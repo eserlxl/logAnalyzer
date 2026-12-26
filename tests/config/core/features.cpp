@@ -89,13 +89,13 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
     setenv("LOG_ANALYZER_TEST_VAR", "expanded_value", 1);
 #endif
 
-    std::string jsonContent = R"({ "lineParsePattern": "${LOG_ANALYZER_TEST_VAR}" })";
+    std::string jsonContent = R"({ "lineParsePattern": "^${LOG_ANALYZER_TEST_VAR} (.+) ([A-Z]+): (.*)$" })";
     auto configPath = testDir / "config.json";
     createTestFile(configPath, jsonContent);
 
     LogAnalyzerSettings settings;
     loadAndVerify(configPath, settings, true);
-    ASSERT_EQ(settings.lineParsePattern, "expanded_value");
+    ASSERT_EQ(settings.lineParsePattern, "^expanded_value (.+) ([A-Z]+): (.*)$");
 
 #ifdef _WIN32
     _putenv("LOG_ANALYZER_TEST_VAR=");
@@ -105,7 +105,7 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
 }
 
 TEST_F(ConfigCoreTest, FileIncludes) {
-    std::string baseJson = R"({ "lineParsePattern": "base_pattern" })";
+    std::string baseJson = R"({ "lineParsePattern": "^base (.+) ([A-Z]+): (.*)$" })";
     std::string rootJson = R"({ "version": "1.0", "includes": ["base.json"], "caseSensitiveParsing": true })";
 
     auto rootPath = testDir / "root.json";
@@ -114,7 +114,7 @@ TEST_F(ConfigCoreTest, FileIncludes) {
 
     LogAnalyzerSettings settings;
     loadAndVerify(rootPath, settings);
-    ASSERT_EQ(settings.lineParsePattern, "base_pattern");
+    ASSERT_EQ(settings.lineParsePattern, "^base (.+) ([A-Z]+): (.*)$");
     ASSERT_TRUE(settings.caseSensitiveParsing);
     ASSERT_EQ(settings.version, "1.0");
 }
@@ -173,8 +173,8 @@ TEST_F(ConfigCoreTest, CompactExportSettingsRoundTrip) {
 }
 
 TEST_F(ConfigCoreTest, IncludeOverridesRoot) {
-    std::string baseJson = R"({ "lineParsePattern": "base_pattern", "caseSensitiveParsing": false })";
-    std::string rootJson = R"({ "includes": ["base.json"], "lineParsePattern": "root_pattern" })";
+    std::string baseJson = R"({ "lineParsePattern": "^base (.+) ([A-Z]+): (.*)$", "caseSensitiveParsing": false })";
+    std::string rootJson = R"({ "includes": ["base.json"], "lineParsePattern": "^root (.+) ([A-Z]+): (.*)$" })";
 
     auto rootPath = testDir / "root.json";
     createTestFile(testDir / "base.json", baseJson);
@@ -183,7 +183,7 @@ TEST_F(ConfigCoreTest, IncludeOverridesRoot) {
     LogAnalyzerSettings settings;
     loadAndVerify(rootPath, settings);
     // Root value should override included value
-    ASSERT_EQ(settings.lineParsePattern, "root_pattern");
+    ASSERT_EQ(settings.lineParsePattern, "^root (.+) ([A-Z]+): (.*)$");
     // Value from base should persist if not in root
     ASSERT_FALSE(settings.caseSensitiveParsing.value_or(false));
 }

@@ -55,6 +55,9 @@ TEST_F(ConfigValidationTest, Validate_FieldMappingGroupIndexZeroRejected) {
     errors = settings.validate();
     ASSERT_EQ(errors.size(), 1u);
     EXPECT_THAT(errors[0], testing::HasSubstr("start at 1"));
+    EXPECT_THAT(errors[0], testing::HasSubstr("TIMESTAMP"));
+    EXPECT_THAT(errors[0], testing::HasSubstr("group 0"));
+    EXPECT_THAT(errors[0], testing::HasSubstr("3 capture groups"));
 }
 
 TEST_F(ConfigValidationTest, FromJson_FieldMappingGroupIndexZeroRejected) {
@@ -67,6 +70,36 @@ TEST_F(ConfigValidationTest, FromJson_FieldMappingGroupIndexZeroRejected) {
     auto parsed = LogAnalyzerSettings::fromJson(configJson);
     ASSERT_FALSE(parsed.has_value());
     EXPECT_THAT(parsed.error(), testing::Contains(testing::HasSubstr("start at 1")));
+}
+
+TEST_F(ConfigValidationTest, FieldMappingsMustReferToExistingCaptureGroups) {
+    settings.lineParsePattern = R"(^(?:prefix )?(\w+) (.*)$)";
+    settings.fieldMappings = {
+        {LogEntryField::MESSAGE, std::make_optional(2)},
+        {LogEntryField::HOST, std::make_optional(4)},
+        {"user", 3}
+    };
+    errors = settings.validate();
+    ASSERT_EQ(errors.size(), 2u);
+    EXPECT_THAT(errors[0], testing::AllOf(testing::HasSubstr("HOST"), testing::HasSubstr("group 4"),
+                                          testing::HasSubstr("2 capture groups")));
+    EXPECT_THAT(errors[1], testing::AllOf(testing::HasSubstr("user"), testing::HasSubstr("group 3"),
+                                          testing::HasSubstr("2 capture groups")));
+
+    settings.lineParsePattern = ".*";
+    settings.fieldMappings = {{"user", 1}};
+    EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("0 capture groups")));
+}
+
+TEST_F(ConfigValidationTest, StructuredFieldRequiresAValidFirstNonblankPattern) {
+    settings.fieldMappings = {
+        {LogEntryField::STRUCTURED_FIELD, std::make_optional(3), {" ", "[invalid", "(a)=(.*)"}}
+    };
+    EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("Invalid regex pattern for STRUCTURED_FIELD")));
+    settings.fieldMappings[0].formats = {"", "\t"};
+    EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("STRUCTURED_FIELD")));
+    settings.fieldMappings[0].formats = {" ", "(a)=(.*)", "[invalid"};
+    EXPECT_TRUE(settings.validate().empty());
 }
 
 TEST_F(ConfigValidationTest, Validate_FilterRuleWithUnknownField) {

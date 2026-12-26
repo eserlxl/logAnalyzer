@@ -105,22 +105,15 @@ DefaultLogParser::DefaultLogParser(
     _warningLogger(std::move(warningLogger)),
     _parserErrorAction(errorAction)
 {
-    // Pre-compile Kv patterns for structured fields using the first non-blank format.
     for (auto& mapping : this->fieldMappings) {
-        if (std::holds_alternative<LogEntryField>(mapping.field) && std::get<LogEntryField>(mapping.field) == LogEntryField::STRUCTURED_FIELD) {
-            auto selectedPatternIt = std::ranges::find_if_not(mapping.formats, Utils::isBlank);
-            if (selectedPatternIt != mapping.formats.end()) {
-                try {
-                    mapping.compiledKvPattern = std::make_shared<const std::regex>(*selectedPatternIt, std::regex::optimize);
-                } catch (const std::regex_error& e) {
-                    if (_warningLogger) {
-                        _warningLogger.value()("Warning: Invalid regex pattern for STRUCTURED_FIELD in FieldMapping: " + *selectedPatternIt + " - " + e.what());
-                    } else {
-                        std::cerr << "Warning: Invalid regex pattern for STRUCTURED_FIELD in FieldMapping: " << *selectedPatternIt << " - " << e.what() << '\n';
-                    }
-                    // Continue without the pattern, it will be handled as plain structured data.
-                    mapping.compiledKvPattern.reset();
-                }
+        if (auto pattern = mapping.compileKvPattern()) {
+            mapping.compiledKvPattern = std::move(*pattern);
+        } else if (pattern.error().code == Code::InvalidRegex) {
+            mapping.compiledKvPattern.reset();
+            if (_warningLogger) {
+                (*_warningLogger)("Warning: " + pattern.error().message);
+            } else {
+                std::cerr << "Warning: " << pattern.error().message << '\n';
             }
         }
     }
@@ -192,6 +185,16 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         
         std::string extractedValue;
         if (mapping.groupIndex.has_value()) {
+            if (!matches[groupIndex].matched) {
+                const auto* field = std::get_if<LogEntryField>(&mapping.field);
+                if (field && *field == LogEntryField::LINE_NUMBER) {
+                    entry.sourceLineNumber.reset();
+                }
+                // Missing timestamps and levels still need their usual diagnostics.
+                if (!field || (*field != LogEntryField::TIMESTAMP && *field != LogEntryField::LEVEL)) {
+                    continue;
+                }
+            }
             extractedValue = matches[groupIndex].str();
         }
 
@@ -268,10 +271,6 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     entry.structuredData = std::move(extractedValue);
                     if (mapping.compiledKvPattern) {
                         Utils::parseStructuredData(entry.structuredData.value(), entry.customFields, *mapping.compiledKvPattern);
-                    } else {
-                        // Fallback for unstructured structuredData if no pattern is compiled
-                        // e.g., if kv pattern was invalid or not provided.
-                        // Can add a default structured data parser here if desired.
                     }
                     break;
                 }
@@ -382,6 +381,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseBufferedEntry() const {
                 currentLogEntrySourceFile);
             if (firstLineRes.has_value()) {
                 firstLineRes->message.append(bufferView.substr(newlinePos));
+                if (_enableMessageKvParsing) {
+                    Utils::parseLegacyStructuredData(currentLogEntryBuffer.substr(newlinePos + 1), firstLineRes->customFields);
+                }
                 res = std::move(firstLineRes);
             }
         }

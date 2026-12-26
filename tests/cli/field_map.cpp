@@ -212,3 +212,45 @@ TEST(CliFieldMapTest, GroupIndexZeroRefusedOnCli) {
     EXPECT_EQ(res.exitCode, 1);
     EXPECT_NE(res.stderrStr.find("start at 1"), std::string::npos) << "stderr: " << res.stderrStr;
 }
+
+TEST(CliFieldMapTest, MissingHostsAreAbsentAndNotDeduplicated) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.writeFile("app.log", "first\n[web] second\nthird\n");
+    const std::vector<std::string> args{
+        logFile.string(), "--pattern", R"(^(?:\[(\w+)\] )?(.*)$)",
+        "--field-map", "1=host", "--field-map", "2=message", "--count"};
+
+    auto filtered = args;
+    filtered.insert(filtered.end(), {"--expression", "host is present"});
+    const auto present = runCli(tmp, filtered);
+    ASSERT_EQ(present.exitCode, 0) << present.stderrStr;
+    EXPECT_EQ(present.stdoutStr, "1\n");
+
+    auto dedup = args;
+    dedup.insert(dedup.end(), {"--dedup-field", "host"});
+    const auto distinct = runCli(tmp, dedup);
+    ASSERT_EQ(distinct.exitCode, 0) << distinct.stderrStr;
+    EXPECT_EQ(distinct.stdoutStr, "3\n");
+}
+
+TEST(CliFieldMapTest, InvalidMappingsFailBeforeParsingInput) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.writeFile("app.log", "malformed\n");
+    const auto missing = runCli(tmp, {logFile.string(), "--pattern", R"(^(\w+) (.*)$)", "--field-map", "3=user"});
+    EXPECT_EQ(missing.exitCode, 1);
+    EXPECT_TRUE(missing.stdoutStr.empty());
+    EXPECT_TRUE(missing.stderrStr.contains("Configuration error"));
+    EXPECT_TRUE(missing.stderrStr.contains("user"));
+    EXPECT_TRUE(missing.stderrStr.contains("group 3"));
+    EXPECT_TRUE(missing.stderrStr.contains("2 capture groups"));
+    EXPECT_FALSE(missing.stderrStr.contains("malformed"));
+
+    const auto invalid = runCli(tmp, {logFile.string(), "--field-map", "3=STRUCTURED_FIELD:[invalid"});
+    EXPECT_EQ(invalid.exitCode, 1);
+    EXPECT_TRUE(invalid.stdoutStr.empty());
+    EXPECT_TRUE(invalid.stderrStr.contains("Invalid regex pattern for STRUCTURED_FIELD"));
+    EXPECT_FALSE(invalid.stderrStr.contains("Warning"));
+    EXPECT_FALSE(invalid.stderrStr.contains("malformed"));
+}
