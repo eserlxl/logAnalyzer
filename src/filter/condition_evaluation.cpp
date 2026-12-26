@@ -152,28 +152,48 @@ ErrorCode::Result<bool> compareText(const FilterCondition& cond, const detail::P
     }
 }
 
-} // namespace
-
-std::optional<std::string> getFieldValue(const LogEntry& entry, const FilterCondition& cond) {
+// The type parsers take string references, so borrow the original string whenever possible.
+const std::string* fieldText(const LogEntry& entry, const FilterCondition& cond,
+                             std::string& buffer, bool needText) {
     switch (cond.field) {
-        case LogEntryField::ID: return entry.id.has_value() ? std::optional(std::to_string(*entry.id)) : std::nullopt;
-        case LogEntryField::TIMESTAMP: return entry.timestamp.has_value() ? std::optional(Utils::formatTimestamp(*entry.timestamp)) : std::nullopt;
-        case LogEntryField::LEVEL: return Utils::logLevelToString(entry.level);
-        case LogEntryField::SOURCE_FILE: return entry.sourceFile;
-        case LogEntryField::LINE_NUMBER: return entry.sourceLineNumber.has_value() ? std::optional(std::to_string(*entry.sourceLineNumber)) : std::nullopt;
-        case LogEntryField::THREAD_ID: return entry.threadId;
-        case LogEntryField::MESSAGE: return entry.message;
-        case LogEntryField::MODULE: return entry.module;
-        case LogEntryField::HOST: return entry.host;
-        case LogEntryField::STRUCTURED_FIELD: return entry.structuredData;
+        case LogEntryField::ID:
+        case LogEntryField::LINE_NUMBER: {
+            const auto& number = cond.field == LogEntryField::ID ? entry.id : entry.sourceLineNumber;
+            if (!number) return nullptr;
+            if (needText) buffer = std::to_string(*number);
+            return &buffer;
+        }
+        case LogEntryField::TIMESTAMP:
+            if (!entry.timestamp) return nullptr;
+            if (needText) buffer = Utils::formatTimestamp(*entry.timestamp);
+            return &buffer;
+        case LogEntryField::LEVEL:
+            if (needText) buffer = Utils::logLevelToString(entry.level);
+            return &buffer;
+        case LogEntryField::SOURCE_FILE: return &entry.sourceFile;
+        case LogEntryField::THREAD_ID: return entry.threadId ? &*entry.threadId : nullptr;
+        case LogEntryField::MESSAGE: return &entry.message;
+        case LogEntryField::MODULE: return entry.module ? &*entry.module : nullptr;
+        case LogEntryField::HOST: return entry.host ? &*entry.host : nullptr;
+        case LogEntryField::STRUCTURED_FIELD: return entry.structuredData ? &*entry.structuredData : nullptr;
         case LogEntryField::CUSTOM:
             if (cond.customField) {
                 auto it = entry.customFields.find(*cond.customField);
-                if (it != entry.customFields.end()) return it->second;
+                if (it != entry.customFields.end()) return &it->second;
             }
-            return std::nullopt;
-        default: return std::nullopt;
+            return nullptr;
+        default: return nullptr;
     }
+}
+
+} // namespace
+
+std::optional<std::string> getFieldValue(const LogEntry& entry, const FilterCondition& cond) {
+    std::string buffer;
+    const auto* text = fieldText(entry, cond, buffer, true);
+    if (!text) return std::nullopt;
+    if (text == &buffer) return buffer;
+    return *text;
 }
 
 namespace {
@@ -186,12 +206,12 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseConditionTime(cons
 ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                                               const detail::PreparedCondition* prepared,
                                               const LogEntry& entry) {
-    // --- Presence Checks ---
+    std::string buffer;
     if (cond.op == FilterOperator::IS_PRESENT || cond.op == FilterOperator::IS_NOT_NULL) {
-        return getFieldValue(entry, cond).has_value();
+        return fieldText(entry, cond, buffer, false) != nullptr;
     }
     if (cond.op == FilterOperator::IS_ABSENT || cond.op == FilterOperator::IS_NULL) {
-        return !getFieldValue(entry, cond).has_value();
+        return fieldText(entry, cond, buffer, false) == nullptr;
     }
 
     const auto* timestamp = std::get_if<std::chrono::system_clock::time_point>(&cond.value);
@@ -201,11 +221,9 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
     }
 
     // If field is absent, all other operators evaluate to false.
-    auto fieldValueOpt = getFieldValue(entry, cond);
-    if (!fieldValueOpt) {
-        return false;
-    }
-    const std::string& fieldValue = *fieldValueOpt;
+    const auto* text = fieldText(entry, cond, buffer, true);
+    if (!text) return false;
+    const std::string& fieldValue = *text;
 
     const auto compareFieldTime = [&](std::chrono::system_clock::time_point time) -> ErrorCode::Result<bool> {
         const auto fieldTime = parseConditionTime(cond, fieldValue);

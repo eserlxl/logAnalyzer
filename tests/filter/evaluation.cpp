@@ -7,10 +7,23 @@
 #include "utils/version.h"
 #include <cstdlib>
 #include <ctime>
-#include <cstdlib>
-#include <ctime>
+#include <limits>
+#include <new>
 
 using namespace filter;
+
+namespace {
+thread_local std::size_t allocations = 0;
+}
+
+void* operator new(std::size_t size) {
+    ++allocations;
+    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* ptr) noexcept { std::free(ptr); }
+void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 // --- FilterExpression Evaluation Tests ---
 
@@ -257,6 +270,68 @@ TEST_F(FilterTestFixture, PresenceIgnoresTimeConstant) {
         EXPECT_EQ(evaluateCondition(custom, entry), whenMissing);
         entry.customFields["started_at"] = "invalid";
         EXPECT_EQ(FilterExpression(custom).evaluate(entry), !whenMissing);
+    }
+}
+
+TEST_F(FilterTestFixture, PresenceAndTextComparisonsDoNotAllocate) {
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    const std::string text = std::string(16384, 'x') + '\0' + "Tail";
+    const std::string key(64, 'k');
+    const auto largest = std::numeric_limits<size_t>::max();
+    auto entry = createLogEntry(LogLevel::UNKNOWN, text, text, {{key, text}}, largest, getFixedTimestamp(),
+                                largest, text, text, text);
+    entry.structuredData = text;
+
+    const auto check = [&](const FilterCondition& condition, const LogEntry& input, bool expected) {
+        SCOPED_TRACE(toString(condition.op));
+        const FilterExpression expression(condition);
+        const auto before = allocations;
+        const auto bare = evaluateCondition(condition, input);
+        const auto prepared = expression.evaluate(input);
+        const auto used = allocations - before;
+        EXPECT_EQ(used, 0u);
+        EXPECT_EQ(bare, expected);
+        EXPECT_EQ(prepared, expected);
+    };
+    const auto number = std::to_string(largest);
+    struct Field {
+        LogEntryField name;
+        std::optional<std::string_view> value;
+        bool alwaysPresent = false;
+    };
+    const Field fields[] = {
+        {LogEntryField::MESSAGE, text, true}, {LogEntryField::SOURCE_FILE, text, true},
+        {LogEntryField::THREAD_ID, text}, {LogEntryField::MODULE, text}, {LogEntryField::HOST, text},
+        {LogEntryField::STRUCTURED_FIELD, text}, {LogEntryField::CUSTOM, text},
+        {LogEntryField::ID, number}, {LogEntryField::LINE_NUMBER, number},
+        {LogEntryField::TIMESTAMP, "2024-01-01 12:00:00"}, {LogEntryField::LEVEL, "UNKNOWN", true},
+        {LogEntryField::UNKNOWN, std::nullopt}
+    };
+    for (const auto& [field, value, alwaysPresent] : fields) {
+        SCOPED_TRACE(Utils::logEntryFieldToString(field));
+        FilterCondition condition;
+        condition.field = field;
+        if (field == LogEntryField::CUSTOM) condition.customField = key;
+        for (auto op : {FilterOperator::IS_PRESENT, FilterOperator::IS_NOT_NULL,
+                        FilterOperator::IS_ABSENT, FilterOperator::IS_NULL}) {
+            condition.op = op;
+            const bool positive = op == FilterOperator::IS_PRESENT || op == FilterOperator::IS_NOT_NULL;
+            check(condition, entry, positive == value.has_value());
+            check(condition, LogEntry{}, positive == alwaysPresent);
+        }
+        EXPECT_EQ(getFieldValue(entry, condition), value);
+        if (value != text) continue;
+        condition.value = "Tail";
+        condition.caseSensitive = true;
+        condition.op = FilterOperator::CONTAINS;
+        check(condition, entry, true);
+        condition.op = FilterOperator::ENDS_WITH_I;
+        condition.value = "tail";
+        check(condition, entry, true);
+        condition.op = FilterOperator::IN;
+        condition.value = std::vector<std::string>{text};
+        check(condition, entry, true);
     }
 }
 
