@@ -76,6 +76,12 @@ or 13-digit milliseconds. Numeric levels use decimal keys for `--map-level` and
 `customLogLevelMappings`. By default, Pino levels `10`, `20`, `30`, `40`, `50` and `60` map to
 `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` and `FATAL` respectively.
 
+An unrecognized level name or number produces an `Unknown log level` warning by default.
+Both `warn` and `skip` keep the entry with level `UNKNOWN`. Only `warn` prints the warning.
+`--on-parse-error fail` exits with status `1`. The name `UNKNOWN` and values explicitly mapped
+to it are valid. For example, use `--map-level NOTICE=INFO` or `--map-level 75=UNKNOWN`.
+A missing level produces a separate `Missing 'level' field` error.
+
 `message`, thread and host values are strings. `module` and `structuredData` are optional strings.
 Other non-null keys, including unused
 aliases, are [custom fields](#expression-filter-reference). Objects and arrays keep their

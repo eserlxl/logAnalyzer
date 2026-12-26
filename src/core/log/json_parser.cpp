@@ -3,6 +3,7 @@
 
 #include "core/log/json_parser.h"
 #include "core/log/parser_utils.h"
+#include "config/common_types.h"
 #include "utils/time.h"
 #include "utils/core.h" // For Utils::generateLogEntryId
 #include "../../utils/log_json.h"
@@ -122,15 +123,21 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     }
 
     if (const auto it = findField({"level", "lvl", "severity"}); it != j.end()) {
-        if (it->is_string()) {
-            entry.level = Utils::stringToLogLevel(it->get_ref<const std::string&>(), customLevelMappings_);
-        } else if (it->is_number()) {
+        const bool numeric = it->is_number();
+        if (numeric || it->is_string()) {
             static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> pinoLevels{
                 {"10", LogLevel::TRACE}, {"20", LogLevel::DEBUG}, {"30", LogLevel::INFO},
                 {"40", LogLevel::WARNING}, {"50", LogLevel::ERROR}, {"60", LogLevel::FATAL}};
-            const auto level = decimalText(*it);
-            const auto mapped = customLevelMappings_.find(level);
-            entry.level = mapped != customLevelMappings_.end() ? mapped->second : Utils::stringToLogLevel(level, pinoLevels);
+            const auto& defaults = numeric ? pinoLevels : Config::LogLevelMap;
+            const auto level = numeric ? decimalText(*it) : std::move(it->get_ref<std::string&>());
+            if (const auto mapped = customLevelMappings_.find(level); mapped != customLevelMappings_.end()) {
+                entry.level = mapped->second;
+            } else if (const auto known = defaults.find(level); known != defaults.end()) {
+                entry.level = known->second;
+            } else {
+                entry.parsingErrors.emplace_back(Code::MalformedLogEntry,
+                    "Unknown log level: " + Utils::formatErrorPreview(level) + " (Line: " + std::to_string(lineNumber) + ")");
+            }
         } else {
             entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
         }

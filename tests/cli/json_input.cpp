@@ -88,6 +88,81 @@ TEST(CliJsonInputTest, DefaultExportsKeepTheValueOfAnEmptyKey) {
     EXPECT_EQ(text.out, "1970-01-01 00:00:00 INFO: x\n");
 }
 
+TEST(CliJsonInputTest, UnknownNamesAndNumbersFollowTheFieldErrorAction) {
+    TempDir dir;
+    const struct {
+        const char* field;
+        const char* preview;
+    } cases[] = {
+        {R"("level":"BOGUS")", "BOGUS"},
+        {R"("lvl":75)", "75"},
+        {R"("severity":7.5)", "7.5"},
+        {R"("level":"bad\nname")", R"(bad\nname)"}
+    };
+    for (bool stream : {false, true}) {
+        for (const auto& [field, preview] : cases) {
+            SCOPED_TRACE(::testing::Message() << stream << " " << field);
+            const ProgramOptions options{
+                .input = std::string("\n{\"time\":1,") + field + R"(,"msg":"kept","code":42})" "\n",
+                .env = {"TZ=UTC0", "HOME=" + dir.path().string()}};
+            std::vector<std::string> args{"-", "--input-format", "json", "--text-format",
+                                          "{lineNumber} {level} {message} {custom.code}"};
+            if (stream) args.push_back("--stream");
+            const std::string error = std::string("Unknown log level: ") + preview + " (Line: 2)\n";
+            const auto warned = runProgram(args, options);
+            ASSERT_EQ(warned.exitCode, 0) << warned.err;
+            EXPECT_EQ(warned.out, "2 UNKNOWN kept 42\n");
+            EXPECT_EQ(warned.err, "Warning: Failed to parse line 2 in stdin: " + error);
+
+            args.insert(args.end(), {"--on-parse-error", "skip"});
+            const auto skipped = runProgram(args, options);
+            EXPECT_EQ(skipped.exitCode, 0) << skipped.err;
+            EXPECT_EQ(skipped.out, warned.out);
+            EXPECT_TRUE(skipped.err.empty()) << skipped.err;
+
+            args.back() = "fail";
+            const auto failed = runProgram(args, options);
+            EXPECT_EQ(failed.exitCode, 1);
+            EXPECT_TRUE(failed.out.empty());
+            EXPECT_EQ(failed.err, "Error: stdin line 2: " + error);
+        }
+    }
+}
+
+TEST(CliJsonInputTest, OnlyUnrecognizedValuesReportAnUnknownLevel) {
+    TempDir dir;
+    const ProgramOptions valid{
+        .input = R"({"time":1,"level":30,"msg":"pino"})" "\n"
+                 R"({"time":2,"lvl":"notice","msg":"mapped"})" "\n"
+                 R"({"time":3,"severity":"ALIAS","msg":"custom"})" "\n"
+                 R"({"time":4,"level":75.0,"msg":"number"})" "\n"
+                 R"({"time":5,"level":"UNKNOWN","msg":"literal"})" "\n"
+                 R"({"time":6,"level":"unknown","msg":"lower"})" "\n",
+        .env = {"TZ=UTC0", "HOME=" + dir.path().string()}};
+    auto mixed = valid;
+    mixed.input += R"({"time":7,"msg":"missing"})" "\n"
+                   R"({"time":8,"level":"other","msg":"unmapped"})" "\n";
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{"-", "--input-format", "json", "--text-format", "{level} {message}",
+            "--map-level", "NOTICE=WARNING", "--map-level", "alias=UNKNOWN", "--map-level", "75=UNKNOWN"};
+        if (stream) args.push_back("--stream");
+        args.insert(args.end(), {"--on-parse-error", "fail"});
+        const auto accepted = runProgram(args, valid);
+        ASSERT_EQ(accepted.exitCode, 0) << accepted.err;
+        EXPECT_TRUE(accepted.err.empty()) << accepted.err;
+        EXPECT_EQ(accepted.out, "INFO pino\nWARNING mapped\nUNKNOWN custom\nUNKNOWN number\n"
+                                "UNKNOWN literal\nUNKNOWN lower\n");
+
+        args.back() = "warn";
+        const auto result = runProgram(args, mixed);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, accepted.out + "UNKNOWN missing\nUNKNOWN unmapped\n");
+        EXPECT_EQ(result.err, "Warning: Failed to parse line 7 in stdin: Missing 'level' field\n"
+                              "Warning: Failed to parse line 8 in stdin: Unknown log level: other (Line: 8)\n");
+    }
+}
+
 TEST(CliJsonInputTest, RawKeepsTheOriginalJsonText) {
     const std::string match = R"({ "msg":"a", "level":"error", "time":1700000000, "n":1.50 })";
     const ProgramOptions options{.input = match + "\n" R"({"msg":"b","level":"info","time":1700000001})" "\n"};
