@@ -141,6 +141,52 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToConfigFile) {
     }
 }
 
+TEST_P(CliOutputFileTest, ProtectsDirectAndNestedIncludesFromAllOutputs) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto config = dir.write("config.json", R"({"includes":["sub/settings.json"]})");
+    const auto direct = dir.write("sub/settings.json", R"({"includes":["base.json"]})");
+    const auto nested = dir.write("sub/base.json", R"({"version":"1.0"})");
+
+    for (const auto& path : {direct, nested}) {
+        const auto original = readFileBytes(path);
+        const auto link = path + ".link";
+        const auto alias = path + ".alias";
+        std::filesystem::create_symlink(path, link);
+        std::filesystem::create_hard_link(path, alias);
+        for (const auto& target : {path, link, alias}) {
+            SCOPED_TRACE(target);
+            for (const std::string option : {"--output", "--stats-output"}) {
+                const auto res = runProgram(withMode(
+                    {log, "--config", config, "--stats", "count_by_level", option, target}));
+                EXPECT_EQ(res.exitCode, 1) << option;
+                EXPECT_NE(res.err.find(option + " cannot overwrite"), std::string::npos) << res.err;
+                ASSERT_EQ(readFileBytes(path), original);
+            }
+            expectAppend({log, "--config", config, "--count"}, "/dev/null", target, 1);
+            ASSERT_EQ(readFileBytes(path), original);
+        }
+    }
+}
+
+TEST_P(CliOutputFileTest, ProtectsRepeatedIncludeButAllowsDistinctOutputOverride) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto base = dir.write("base.json", "{}");
+    const nlohmann::json settings = {{"includes", {"base.json", "./base.json"}},
+                                     {"exportSettings", {{"outputPath", base}}}};
+    const auto config = dir.write("config.json", settings.dump());
+    const auto report = (dir.path() / "report").string();
+    const auto res = runProgram(withMode({log, "--config", config, "--count", "--output", report}));
+    ASSERT_EQ(res.exitCode, 0) << res.err;
+    EXPECT_EQ(readFileBytes(report), "2\n");
+
+    const auto conflict = runProgram(withMode({log, "--config", config, "--count"}));
+    EXPECT_EQ(conflict.exitCode, 1);
+    EXPECT_NE(conflict.err.find("--output cannot overwrite"), std::string::npos) << conflict.err;
+    EXPECT_EQ(readFileBytes(base), "{}");
+}
+
 TEST_P(CliOutputFileTest, RefusesOutputAndStatsOutputSameNewFileTwoSpellings) {
     TempDir dir;
     const std::string logPath = dir.write("app.log", kSampleLog);

@@ -69,9 +69,11 @@ struct LogAnalyzerSettings {
 
     // JSON serialization/deserialization methods
     static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent);
+    // Append canonical paths to loadedFiles so callers can protect every input from overwrites.
     static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(
-        const std::filesystem::path& filePath, 
-        bool expandEnv = true);
+        const std::filesystem::path& filePath,
+        bool expandEnv = true,
+        std::vector<std::string>* loadedFiles = nullptr);
     std::string toJson() const;
     std::vector<std::string> validate() const;
 

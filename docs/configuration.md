@@ -408,6 +408,8 @@ The loader applies each file as a JSON Merge Patch (RFC 7396) after its own incl
 - Setting a key to `null` removes the inherited value from earlier files, even when the file that sets `null` has its own includes.
 - JSON arrays (`fieldMappings`, `filterRules`, `statisticConfigs`, `exportSettings.fieldsToExport`) are **replaced**, not appended.
 
+The CLI protects the main file and all direct and nested includes from `outputPath`, `--output` and `--stats-output`, even through links. On POSIX it also checks [redirected standard output](cli-reference.md#general-options).
+
 ### Precedence and CLI Merging
 
 Order of precedence from highest to lowest:

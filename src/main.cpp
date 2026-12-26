@@ -145,9 +145,10 @@ struct OutputTarget {
 bool loadAndValidateSettings(
     LogAnalyzerSettings& cliSettings,
     const CLIConfig::CLIOptions& cliOptions,
-    LogAnalyzerSettings& analyzerSettings) {
+    LogAnalyzerSettings& analyzerSettings,
+    std::vector<std::string>& pathsToKeep) {
     if (!cliOptions.configPath.empty()) {
-        auto loadedSettings = LogAnalyzerSettings::fromFile(cliOptions.configPath);
+        auto loadedSettings = LogAnalyzerSettings::fromFile(cliOptions.configPath, true, &pathsToKeep);
         if (loadedSettings) {
             analyzerSettings = std::move(*loadedSettings);
         } else {
@@ -205,7 +206,8 @@ void prepareExportSettings(ExportSettings& exportSettings, const CLIConfig::CLIO
     }
 }
 
-bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOptions& cliOptions, bool statisticsEnabled) {
+bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOptions& cliOptions,
+                         const std::vector<std::string>& pathsToKeep, bool statisticsEnabled) {
     // Refuse conflicting output paths before opening or truncating any file.
     if (outputPath.empty()) {
         if (cliOptions.readFromStdin && sameRegularFile(stdout, stdin)) {
@@ -230,10 +232,6 @@ bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOpti
     };
     if (conflict(outputPath, cliOptions.statsOutputPath, "--output and --stats-output cannot refer to the same file: ")) {
         return false;
-    }
-    auto pathsToKeep = cliOptions.filePaths;
-    if (!cliOptions.configPath.empty()) {
-        pathsToKeep.push_back(cliOptions.configPath);
     }
     for (const auto& inputPath : pathsToKeep) {
         if (outputPath.empty() && sameRegularFile(stdout, inputPath)) {
@@ -630,7 +628,8 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    if (!loadAndValidateSettings(cliSettings, cliOptions, analyzerSettings)) {
+    auto pathsToKeep = cliOptions.filePaths;
+    if (!loadAndValidateSettings(cliSettings, cliOptions, analyzerSettings, pathsToKeep)) {
         return 1;
     }
 
@@ -639,7 +638,7 @@ int main(int argc, char *argv[]) {
     const auto outputPath = exportSettings.outputPath.value_or("");
     prepareExportSettings(exportSettings, cliOptions);
 
-    if (!validateOutputPaths(outputPath, cliOptions, !analyzerSettings.statisticConfigs.empty())) {
+    if (!validateOutputPaths(outputPath, cliOptions, pathsToKeep, !analyzerSettings.statisticConfigs.empty())) {
         return 1;
     }
 

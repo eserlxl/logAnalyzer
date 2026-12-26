@@ -118,8 +118,10 @@ void resolveIncludes(
     nlohmann::json& merged,
     std::set<std::filesystem::path>& visitedFiles,
     std::vector<std::string>& errors,
-    bool expandEnv)
+    bool expandEnv,
+    std::vector<std::string>* loadedFiles)
 {
+    if (loadedFiles) loadedFiles->push_back(currentFile.string());
     if (!rootJson.is_object()) {
         errors.push_back("Configuration must be a JSON object in file: " + currentFile.string());
         return;
@@ -171,7 +173,7 @@ void resolveIncludes(
             }
 
             try {
-                resolveIncludes(includePath, nlohmann::json::parse(ifs), merged, visitedFiles, errors, expandEnv);
+                resolveIncludes(includePath, nlohmann::json::parse(ifs), merged, visitedFiles, errors, expandEnv, loadedFiles);
             } catch (const nlohmann::json::exception& e) {
                 errors.push_back("JSON parsing error in include file " + includePath.string() + ": " + e.what());
             } catch (const std::exception& e) {
@@ -389,7 +391,8 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
 
 std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromFile(
     const std::filesystem::path& filePath,
-    bool expandEnv)
+    bool expandEnv,
+    std::vector<std::string>* loadedFiles)
 {
     std::error_code ec;
     const bool exists = std::filesystem::exists(filePath, ec);
@@ -415,7 +418,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
             return std::unexpected<std::vector<std::string>>({"Failed to resolve configuration file path: " + filePath.string() + " (Error: " + ec.message() + ")"});
         }
         auto finalJson = nlohmann::json::object();
-        resolveIncludes(absolutePath, std::move(rootJson), finalJson, visitedFiles, errors, expandEnv);
+        resolveIncludes(absolutePath, std::move(rootJson), finalJson, visitedFiles, errors, expandEnv, loadedFiles);
 
         if (!errors.empty()) {
             return std::unexpected(errors);
