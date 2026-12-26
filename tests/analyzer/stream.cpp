@@ -82,6 +82,71 @@ TEST_F(LogAnalyzerStreamTest, AppendAndStreamInMoveProgressAndMergeIdentically) 
     EXPECT_EQ(stats.at("log_level_count")["total_entries"], 3);
 }
 
+TEST_F(LogAnalyzerStreamTest, VisitFilesInInputOrderAndSortOnlyAnInterleavedBatch) {
+    ::setenv("TZ", "UTC", 1);
+    auto settings = analyzer.getSettings();
+    settings.lineParsePattern = R"(^\[(.{19})\] (\w+): (.*)$)";
+    settings.logEntryStartPattern = R"(^\[)";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
+    std::istringstream seed("[2023-10-27 10:00:00] INFO: seed\n");
+    const auto action = ParserErrorAction::Throw;
+    ASSERT_TRUE(analyzer.streamIn(seed, "seed", action));
+    const auto original = analyzer.getEntriesSnapshot();
+    const auto stats = analyzer.getAllStatisticReports();
+
+    const std::string dir = LOGANALYZER_TEST_DATA_DIR;
+    std::vector<LogEntry> batch;
+    auto collect = [&](LogEntry&& entry) { batch.push_back(std::move(entry)); };
+    auto first = analyzer.visitFile(dir + "/test1.log", action, collect);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->successfulParses, 2u);
+    EXPECT_FALSE(LogAnalyzer::sortByTimestamp(batch));
+    auto second = analyzer.visitFile(dir + "/test2.log", action, collect);
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second->successfulParses, 1u);
+    ASSERT_EQ(batch.size(), 3u);
+    EXPECT_EQ(batch[1].sourceLineNumber, 2u);
+    EXPECT_EQ(batch[2].sourceFile, dir + "/test2.log");
+    EXPECT_EQ(batch[2].sourceLineNumber, 1u);
+    EXPECT_TRUE(LogAnalyzer::sortByTimestamp(batch));
+    EXPECT_EQ(batch[0].message, "Message 1 from file 1");
+    EXPECT_EQ(batch[1].message, "Message 2 from file 2");
+    EXPECT_EQ(batch[2].message, "Message 3 from file 1");
+    EXPECT_FALSE(LogAnalyzer::sortByTimestamp(batch));
+    EXPECT_EQ(analyzer.getEntriesSnapshot(), original);
+    EXPECT_EQ(analyzer.getAllStatisticReports(), stats);
+    EXPECT_EQ(analyzer.getLastReportSnapshot().linesProcessed, 1u);
+}
+
+TEST_F(LogAnalyzerStreamTest, VisitFileReportsParseAndOpenFailuresSeparately) {
+    ::setenv("TZ", "UTC", 1);
+    std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_visit_XXXXXX").string();
+    const int fd = ::mkstemp(path.data());
+    ASSERT_GE(fd, 0);
+    ::close(fd);
+    std::ofstream(path) << "2026-01-01 10:00:02 INFO: later\nbad\n2026-01-01 10:00:01 INFO: earlier\n";
+    std::vector<std::string> messages;
+    auto visit = [&](LogEntry&& entry) { messages.push_back(std::move(entry.message)); };
+    const auto action = ParserErrorAction::Throw;
+    auto report = analyzer.visitFile(path, action, visit);
+    auto empty = analyzer.visitFile(path, action, {});
+    std::filesystem::remove(path);
+    ASSERT_TRUE(report);
+    EXPECT_EQ(report->status, ParseError::PARTIAL_FAILURE);
+    EXPECT_EQ(report->linesProcessed, 3u);
+    EXPECT_EQ(report->successfulParses, 2u);
+    ASSERT_EQ(report->parseErrors.size(), 1u);
+    EXPECT_EQ(report->parseErrors[0].lineNumber, 2u);
+    ASSERT_FALSE(empty);
+    EXPECT_EQ(empty.error().code, Code::InvalidArgument);
+    auto missing = analyzer.visitFile(path, action, visit);
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error().code, Code::FileNotFound);
+    EXPECT_EQ(messages, (std::vector<std::string>{"later", "earlier"}));
+    EXPECT_EQ(analyzer.getLastReportSnapshot().linesProcessed, 0u);
+}
+
 TEST_F(LogAnalyzerStreamTest, AppendUpdatesLastReportSnapshot) {
     const std::string filePath = "test_append_last_report.log";
     {

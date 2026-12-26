@@ -139,6 +139,10 @@ public:
     );
     [[deprecated("Use append(const std::string&, ParserErrorAction, std::optional<CancellationToken*>, std::optional<ProgressCallback>) instead.")]]
     std::expected<void, LogParseError> append(const std::string& filePath, const std::string& pattern);
+
+    ErrorCode::Result<AnalysisReport> visitFile(
+        const std::string& filePath, ParserErrorAction errorAction,
+        const std::function<void(LogEntry&&)>& visitor) const;
     
     ErrorCode::Result<AnalysisReport> streamIn(
         std::istream& is, 
@@ -231,6 +235,7 @@ public:
     ILogParser* getCurrentParser() const { return currentParser_.get(); }
 
     static bool lessByField(const LogEntry& lhs, const LogEntry& rhs, filter::SortBy key);
+    static bool sortByTimestamp(std::span<LogEntry> entries);
 
     // Helper methods used by IO.cpp
     void setDefaultFieldMappings(LogAnalyzerSettings& settings);
@@ -271,6 +276,10 @@ private:
         std::istream& is, const std::string& sourceIdentifier, ParserErrorAction errorAction,
         std::optional<CancellationToken*> cancellationToken,
         std::optional<ProgressCallback> progressCallback, ILogParser* parser);
+    AnalysisReport visitStream(
+        std::istream& is, const std::string& sourceIdentifier, ParserErrorAction errorAction,
+        const std::function<void(LogEntry&&)>& visitor, std::optional<CancellationToken*> cancellationToken,
+        const std::optional<ProgressCallback>& progressCallback, ILogParser* parser) const;
     static std::streampos startParseProgress(
         std::istream& is, const std::optional<ProgressCallback>& callback);
     static void reportParseProgress(

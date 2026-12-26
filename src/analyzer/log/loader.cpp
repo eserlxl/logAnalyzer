@@ -142,6 +142,25 @@ std::future<ErrorCode::Result<AnalysisReport>> LogAnalyzer::launchLoad(
     });
 }
 
+ErrorCode::Result<AnalysisReport> LogAnalyzer::visitFile(
+    const std::string& filePath, ParserErrorAction errorAction,
+    const std::function<void(LogEntry&&)>& visitor) const {
+    if (!visitor) {
+        return std::unexpected(ErrorCode::Error::invalidArgument("visitor"));
+    }
+    std::ifstream file;
+    auto streamResult = openInputStream(filePath, file);
+    if (!streamResult) {
+        return std::unexpected(streamResult.error());
+    }
+    const auto& [input, sourceName] = *streamResult;
+    auto report = visitStream(*input, sourceName, errorAction, visitor, std::nullopt, std::nullopt, nullptr);
+    if (input->bad()) {
+        return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
+    }
+    return report;
+}
+
 ErrorCode::Result<AnalysisReport> LogAnalyzer::append(
     const std::string& filePath,
     ParserErrorAction errorAction,
@@ -178,9 +197,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::appendStream(
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }
     
-    std::stable_sort(newEntries.begin(), newEntries.end(), [](const LogEntry& a, const LogEntry& b) {
-        return a.timestamp < b.timestamp;
-    });
+    sortByTimestamp(newEntries);
 
     std::unique_lock lock(stateMutex_);
     if (!newEntries.empty()) {

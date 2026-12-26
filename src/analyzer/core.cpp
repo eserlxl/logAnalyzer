@@ -173,10 +173,14 @@ void LogAnalyzer::replaceEntries(const std::vector<LogEntry>& newEntries) {
     replaceEntriesWithReport(newEntries, {});
 }
 
+bool LogAnalyzer::sortByTimestamp(std::span<LogEntry> entries) {
+    if (std::ranges::is_sorted(entries, {}, &LogEntry::timestamp)) return false;
+    std::ranges::stable_sort(entries, {}, &LogEntry::timestamp);
+    return true;
+}
+
 void LogAnalyzer::replaceEntriesWithReport(std::vector<LogEntry> newEntries, AnalysisReport report) {
-    std::stable_sort(newEntries.begin(), newEntries.end(), [](const LogEntry& a, const LogEntry& b) {
-        return a.timestamp < b.timestamp;
-    });
+    sortByTimestamp(newEntries);
 
     std::unique_lock lock(stateMutex_);
     entries_ = std::move(newEntries);
@@ -372,8 +376,17 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWith
     std::optional<CancellationToken*> cancellationToken,
     std::optional<ProgressCallback> progressCallback, ILogParser* parser) {
     std::vector<LogEntry> parsedEntries;
+    auto report = visitStream(is, sourceIdentifier, errorAction,
+        [&](LogEntry&& entry) { parsedEntries.push_back(std::move(entry)); },
+        cancellationToken, progressCallback, parser);
+    return {std::move(parsedEntries), std::move(report)};
+}
+
+AnalysisReport LogAnalyzer::visitStream(
+    std::istream& is, const std::string& sourceIdentifier, ParserErrorAction errorAction,
+    const std::function<void(LogEntry&&)>& visitor, std::optional<CancellationToken*> cancellationToken,
+    const std::optional<ProgressCallback>& progressCallback, ILogParser* parser) const {
     AnalysisReport report;
-    report.status = ParseError::SUCCESS;
 
     std::unique_ptr<ILogParser> ownedParser;
     if (!parser) {
@@ -383,7 +396,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWith
     if (!parser) {
         report.status = ParseError::UNKNOWN_ERROR;
         report.parseErrors.emplace_back(ParseError::UNKNOWN_ERROR, "No parser initialized", 0);
-        return {std::move(parsedEntries), std::move(report)};
+        return report;
     }
 
     const auto* token = cancellationToken.value_or(nullptr);
@@ -424,7 +437,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWith
             }
             emitWarning(errLine, errSummary);
         }
-        parsedEntries.push_back(std::move(entry));
+        visitor(std::move(entry));
         report.successfulParses++;
     };
 
@@ -451,7 +464,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWith
         report.status = ParseError::FILE_ERROR;
         report.parseErrors.emplace_back(
             ErrorCode::Error::fileNotReadable(sourceIdentifier), lineNumber);
-        return {std::move(parsedEntries), std::move(report)};
+        return report;
     }
 
     if (!cancelled()) {
@@ -480,7 +493,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWith
         report.status = ParseError::PARTIAL_FAILURE;
     }
     
-    return {std::move(parsedEntries), std::move(report)};
+    return report;
 }
 
 void LogAnalyzer::setDefaultFieldMappings(LogAnalyzerSettings& settings)

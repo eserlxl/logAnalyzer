@@ -23,6 +23,7 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <type_traits>
 #include <unordered_set>
@@ -522,8 +523,11 @@ std::optional<std::size_t> runBatchMode(const RunContext& run) {
     const auto sortBy = exportSettings.sortBy.value_or(SortBy::TIMESTAMP);
     const auto sortOrder = exportSettings.sortOrder.value_or(SortOrder::ASCENDING);
 
+    std::vector<LogEntry> filteredEntries;
     for (const auto& path : inputPaths) {
-        auto res = analyzer.append(path, parserErrorAction);
+        auto res = analyzer.visitFile(path, parserErrorAction, [&](LogEntry&& entry) {
+            filteredEntries.push_back(std::move(entry));
+        });
         if (!res) {
              std::cerr << "Error analyzing file " << path << ": " << res.error().toString() << '\n';
              return std::nullopt;
@@ -536,12 +540,19 @@ std::optional<std::size_t> runBatchMode(const RunContext& run) {
             return std::nullopt;
         }
     }
-    std::vector<LogEntry> filteredEntries = analyzer.takeEntries();
+    LogAnalyzer::sortByTimestamp(filteredEntries);
     std::erase_if(filteredEntries, [&](const LogEntry& entry) {
         return !(rootFilter.matches(entry) && expressionMatches(expression, entry));
     });
 
-    if (sortBy != SortBy::TIMESTAMP || sortOrder != SortOrder::ASCENDING) {
+    if (sortBy == SortBy::TIMESTAMP && sortOrder == SortOrder::DESCENDING) {
+        // Reverse timestamp groups without reversing file and line order within ties.
+        std::ranges::reverse(filteredEntries);
+        const auto tied = [](const LogEntry& a, const LogEntry& b) { return a.timestamp == b.timestamp; };
+        for (auto group : filteredEntries | std::views::chunk_by(tied)) {
+            std::ranges::reverse(group);
+        }
+    } else if (sortBy != SortBy::TIMESTAMP) {
         std::stable_sort(filteredEntries.begin(), filteredEntries.end(), [&](const LogEntry& a, const LogEntry& b) {
             // Single source of truth: delegate to the library comparator, reversing
             // argument order for descending (as src/filter/analyzer.cpp:sortEntries does).

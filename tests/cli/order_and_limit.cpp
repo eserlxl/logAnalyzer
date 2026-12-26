@@ -54,6 +54,31 @@ TEST_F(CliOrderAndLimitTest, EqualTimestampsKeepInputFileOrder) {
     expectOutput({first, second}, earlier + firstLines + secondLines + later);
 }
 
+TEST_F(CliOrderAndLimitTest, InterleavedFilesKeepMissingAndTiedTimesInFileAndLineOrder) {
+    const auto first = dir.write("z.log",
+        "2026-01-01 10:00:02 INFO: last\n"
+        "INFO: missing one\n"
+        "2026-01-01 10:00:01 INFO: first user=sam\n"
+        "2026-01-01 10:00:01 INFO: second\n"
+        "INFO: missing two\n");
+    const auto second = dir.write("a.log",
+        "2026-01-01 10:00:01 INFO: third user=sam\n"
+        "INFO: missing three\n"
+        "2026-01-01 10:00:00 INFO: earliest\n");
+    std::vector<std::string> args{first, second, "--pattern", R"(^(?:(.{19}) )?(\w+): (.*)$)",
+                                  "--on-parse-error", "skip", "--text-format", "{message}"};
+    const std::string missing = "missing one\nmissing two\nmissing three\n";
+    const std::string tied = "first user=sam\nsecond\nthird user=sam\n";
+    expectOutput(args, missing + "earliest\n" + tied + "last\n");
+    auto descending = args;
+    descending.insert(descending.end(), {"--order", "desc"});
+    expectOutput(descending, "last\n" + tied + "earliest\n" + missing);
+    args.insert(args.end(), {"--sort-by", "level", "--dedup-field", "user", "--offset", "3", "--limit", "3"});
+    expectOutput(args, "earliest\nfirst user=sam\nsecond\n");
+    args.push_back("--dedup-keep-last");
+    expectOutput(args, "earliest\nsecond\nthird user=sam\n");
+}
+
 TEST_F(CliOrderAndLimitTest, LevelSortKeepsTimeOrderWithinEachLevel) {
     const std::string first = "2026-01-01 10:00:00 INFO: first\n";
     const std::string last = "2026-01-01 10:00:02 INFO: last\n";

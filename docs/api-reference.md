@@ -112,6 +112,31 @@ ErrorCode::Result<AnalysisReport> load(
 );
 ```
 
+#### Visiting Files
+
+`visitFile` calls the visitor synchronously for each usable entry in input order,
+including the final buffered entry. Move the entry into your own storage to keep
+it after the callback returns. The analyzer keeps no reference to the visitor
+and leaves its entries, statistics and last report unchanged.
+
+```cpp
+ErrorCode::Result<AnalysisReport> visitFile(
+    const std::string& filePath, ParserErrorAction errorAction,
+    const std::function<void(LogEntry&&)>& visitor) const;
+static bool sortByTimestamp(std::span<LogEntry> entries);
+```
+
+Use `-` for standard input. An empty visitor returns `Code::InvalidArgument`.
+Open or read failures return an error. Entries already moved into the caller's
+storage stay there. Visitor exceptions propagate. Parse diagnostics follow
+`append` and appear in the per-file report. Even with `Throw`, parsing continues
+past bad entries.
+
+To combine files, append each visited entry to one vector and call
+`sortByTimestamp` once. It returns `false` for chronological input. Otherwise
+it sorts and returns `true`. Missing timestamps come first, and equal timestamps
+keep file and line order.
+
 #### Asynchronous Load
 
 Load a log file asynchronously. The analyzer waits for in-flight loads during destruction.
