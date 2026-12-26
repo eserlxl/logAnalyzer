@@ -231,7 +231,7 @@ Configures output format, destination, sorting, and field selection. Every prope
 | :--- | :--- | :--- | :--- |
 | `format` | string or `null` | `PLAINTEXT` | `PLAINTEXT` (`TEXT`), `JSON`, `NDJSON`, `CSV`, or `XML` (case-insensitive). |
 | `outputPath` | string or `null` | `stdout` | Output file path. |
-| `fieldsToExport` | array of objects or `null` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus custom fields | Ordered list of fields to emit for `JSON`, `NDJSON`, `CSV`, and `XML`. Default `NDJSON` also includes `SOURCE_FILE`, `LINE_NUMBER`, `THREAD_ID`, `MODULE`, and `HOST`. |
+| `fieldsToExport` | array of objects or `null` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus custom fields | Ordered list of fields to emit for `JSON`, `NDJSON`, `CSV`, and `XML`. Default `NDJSON` also includes `SOURCE_FILE`, `LINE_NUMBER`, `THREAD_ID`, `MODULE`, and `HOST`. Default `CSV` with `--stream` has the columns `Timestamp`, `Level`, `Message`, and `File` only. |
 | `includeHeader` | boolean or `null` | `true` | Writes a header row in `CSV` output. |
 | `jsonIndent` | non-negative integer or `null` | `null` (compact) | Number of spaces for indentation in `JSON` output. Negative values are rejected. |
 | `separator` | 1-character string or `null` | `,` | Field delimiter for `CSV` output. |
@@ -285,7 +285,7 @@ Accepted `target_field` values (case-insensitive): `level`, `message`, `source` 
 
 ### Environment Variable Expansion
 
-When loading a configuration file, `${VAR}` and `$VAR` inside string values are expanded after resolving includes. Unset variables expand to an empty string. Prefix with a backslash (`\$VAR`, `\${VAR}`) to keep a literal token.
+When loading a configuration file, `${VAR}` and `$VAR` inside string values are expanded after resolving includes. Unset variables expand to an empty string. A backslash before the `$` keeps a literal token; JSON writes that backslash twice (`"\\$VAR"`, `"\\${VAR}"`).
 
 ```json
 {

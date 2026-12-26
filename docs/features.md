@@ -9,7 +9,7 @@
 | **Multi-Line Entries** | Combines multi-line entries (such as stack traces) with `--multiline-start-pattern` and `--max-multiline-buffer`. |
 | **Keyword & Regex Filtering** | Filters messages by log level (`--level`, `--min-level`, `--max-level`), custom level aliases (`--map-level`), keywords, and regular expressions (case-insensitive by default, or `--case-sensitive`). |
 | **Field-Value Matching** | Matches standard and custom field values in `--expression` with case-sensitive or case-insensitive equality (`=`, `equals_i`), substring operators (`contains`, `starts_with`, `ends_with` and `_i` variants), and regular expressions (`regex`). |
-| **Field Filtering** | Targets standard fields and custom `key=value` or regex-captured fields on the CLI (and nested JSON keys via the C++ `JsonLogParser` API). |
+| **Field Filtering** | Targets standard fields and custom `key=value` or regex-captured fields on the CLI (and top-level JSON keys via the C++ `JsonLogParser` API). |
 | **Advanced Data Types** | Compares fields as semantic versions (`X.Y.Z`) or IPv4/IPv6 addresses in `--expression` without explicit casts. |
 | **Numeric & Bool Filtering** | Performs numeric (`<`, `>`, `<=`, `>=`, `=`, `!=`) and boolean (`true`, `false`) comparisons in `--expression`. |
 | **Set-Based Filtering** | Checks whether a field value is `in (...)` or `not in (...)` a list of values (case-sensitive for text; case-insensitive for `level`). |
