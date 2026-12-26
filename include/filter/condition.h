@@ -130,6 +130,7 @@ struct FilterCondition {
         FilterCondition fc(field, op, std::move(value), FilterValueType::STRING, caseSensitive);
         auto res = fc.validate();
         if (!res) return std::unexpected(res.error());
+        fc.tryPrecompileRegex();
         return fc;
     }
 
@@ -143,6 +144,7 @@ struct FilterCondition {
         FilterCondition fc(field, op, std::move(value), type, caseSensitive);
         auto res = fc.validate();
         if (!res) return std::unexpected(res.error());
+        fc.tryPrecompileRegex();
         return fc;
     }
 
@@ -153,6 +155,7 @@ struct FilterCondition {
         FilterCondition fc(LogEntryField::CUSTOM, op, std::move(value), FilterValueType::STRING, caseSensitive, std::nullopt, std::move(customField));
         auto res = fc.validate();
         if (!res) return std::unexpected(res.error());
+        fc.tryPrecompileRegex();
         return fc;
     }
 
@@ -163,6 +166,7 @@ struct FilterCondition {
         FilterCondition fc(LogEntryField::CUSTOM, op, std::move(value), type, caseSensitive, std::nullopt, std::move(customField));
         auto res = fc.validate();
         if (!res) return std::unexpected(res.error());
+        fc.tryPrecompileRegex();
         return fc;
     }
 
@@ -194,6 +198,14 @@ struct FilterCondition {
         auto res = fc.validate();
         if (!res) return std::unexpected(res.error());
         return fc;
+    }
+
+    void tryPrecompileRegex() {
+        // Precompile valid patterns; leave invalid patterns uncompiled so validate()/evaluate() report InvalidRegex.
+        if (op == FilterOperator::REGEX ||
+            (valueType == FilterValueType::REGEX && op != FilterOperator::IN && op != FilterOperator::NOT_IN)) {
+            (void)compileRegex();
+        }
     }
 
     ErrorCode::Result<void> compileRegex() {

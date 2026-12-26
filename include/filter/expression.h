@@ -17,6 +17,14 @@
 
 namespace filter {
 
+namespace detail {
+struct PreparedCondition;
+std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition& cond);
+ErrorCode::Result<bool> evaluatePreparedCondition(const FilterCondition& cond,
+                                                  const PreparedCondition& prepared,
+                                                  const LogEntry& entry);
+} // namespace detail
+
 // New: Represents a composite filter expression (tree-like structure)
 class FilterExpression {
 public:
@@ -24,8 +32,7 @@ public:
     FilterExpression() : type_(ExpressionType::EMPTY), negated_(false) {} // Initialize negated_
 
     // Constructor for a single condition (leaf node)
-    FilterExpression(FilterCondition condition, bool negated = false) // Add negated parameter
-        : type_(ExpressionType::CONDITION), condition_(std::move(condition)), negated_(negated) {}
+    FilterExpression(FilterCondition condition, bool negated = false);
 
     // Constructor for logical operations
     FilterExpression(FilterLogicalOperator op, std::vector<FilterExpression> expressions = {}, bool negated = false) // Add negated parameter
@@ -159,6 +166,7 @@ private:
 
     ExpressionType type_;
     std::optional<FilterCondition> condition_;
+    std::shared_ptr<const detail::PreparedCondition> prepared_;
     std::optional<FilterLogicalOperator> logicalOperator_; // This will now only hold AND/OR
     std::vector<FilterExpression> expressions_;
     bool negated_ = false; // New member to handle negation

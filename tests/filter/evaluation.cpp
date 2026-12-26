@@ -2,6 +2,10 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "filter/condition_evaluation.h"
+#include "utils/version.h"
+#include <cstdlib>
+#include <ctime>
 #include <cstdlib>
 #include <ctime>
 
@@ -414,4 +418,174 @@ TEST_F(FilterTestFixture, BuiltInFieldsAccess) {
     
     // Test custom field when it also exists
     EXPECT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, "custom_value", FilterValueType::STRING, true, "custom_field").evaluate(entry).value_or(false));
+}
+
+TEST_F(FilterTestFixture, PreparedExpressionMatchesBareConditionAcrossTypesAndOperators) {
+    setenv("TZ", "UTC", 1);
+    tzset();
+
+    const auto makeEntry = [&](std::optional<std::string> fieldVal, LogLevel level,
+                               std::optional<std::chrono::system_clock::time_point> ts) {
+        LogEntry entry;
+        entry.level = level;
+        entry.message = fieldVal.value_or("");
+        entry.timestamp = ts;
+        if (fieldVal) {
+            entry.customFields["v"] = *fieldVal;
+        }
+        return entry;
+    };
+
+    const auto t1 = Utils::parseTime("2023-05-01 10:00:00").value();
+    const auto t2 = Utils::parseTime("2023-05-01 12:00:00").value();
+
+    const std::vector<LogEntry> table = {
+        makeEntry(std::nullopt, LogLevel::INFO, std::nullopt),
+        makeEntry("", LogLevel::INFO, t1),
+        makeEntry("/api/v1/items", LogLevel::INFO, t1),
+        makeEntry("/API/V1/ITEMS", LogLevel::WARNING, t2),
+        makeEntry("prefix_mid_suffix", LogLevel::ERROR, t2),
+        makeEntry("42", LogLevel::INFO, t1),
+        makeEntry("-5", LogLevel::DEBUG, t1),
+        makeEntry("18446744073709551615", LogLevel::INFO, t1),
+        makeEntry("3.14", LogLevel::INFO, t1),
+        makeEntry("true", LogLevel::INFO, t1),
+        makeEntry("yes", LogLevel::INFO, t1),
+        makeEntry("false", LogLevel::INFO, t1),
+        makeEntry("1.2.3", LogLevel::INFO, t1),
+        makeEntry("2.0.0-alpha.1", LogLevel::INFO, t1),
+        makeEntry("192.168.1.10", LogLevel::INFO, t1),
+        makeEntry("2001:0db8::10", LogLevel::INFO, t1),
+        makeEntry("2023-05-01 10:00:00", LogLevel::INFO, t1),
+        makeEntry("2023-05-01 12:00:00", LogLevel::WARNING, t2),
+        makeEntry("ERROR", LogLevel::ERROR, t2),
+        makeEntry("UNKNOWN", LogLevel::UNKNOWN, std::nullopt),
+        makeEntry("not-a-valid-typed-value", LogLevel::INFO, t1),
+    };
+
+    const std::vector<FilterOperator> allOps = {
+        FilterOperator::EQUALS,
+        FilterOperator::NOT_EQUALS,
+        FilterOperator::LESS_THAN,
+        FilterOperator::GREATER_THAN,
+        FilterOperator::LESS_THAN_OR_EQUAL,
+        FilterOperator::GREATER_THAN_OR_EQUAL,
+        FilterOperator::CONTAINS,
+        FilterOperator::NOT_CONTAINS,
+        FilterOperator::STARTS_WITH,
+        FilterOperator::ENDS_WITH,
+        FilterOperator::REGEX,
+        FilterOperator::EQUALS_I,
+        FilterOperator::NOT_EQUALS_I,
+        FilterOperator::CONTAINS_I,
+        FilterOperator::NOT_CONTAINS_I,
+        FilterOperator::STARTS_WITH_I,
+        FilterOperator::ENDS_WITH_I,
+        FilterOperator::IN,
+        FilterOperator::NOT_IN,
+        FilterOperator::IS_PRESENT,
+        FilterOperator::IS_ABSENT,
+        FilterOperator::IS_NULL,
+        FilterOperator::IS_NOT_NULL,
+    };
+
+    struct Spec {
+        LogEntryField field;
+        std::optional<std::string> custom;
+        FilterCondition::ValueVariant value;
+        FilterValueType valueType;
+        bool caseSensitive;
+        std::optional<std::string> dtFormat;
+    };
+
+    const std::vector<Spec> specs = {
+        {LogEntryField::CUSTOM, "v", std::string("/api/v1/items"), FilterValueType::STRING, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("/api/v1/items"), FilterValueType::STRING, false, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("42"), FilterValueType::INT, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("bad-int"), FilterValueType::INT, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", int64_t{42}, FilterValueType::INT, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("3.14"), FilterValueType::DOUBLE, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("bad-dbl"), FilterValueType::DOUBLE, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", double{3.14}, FilterValueType::DOUBLE, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("true"), FilterValueType::BOOL, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("maybe"), FilterValueType::BOOL, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", true, FilterValueType::BOOL, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", true, FilterValueType::AUTO, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("2023-05-01 11:00:00"), FilterValueType::DATETIME, false, "%Y-%m-%d %H:%M:%S"},
+        {LogEntryField::CUSTOM, "v", std::string("not-a-date"), FilterValueType::DATETIME, false, "%Y-%m-%d %H:%M:%S"},
+        {LogEntryField::TIMESTAMP, std::nullopt, std::string("2023-05-01 11:00:00"), FilterValueType::DATETIME, false, "%Y-%m-%d %H:%M:%S"},
+        {LogEntryField::TIMESTAMP, std::nullopt, t1, FilterValueType::DATETIME, false, "%Y-%m-%d %H:%M:%S"},
+        {LogEntryField::CUSTOM, "v", std::string("1.2.3"), FilterValueType::VERSION, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("bad-ver"), FilterValueType::VERSION, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("192.168.1.10"), FilterValueType::IP_ADDRESS, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("bad-ip"), FilterValueType::IP_ADDRESS, true, std::nullopt},
+        {LogEntryField::LEVEL, std::nullopt, std::string("WARNING"), FilterValueType::LOG_LEVEL, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("WARNING"), FilterValueType::LOG_LEVEL, true, std::nullopt},
+        {LogEntryField::LEVEL, std::nullopt, std::string("BOGUS"), FilterValueType::LOG_LEVEL, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("v[0-9]+/items"), FilterValueType::REGEX, false, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("[unclosed"), FilterValueType::REGEX, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("/api/v1/items"), FilterValueType::AUTO, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("/api/v1/items"), FilterValueType::AUTO, false, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("1.2.3"), FilterValueType::AUTO, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("192.168.1.10"), FilterValueType::AUTO, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("42"), FilterValueType::AUTO, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("true"), FilterValueType::AUTO, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("x"), FilterValueType::UNKNOWN, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::vector<std::string>{"/api/v1/items", "42"}, FilterValueType::STRING, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::vector<std::string>{"/api/v1/items", "42"}, FilterValueType::STRING, false, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string(R"(["/api/v1/items", 42, true])"), FilterValueType::STRING, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::string("not-json"), FilterValueType::STRING, true, std::nullopt},
+        {LogEntryField::LEVEL, std::nullopt, std::vector<std::string>{"WARN", "ERROR", "BOGUS"}, FilterValueType::STRING, true, std::nullopt},
+        {LogEntryField::CUSTOM, "v", std::monostate{}, FilterValueType::STRING, true, std::nullopt},
+    };
+
+    for (size_t sIdx = 0; sIdx < specs.size(); ++sIdx) {
+        const auto& s = specs[sIdx];
+        for (const auto op : allOps) {
+            // Skip time_point with non-relational operators only where invalid? No — test all ops for exact parity!
+            FilterCondition cond(s.field, op, s.value, s.valueType, s.caseSensitive, s.dtFormat, s.custom);
+            FilterExpression expr(cond);
+
+            for (size_t eIdx = 0; eIdx < table.size(); ++eIdx) {
+                const auto bare = evaluateCondition(cond, table[eIdx]);
+                const auto prepared = expr.evaluate(table[eIdx]);
+                ASSERT_EQ(prepared.has_value(), bare.has_value())
+                    << "spec=" << sIdx << " op=" << toString(op) << " entry=" << eIdx;
+                if (bare.has_value()) {
+                    EXPECT_EQ(*prepared, *bare)
+                        << "spec=" << sIdx << " op=" << toString(op) << " entry=" << eIdx;
+                } else {
+                    EXPECT_EQ(prepared.error().code, bare.error().code)
+                        << "spec=" << sIdx << " op=" << toString(op) << " entry=" << eIdx;
+                }
+            }
+        }
+    }
+}
+
+TEST_F(FilterTestFixture, BareConditionMutationIsNeverStale) {
+    LogEntry entry = createLogEntry(LogLevel::INFO, "msg", "test.log", {{"path", "/a"}});
+    FilterCondition cond(LogEntryField::CUSTOM, FilterOperator::EQUALS, std::string("/a"),
+                         FilterValueType::AUTO, true, std::nullopt, "path");
+    ASSERT_TRUE(evaluateCondition(cond, entry).value_or(false));
+
+    cond.value = std::string("/b");
+    EXPECT_FALSE(evaluateCondition(cond, entry).value_or(true));
+
+    cond.op = FilterOperator::IN;
+    cond.value = std::string(R"(["/a", "/c"])");
+    EXPECT_TRUE(evaluateCondition(cond, entry).value_or(false));
+
+    cond.value = std::string(R"(["/x", "/y"])");
+    EXPECT_FALSE(evaluateCondition(cond, entry).value_or(true));
+}
+
+TEST_F(FilterTestFixture, ParseSemanticVersionFastRejectsNonVersionStrings) {
+    EXPECT_FALSE(Utils::parseSemanticVersion("").has_value());
+    EXPECT_FALSE(Utils::parseSemanticVersion("/api/v1/items").has_value());
+    EXPECT_FALSE(Utils::parseSemanticVersion("v1.2.3").has_value());
+    EXPECT_FALSE(Utils::parseSemanticVersion("1.2").has_value());
+    EXPECT_FALSE(Utils::parseSemanticVersion("12345").has_value());
+    ASSERT_TRUE(Utils::parseSemanticVersion("0.0.0").has_value());
+    ASSERT_TRUE(Utils::parseSemanticVersion("1.2.3-rc.1+build.4").has_value());
 }

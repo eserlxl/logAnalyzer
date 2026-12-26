@@ -49,3 +49,21 @@ TEST_F(FilterJsonTest, FactoryFailureForDatetimeWithEmptyFormat) {
     EXPECT_FALSE(result.has_value());
     EXPECT_EQ(result.error().message, "datetimeFormat cannot be empty for DATETIME type.");
 }
+
+TEST_F(FilterJsonTest, FactoriesPrecompileValidRegexConditions) {
+    auto r1 = FilterCondition::createString(LogEntryField::MESSAGE, FilterOperator::REGEX, "err-[0-9]+", true);
+    ASSERT_TRUE(r1.has_value());
+    EXPECT_TRUE(r1->compiledRegex.has_value());
+
+    auto r2 = FilterCondition::createTyped(LogEntryField::MESSAGE, FilterOperator::REGEX, "warn-[0-9]+", FilterValueType::REGEX, false);
+    ASSERT_TRUE(r2.has_value());
+    EXPECT_TRUE(r2->compiledRegex.has_value());
+
+    auto r3 = FilterCondition::createCustomString("path", FilterOperator::REGEX, "^/api/v[0-9]+/", true);
+    ASSERT_TRUE(r3.has_value());
+    EXPECT_TRUE(r3->compiledRegex.has_value());
+
+    auto r4 = FilterCondition::createCustomTyped("path", FilterOperator::EQUALS, "^/api/v[0-9]+/", FilterValueType::REGEX, false);
+    ASSERT_TRUE(r4.has_value());
+    EXPECT_TRUE(r4->compiledRegex.has_value());
+}

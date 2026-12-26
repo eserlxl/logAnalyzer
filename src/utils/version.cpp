@@ -123,6 +123,14 @@ std::string SemanticVersion::toString() const {
 }
 
 std::optional<SemanticVersion> parseSemanticVersion(const std::string& versionStr) {
+    if (versionStr.empty() || !std::isdigit(static_cast<unsigned char>(versionStr.front()))) {
+        return std::nullopt;
+    }
+    const size_t firstDot = versionStr.find('.');
+    if (firstDot == std::string::npos || versionStr.find('.', firstDot + 1) == std::string::npos) {
+        return std::nullopt;
+    }
+
     // Strict SemVer 2.0.0 regex:
     // - Major/minor/patch: no leading zeros unless the number is exactly zero.
     // - Prerelease identifiers: dot-separated, non-empty, [0-9A-Za-z-], numeric identifiers

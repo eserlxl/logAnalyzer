@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "filter/condition_evaluation.h"
+#include "filter/expression.h"
 #include "filter/enum_string_conversions.h"
 #include "utils/core.h"
 #include "utils/time.h"
@@ -18,6 +19,36 @@
 #include <sstream>
 
 namespace filter {
+
+namespace detail {
+
+struct AutoText {};
+
+using PreparedAutoValue = std::variant<
+    AutoText,
+    Utils::SemanticVersion,
+    Utils::IpAddress,
+    FilterNumber,
+    bool>;
+
+struct PreparedInSet {
+    std::vector<std::string> values;
+    std::vector<LogLevel> levels;
+};
+
+struct PreparedCondition {
+    std::optional<ErrorCode::Result<PreparedInSet>> inSet;
+    std::optional<FilterNumber> number;
+    std::optional<bool> boolean;
+    std::optional<ErrorCode::Result<std::chrono::system_clock::time_point>> datetime;
+    std::optional<Utils::IpAddress> ipAddress;
+    std::optional<Utils::SemanticVersion> version;
+    std::optional<ErrorCode::Result<LogLevel>> logLevel;
+    std::optional<ErrorCode::Result<std::regex>> regex;
+    std::optional<PreparedAutoValue> autoValue;
+};
+
+} // namespace detail
 
 namespace {
 // Robust floating-point comparison
@@ -76,9 +107,46 @@ ErrorCode::Result<bool> compareValues(const T& field, const T& value, FilterOper
     }
 }
 
-ErrorCode::Result<bool> matchRegex(const FilterCondition& cond, const std::string& fieldValue,
-                                  const std::string& condValue) {
+ErrorCode::Result<std::vector<std::string>> parseInValuesFromJson(const std::string& valStr) {
+    try {
+        auto j = nlohmann::json::parse(valStr);
+        if (!j.is_array()) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for IN/NOT_IN must be an array."));
+        }
+        std::vector<std::string> parsedValues;
+        parsedValues.reserve(j.size());
+        for (const auto& element : j) {
+            if (element.is_string()) parsedValues.push_back(element.get<std::string>());
+            else if (element.is_number_integer()) parsedValues.push_back(element.dump());
+            else if (element.is_number()) {
+                std::ostringstream oss;
+                oss << std::defaultfloat << element.get<double>();
+                parsedValues.push_back(oss.str());
+            }
+            else if (element.is_boolean()) parsedValues.push_back(element.get<bool>() ? "true" : "false");
+            else return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid type in 'value' array for IN/NOT_IN."));
+        }
+        return parsedValues;
+    } catch (...) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for IN/NOT_IN must be a valid JSON array string or a vector of strings."));
+    }
+}
+
+detail::PreparedAutoValue classifyAutoConstant(const std::string& condValue) {
+    if (auto version = Utils::parseSemanticVersion(condValue)) return std::move(*version);
+    if (auto address = Utils::parseIpAddress(condValue)) return *address;
+    if (auto number = detail::parseFilterNumber(condValue)) return *number;
+    if (auto boolean = detail::parseFilterBool(condValue, false)) return *boolean;
+    return detail::AutoText{};
+}
+
+ErrorCode::Result<bool> matchRegex(const FilterCondition& cond, const detail::PreparedCondition* prepared,
+                                  const std::string& fieldValue, const std::string& condValue) {
     if (cond.compiledRegex) return std::regex_search(fieldValue, *cond.compiledRegex);
+    if (prepared && prepared->regex) {
+        if (!*prepared->regex) return std::unexpected(prepared->regex->error());
+        return std::regex_search(fieldValue, **prepared->regex);
+    }
 
     try {
         auto flags = cond.caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
@@ -88,8 +156,8 @@ ErrorCode::Result<bool> matchRegex(const FilterCondition& cond, const std::strin
     }
 }
 
-ErrorCode::Result<bool> compareText(const FilterCondition& cond, const std::string& fieldValue,
-                                    const std::string& condValue) {
+ErrorCode::Result<bool> compareText(const FilterCondition& cond, const detail::PreparedCondition* prepared,
+                                    const std::string& fieldValue, const std::string& condValue) {
     switch (cond.op) {
         case FilterOperator::EQUALS: return cond.caseSensitive ? (fieldValue == condValue) : Utils::caseInsensitiveEquals(fieldValue, condValue);
         case FilterOperator::EQUALS_I: return Utils::caseInsensitiveEquals(fieldValue, condValue);
@@ -103,7 +171,7 @@ ErrorCode::Result<bool> compareText(const FilterCondition& cond, const std::stri
         case FilterOperator::STARTS_WITH_I: return Utils::caseInsensitiveStarts(fieldValue, condValue);
         case FilterOperator::ENDS_WITH: return cond.caseSensitive ? fieldValue.ends_with(condValue) : Utils::caseInsensitiveEnds(fieldValue, condValue);
         case FilterOperator::ENDS_WITH_I: return Utils::caseInsensitiveEnds(fieldValue, condValue);
-        case FilterOperator::REGEX: return matchRegex(cond, fieldValue, condValue);
+        case FilterOperator::REGEX: return matchRegex(cond, prepared, fieldValue, condValue);
         default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for STRING type."));
     }
 }
@@ -132,7 +200,11 @@ std::optional<std::string> getFieldValue(const LogEntry& entry, const FilterCond
     }
 }
 
-ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const LogEntry& entry) {
+namespace {
+
+ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
+                                              const detail::PreparedCondition* prepared,
+                                              const LogEntry& entry) {
     if (const auto* timestamp = std::get_if<std::chrono::system_clock::time_point>(&cond.value)) {
         if (!entry.timestamp) return false;
         return compareOrder(*entry.timestamp <=> *timestamp, cond.op);
@@ -156,33 +228,31 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
 
     // --- Set Operations (IN / NOT_IN) ---
     if (cond.op == FilterOperator::IN || cond.op == FilterOperator::NOT_IN) {
+        if (prepared && prepared->inSet) {
+            if (!*prepared->inSet) return std::unexpected(prepared->inSet->error());
+            const auto& set = prepared->inSet->value();
+            bool found = false;
+            if (cond.field == LogEntryField::LEVEL) {
+                found = std::ranges::any_of(set.levels, [&](LogLevel level) {
+                    return entry.level == level;
+                });
+            } else {
+                found = std::ranges::any_of(set.values, [&](const auto& val) {
+                    return cond.caseSensitive ? (fieldValue == val) : Utils::caseInsensitiveEquals(fieldValue, val);
+                });
+            }
+            return (cond.op == FilterOperator::IN) ? found : !found;
+        }
+
         const std::vector<std::string>* valueSet = std::get_if<std::vector<std::string>>(&cond.value);
         std::vector<std::string> parsedValues;
 
         if (!valueSet) {
-            const std::string* valStr = std::get_if<std::string>(&cond.value);
-            if (valStr) {
-                try {
-                    auto j = nlohmann::json::parse(*valStr);
-                    if (j.is_array()) {
-                        for (const auto& element : j) {
-                            if (element.is_string()) parsedValues.push_back(element.get<std::string>());
-                            else if (element.is_number_integer()) parsedValues.push_back(element.dump());
-                            else if (element.is_number()) {
-                                std::ostringstream oss;
-                                oss << std::defaultfloat << element.get<double>();
-                                parsedValues.push_back(oss.str());
-                            }
-                            else if (element.is_boolean()) parsedValues.push_back(element.get<bool>() ? "true" : "false");
-                            else return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid type in 'value' array for IN/NOT_IN."));
-                        }
-                        valueSet = &parsedValues;
-                    } else {
-                        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for IN/NOT_IN must be an array."));
-                    }
-                } catch (...) {
-                    return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for IN/NOT_IN must be a valid JSON array string or a vector of strings."));
-                }
+            if (const std::string* valStr = std::get_if<std::string>(&cond.value)) {
+                auto parsed = parseInValuesFromJson(*valStr);
+                if (!parsed) return std::unexpected(parsed.error());
+                parsedValues = std::move(*parsed);
+                valueSet = &parsedValues;
             } else {
                 return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for IN/NOT_IN must be an array."));
             }
@@ -233,14 +303,15 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
         else if constexpr (std::is_same_v<T, std::string>) {
              switch (cond.valueType) {
                 case FilterValueType::STRING:
-                    return compareText(cond, fieldValue, condValue);
+                    return compareText(cond, prepared, fieldValue, condValue);
 
                 case FilterValueType::INT:
                 case FilterValueType::DOUBLE: {
                     auto fieldNum = detail::parseFilterNumber(fieldValue);
-                    auto condNum = cond.valueType == FilterValueType::INT
-                        ? detail::parseFilterInteger(condValue)
-                        : detail::parseFilterNumber(condValue);
+                    const auto condNum = prepared ? prepared->number
+                        : (cond.valueType == FilterValueType::INT
+                               ? detail::parseFilterInteger(condValue)
+                               : detail::parseFilterNumber(condValue));
                     const auto type = toString(cond.valueType);
                     if (!fieldNum) {
                         return std::unexpected(ErrorCode::Error(Code::ConversionError, "Field value is not a valid " + type + ": " + fieldValue));
@@ -253,7 +324,7 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
 
                 case FilterValueType::BOOL: {
                     auto fieldBool = detail::parseFilterBool(fieldValue, true);
-                    auto condBool = detail::parseFilterBool(condValue, true);
+                    const auto condBool = prepared ? prepared->boolean : detail::parseFilterBool(condValue, true);
                     if (!fieldBool.has_value()) {
                          return std::unexpected(ErrorCode::Error(Code::ConversionError, "Field value is not a valid BOOL: " + fieldValue));
                     }
@@ -269,13 +340,17 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                 }
 
                 case FilterValueType::DATETIME: {
-                    auto formats = cond.datetimeFormat.has_value() ? std::vector<std::string>{*cond.datetimeFormat} : std::vector<std::string>{};
-                    auto condTime = Utils::parseTimeWithFormats(condValue, formats);
+                    const auto getFormats = [&]() {
+                        return cond.datetimeFormat.has_value() ? std::vector<std::string>{*cond.datetimeFormat} : std::vector<std::string>{};
+                    };
+                    const auto condTime = (prepared && prepared->datetime)
+                        ? *prepared->datetime
+                        : Utils::parseTimeWithFormats(condValue, getFormats());
                     if (!condTime) return std::unexpected(condTime.error());
                     if (cond.field == LogEntryField::TIMESTAMP) {
                         return compareOrder(*entry.timestamp <=> *condTime, cond.op);
                     }
-                    auto fieldTime = Utils::parseTimeWithFormats(fieldValue, formats);
+                    auto fieldTime = Utils::parseTimeWithFormats(fieldValue, getFormats());
                     if (!fieldTime) return std::unexpected(fieldTime.error());
                     return compareOrder(*fieldTime <=> *condTime, cond.op);
                 }
@@ -283,7 +358,7 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                 case FilterValueType::IP_ADDRESS: {
                     auto fieldIp = Utils::parseIpAddress(fieldValue);
                     if (!fieldIp) return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field value is not a valid IP address: " + fieldValue));
-                    auto condIp = Utils::parseIpAddress(condValue);
+                    const auto condIp = prepared ? prepared->ipAddress : Utils::parseIpAddress(condValue);
                     if (!condIp) return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Condition value is not a valid IP address: " + condValue));
                     return compareValues(*fieldIp, *condIp, cond.op);
                 }
@@ -293,7 +368,7 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                     if (!fieldVer) {
                         return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field value is not a valid Semantic Version: " + fieldValue));
                     }
-                    auto condVer = Utils::parseSemanticVersion(condValue);
+                    const auto condVer = prepared ? prepared->version : Utils::parseSemanticVersion(condValue);
                     if (!condVer) {
                         return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Condition value is not a valid Semantic Version: " + condValue));
                     }
@@ -302,37 +377,48 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                 
                 case FilterValueType::LOG_LEVEL: {
                     auto fieldLevel = cond.field == LogEntryField::LEVEL ? entry.level : Utils::stringToLogLevel(fieldValue);
-                    auto condLevel = detail::parseFilterLevel(condValue);
+                    const auto condLevel = (prepared && prepared->logLevel)
+                        ? *prepared->logLevel
+                        : detail::parseFilterLevel(condValue);
                     if (!condLevel) return std::unexpected(condLevel.error());
                     return compareOrder(detail::compareLogLevel(fieldLevel, *condLevel), cond.op);
                 }
 
                 case FilterValueType::REGEX:
-                    return matchRegex(cond, fieldValue, condValue);
+                    return matchRegex(cond, prepared, fieldValue, condValue);
 
                 case FilterValueType::AUTO: {
-                    if (!detail::isRelationalOperator(cond.op)) return compareText(cond, fieldValue, condValue);
+                    if (!detail::isRelationalOperator(cond.op)) return compareText(cond, prepared, fieldValue, condValue);
 
-                    if (auto version = Utils::parseSemanticVersion(condValue)) {
+                    std::optional<detail::PreparedAutoValue> localAuto;
+                    const detail::PreparedAutoValue* autoVal = nullptr;
+                    if (prepared && prepared->autoValue) {
+                        autoVal = &(*prepared->autoValue);
+                    } else {
+                        localAuto = classifyAutoConstant(condValue);
+                        autoVal = &(*localAuto);
+                    }
+
+                    if (const auto* version = std::get_if<Utils::SemanticVersion>(autoVal)) {
                         auto field = Utils::parseSemanticVersion(fieldValue);
                         return field ? compareValues(*field, *version, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
-                    if (auto address = Utils::parseIpAddress(condValue)) {
+                    if (const auto* address = std::get_if<Utils::IpAddress>(autoVal)) {
                         auto field = Utils::parseIpAddress(fieldValue);
                         return field ? compareValues(*field, *address, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
-                    if (auto number = detail::parseFilterNumber(condValue)) {
+                    if (const auto* number = std::get_if<detail::FilterNumber>(autoVal)) {
                         auto field = detail::parseFilterNumber(fieldValue);
                         return field ? compareNumbers(*field, *number, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
-                    if (auto boolean = detail::parseFilterBool(condValue, false)) {
+                    if (const auto* boolean = std::get_if<bool>(autoVal)) {
                         auto field = detail::parseFilterBool(fieldValue, false);
-                        if (cond.op == FilterOperator::EQUALS) return field == boolean;
-                        if (cond.op == FilterOperator::NOT_EQUALS) return field != boolean;
+                        if (cond.op == FilterOperator::EQUALS) return field == *boolean;
+                        if (cond.op == FilterOperator::NOT_EQUALS) return field != *boolean;
                         return false;
                     }
                     if (cond.op == FilterOperator::EQUALS || cond.op == FilterOperator::NOT_EQUALS) {
-                        return compareText(cond, fieldValue, condValue);
+                        return compareText(cond, prepared, fieldValue, condValue);
                     }
                     return compareOrder(fieldValue <=> condValue, cond.op);
                 }
@@ -348,6 +434,110 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
         
         return false; // Should be unreachable
     }, cond.value);
+}
+
+} // namespace
+
+namespace detail {
+
+std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition& cond) {
+    auto prepared = std::make_shared<PreparedCondition>();
+
+    if (cond.op == FilterOperator::IS_PRESENT || cond.op == FilterOperator::IS_NOT_NULL ||
+        cond.op == FilterOperator::IS_ABSENT || cond.op == FilterOperator::IS_NULL) {
+        return prepared;
+    }
+
+    if (cond.op == FilterOperator::IN || cond.op == FilterOperator::NOT_IN) {
+        std::vector<std::string> values;
+        if (const auto* vec = std::get_if<std::vector<std::string>>(&cond.value)) {
+            values = *vec;
+        } else if (const auto* valStr = std::get_if<std::string>(&cond.value)) {
+            auto parsed = parseInValuesFromJson(*valStr);
+            if (!parsed) {
+                prepared->inSet = std::unexpected(parsed.error());
+                return prepared;
+            }
+            values = std::move(*parsed);
+        } else {
+            prepared->inSet = std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for IN/NOT_IN must be an array."));
+            return prepared;
+        }
+
+        PreparedInSet set;
+        if (cond.field == LogEntryField::LEVEL) {
+            set.levels.reserve(values.size());
+            for (const auto& val : values) {
+                if (auto level = detail::parseFilterLevel(val)) {
+                    set.levels.push_back(*level);
+                }
+            }
+        }
+        set.values = std::move(values);
+        prepared->inSet = std::move(set);
+        return prepared;
+    }
+
+    const auto* condValue = std::get_if<std::string>(&cond.value);
+    if (!condValue) {
+        return prepared;
+    }
+
+    if (!cond.compiledRegex && (cond.op == FilterOperator::REGEX || cond.valueType == FilterValueType::REGEX)) {
+        try {
+            auto flags = cond.caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
+            prepared->regex = std::regex(*condValue, flags);
+        } catch (const std::regex_error& e) {
+            prepared->regex = std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex in condition: ") + e.what()));
+        }
+    }
+
+    switch (cond.valueType) {
+        case FilterValueType::INT:
+            prepared->number = detail::parseFilterInteger(*condValue);
+            break;
+        case FilterValueType::DOUBLE:
+            prepared->number = detail::parseFilterNumber(*condValue);
+            break;
+        case FilterValueType::BOOL:
+            prepared->boolean = detail::parseFilterBool(*condValue, true);
+            break;
+        case FilterValueType::DATETIME: {
+            auto formats = cond.datetimeFormat.has_value() ? std::vector<std::string>{*cond.datetimeFormat} : std::vector<std::string>{};
+            prepared->datetime = Utils::parseTimeWithFormats(*condValue, formats);
+            break;
+        }
+        case FilterValueType::IP_ADDRESS:
+            prepared->ipAddress = Utils::parseIpAddress(*condValue);
+            break;
+        case FilterValueType::VERSION:
+            prepared->version = Utils::parseSemanticVersion(*condValue);
+            break;
+        case FilterValueType::LOG_LEVEL:
+            prepared->logLevel = detail::parseFilterLevel(*condValue);
+            break;
+        case FilterValueType::AUTO:
+            if (detail::isRelationalOperator(cond.op)) {
+                prepared->autoValue = classifyAutoConstant(*condValue);
+            }
+            break;
+        default:
+            break;
+    }
+
+    return prepared;
+}
+
+ErrorCode::Result<bool> evaluatePreparedCondition(const FilterCondition& cond,
+                                                  const PreparedCondition& prepared,
+                                                  const LogEntry& entry) {
+    return evaluateConditionImpl(cond, &prepared, entry);
+}
+
+} // namespace detail
+
+ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const LogEntry& entry) {
+    return evaluateConditionImpl(cond, nullptr, entry);
 }
 
 } // namespace filter

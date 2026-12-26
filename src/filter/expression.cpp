@@ -41,6 +41,12 @@ std::string join(const std::vector<std::string>& elements, const std::string& de
 
 } // Unnamed namespace
 
+FilterExpression::FilterExpression(FilterCondition condition, bool negated)
+    : type_(ExpressionType::CONDITION),
+      condition_(std::move(condition)),
+      prepared_(detail::prepareCondition(*condition_)),
+      negated_(negated) {}
+
 ErrorCode::Result<bool> FilterExpression::evaluate(const LogEntry& entry) const {
     ErrorCode::Result<bool> result = false;
     switch (type_) {
@@ -48,7 +54,8 @@ ErrorCode::Result<bool> FilterExpression::evaluate(const LogEntry& entry) const 
             result = true;
             break;
         case ExpressionType::CONDITION:
-            result = evaluateCondition(*condition_, entry);
+            result = prepared_ ? detail::evaluatePreparedCondition(*condition_, *prepared_, entry)
+                               : evaluateCondition(*condition_, entry);
             break;
         case ExpressionType::LOGICAL:
             if (*logicalOperator_ == FilterLogicalOperator::AND) {
