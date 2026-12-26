@@ -12,10 +12,20 @@
 #include <stdexcept>
 #include <utility>
 
-namespace LogAnalyzerInternal {
-    // Definition of the static member for case-insensitive comparison
+namespace {
 
+void warnParseError(const std::optional<std::function<void(const std::string&)>>& logger,
+                    size_t lineNumber, const std::string& sourceFile, const std::string& message) {
+    const std::string warning = "Warning: Failed to parse line " + std::to_string(lineNumber) +
+                                " in " + sourceFile + ": " + message;
+    if (logger) {
+        (*logger)(warning);
+    } else {
+        std::cerr << warning << '\n';
+    }
 }
+
+} // namespace
 
 // Static default log level mappings
 const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> DefaultLogParser::DEFAULT_LEVEL_MAPPINGS = {
@@ -320,6 +330,12 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         for (auto& error : entry.parsingErrors) {
             error.jsonPath = physicalLine;
         }
+        if (_parserErrorAction == ParserErrorAction::Throw) {
+            return std::unexpected(std::move(entry.parsingErrors.front()));
+        }
+        if (_parserErrorAction == ParserErrorAction::Warn) {
+            warnParseError(_warningLogger, lineNumber, sourceFile, entry.getParsingErrorsAsString());
+        }
     }
     return entry;
 }
@@ -327,25 +343,12 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
 // Public override for ILogParser::parseLine
 ErrorCode::Result<LogEntry> DefaultLogParser::parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
     auto result = parseLineInternal(line, lineNumber, sourceFile);
-    if (result.has_value()) {
-        if (_parserErrorAction == ParserErrorAction::Throw && result->hasParsingErrors()) {
-            return std::unexpected(result->parsingErrors.front());
-        }
-        return result;
-    }
-
-    if (_parserErrorAction == ParserErrorAction::Throw) {
+    if (result || _parserErrorAction == ParserErrorAction::Throw) {
         return result;
     }
 
     if (_parserErrorAction == ParserErrorAction::Warn) {
-        const std::string warning = "Warning: Failed to parse line " + std::to_string(lineNumber) +
-                                    " in " + sourceFile + ": " + result.error().message;
-        if (_warningLogger) {
-            (*_warningLogger)(warning);
-        } else {
-            std::cerr << warning << '\n';
-        }
+        warnParseError(_warningLogger, lineNumber, sourceFile, result.error().message);
     }
 
     const std::string_view prefix = _parserErrorAction == ParserErrorAction::Ignore

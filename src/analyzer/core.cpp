@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
+#include "core/log/json_parser.h"
 #include "core/log/parser.h"
 #include "core/log/parser_utils.h"
 #include "core/log/i_parser_factory.h"
@@ -316,12 +317,20 @@ std::vector<LogEntry> LogAnalyzer::takeEntries() {
 
 std::unique_ptr<ILogParser> LogAnalyzer::cloneParser() const {
     std::shared_lock lock(stateMutex_);
-    return currentParser_ ? currentParser_->clone() : nullptr;
+    auto parser = currentParser_ ? currentParser_->clone() : nullptr;
+    // Ingestion applies the call's error action and warning limit to each partial entry.
+    if (auto* regex = dynamic_cast<DefaultLogParser*>(parser.get())) {
+        regex->_parserErrorAction = ParserErrorAction::Ignore;
+    } else if (auto* json = dynamic_cast<JsonLogParser*>(parser.get())) {
+        json->parserErrorAction_ = ParserErrorAction::Ignore;
+    }
+    return parser;
 }
 
 ErrorCode::Result<std::unique_ptr<ILogParser>> LogAnalyzer::makePatternParser(const std::string& pattern) {
     auto settings = getSettings();
     settings.lineParsePattern = pattern;
+    settings.parserErrorAction = ParserErrorAction::Ignore;
     if (pattern == DEFAULT_LOG_REGEX_PATTERN_SV) {
         setDefaultFieldMappings(settings);
     }

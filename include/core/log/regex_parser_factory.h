@@ -18,7 +18,7 @@ public:
             settings.caseSensitiveParsing,
             settings.parserErrorAction.value_or(ParserErrorAction::Warn),
             settings.maxMultilineBufferSize.value_or(DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE),
-            false
+            true
         );
 
         return result ? std::move(*result) : nullptr;

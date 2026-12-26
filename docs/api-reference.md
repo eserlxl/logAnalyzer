@@ -90,6 +90,19 @@ parser. A failed rebuild preserves the previous parser and settings.
 `getSelectedParserIdentifier()` returns a `std::string` copy that remains valid
 across concurrent parser changes. It is empty before the first selection.
 
+The built-in regex parser and `RegexLogParserFactory` both extract `key=value`
+pairs from the message into `customFields`. Explicit named captures take
+precedence over those pairs.
+
+For both regex and JSON, `parseLine` and `processLine` keep successfully
+parsed fields and attach field errors to `parsingErrors` under `Ignore` and `Warn`.
+`Warn` also sends one warning to the configured logger or standard error.
+`Throw` returns the first error in `std::unexpected`. When the entire line
+fails to parse, `processLine` returns the error for all actions. Direct
+`parseLine` calls under `Ignore` or `Warn` return an `UNKNOWN` entry containing
+the original line and the error. Analyzer ingestion methods apply their own
+per-call action and warning limit.
+
 `JsonLogParser` reads one JSON object per line. Its `processLine` and
 `processStream` methods skip empty and whitespace-only lines while preserving
 physical line numbers. In `LogEntry::customFields`, strings contain the decoded

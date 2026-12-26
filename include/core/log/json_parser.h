@@ -34,13 +34,16 @@ public:
     std::string_view getCurrentBufferedContent() const override { return ""; } // No buffering
 
 private:
+    friend class LogAnalyzer;
+
     const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> customLevelMappings_;
     ParserErrorAction parserErrorAction_;
     std::optional<std::function<void(const std::string&)>> warningLogger_;
     std::vector<FieldMapping> emptyFieldMappings_; // JSON parser doesn't use traditional FieldMappings
 
-    // Internal line parser returning error for non-objects and partial LogEntry for field errors
     ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const;
+    void warnParseError(std::string_view line, size_t lineNumber, const std::string& sourceFile,
+                        const std::string& message) const;
 };
 
 #endif // JSON_LOG_PARSER_H

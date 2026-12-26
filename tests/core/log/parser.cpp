@@ -83,18 +83,37 @@ TEST(LogParserErrorHandling, VariousActions) {
         FieldMapping{LogEntryField::MESSAGE, std::make_optional(3), {}}
     };
     const std::string logLine = "2023-02-30 10:20:30 [INFO] Message with an invalid date.";
-    for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn}) {
+    for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
         SCOPED_TRACE(static_cast<int>(action));
+        std::vector<std::string> warnings;
         auto parser = DefaultLogParser::create(pattern, mappings, {}, std::nullopt, std::nullopt,
-                                               action, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+            action, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false,
+            [&](const std::string& warning) { warnings.push_back(warning); });
         ASSERT_TRUE(parser) << parser.error().toString();
         auto entry = (*parser)->parseLine(logLine, 1, "test_timestamp.log");
+        const auto directWarnings = warnings;
+        warnings.clear();
+        const auto processed = (*parser)->processLine(logLine, 1, "test_timestamp.log");
+        ASSERT_TRUE(processed);
+        EXPECT_EQ(*processed, entry);
+        EXPECT_EQ(warnings, directWarnings);
+        if (action != ParserErrorAction::Warn) EXPECT_TRUE(warnings.empty());
+        if (action == ParserErrorAction::Throw) {
+            ASSERT_FALSE(entry);
+            EXPECT_EQ(entry.error().code, Code::TimestampParsingFailed);
+            EXPECT_EQ(entry.error().jsonPath, "1");
+            continue;
+        }
         ASSERT_TRUE(entry) << entry.error().toString();
         EXPECT_EQ(entry->level, LogLevel::INFO);
         EXPECT_EQ(entry->message, "Message with an invalid date.");
         EXPECT_FALSE(entry->timestamp.has_value());
         ASSERT_EQ(entry->parsingErrors.size(), 1u);
         EXPECT_EQ(entry->parsingErrors.front().code, Code::TimestampParsingFailed);
+        if (action == ParserErrorAction::Warn) {
+            EXPECT_EQ(warnings, std::vector<std::string>{
+                "Warning: Failed to parse line 1 in test_timestamp.log: " + entry->parsingErrors.front().message});
+        }
     }
 }
 
@@ -159,12 +178,11 @@ TEST(LogParserErrorHandling, ThrowReturnsFirstFieldErrorForImpossibleDateAndUnkn
     EXPECT_EQ(throwBoth.error().code, warnBoth->parsingErrors.front().code);
     EXPECT_EQ(throwBoth.error().message, warnBoth->parsingErrors.front().message);
 
-    // processLine under Throw still hands the entry with field errors to callers like LogAnalyzer.
     auto processed = (*throwParser)->processLine(badDateLine, 7, "field.log");
     ASSERT_TRUE(processed.has_value());
-    ASSERT_TRUE(processed->has_value());
-    ASSERT_EQ((*processed)->parsingErrors.size(), 1u);
-    EXPECT_EQ((*processed)->parsingErrors.front().code, warnDate->parsingErrors.front().code);
+    ASSERT_FALSE(processed->has_value());
+    EXPECT_EQ(processed->error().code, warnDate->parsingErrors.front().code);
+    EXPECT_EQ(processed->error().jsonPath, "7");
 }
 
 // Test invalid main regex pattern

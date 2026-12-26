@@ -153,6 +153,44 @@ TEST_F(ParserSelectionTest, NullFactoryLeavesParserIdentifierAndSettingsIntact) 
     EXPECT_EQ(loaded->successfulParses, 1u);
 }
 
+TEST_F(ParserSelectionTest, RegexFactoryExtractsTheSameMessagePairsAsTheBuiltInParser) {
+    const std::string line = "2026-01-01 10:00:00 ERROR: disk full user=alice code=507";
+    const auto builtin = analyzer.getCurrentParser()->parseLine(line, 1, "app.log");
+    ASSERT_TRUE(builtin);
+    EXPECT_EQ(builtin->customFields.at("user"), "alice");
+    EXPECT_EQ(builtin->customFields.at("code"), "507");
+    auto factory = std::make_shared<RegexLogParserFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));
+    ASSERT_TRUE(analyzer.selectParser("regex"));
+    EXPECT_EQ(analyzer.getCurrentParser()->parseLine(line, 1, "app.log"), builtin);
+}
+
+TEST_F(ParserSelectionTest, AnalysisAppliesItsOwnFieldErrorActionOnce) {
+    auto settings = analyzer.getSettings();
+    settings.parserErrorAction = ParserErrorAction::Throw;
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    auto factory = std::make_shared<JsonLogParserFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));
+    for (bool json : {false, true}) {
+        SCOPED_TRACE(json);
+        if (json) ASSERT_TRUE(analyzer.selectParser("json"));
+        const std::string line = json
+            ? R"({"timestamp":"2026-01-01T10:00:00Z","level":"ERROR","message":"kept","host":123})"
+            : "2026-02-30 10:00:00 ERROR: kept";
+        const auto direct = analyzer.getCurrentParser()->parseLine(line, 1, "app.log");
+        ASSERT_FALSE(direct);
+        std::istringstream input(line);
+        testing::internal::CaptureStderr();
+        const auto [entries, report] = analyzer.parseAndReport(input, "app.log", ParserErrorAction::Warn);
+        const auto warning = testing::internal::GetCapturedStderr();
+        EXPECT_EQ(warning, "Warning: Failed to parse line 1 in app.log: " + direct.error().message + "\n");
+        ASSERT_EQ(entries.size(), 1u);
+        EXPECT_EQ(entries.front().message, "kept");
+        EXPECT_EQ(entries.front().parsingErrors, std::vector<ErrorCode::Error>{direct.error()});
+        EXPECT_EQ(report.successfulParses, 1u);
+    }
+}
+
 TEST_F(ParserSelectionTest, RegexFactoryRejectsInvalidSettingsWithoutReplacingParser) {
     auto factory = std::make_shared<RegexLogParserFactory>();
     ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));

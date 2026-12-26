@@ -130,28 +130,39 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         entry.structuredData = nlohmann::json(std::move(otherFields)).dump();
     }
 
+    if (entry.hasParsingErrors()) {
+        const std::string physicalLine = std::to_string(lineNumber);
+        for (auto& error : entry.parsingErrors) {
+            error.jsonPath = physicalLine;
+        }
+        if (parserErrorAction_ == ParserErrorAction::Throw) {
+            return std::unexpected(std::move(entry.parsingErrors.front()));
+        }
+        if (parserErrorAction_ == ParserErrorAction::Warn) {
+            warnParseError(line, lineNumber, sourceFile, entry.getParsingErrorsAsString());
+        }
+    }
     return entry;
+}
+
+void JsonLogParser::warnParseError(std::string_view line, size_t lineNumber, const std::string& sourceFile,
+                                   const std::string& message) const {
+    const std::string errorMessage = "Error parsing line " + std::to_string(lineNumber) +
+                                     " in " + sourceFile + ": " + message;
+    if (warningLogger_) {
+        (*warningLogger_)(errorMessage + " Line content: " + Utils::formatErrorPreview(line));
+    } else {
+        std::cerr << "Warning: " << errorMessage << '\n';
+    }
 }
 
 ErrorCode::Result<LogEntry> JsonLogParser::parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
     auto res = parseLineInternal(line, lineNumber, sourceFile);
-    if (res && !res->hasParsingErrors()) {
+    if (res || parserErrorAction_ == ParserErrorAction::Throw) {
         return res;
     }
-
-    auto& error = res ? res->parsingErrors.front() : res.error();
-    if (parserErrorAction_ == ParserErrorAction::Throw) {
-        return std::unexpected(std::move(error));
-    }
-
     if (parserErrorAction_ == ParserErrorAction::Warn) {
-        const std::string errorMessage = "Error parsing line " + std::to_string(lineNumber) +
-                                         " in " + sourceFile + ": " + error.message;
-        if (warningLogger_) {
-            (*warningLogger_)(errorMessage + " Line content: " + Utils::formatErrorPreview(line));
-        } else {
-            std::cerr << "Warning: " << errorMessage << '\n';
-        }
+        warnParseError(line, lineNumber, sourceFile, res.error().message);
     }
 
     const std::string_view prefix = parserErrorAction_ == ParserErrorAction::Ignore
@@ -161,7 +172,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLine(std::string_view line, size
     entry.sourceLineNumber = lineNumber;
     entry.message.reserve(prefix.size() + line.size());
     entry.message.append(prefix).append(line);
-    entry.parsingErrors.push_back(std::move(error));
+    entry.parsingErrors.push_back(std::move(res.error()));
     return entry;
 }
 

@@ -15,6 +15,62 @@ namespace {
 
 constexpr auto malformed = R"({"message":)";
 
+TEST(JsonLogParserActionsTest, FieldErrorsHaveTheSameResultAndWarningThroughBothLineMethods) {
+    ::setenv("TZ", "UTC0", 1);
+    const std::string line = R"({"timestamp":"2026-01-01T10:00:00Z","level":"ERROR","message":"disk full","host":123,"code":507})";
+    const ErrorCode::Error error(Code::JsonTypeError, "Invalid 'host' field type", "9");
+    for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
+        SCOPED_TRACE(static_cast<int>(action));
+        std::vector<std::string> warnings;
+        JsonLogParser parser({}, action, [&](const std::string& warning) { warnings.push_back(warning); });
+        const auto entry = parser.parseLine(line, 9, "disk.jsonl");
+        const auto directWarnings = warnings;
+        warnings.clear();
+        const auto processed = parser.processLine(line, 9, "disk.jsonl");
+        ASSERT_TRUE(processed);
+        EXPECT_EQ(*processed, entry);
+        EXPECT_EQ(warnings, directWarnings);
+        if (action == ParserErrorAction::Warn) {
+            EXPECT_EQ(warnings, std::vector<std::string>{
+                "Error parsing line 9 in disk.jsonl: Invalid 'host' field type Line content: " + line});
+        } else {
+            EXPECT_TRUE(warnings.empty());
+        }
+        if (action == ParserErrorAction::Throw) {
+            ASSERT_FALSE(entry);
+            EXPECT_EQ(entry.error(), error);
+            continue;
+        }
+        ASSERT_TRUE(entry);
+        EXPECT_TRUE(entry->timestamp);
+        EXPECT_TRUE(entry->id);
+        EXPECT_EQ(entry->sourceFile, "disk.jsonl");
+        EXPECT_EQ(entry->sourceLineNumber, 9u);
+        EXPECT_EQ(entry->level, LogLevel::ERROR);
+        EXPECT_EQ(entry->message, "disk full");
+        EXPECT_FALSE(entry->host);
+        EXPECT_EQ(entry->customFields.at("code"), "507");
+        EXPECT_EQ(entry->structuredData, R"({"code":507})");
+        EXPECT_EQ(entry->parsingErrors, std::vector<ErrorCode::Error>{error});
+    }
+}
+
+TEST(JsonLogParserActionsTest, RetainsAllFieldErrorsAndThrowsTheFirst) {
+    const auto line = R"({"level":"ERROR","message":"kept","host":false})";
+    JsonLogParser parser({}, ParserErrorAction::Ignore);
+    const auto entry = parser.parseLine(line, 17, "disk.jsonl");
+    ASSERT_TRUE(entry);
+    EXPECT_EQ(entry->message, "kept");
+    ASSERT_EQ(entry->parsingErrors.size(), 2u);
+    EXPECT_EQ(entry->parsingErrors[0].code, Code::MissingField);
+    EXPECT_EQ(entry->parsingErrors[1].code, Code::JsonTypeError);
+    EXPECT_EQ(entry->parsingErrors[1].jsonPath, "17");
+    JsonLogParser strict({}, ParserErrorAction::Throw);
+    const auto result = strict.parseLine(line, 17, "disk.jsonl");
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), entry->parsingErrors.front());
+}
+
 TEST(JsonLogParserActionsTest, ProcessStreamReportsEntriesAndErrorsWithPhysicalLineNumbers) {
     for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
         SCOPED_TRACE(static_cast<int>(action));
