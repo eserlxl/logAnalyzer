@@ -221,6 +221,42 @@ TEST_P(CliOutputFileTest, BothOutputsMayNameOneDevice) {
     EXPECT_EQ(res.exitCode, 0) << res.err;
 }
 
+TEST_P(CliOutputFileTest, UnopenableOutputDoesNotCreateStatistics) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log", kSampleLog);
+    const auto output = (dir.path() / "missing" / "out.txt").string();
+    const auto stats = (dir.path() / "stats.json").string();
+
+    auto args = withMode({logPath, "--output", output, "--stats", "count_by_level", "--stats-output", stats});
+    if (GetParam()) args.insert(args.end(), {"--stats-interval", "1"});
+    const auto res = runProgram(args);
+    EXPECT_EQ(res.exitCode, 1);
+    EXPECT_EQ(res.err, "Error: Could not open output file: " + output + "\n");
+    EXPECT_FALSE(std::filesystem::exists(stats));
+}
+
+TEST_P(CliOutputFileTest, FailedOutputWriteLeavesStatisticsUntouched) {
+    if (::access("/dev/full", W_OK) != 0) GTEST_SKIP() << "Requires /dev/full";
+    TempDir dir;
+    const auto logPath = dir.write("app.log", kSampleLog);
+    const auto stats = (dir.path() / "stats.json").string();
+    auto args = withMode({logPath, "--output", "/dev/full", "--stats", "count_by_level", "--stats-output", stats});
+
+    auto entryArgs = args;
+    if (GetParam()) entryArgs.insert(entryArgs.end(), {"--stats-interval", "1"});
+    const auto entries = runProgram(entryArgs);
+    EXPECT_EQ(entries.exitCode, 1);
+    EXPECT_EQ(entries.err, "Error: failed to write output to /dev/full\n");
+    EXPECT_FALSE(std::filesystem::exists(stats));
+
+    dir.write("stats.json", kExistingContent);
+    args.emplace_back("--count");
+    const auto count = runProgram(args);
+    EXPECT_EQ(count.exitCode, 1);
+    EXPECT_EQ(count.err, "Error: failed to write output to /dev/full\n");
+    EXPECT_EQ(readFileBytes(stats), kExistingContent);
+}
+
 TEST_P(CliOutputFileTest, ReadsNamedPipe) {
     TempDir dir;
     const std::string pipePath = (dir.path() / "pipe").string();

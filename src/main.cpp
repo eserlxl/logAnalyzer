@@ -428,15 +428,8 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
                 return true;
             }
             ++streamMatchCount;
-            if (statisticsEnabled) {
-                analyzer.processEntryForStatistics(entry);
-                if (cliOptions.statsInterval && streamMatchCount % *cliOptions.statsInterval == 0) {
-                    auto reports = analyzer.getAllStatisticReports();
-                    for (const auto& reportPair : reports) {
-                        std::cerr << dumpLogJson(reportPair.second, jsonIndent) << '\n';
-                    }
-                }
-            }
+            const bool reportDue = statisticsEnabled && cliOptions.statsInterval &&
+                                   streamMatchCount % *cliOptions.statsInterval == 0;
             if (!cliOptions.countOnly) {
                 if (!output.ensureOpen()) {
                     outputOpenFailed = true;
@@ -448,8 +441,18 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
                     needCsvHeader = false;
                 }
                 exporter.exportLogEntry(*output.outputStream, entry, exportSettings);
-                if (hasLiveInput) {
+                if (hasLiveInput || reportDue) {
                     output.outputStream->flush();
+                }
+                if (!output.outputStream->good()) return false;
+            }
+            if (statisticsEnabled) {
+                analyzer.processEntryForStatistics(entry);
+                if (reportDue) {
+                    auto reports = analyzer.getAllStatisticReports();
+                    for (const auto& reportPair : reports) {
+                        std::cerr << dumpLogJson(reportPair.second, jsonIndent) << '\n';
+                    }
                 }
             }
             return !cliOptions.limit || streamMatchCount < *cliOptions.limit;
@@ -461,28 +464,16 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         std::cerr << "Error: " << res.error().message << '\n';
         return std::nullopt;
     }
-    if (outputOpenFailed) {
+    if (outputOpenFailed || !output.ensureOpen()) {
         return std::nullopt;
     }
 
     if (cliOptions.countOnly) {
-        if (!output.ensureOpen()) {
-            return std::nullopt;
-        }
         *output.outputStream << streamMatchCount << '\n';
-    } else if (!output.ensureOpen()) {
-        return std::nullopt;
     }
     if (needCsvHeader) {
         exporter.exportCsvHeader(*output.outputStream, exportSettings.fieldsToExport,
                                  exportSettings.separator.value_or(','));
-        needCsvHeader = false;
-    }
-
-    if (statisticsEnabled) {
-        if (!writeStatistics(analyzer, cliOptions, jsonIndent)) {
-            return std::nullopt;
-        }
     }
 
     return streamMatchCount;
@@ -494,7 +485,6 @@ std::optional<std::size_t> runBatchMode(const RunContext& run) {
     Exporter exporter;
     const auto sortBy = exportSettings.sortBy.value_or(SortBy::TIMESTAMP);
     const auto sortOrder = exportSettings.sortOrder.value_or(SortOrder::ASCENDING);
-    const auto jsonIndent = exportSettings.jsonIndent.value_or(-1);
 
     for (const auto& path : inputPaths) {
         auto res = analyzer.append(path, parserErrorAction);
@@ -539,33 +529,21 @@ std::optional<std::size_t> runBatchMode(const RunContext& run) {
         filteredEntries.resize(*cliOptions.limit);
     }
 
+    if (!output.ensureOpen()) {
+        return std::nullopt;
+    }
     if (!statisticConfigs.empty()) {
-        // Create collectors only for the final filtered entry set.
-        // NOTE: This block runs before --count so that --count + --stats
-        // both produce output (the early return below would otherwise skip stats).
         for (const auto& config : statisticConfigs) {
             if (auto collector = Statistics::createCollector(config)) {
                 analyzer.addStatisticCollector(std::move(collector));
             }
         }
         analyzer.processEntriesForStatistics(filteredEntries);
-
-        if (!writeStatistics(analyzer, cliOptions, jsonIndent)) {
-            return std::nullopt;
-        }
     }
 
-    // Apply --count: print count and exit (after stats so --count + --stats both work)
     if (cliOptions.countOnly) {
-        if (!output.ensureOpen()) {
-            return std::nullopt;
-        }
         *output.outputStream << filteredEntries.size() << '\n';
         return filteredEntries.size();
-    }
-
-    if (!output.ensureOpen()) {
-        return std::nullopt;
     }
 
     try {
@@ -657,6 +635,9 @@ int main(int argc, char *argv[]) {
                          parserErrorAction, statisticConfigs, output};
     const auto matchCount = cliOptions.streamMode ? runStreamMode(run, hasLiveInput) : runBatchMode(run);
     if (!matchCount || !output.writeOk()) {
+        return 1;
+    }
+    if (!statisticConfigs.empty() && !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1))) {
         return 1;
     }
     return CLIConfigHelpers::resolveExitCode(cliOptions.exitCodeMode, *matchCount);

@@ -148,6 +148,18 @@ TEST(CliStreamOutputTest, CustomFieldNamedLevelDoesNotReplaceStandardLevel) {
 
 } // namespace
 
+TEST(CliStreamOutputTest, FailedWriteStopsBeforeEndOfInput) {
+    if (::access("/dev/full", W_OK) != 0) GTEST_SKIP() << "Requires /dev/full";
+    ProgramOptions opts;
+    opts.input = "2026-01-01 10:00:01 INFO: live\n";
+    opts.keepStdinOpen = true;
+    opts.limit = std::chrono::seconds(2);
+    const auto result = runProgram({"-", "--stream", "--output", "/dev/full"}, opts);
+    ASSERT_FALSE(result.timedOut);
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_EQ(result.err, "Error: failed to write output to /dev/full\n");
+}
+
 TEST(CliStreamOutputTest, EntriesOfAnOpenPipeAppearAtOnce) {
     const std::string line = "2026-01-01 10:00:01 INFO: live\n";
     TempDir dir;
