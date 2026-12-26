@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <future>
 #include <chrono>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <nlohmann/json.hpp>
@@ -91,6 +92,9 @@ TEST_F(LogAnalyzerExportTest, JsonAndCsvReportOutputFailureWithOrWithoutExceptio
     struct ThrowingBuffer : std::streambuf {
         int_type overflow(int_type) override { throw std::runtime_error("simulated write failure"); }
     } throwingBuffer;
+    struct RefusingFlushBuffer : std::stringbuf {
+        int sync() override { return view().empty() ? 0 : -1; }
+    };
 
     for (bool json : {false, true}) {
         SCOPED_TRACE(json ? "JSON" : "CSV");
@@ -108,5 +112,8 @@ TEST_F(LogAnalyzerExportTest, JsonAndCsvReportOutputFailureWithOrWithoutExceptio
         check(rejectingBuffer, false);
         check(rejectingBuffer, true);
         check(throwingBuffer, true);
+        RefusingFlushBuffer buffered;
+        check(buffered, false);
+        check(buffered, true);
     }
 }

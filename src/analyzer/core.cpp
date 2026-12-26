@@ -53,6 +53,7 @@ ErrorCode::Result<std::unique_ptr<ILogParser>> makePatternParserFromSettings(con
 ErrorCode::Result<void> writeExport(std::ostream& out, const char* failure, auto write) {
     try {
         write();
+        out.flush();
     } catch (const std::exception& error) {
         return std::unexpected(ErrorCode::Error::unexpected(std::string(failure) + ": " + error.what()));
     }

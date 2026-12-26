@@ -29,6 +29,15 @@ private:
 
 } // namespace
 
+TEST_F(CLIConfigTest, EmptyArgumentListReturnsDefaults) {
+    const auto result = CLIConfig::parseCLI(0, nullptr);
+    ASSERT_TRUE(result.has_value()) << result.error().message;
+    EXPECT_EQ(result->first.lineParsePattern, DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
+    EXPECT_EQ(result->first.fieldMappings.size(), LogAnalyzerSettings{}.fieldMappings.size());
+    EXPECT_TRUE(result->second.filePaths.empty());
+    EXPECT_EQ(result->second.outputFormat, "text");
+}
+
 TEST_F(CLIConfigTest, NoArgsReturnsError) {
     int masterFd = -1;
     int slaveFd = -1;
@@ -54,6 +63,28 @@ TEST_F(CLIConfigTest, OptionValueMissing) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--level"});
     ASSERT_FALSE(result.has_value());
     ASSERT_EQ(result.error().code, Code::InvalidCLIOption); // CLI11 throws RequiredError
+}
+
+TEST_F(CLIConfigTest, BracketedLevelsAndStatisticsAreValidatedAsSingleValues) {
+    for (const auto& [option, value] : {std::pair{"--level", "[ERROR,WARNING]"},
+                                       std::pair{"--stats", "[unique_messages,entry_rate]"}}) {
+        SCOPED_TRACE(option);
+        const auto result = parse({"log_analyzer", "-", option, value});
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error().code, Code::InvalidCLIOption);
+        EXPECT_TRUE(result.error().message.contains(value)) << result.error().message;
+    }
+}
+
+TEST_F(CLIConfigTest, OnlyFieldListsSplitBracketedValues) {
+    for (const auto* fields : {"a,b", "[a,b]"}) {
+        const auto result = parse({"log_analyzer", "-", "--dedup-field=[[aa]]",
+                                   "--csv-fields", fields, "--json-fields", fields});
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_EQ(result->second.dedupField, "[[aa]]");
+        EXPECT_EQ(result->second.csvFields, (std::vector<std::string>{"a", "b"}));
+        EXPECT_EQ(result->second.jsonFields, result->second.csvFields);
+    }
 }
 
 TEST_F(CLIConfigTest, EmptyValuesAreRejectedBeforeTheyCanConsumeAFileName) {

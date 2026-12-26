@@ -42,6 +42,17 @@ TEST(CliBasicsTest, DefaultTextOutputSortedByTime) {
     EXPECT_EQ(lines[2], "2026-01-01 10:00:03 WARNING: Third entry");
 }
 
+TEST(CliBasicsTest, BracketedTextFormatIsLiteral) {
+    const ProgramOptions input{.input = "2026-01-01 10:00:00 INFO: a=one b=two\n"};
+    const auto text = runProgram({"-", "--text-format", "[[aa]]"}, input);
+    ASSERT_EQ(text.exitCode, 0) << text.err;
+    EXPECT_EQ(text.out, "[[aa]]\n");
+
+    const auto csv = runProgram({"-", "--format", "csv", "--csv-fields", "a,b"}, input);
+    ASSERT_EQ(csv.exitCode, 0) << csv.err;
+    EXPECT_EQ(csv.out, "a,b\none,two\n");
+}
+
 TEST(CliBasicsTest, LevelFilter) {
     TempDir dir;
     const std::string logPath = dir.write("levels.log",

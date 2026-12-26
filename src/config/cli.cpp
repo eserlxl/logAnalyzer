@@ -272,6 +272,8 @@ void CLIConfig::CLIOptions::applyTopMessagesCount(LogAnalyzerSettings& settings)
 
 // CLI Parsing
 Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCLI(int argc, const char *const *argv) {
+    if (argc <= 0) return {};
+
     LogAnalyzerSettings settings;
     CLIOptions appOptions;
     CLI::App app{"Log Analyzer Tool"};
@@ -507,9 +509,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
                     start = eq + 1;
                     if (start == arg.size()) throw CLI::ValidationError(option->get_name(), emptyValue);
                 }
-                if (name != "--keyword" && name != "--exclude-keyword" && name != "--regex" &&
-                    name != "--exclude-regex" && name != "--output" && name != "--stats-output" &&
-                    name != "--config") continue;
+                if (option->get_expected_min() == 0 || option->get_delimiter() == ',') continue;
             }
 
             // CLI11 decodes bracketed lists before validation. Doubling each byte escapes one literal value.
