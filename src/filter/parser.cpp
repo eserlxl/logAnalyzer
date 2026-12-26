@@ -385,9 +385,7 @@ private:
                              true, std::nullopt, customField);
         if (isUnaryOperator(op)) return cond;
 
-        cond.caseSensitive = op != FilterOperator::EQUALS_I && op != FilterOperator::NOT_EQUALS_I &&
-                             op != FilterOperator::CONTAINS_I && op != FilterOperator::NOT_CONTAINS_I &&
-                             op != FilterOperator::STARTS_WITH_I && op != FilterOperator::ENDS_WITH_I;
+        cond.caseSensitive = !detail::isCaseInsensitiveOperator(op);
         if (field == LogEntryField::TIMESTAMP && detail::isRelationalOperator(op)) {
             auto timestamp = Utils::parseTime(value);
             if (!timestamp) return std::unexpected(timestamp.error());
@@ -395,7 +393,7 @@ private:
             cond.datetimeFormat = detail::timestampFormat;
             cond.value = *timestamp;
         } else {
-            if (field == LogEntryField::LEVEL && detail::isRelationalOperator(op)) {
+            if (detail::isLevelComparison(field, op)) {
                 cond.valueType = FilterValueType::LOG_LEVEL;
             } else if (detail::isRelationalOperator(op)) {
                 const bool literal = quoted && (op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS) &&

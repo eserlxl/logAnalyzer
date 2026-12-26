@@ -96,15 +96,6 @@ ErrorCode::Result<bool> compareValues(const T& field, const T& value, FilterOper
     }
 }
 
-FilterValueType comparisonType(const FilterCondition& cond) {
-    if (cond.field == LogEntryField::LEVEL &&
-        (cond.valueType == FilterValueType::STRING || cond.valueType == FilterValueType::AUTO) &&
-        (cond.op == FilterOperator::EQUALS_I || cond.op == FilterOperator::NOT_EQUALS_I)) {
-        return FilterValueType::LOG_LEVEL;
-    }
-    return cond.valueType;
-}
-
 detail::PreparedAutoValue classifyAutoConstant(const std::string& condValue) {
     if (auto version = Utils::parseSemanticVersion(condValue)) return std::move(*version);
     if (auto address = Utils::parseIpAddress(condValue)) return *address;
@@ -122,8 +113,7 @@ ErrorCode::Result<bool> matchRegex(const FilterCondition& cond, const detail::Pr
     }
 
     try {
-        auto flags = cond.caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
-        return std::regex_search(fieldValue, std::regex(condValue, flags));
+        return std::regex_search(fieldValue, std::regex(condValue, cond.regexFlags()));
     } catch (const std::regex_error& e) {
         return std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex in condition: ") + e.what()));
     }
@@ -304,7 +294,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
         }
         // These types still require parsing the field value at evaluation time, but the condition value is a string.
         else if constexpr (std::is_same_v<T, std::string>) {
-             switch (comparisonType(cond)) {
+             switch (cond.comparisonType()) {
                 case FilterValueType::STRING:
                     return compareText(cond, prepared, fieldValue, condValue);
 
@@ -375,10 +365,8 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                         ? *prepared->logLevel
                         : detail::parseFilterLevel(condValue);
                     if (!condLevel) return std::unexpected(condLevel.error());
-                    if (cond.field == LogEntryField::LEVEL) {
-                        if (cond.op == FilterOperator::EQUALS_I) return entry.level == *condLevel;
-                        if (cond.op == FilterOperator::NOT_EQUALS_I) return entry.level != *condLevel;
-                    }
+                    if (cond.op == FilterOperator::EQUALS_I) return fieldLevel == *condLevel;
+                    if (cond.op == FilterOperator::NOT_EQUALS_I) return fieldLevel != *condLevel;
                     return compareOrder(detail::compareLogLevel(fieldLevel, *condLevel), cond.op);
                 }
 
@@ -484,14 +472,13 @@ std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition&
 
     if (!cond.compiledRegex && (cond.op == FilterOperator::REGEX || cond.valueType == FilterValueType::REGEX)) {
         try {
-            auto flags = cond.caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
-            prepared->regex = std::regex(*condValue, flags);
+            prepared->regex = std::regex(*condValue, cond.regexFlags());
         } catch (const std::regex_error& e) {
             prepared->regex = std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex in condition: ") + e.what()));
         }
     }
 
-    switch (comparisonType(cond)) {
+    switch (cond.comparisonType()) {
         case FilterValueType::INT:
             prepared->number = detail::parseFilterInteger(*condValue);
             break;

@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <limits>
+#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -84,6 +85,55 @@ TEST(CliFilterOptionsTest, SavedOrWarnsOnlyWhenNoOperandMatches) {
             EXPECT_EQ(unmatched.err, "Warning: Failed to evaluate filter for entry: ConversionError: "
                                      "Field value is not a valid INT: -\n");
         }
+    }
+}
+
+TEST(CliFilterOptionsTest, InvalidLevelNamesFailBeforeReadingInput) {
+    TempDir dir;
+    const ProgramOptions options{.input = "malformed first line\n", .env = {"HOME=" + dir.path().string()}};
+    const auto check = [&](const std::string& option, const std::string& value) {
+        for (bool stream : {false, true}) {
+            std::vector<std::string> args{"-", option, value, "--on-parse-error", "fail"};
+            if (stream) args.emplace_back("--stream");
+            SCOPED_TRACE(::testing::PrintToString(args));
+            const auto result = runProgram(args, options);
+            EXPECT_EQ(result.exitCode, 1);
+            EXPECT_TRUE(result.out.empty());
+            EXPECT_NE(result.err.find("Unknown log level: EROR"), std::string::npos) << result.err;
+            EXPECT_EQ(result.err.find("line 1"), std::string::npos) << result.err;
+        }
+    };
+    for (const std::string op : {"equals_i", "not_equals_i"}) {
+        const nlohmann::json condition = {{"field", "level"}, {"op", op}, {"value", "EROR"}};
+        check("--expression", "level " + op + " EROR");
+        check("--config", dir.write("rule.json", nlohmann::json{{"filterRules", {condition}}}.dump()));
+        check("--config", dir.write("root.json", nlohmann::json{{"rootFilterExpression", {{"condition", condition}}}}.dump()));
+    }
+}
+
+TEST(CliFilterOptionsTest, SavedCaseInsensitiveComparisonsRespectStringAndRegexTypes) {
+    TempDir dir;
+    const auto text = dir.write("text.json", R"({"rootFilterExpression":{"condition":{
+        "field":"level","op":"NOT_EQUALS_I","value_type":"STRING","value":"foo"
+    }}})");
+    const auto regex = dir.write("regex.json", R"({"rootFilterExpression":{"condition":{
+        "field":"message","op":"NOT_EQUALS_I","value_type":"REGEX","value":"^retry$","caseSensitive":true
+    }}})");
+    const ProgramOptions options{.input = "2026-01-01 10:00:00 WARNING: RETRY\n", .env = {"HOME=" + dir.path().string()}};
+    for (bool stream : {false, true}) {
+        std::vector<std::string> args{"-", "--config", text, "--count"};
+        if (stream) args.emplace_back("--stream");
+        const auto count = runProgram(args, options);
+        ASSERT_EQ(count.exitCode, 0) << count.err;
+        EXPECT_TRUE(count.err.empty()) << count.err;
+        EXPECT_EQ(count.out, "1\n");
+
+        args = {"-", "--config", regex};
+        if (stream) args.emplace_back("--stream");
+        const auto excluded = runProgram(args, options);
+        ASSERT_EQ(excluded.exitCode, 0) << excluded.err;
+        EXPECT_TRUE(excluded.err.empty()) << excluded.err;
+        EXPECT_TRUE(excluded.out.empty()) << excluded.out;
     }
 }
 

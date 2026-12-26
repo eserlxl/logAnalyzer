@@ -93,6 +93,29 @@ TEST_F(FilterJsonTest, FromJsonDefaultsToAutoWhenValueTypeMissing) {
     EXPECT_EQ(fc.valueType, FilterValueType::AUTO);
 }
 
+TEST_F(FilterJsonTest, CaseInsensitiveLevelEqualityHonorsValueType) {
+    for (const char* op : {"EQUALS_I", "NOT_EQUALS_I"}) {
+        SCOPED_TRACE(op);
+        nlohmann::json j = {{"field", "level"}, {"op", op}, {"value", "EROR"}};
+        FilterCondition condition;
+        for (const char* type : {"", "AUTO", "LOG_LEVEL"}) {
+            if (*type) j["value_type"] = type;
+            const auto invalid = from_json(j, condition, "/condition");
+            ASSERT_FALSE(invalid);
+            EXPECT_EQ(invalid.error().code, Code::InvalidArgument);
+            EXPECT_EQ(invalid.error().message, "Unknown log level: EROR");
+            EXPECT_EQ(invalid.error().jsonPath, "/condition/value");
+        }
+        j["value_type"] = "STRING";
+        ASSERT_TRUE(from_json(j, condition));
+        EXPECT_EQ(condition.valueType, FilterValueType::STRING);
+        j["value_type"] = "AUTO";
+        j["value"] = "warn";
+        ASSERT_TRUE(from_json(j, condition));
+        EXPECT_EQ(condition.valueType, FilterValueType::LOG_LEVEL);
+    }
+}
+
 TEST_F(FilterJsonTest, NumericConstantsKeepAutomaticTypingOnRoundTrip) {
     for (const auto& value : {nlohmann::json(200), nlohmann::json(200.5)}) {
         FilterCondition condition;

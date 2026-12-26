@@ -186,7 +186,9 @@ Relational rules on `TIMESTAMP` accept the same times as `--start`. A local date
 You can append a space and `HH`, `HH:MM` or `HH:MM:SS`. Omitted minutes and seconds default to zero.
 You can also use ISO 8601 with `Z` or an offset, Unix seconds or 13-digit milliseconds, or a relative time such as `today`, `yesterday`, `tomorrow`, `30m ago` or `in 1h`.
 
-For `LEVEL` rules, every member of an `IN` or `NOT_IN` array must be a recognized log level.
+For `LEVEL` rules, relational operators, `EQUALS_I` and `NOT_EQUALS_I` require a recognized log level.
+The same applies to every member of an `IN` or `NOT_IN` array. The program checks names before reading
+input and accepts `warn` as an alias for `WARNING` regardless of case.
 
 Supported `op` values (case-insensitive):
 - **Relational**: `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `GREATER_THAN`, `LESS_THAN_OR_EQUAL` (`LTE`, `LESS_THAN_OR_EQUALS`), `GREATER_THAN_OR_EQUAL` (`GTE`, `GREATER_THAN_OR_EQUALS`)
@@ -235,6 +237,12 @@ Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instant
 When saving a filter, the library writes resolved timestamps in UTC at whole-second precision with `datetimeFormat` set to `%Y-%m-%dT%H:%M:%SZ`. This keeps the same instant across time zones. String values keep their supplied formats. Existing timestamps without a zone still load as local time.
 
 With `value_type: "STRING"`, all four ordering operators use the same lexical order and `caseSensitive` setting as inferred text. Both operands stay text even when they look numeric, so `"10"` precedes `"2"`.
+
+On `LEVEL`, relational operators, `EQUALS_I` and `NOT_EQUALS_I` use the same level checks as
+`filterRules` when `value_type` is `AUTO` or omitted. Set `value_type` to `STRING` to compare
+the level name as text. For example, `EQUALS_I` then matches `WARNING` against `warning` but not `warn`.
+
+Operators ending in `_I` always ignore case, even for a regular expression with `caseSensitive: true`.
 
 With `value_type: "REGEX"`, `EQUALS` and `CONTAINS` search the field for a match. `NOT_EQUALS` and `NOT_CONTAINS` (including their `_I` forms) require a present field with no match. The node's `negated` flag then inverts the result.
 

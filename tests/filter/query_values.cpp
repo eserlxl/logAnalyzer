@@ -129,6 +129,22 @@ TEST(QueryValues, TimestampEqualitySurvivesSavingInTokyoAndLoadingInUtc) {
     EXPECT_EQ(loaded.evaluate(entry), false);
 }
 
+TEST(QueryValues, CaseInsensitiveLevelEqualityValidatesNamesDuringParsing) {
+    const auto plain = parseQuery("level = EROR");
+    ASSERT_FALSE(plain);
+    for (const std::string op : {"equals_i", "not_equals_i"}) {
+        SCOPED_TRACE(op);
+        const auto invalid = parseQuery("level " + op + " EROR");
+        ASSERT_FALSE(invalid);
+        EXPECT_EQ(invalid.error(), plain.error());
+        const auto valid = parseQuery("severity " + op + " 'warn'");
+        ASSERT_TRUE(valid);
+        ASSERT_TRUE(valid->getCondition());
+        EXPECT_EQ(valid->getCondition()->valueType, FilterValueType::LOG_LEVEL);
+        EXPECT_EQ(valid->evaluate({.level = LogLevel::WARNING}), op == "equals_i");
+    }
+}
+
 TEST(QueryValues, CaseInsensitiveLevelEqualityResolvesOnlyStandardLevelAliases) {
     LogEntry entry;
     entry.level = LogLevel::WARNING;

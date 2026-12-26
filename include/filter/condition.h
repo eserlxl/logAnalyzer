@@ -71,6 +71,17 @@ inline bool isRelationalOperator(FilterOperator op) {
            op == FilterOperator::GREATER_THAN_OR_EQUAL || op == FilterOperator::LESS_THAN_OR_EQUAL;
 }
 
+inline bool isLevelComparison(LogEntryField field, FilterOperator op) {
+    return field == LogEntryField::LEVEL &&
+           (isRelationalOperator(op) || op == FilterOperator::EQUALS_I || op == FilterOperator::NOT_EQUALS_I);
+}
+
+inline bool isCaseInsensitiveOperator(FilterOperator op) {
+    return op == FilterOperator::EQUALS_I || op == FilterOperator::NOT_EQUALS_I ||
+           op == FilterOperator::CONTAINS_I || op == FilterOperator::NOT_CONTAINS_I ||
+           op == FilterOperator::STARTS_WITH_I || op == FilterOperator::ENDS_WITH_I;
+}
+
 inline std::optional<bool> parseFilterBool(std::string_view text, bool allowAliases) {
     if (Utils::caseInsensitiveEquals(text, "true")) return true;
     if (Utils::caseInsensitiveEquals(text, "false")) return false;
@@ -232,18 +243,31 @@ struct FilterCondition {
         }
     }
 
+    std::regex::flag_type regexFlags() const {
+        return caseSensitive && !detail::isCaseInsensitiveOperator(op)
+            ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
+    }
+
     ErrorCode::Result<void> compileRegex() {
         const auto* pattern = std::get_if<std::string>(&value);
         if (!pattern) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for REGEX operator must be a string pattern."));
         }
         try {
-            auto flags = caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
-            compiledRegex.emplace(*pattern, flags);
+            compiledRegex.emplace(*pattern, regexFlags());
         } catch (const std::regex_error& e) {
             return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern '" + *pattern + "': " + e.what()));
         }
         return {};
+    }
+
+    FilterValueType comparisonType() const {
+        // Directly constructed AUTO conditions also need level aliases for case-insensitive equality.
+        if (valueType == FilterValueType::AUTO && detail::isCaseInsensitiveOperator(op) &&
+            detail::isLevelComparison(field, op)) {
+            return FilterValueType::LOG_LEVEL;
+        }
+        return valueType;
     }
 
     ErrorCode::Result<void> validate() const {
@@ -282,7 +306,7 @@ struct FilterCondition {
                 return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Failed to parse datetime value: " + *text));
             }
         }
-        if (text && valueType == FilterValueType::LOG_LEVEL) {
+        if (text && comparisonType() == FilterValueType::LOG_LEVEL) {
             if (auto level = detail::parseFilterLevel(*text); !level) return std::unexpected(level.error());
         }
         if (text && valueType == FilterValueType::IP_ADDRESS && !Utils::parseIpAddress(*text)) {
@@ -425,8 +449,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     const bool wideInteger = valJson.is_number_unsigned() &&
                              valJson.get<uint64_t>() > static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 
-    if (fc.field == LogEntryField::LEVEL && fc.valueType == FilterValueType::AUTO &&
-        detail::isRelationalOperator(fc.op)) {
+    if (fc.valueType == FilterValueType::AUTO && detail::isLevelComparison(fc.field, fc.op)) {
         fc.valueType = FilterValueType::LOG_LEVEL;
     }
 

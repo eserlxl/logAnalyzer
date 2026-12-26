@@ -48,6 +48,9 @@ ErrorCode::Result<FilterCondition> createFilterRuleCondition(const FilterRule& r
     if (rule.field == LogEntryField::UNKNOWN) {
         return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "FilterRule has an unrecognized field."));
     }
+    if (detail::isLevelComparison(rule.field, rule.op)) {
+        return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::LOG_LEVEL, rule.caseSensitive);
+    }
     if (!detail::isRelationalOperator(rule.op)) {
         auto condition = FilterCondition::createString(rule.field, rule.op, rule.value, rule.caseSensitive);
         // The string factory defers regex errors, but configured rules must fail at startup.
@@ -64,8 +67,6 @@ ErrorCode::Result<FilterCondition> createFilterRuleCondition(const FilterRule& r
                     Utils::logEntryFieldToString(rule.field) + "' requires a numeric value, but got '" + rule.value + "'."));
             }
             return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::INT, rule.caseSensitive);
-        case LogEntryField::LEVEL:
-            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::LOG_LEVEL, rule.caseSensitive);
         case LogEntryField::TIMESTAMP: {
             auto timestamp = Utils::parseTime(rule.value);
             if (!timestamp) return std::unexpected(timestamp.error());
@@ -139,8 +140,7 @@ ErrorCode::Result<void> FilterExpression::validate() const {
                         return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for REGEX operator must be a string."));
                     }
                     try {
-                        auto flags = condition_->caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
-                        std::regex(std::get<std::string>(condition_->value), flags);
+                        std::regex(std::get<std::string>(condition_->value), condition_->regexFlags());
                     } catch (const std::regex_error& e) {
                         return std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex pattern: ") + e.what()));
                     }

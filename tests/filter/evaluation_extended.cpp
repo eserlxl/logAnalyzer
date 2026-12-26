@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "filter/condition_evaluation.h"
 #include "filter/parser.h"
 
 using namespace filter;
@@ -50,6 +51,26 @@ TEST_F(FilterTestFixture, EvaluateLogLevelComparison) {
     EXPECT_TRUE(exprGte.evaluate(entryError).value_or(false));
     EXPECT_TRUE(exprGte.evaluate(entryWarn).value_or(false));
     EXPECT_FALSE(exprGte.evaluate(entryInfo).value_or(true));
+}
+
+TEST_F(FilterTestFixture, CaseInsensitiveEqualityRespectsTheLevelValueType) {
+    const auto entry = createLogEntry(LogLevel::WARNING, "request", "app.log", {{"severity", "INFO"}});
+    for (const auto op : {FilterOperator::EQUALS_I, FilterOperator::NOT_EQUALS_I}) {
+        SCOPED_TRACE(toString(op));
+        const bool equal = op == FilterOperator::EQUALS_I;
+        const auto check = [&](const FilterCondition& condition, bool expected) {
+            ASSERT_TRUE(condition.validate());
+            EXPECT_EQ(evaluateCondition(condition, entry), expected);
+            EXPECT_EQ(FilterExpression(condition).evaluate(entry), expected);
+        };
+        const auto invalid = createCondition(LogEntryField::LEVEL, op, "EROR", FilterValueType::AUTO);
+        EXPECT_FALSE(invalid.validate());
+        check(createCondition(LogEntryField::LEVEL, op, "warn", FilterValueType::AUTO), equal);
+        check(createCondition(LogEntryField::LEVEL, op, "warn"), !equal);
+        check(createCondition(LogEntryField::LEVEL, op, "warning"), equal);
+        check(createCondition(LogEntryField::LEVEL, op, "foo"), !equal);
+        check(createCondition(LogEntryField::CUSTOM, op, "info", FilterValueType::LOG_LEVEL, true, "severity"), equal);
+    }
 }
 
 TEST_F(FilterTestFixture, EvaluateAutoTypeInferenceFromJson) {
@@ -230,6 +251,26 @@ TEST_F(FilterTestFixture, EvaluateNullAliases) {
     auto exprIsNotNull = createExprFromJson({{"field", "host"}, {"op", "IS_NOT_NULL"}});
     EXPECT_TRUE(exprIsNotNull.evaluate(entryWithHost).value_or(false));
     EXPECT_FALSE(exprIsNotNull.evaluate(entryWithoutHost).value_or(true));
+}
+
+TEST_F(FilterTestFixture, CaseInsensitiveOperatorsOverrideRegexCaseSensitivity) {
+    const auto entry = createLogEntry(LogLevel::INFO, "RETRY");
+    const std::pair<FilterOperator, bool> cases[] = {
+        {FilterOperator::EQUALS_I, true}, {FilterOperator::NOT_EQUALS_I, false},
+        {FilterOperator::CONTAINS_I, true}, {FilterOperator::NOT_CONTAINS_I, false},
+        {FilterOperator::STARTS_WITH_I, true}, {FilterOperator::ENDS_WITH_I, true},
+        {FilterOperator::EQUALS, false}, {FilterOperator::NOT_EQUALS, true},
+    };
+    for (const auto& [op, expected] : cases) {
+        SCOPED_TRACE(toString(op));
+        auto condition = createCondition(LogEntryField::MESSAGE, op, "^retry$", FilterValueType::REGEX, true);
+        EXPECT_EQ(evaluateCondition(condition, entry), expected);
+        const FilterExpression expression(condition);
+        ASSERT_TRUE(expression.validate());
+        EXPECT_EQ(expression.evaluate(entry), expected);
+        ASSERT_TRUE(condition.compileRegex());
+        EXPECT_EQ(evaluateCondition(condition, entry), expected);
+    }
 }
 
 TEST_F(FilterTestFixture, NegativeRegexComparisonsInvertOnlySuccessfulMatches) {
