@@ -397,14 +397,13 @@ int main(int argc, char *argv[]) {
 
         size_t streamMatchCount = 0;
         size_t streamSkipCount = 0;
-        size_t streamDedupIdx = 0;
         bool outputOpenFailed = false;
         std::unordered_set<std::string> streamDedupSeen;
         auto streamEntryCallback = [&](const LogEntry &entry) -> bool {
             if (rootFilter->matches(entry) && expressionMatches(entry)) {
                 if (!cliOptions.dedupField.empty()) {
-                    std::string key = Utils::getDedupKey(entry, cliOptions.dedupField, streamDedupIdx);
-                    if (!streamDedupSeen.insert(key).second) return true;
+                    auto key = Utils::getDedupKey(entry, cliOptions.dedupField);
+                    if (key && !streamDedupSeen.insert(std::move(*key)).second) return true;
                 }
                 if (cliOptions.offset && streamSkipCount < *cliOptions.offset) {
                     ++streamSkipCount;

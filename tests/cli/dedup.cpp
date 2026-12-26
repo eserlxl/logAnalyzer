@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include "run_program.h"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+TEST(CliDedupTest, MissingFieldsAndLiteralValuesAreDistinctInBothModes) {
+    TempDir directory;
+    const auto path = directory.write("app.log",
+        "2026-01-01 10:00:00 INFO: First missing\n"
+        "2026-01-01 10:00:01 INFO: First value user=__absent__0\n"
+        "2026-01-01 10:00:02 INFO: Second missing\n"
+        "2026-01-01 10:00:03 INFO: Second value user=__absent__0\n");
+
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{path, "--dedup-field", "user", "--text-format", "{message}"};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "First missing\nFirst value user=__absent__0\nSecond missing\n");
+    }
+}
+
+TEST(CliDedupTest, StandardAndCustomFieldNamesInBothModes) {
+    TempDir directory;
+    const auto first = directory.write("first.log",
+        "2026-01-01 10:00:00 INFO: One level=shared\n"
+        "2026-01-01 10:00:01 INFO: Two level=other\n"
+        "2026-01-01 10:00:02 ERROR: Three level=shared\n");
+    const auto second = directory.write("second.log", "2026-01-01 10:00:03 ERROR: Four level=final\n");
+
+    for (const auto& [field, expected] : {
+             std::pair{"sourceFile", "One level=shared\nFour level=final\n"},
+             std::pair{"LEVEL", "One level=shared\nThree level=shared\n"},
+             std::pair{"custom.level", "One level=shared\nTwo level=other\nFour level=final\n"},
+         }) {
+        for (const bool stream : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << field << ' ' << stream);
+            std::vector<std::string> args{first, second, "--dedup-field", field, "--text-format", "{message}"};
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args);
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, expected);
+        }
+    }
+}
+
+TEST(CliDedupTest, RepeatedLocalHourContainsDistinctInstantsInBothModes) {
+    TempDir directory;
+    const auto path = directory.write("clock.log",
+        "2026-11-01T01:30:00-04:00 INFO: Before the change\n"
+        "2026-11-01T01:30:00-05:00 INFO: After the change\n");
+    const ProgramOptions options{.env = {"TZ=America/New_York", "TZDIR"}};
+
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{path, "--dedup-field", "timestamp",
+            "--pattern", R"(^(\S+) ([A-Z]+): (.*)$)",
+            "--field-map", "1=timestamp", "--field-map", "2=level", "--field-map", "3=message",
+            "--on-parse-error", "fail", "--text-format", "{timestamp} {message}"};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, options);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "2026-11-01 01:30:00 Before the change\n2026-11-01 01:30:00 After the change\n");
+    }
+}
+
+TEST(CliDedupTest, KeepLastPreservesFirstLineAndFieldsAndWarnsInStreamMode) {
+    TempDir directory;
+    const auto path = directory.write("app.log",
+        "2026-01-01 10:00:00 INFO: First line role='admin' user=alice\n"
+        "2026-01-01 10:00:01 INFO: Old value role='reader' user=bob\n"
+        "2026-01-01 10:00:02 INFO: No user role=guest\n"
+        "2026-01-01 10:00:03 INFO: New value role='owner' user=bob\n");
+    std::vector<std::string> args{path, "--format", "ndjson", "--json-fields", "message,user,role",
+        "--dedup-field", "user", "--dedup-keep-last"};
+    const auto last = runProgram(args);
+    ASSERT_EQ(last.exitCode, 0) << last.err;
+    EXPECT_EQ(last.out,
+        R"({"MESSAGE":"First line role='admin' user=alice","role":"admin","user":"alice"})" "\n"
+        R"({"MESSAGE":"No user role=guest","role":"guest"})" "\n"
+        R"({"MESSAGE":"New value role='owner' user=bob","role":"owner","user":"bob"})" "\n");
+
+    args.pop_back();
+    const auto first = runProgram(args);
+    ASSERT_EQ(first.exitCode, 0) << first.err;
+    EXPECT_EQ(first.out,
+        R"({"MESSAGE":"First line role='admin' user=alice","role":"admin","user":"alice"})" "\n"
+        R"({"MESSAGE":"Old value role='reader' user=bob","role":"reader","user":"bob"})" "\n"
+        R"({"MESSAGE":"No user role=guest","role":"guest"})" "\n");
+
+    args.insert(args.end(), {"--stream", "--dedup-keep-last"});
+    const auto streamed = runProgram(args);
+    ASSERT_EQ(streamed.exitCode, 0) << streamed.err;
+    EXPECT_EQ(streamed.out, first.out);
+    EXPECT_NE(streamed.err.find("Warning: --dedup-keep-last is ignored in --stream mode"), std::string::npos);
+}
+
+} // namespace

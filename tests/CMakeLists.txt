@@ -125,6 +125,7 @@ set(TEST_SOURCES
     "cli/config_file.cpp"
     "cli/filter_options.cpp"
     "cli/encoding.cpp"
+    "cli/dedup.cpp"
 )
 
 # Loop through each test source file

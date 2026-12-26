@@ -3,8 +3,8 @@
 
 #include "utils/dedup.h"
 #include "core/log/types.h"
-#include "utils/time.h"
 #include <gtest/gtest.h>
+#include <chrono>
 #include <vector>
 
 class DedupFieldTest : public ::testing::Test {
@@ -69,6 +69,24 @@ TEST_F(DedupFieldTest, AbsentCustomFieldKeepsAll) {
     ASSERT_EQ(entries.size(), 3u);
 }
 
+TEST_F(DedupFieldTest, MissingFieldsAndLiteralValuesDoNotCollide) {
+    const std::vector<LogEntry> original = {
+        makeEntry(LogLevel::INFO, "missing one"),
+        makeEntry(LogLevel::INFO, "literal first", "f.cpp", {{"user", "__absent__0"}}),
+        makeEntry(LogLevel::INFO, "missing two"),
+        makeEntry(LogLevel::INFO, "literal last", "f.cpp", {{"user", "__absent__0"}}),
+        makeEntry(LogLevel::INFO, "empty first", "f.cpp", {{"user", ""}}),
+        makeEntry(LogLevel::INFO, "empty last", "f.cpp", {{"user", ""}}),
+    };
+    auto first = original;
+    Utils::applyDedupField(first, "user");
+    EXPECT_EQ(first, (std::vector{original[0], original[1], original[2], original[4]}));
+
+    auto last = original;
+    Utils::applyDedupField(last, "user", true);
+    EXPECT_EQ(last, (std::vector{original[0], original[2], original[3], original[5]}));
+}
+
 TEST_F(DedupFieldTest, EmptyFieldIsNoOp) {
     std::vector<LogEntry> entries = {
         makeEntry(LogLevel::INFO, "x"),
@@ -80,36 +98,39 @@ TEST_F(DedupFieldTest, EmptyFieldIsNoOp) {
 
 TEST_F(DedupFieldTest, GetDedupKeyLevel) {
     LogEntry e = makeEntry(LogLevel::ERROR, "msg");
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "level", idx), "ERROR");
-    ASSERT_EQ(idx, 0u);
+    ASSERT_EQ(Utils::getDedupKey(e, "level"), "ERROR");
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyMessage) {
     LogEntry e = makeEntry(LogLevel::INFO, "hello world");
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "message", idx), "hello world");
+    ASSERT_EQ(Utils::getDedupKey(e, "message"), "hello world");
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyCustom) {
     LogEntry e = makeEntry(LogLevel::INFO, "x", "f.cpp", {{"txid", "abc123"}});
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "txid", idx), "abc123");
+    ASSERT_EQ(Utils::getDedupKey(e, "txid"), "abc123");
+}
+
+TEST_F(DedupFieldTest, StandardNamesIgnoreCaseAndCustomNamesUseExactSpelling) {
+    const auto entry = makeEntry(LogLevel::ERROR, "msg", "server.cpp",
+                                 {{"level", "debug"}, {"User", "alice"}, {"user", "bob"}});
+    EXPECT_EQ(Utils::getDedupKey(entry, "LEVEL"), "ERROR");
+    EXPECT_EQ(Utils::getDedupKey(entry, "sourceFile"), "server.cpp");
+    EXPECT_EQ(Utils::getDedupKey(entry, "custom.level"), "debug");
+    EXPECT_EQ(Utils::getDedupKey(entry, "User"), "alice");
+    EXPECT_EQ(Utils::getDedupKey(entry, "user"), "bob");
+    EXPECT_EQ(Utils::getDedupKey(entry, "USER"), std::nullopt);
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyAbsent) {
     LogEntry e = makeEntry(LogLevel::INFO, "x");
-    size_t idx = 5;
-    std::string key = Utils::getDedupKey(e, "missing", idx);
-    ASSERT_EQ(key, "__absent__5");
-    ASSERT_EQ(idx, 6u);
+    ASSERT_EQ(Utils::getDedupKey(e, "missing"), std::nullopt);
 }
 
 TEST_F(DedupFieldTest, GetDedupKeySourceAlias) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg", "server.cpp");
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "source", idx), "server.cpp");
-    ASSERT_EQ(Utils::getDedupKey(e, "source_file", idx), "server.cpp");
+    ASSERT_EQ(Utils::getDedupKey(e, "source"), "server.cpp");
+    ASSERT_EQ(Utils::getDedupKey(e, "source_file"), "server.cpp");
 }
 
 TEST_F(DedupFieldTest, DedupBySourceFileAlias) {
@@ -127,77 +148,58 @@ TEST_F(DedupFieldTest, DedupBySourceFileAlias) {
 TEST_F(DedupFieldTest, GetDedupKeyId) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg");
     e.id = 42;
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "id", idx), "42");
-    ASSERT_EQ(idx, 0u);
+    ASSERT_EQ(Utils::getDedupKey(e, "id"), "42");
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyIdAbsent) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg");
-    size_t idx = 3;
-    std::string key = Utils::getDedupKey(e, "id", idx);
-    ASSERT_EQ(key, "__absent__3");
-    ASSERT_EQ(idx, 4u);
+    ASSERT_EQ(Utils::getDedupKey(e, "id"), std::nullopt);
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyLineNumber) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg");
     e.sourceLineNumber = 7;
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "lineNumber", idx), "7");
-    ASSERT_EQ(Utils::getDedupKey(e, "line_number", idx), "7");
-    ASSERT_EQ(idx, 0u);
+    ASSERT_EQ(Utils::getDedupKey(e, "lineNumber"), "7");
+    ASSERT_EQ(Utils::getDedupKey(e, "line_number"), "7");
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyThreadId) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg");
     e.threadId = "t1";
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "threadId", idx), "t1");
-    ASSERT_EQ(Utils::getDedupKey(e, "thread_id", idx), "t1");
-    ASSERT_EQ(idx, 0u);
+    ASSERT_EQ(Utils::getDedupKey(e, "threadId"), "t1");
+    ASSERT_EQ(Utils::getDedupKey(e, "thread_id"), "t1");
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyHost) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg");
     e.host = "srv-01";
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "host", idx), "srv-01");
-    ASSERT_EQ(idx, 0u);
+    ASSERT_EQ(Utils::getDedupKey(e, "host"), "srv-01");
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyModule) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg");
     e.module = "auth";
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "module", idx), "auth");
-    ASSERT_EQ(idx, 0u);
+    ASSERT_EQ(Utils::getDedupKey(e, "module"), "auth");
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyLineAlias) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg");
     e.sourceLineNumber = 5;
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "line", idx), "5");
-    ASSERT_EQ(Utils::getDedupKey(e, "linenumber", idx), "5");
-    ASSERT_EQ(idx, 0u);
+    ASSERT_EQ(Utils::getDedupKey(e, "line"), "5");
+    ASSERT_EQ(Utils::getDedupKey(e, "linenumber"), "5");
 }
 
 TEST_F(DedupFieldTest, GetDedupKeyThreadAlias) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg");
     e.threadId = "worker";
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "thread", idx), "worker");
-    ASSERT_EQ(Utils::getDedupKey(e, "threadid", idx), "worker");
-    ASSERT_EQ(Utils::getDedupKey(e, "tid", idx), "worker");
-    ASSERT_EQ(idx, 0u);
+    ASSERT_EQ(Utils::getDedupKey(e, "thread"), "worker");
+    ASSERT_EQ(Utils::getDedupKey(e, "threadid"), "worker");
+    ASSERT_EQ(Utils::getDedupKey(e, "tid"), "worker");
 }
 
 TEST_F(DedupFieldTest, GetDedupKeySourceFileNoUnderscore) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg", "app.cpp");
-    size_t idx = 0;
-    ASSERT_EQ(Utils::getDedupKey(e, "sourcefile", idx), "app.cpp");
-    ASSERT_EQ(idx, 0u);
+    ASSERT_EQ(Utils::getDedupKey(e, "sourcefile"), "app.cpp");
 }
 
 TEST_F(DedupFieldTest, DedupByLineNumber) {
@@ -236,13 +238,9 @@ TEST_F(DedupFieldTest, DedupByThreadId) {
 TEST_F(DedupFieldTest, GetDedupKeyTimeAlias) {
     LogEntry e = makeEntry(LogLevel::INFO, "msg");
     e.timestamp = std::chrono::system_clock::from_time_t(0); // epoch
-    size_t idx1 = 0;
-    size_t idx2 = 0;
-    std::string keyTimestamp = Utils::getDedupKey(e, "timestamp", idx1);
-    std::string keyTime = Utils::getDedupKey(e, "time", idx2);
-    ASSERT_EQ(keyTimestamp, keyTime);
-    ASSERT_EQ(idx1, 0u);
-    ASSERT_EQ(idx2, 0u);
+    const auto keyTimestamp = Utils::getDedupKey(e, "timestamp");
+    ASSERT_EQ(keyTimestamp, "0");
+    ASSERT_EQ(keyTimestamp, Utils::getDedupKey(e, "time"));
 }
 
 TEST_F(DedupFieldTest, DedupByTimestamp) {
@@ -262,6 +260,20 @@ TEST_F(DedupFieldTest, DedupByTimestamp) {
     ASSERT_EQ(entries[0].message, "a"); // first t0 kept
     ASSERT_EQ(entries[1].message, "b"); // t1 kept
     ASSERT_EQ(entries[2].message, "d"); // t2 kept
+}
+
+TEST_F(DedupFieldTest, DedupByTimestampPreservesSubsecondPrecision) {
+    using namespace std::chrono_literals;
+    auto first = makeEntry(LogLevel::INFO, "first");
+    auto second = makeEntry(LogLevel::INFO, "second");
+    auto duplicate = makeEntry(LogLevel::INFO, "duplicate");
+    first.timestamp = std::chrono::system_clock::time_point{} + 100ms;
+    second.timestamp = *first.timestamp + 400ms;
+    duplicate.timestamp = first.timestamp;
+    std::vector entries{first, second, duplicate};
+
+    Utils::applyDedupField(entries, "timestamp");
+    EXPECT_EQ(entries, (std::vector{first, second}));
 }
 
 TEST_F(DedupFieldTest, DedupById) {
@@ -291,6 +303,15 @@ TEST_F(DedupFieldTest, KeepLastByCustomFieldKeepsLastOccurrenceInOrder) {
     // The last occurrence of each key survives, in original relative order.
     EXPECT_EQ(entries[0].message, "last-s1");
     EXPECT_EQ(entries[1].message, "last-s2");
+}
+
+TEST_F(DedupFieldTest, KeepLastPreservesEntriesThatStayInPlace) {
+    const auto first = makeEntry(LogLevel::INFO, "first", "f.cpp", {{"user", "alice"}, {"role", "admin"}});
+    const auto last = makeEntry(LogLevel::INFO, "last", "f.cpp", {{"user", "bob"}, {"role", "owner"}});
+    std::vector entries{first, makeEntry(LogLevel::INFO, "old", "f.cpp", {{"user", "bob"}}), last};
+
+    Utils::applyDedupField(entries, "user", true);
+    EXPECT_EQ(entries, (std::vector{first, last}));
 }
 
 TEST_F(DedupFieldTest, KeepLastByMessageDiffersFromKeepFirst) {
