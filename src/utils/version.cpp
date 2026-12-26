@@ -9,17 +9,21 @@
 
 namespace Utils {
 
-// Helper to parse a version component (major, minor, patch)
-static std::optional<unsigned int> parseComponent(const std::string& s) {
-    if (s.empty()) {
-        return 0; // Treat empty as 0 for numeric components
+static bool parseComponent(std::string digits, unsigned int& value, std::string& large) {
+    const auto end = digits.data() + digits.size();
+    const auto [ptr, ec] = std::from_chars(digits.data(), end, value);
+    if (ptr != end) return false;
+    if (ec == std::errc::result_out_of_range) {
+        large = std::move(digits);
+        return true;
     }
-    unsigned int value;
-    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), value);
-    if (ec == std::errc() && ptr == s.data() + s.size()) {
-        return value;
-    }
-    return std::nullopt;
+    return ec == std::errc{};
+}
+
+static int compareDigits(const std::string& a, const std::string& b) {
+    if (a.size() < b.size()) return -1;
+    if (a.size() > b.size()) return 1;
+    return a.compare(b);
 }
 
 // Helper for comparing prerelease identifiers
@@ -41,13 +45,7 @@ static int comparePrerelease(const std::string& pr1, const std::string& pr2) {
         });
 
         if (isNum1 && isNum2) {
-            // SemVer numeric identifiers compare numerically. Compare by length first
-            // to avoid integer overflow for very large identifiers.
-            if (split1[i].size() < split2[i].size()) return -1;
-            if (split1[i].size() > split2[i].size()) return 1;
-            int cmp = split1[i].compare(split2[i]);
-            if (cmp < 0) return -1;
-            if (cmp > 0) return 1;
+            if (int cmp = compareDigits(split1[i], split2[i])) return cmp;
         } else if (isNum1) { // num1 is numeric, num2 is not (numeric is lower)
             return -1;
         } else if (isNum2) { // num2 is numeric, num1 is not (numeric is lower)
@@ -66,35 +64,21 @@ static int comparePrerelease(const std::string& pr1, const std::string& pr2) {
 }
 
 // Comparison operators
-bool SemanticVersion::operator==(const SemanticVersion& other) const {
-    return major == other.major &&
-           minor == other.minor &&
-           patch == other.patch &&
-           prerelease == other.prerelease &&
-           build == other.build;
-}
-
 bool SemanticVersion::operator!=(const SemanticVersion& other) const {
     return !(*this == other);
 }
 
 bool SemanticVersion::operator<(const SemanticVersion& other) const {
-    if (major < other.major) return true;
-    if (major > other.major) return false;
+    if (int cmp = compareDigits(largeMajor, other.largeMajor)) return cmp < 0;
+    if (major != other.major) return major < other.major;
 
-    if (minor < other.minor) return true;
-    if (minor > other.minor) return false;
+    if (int cmp = compareDigits(largeMinor, other.largeMinor)) return cmp < 0;
+    if (minor != other.minor) return minor < other.minor;
 
-    if (patch < other.patch) return true;
-    if (patch > other.patch) return false;
+    if (int cmp = compareDigits(largePatch, other.largePatch)) return cmp < 0;
+    if (patch != other.patch) return patch < other.patch;
 
-    // Prerelease has lower precedence than a normal version
-    int prCmp = comparePrerelease(prerelease, other.prerelease);
-    if (prCmp == -1) return true;
-    if (prCmp == 1) return false;
-
-    // Build metadata is ignored for precedence comparison as per SemVer 2.0.0
-    return false;
+    return comparePrerelease(prerelease, other.prerelease) < 0;
 }
 
 bool SemanticVersion::operator<=(const SemanticVersion& other) const {
@@ -112,7 +96,9 @@ bool SemanticVersion::operator>=(const SemanticVersion& other) const {
 
 // Utility function to convert to string
 std::string SemanticVersion::toString() const {
-    std::string s = std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch);
+    std::string s = largeMajor.empty() ? std::to_string(major) : largeMajor;
+    s += "." + (largeMinor.empty() ? std::to_string(minor) : largeMinor);
+    s += "." + (largePatch.empty() ? std::to_string(patch) : largePatch);
     if (!prerelease.empty()) {
         s += "-" + prerelease;
     }
@@ -141,29 +127,17 @@ std::optional<SemanticVersion> parseSemanticVersion(const std::string& versionSt
     );
 
     std::smatch matches;
-    if (std::regex_match(versionStr, matches, semverRegex)) {
-        if (matches.size() >= 4) { // Minimum: major.minor.patch
-            auto major = parseComponent(matches[1].str());
-            auto minor = parseComponent(matches[2].str());
-            auto patch = parseComponent(matches[3].str());
+    if (!std::regex_match(versionStr, matches, semverRegex)) return std::nullopt;
 
-            if (!major || !minor || !patch) {
-                // This shouldn't happen with the current regex if matches are found,
-                // but as a safeguard.
-                return std::nullopt;
-            }
-
-            SemanticVersion sv(*major, *minor, *patch);
-            if (matches.size() >= 5 && matches[4].matched) {
-                sv.prerelease = matches[4].str();
-            }
-            if (matches.size() >= 6 && matches[5].matched) {
-                sv.build = matches[5].str();
-            }
-            return sv;
-        }
+    SemanticVersion sv;
+    if (!parseComponent(matches[1].str(), sv.major, sv.largeMajor) ||
+        !parseComponent(matches[2].str(), sv.minor, sv.largeMinor) ||
+        !parseComponent(matches[3].str(), sv.patch, sv.largePatch)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    sv.prerelease = matches[4].str();
+    sv.build = matches[5].str();
+    return sv;
 }
 
 } // namespace Utils

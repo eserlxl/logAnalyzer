@@ -125,6 +125,32 @@ TEST_F(FilterTestFixture, EvaluateVersionRejectsInvalidSemverForms) {
     checkInvalid("1.2.3-ä");         // Non-ASCII identifier char
 }
 
+TEST_F(FilterTestFixture, LargeVersionComponentsPreserveDigitsAndSyntax) {
+    const std::string text = "4294967296.18446744073709551616.20261226123456-rc.1+build.007";
+    const auto version = Utils::parseSemanticVersion(text);
+    ASSERT_TRUE(version);
+    EXPECT_EQ(version->toString(), text);
+    EXPECT_EQ(Utils::parseSemanticVersion(version->toString()), version);
+    EXPECT_NE(*version, Utils::SemanticVersion(0, 0, 0, "rc.1", "build.007"));
+    EXPECT_FALSE(Utils::parseSemanticVersion("1.0.04294967296"));
+    EXPECT_FALSE(Utils::parseSemanticVersion("4294967296.1.0-01"));
+    const Utils::SemanticVersion small(1, 2, 3, "rc.1", "build.007");
+    EXPECT_EQ(Utils::parseSemanticVersion("1.2.3-rc.1+build.007"), small);
+    EXPECT_EQ(small.toString(), "1.2.3-rc.1+build.007");
+}
+
+TEST_F(FilterTestFixture, ExplicitVersionOrdersLargeComponentsNumerically) {
+    testVersionComparison("1.0.4294967296", "1.0.4294967295", FilterOperator::GREATER_THAN, true);
+    testVersionComparison("1.0.9", "1.0.4294967296", FilterOperator::LESS_THAN, true);
+    testVersionComparison("9999999999.9.9", "10000000000.0.0", FilterOperator::LESS_THAN, true);
+    testVersionComparison("1.18446744073709551617.0", "1.18446744073709551616.9", FilterOperator::GREATER_THAN, true);
+    testVersionComparison("1.0.4294967296", "1.0.4294967297", FilterOperator::EQUALS, false);
+    testVersionComparison("1.0.4294967296-rc.1", "1.0.4294967296", FilterOperator::LESS_THAN, true);
+    testVersionComparison("1.0.4294967296+a", "1.0.4294967296+b", FilterOperator::LESS_THAN, false);
+    testVersionComparison("1.0.4294967296+a", "1.0.4294967296+b", FilterOperator::GREATER_THAN_OR_EQUAL, true);
+    testVersionComparison("1.0.4294967296+a", "1.0.4294967296+b", FilterOperator::EQUALS, false);
+}
+
 TEST_F(FilterTestFixture, EvaluateVersionComparesLargeNumericPrereleaseIdentifiersSafely) {
     // SemVer numeric prerelease identifiers compare numerically even when they exceed
     // native integer widths.

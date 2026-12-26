@@ -62,6 +62,23 @@ TEST(AutoTyping, VersionAndTextUseTheirOwnOrder) {
     expectQuery("latency > '192.168.1.1'", entry, false);
 }
 
+TEST(AutoTyping, LargeVersionComponentsKeepVersionPrecedence) {
+    LogEntry entry;
+    entry.customFields["v"] = "1.0.4294967296";
+    expectQuery("v > 1.0.4294967295", entry, true);
+    expectQuery("v < 1.0.4294967297", entry, true);
+    entry.customFields["v"] = "1.0.9";
+    expectQuery("v < 1.0.4294967296", entry, true);
+    entry.customFields["v"] = "10000000000.0.0";
+    expectQuery("v > 9999999999.9.9", entry, true);
+    entry.customFields["v"] = "1.9999999999.9";
+    expectQuery("v < 1.10000000000.0", entry, true);
+    entry.customFields["v"] = "1.0.4294967296+one";
+    expectQuery("v < 1.0.4294967296+two", entry, false);
+    expectQuery("v >= 1.0.4294967296+two", entry, true);
+    expectQuery("v = 1.0.4294967296+two", entry, false);
+}
+
 TEST(AutoTyping, TextOrderingRespectsTheEqualityBoundary) {
     LogEntry entry;
     const auto check = [&](FilterOperator op, const char* bound, bool sensitive, bool expected) {

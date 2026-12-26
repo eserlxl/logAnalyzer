@@ -107,6 +107,7 @@ Any other name looks up a custom field key (exact case). Use `custom.KEY` when a
 **Case sensitivity and automatic type inference:**
 - `=` and `in` respect letter case on text fields (use `equals_i` for case-insensitive equality). On the standard `level` field, `=`, `!=`, `equals_i`, `not_equals_i`, `in` and `not in` treat `WARN` and `WARNING` as the same severity in any case. On `custom.level`, `equals_i` ignores case but keeps those spellings distinct.
 - There are no cast functions. For relational operators (`=`, `!=`, `<`, `>`, `<=`, `>=`) on non-`timestamp`/non-`level` fields, the value type is inferred automatically in this order: semantic version (`X.Y.Z`), IPv4/IPv6 address, decimal number, boolean (`true`/`false`), then plain text.
+- Semantic versions compare major, minor and patch components numerically, even beyond the native integer range. For example, `1.0.4294967296` follows `1.0.4294967295`. Ordering ignores build metadata (`+build`), while `=` and `!=` include it.
 - Quoting a number or boolean with `=` or `!=` (for example, `code = "007"` or `flag = "true"`) forces an exact case-sensitive text comparison.
 - Inside single or double quotes, a backslash escapes either quote character or another backslash and stays literal before any other character, as in `msg regex "\d+"`.
 - Integers compare exactly across the signed and unsigned 64-bit ranges. Floating-point comparisons allow a relative difference of four times double precision epsilon (about `8.9e-16`). Only zero compares equal to zero.

@@ -29,7 +29,7 @@ struct SemanticVersion {
         : major(maj), minor(min), patch(pat), prerelease(std::move(pre)), build(std::move(bld)) {}
 
     // Comparison operators
-    bool operator==(const SemanticVersion& other) const;
+    bool operator==(const SemanticVersion& other) const = default;
     bool operator!=(const SemanticVersion& other) const;
     bool operator<(const SemanticVersion& other) const;
     bool operator<=(const SemanticVersion& other) const;
@@ -38,6 +38,14 @@ struct SemanticVersion {
 
     // Utility function to convert to string (optional, for debugging/display)
     std::string toString() const;
+
+private:
+    friend std::optional<SemanticVersion> parseSemanticVersion(const std::string& versionStr);
+
+    // An empty digit string sorts before every component too large for unsigned int.
+    std::string largeMajor;
+    std::string largeMinor;
+    std::string largePatch;
 };
 
 std::optional<SemanticVersion> parseSemanticVersion(const std::string& versionStr);
