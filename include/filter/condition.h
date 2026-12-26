@@ -176,11 +176,7 @@ struct FilterCondition {
         if (field == LogEntryField::CUSTOM) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Use createCustomString for CUSTOM fields."));
         }
-        FilterCondition fc(field, op, std::move(value), FilterValueType::STRING, caseSensitive);
-        auto res = fc.validate();
-        if (!res) return std::unexpected(res.error());
-        fc.tryPrecompileRegex();
-        return fc;
+        return checked(FilterCondition(field, op, std::move(value), FilterValueType::STRING, caseSensitive));
     }
 
     static ErrorCode::Result<FilterCondition> createTyped(LogEntryField field, FilterOperator op, std::string value, FilterValueType type, bool caseSensitive = false) {
@@ -190,33 +186,21 @@ struct FilterCondition {
         if (type == FilterValueType::DATETIME) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Use createDatetime for DATETIME valueType."));
         }
-        FilterCondition fc(field, op, std::move(value), type, caseSensitive);
-        auto res = fc.validate();
-        if (!res) return std::unexpected(res.error());
-        fc.tryPrecompileRegex();
-        return fc;
+        return checked(FilterCondition(field, op, std::move(value), type, caseSensitive));
     }
 
     static ErrorCode::Result<FilterCondition> createCustomString(std::string customField, FilterOperator op, std::string value, bool caseSensitive = false) {
         if (customField.empty()) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Custom field name cannot be empty."));
         }
-        FilterCondition fc(LogEntryField::CUSTOM, op, std::move(value), FilterValueType::STRING, caseSensitive, std::nullopt, std::move(customField));
-        auto res = fc.validate();
-        if (!res) return std::unexpected(res.error());
-        fc.tryPrecompileRegex();
-        return fc;
+        return checked(FilterCondition(LogEntryField::CUSTOM, op, std::move(value), FilterValueType::STRING, caseSensitive, std::nullopt, std::move(customField)));
     }
 
     static ErrorCode::Result<FilterCondition> createCustomTyped(std::string customField, FilterOperator op, std::string value, FilterValueType type, bool caseSensitive = false) {
         if (customField.empty()) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Custom field name cannot be empty."));
         }
-        FilterCondition fc(LogEntryField::CUSTOM, op, std::move(value), type, caseSensitive, std::nullopt, std::move(customField));
-        auto res = fc.validate();
-        if (!res) return std::unexpected(res.error());
-        fc.tryPrecompileRegex();
-        return fc;
+        return checked(FilterCondition(LogEntryField::CUSTOM, op, std::move(value), type, caseSensitive, std::nullopt, std::move(customField)));
     }
 
     static ErrorCode::Result<FilterCondition> createDatetime(LogEntryField field, FilterOperator op, std::string value, std::string format) {
@@ -226,38 +210,33 @@ struct FilterCondition {
         if (format.empty()) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "datetimeFormat cannot be empty for DATETIME type."));
         }
-        FilterCondition fc(field, op, std::move(value), FilterValueType::DATETIME, false, std::move(format));
-        auto res = fc.validate();
-        if (!res) return std::unexpected(res.error());
-        return fc;
+        return checked(FilterCondition(field, op, std::move(value), FilterValueType::DATETIME, false, std::move(format)));
     }
 
     static ErrorCode::Result<FilterCondition> createCustomDatetime(std::string customField, FilterOperator op, std::string value, std::string format) {
         if (customField.empty()) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Custom field name cannot be empty."));
         }
-        FilterCondition fc(LogEntryField::CUSTOM, op, std::move(value), FilterValueType::DATETIME, false, std::move(format), std::move(customField));
-        auto res = fc.validate();
-        if (!res) return std::unexpected(res.error());
-        return fc;
+        return checked(FilterCondition(LogEntryField::CUSTOM, op, std::move(value), FilterValueType::DATETIME, false, std::move(format), std::move(customField)));
     }
 
     static ErrorCode::Result<FilterCondition> createSet(LogEntryField field, FilterOperator op, std::vector<std::string> values) {
         if (op != FilterOperator::IN && op != FilterOperator::NOT_IN) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "createSet requires IN or NOT_IN."));
         }
-        FilterCondition fc(field, op, std::move(values), FilterValueType::STRING);
-        auto res = fc.validate();
-        if (!res) return std::unexpected(res.error());
-        return fc;
+        return checked(FilterCondition(field, op, std::move(values), FilterValueType::STRING));
     }
 
-    void tryPrecompileRegex() {
-        // Precompile valid patterns; leave invalid patterns uncompiled so validate()/evaluate() report InvalidRegex.
-        if (op == FilterOperator::REGEX ||
-            (valueType == FilterValueType::REGEX && op != FilterOperator::IN && op != FilterOperator::NOT_IN)) {
-            (void)compileRegex();
+    static ErrorCode::Result<FilterCondition> checked(FilterCondition fc) {
+        if (auto result = fc.validate(); !result) return std::unexpected(result.error());
+        const bool isSet = fc.op == FilterOperator::IN || fc.op == FilterOperator::NOT_IN;
+        if (const auto* text = std::get_if<std::string>(&fc.value); text && isSet) {
+            fc.value = *detail::parseInValues(*text); // validate() has read this list without an error.
+        } else if (fc.op == FilterOperator::REGEX || (fc.valueType == FilterValueType::REGEX && !isSet)) {
+            // An invalid pattern stays uncompiled, so evaluate() reports InvalidRegex.
+            (void)fc.compileRegex();
         }
+        return fc;
     }
 
     std::regex::flag_type regexFlags() const {

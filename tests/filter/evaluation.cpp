@@ -4,6 +4,8 @@
 #include "helper.h"
 #include "filter/concrete_filters.h"
 #include "filter/condition_evaluation.h"
+#include "filter/legacy.h"
+#include "filter/parser.h"
 #include "utils/version.h"
 #include <cstdlib>
 #include <ctime>
@@ -428,6 +430,69 @@ TEST_F(FilterTestFixture, TextArrayPreservesPricesInBareAndPreparedConditions) {
         entry.customFields["price"] = "12345.7";
         EXPECT_EQ(evaluateCondition(condition, entry), op == FilterOperator::NOT_IN);
         EXPECT_EQ(expression.evaluate(entry), op == FilterOperator::NOT_IN);
+    }
+}
+
+TEST_F(FilterTestFixture, LevelRulesPrintListsAndKeepTheOriginalListInErrors) {
+    for (const auto op : {FilterOperator::IN, FilterOperator::NOT_IN}) {
+        SCOPED_TRACE(toString(op));
+        const auto levelRule = [op](const std::string& value) {
+            return createFilterRuleCondition({LogEntryField::LEVEL, op, value});
+        };
+        for (const auto& [value, message] : {
+                 std::pair{"ERROR,INFO", "Operator IN/NOT_IN requires an array value. Got ERROR,INFO"},
+                 std::pair{"[null]", "Invalid type in 'value' array for IN/NOT_IN. Got [null]"},
+                 std::pair{R"(["INFO","EROR"])", R"(Unknown log level: EROR in ["INFO","EROR"])"}}) {
+            const auto invalid = levelRule(value);
+            ASSERT_FALSE(invalid);
+            EXPECT_EQ(invalid.error().code, Code::InvalidArgument);
+            EXPECT_EQ(invalid.error().message, message);
+        }
+
+        const auto condition = levelRule(R"(["ERROR","WARNING"])");
+        ASSERT_TRUE(condition);
+        const FilterExpression original(*condition);
+        EXPECT_EQ(original.toString(), "LEVEL " + toString(op) + R"q( ("ERROR", "WARNING"))q");
+        const auto printed = parseQuery(original.toString());
+        ASSERT_TRUE(printed) << printed.error().message;
+        for (const auto level : {LogLevel::ERROR, LogLevel::WARNING, LogLevel::INFO, LogLevel::UNKNOWN}) {
+            LogEntry entry;
+            entry.level = level;
+            const bool member = level == LogLevel::ERROR || level == LogLevel::WARNING;
+            const bool expected = member == (op == FilterOperator::IN);
+            EXPECT_EQ(evaluateCondition(*condition, entry), expected);
+            EXPECT_EQ(original.evaluate(entry), expected);
+            EXPECT_EQ(printed->evaluate(entry), expected);
+        }
+    }
+}
+
+TEST_F(FilterTestFixture, PrintedSetRulesPreserveCaseEscapesAndMissingFields) {
+    for (const auto op : {FilterOperator::IN, FilterOperator::NOT_IN}) {
+        SCOPED_TRACE(toString(op));
+        for (bool sensitive : {false, true}) {
+            SCOPED_TRACE(sensitive);
+            const auto check = [&](const std::string& list, std::optional<std::string> host, bool member) {
+                const auto condition = createFilterRuleCondition({LogEntryField::HOST, op, list, sensitive});
+                ASSERT_TRUE(condition);
+                const FilterExpression original(*condition);
+                const auto printed = parseQuery(original.toString());
+                ASSERT_TRUE(printed) << original.toString() << " " << printed.error().message;
+                LogEntry entry;
+                entry.host = host;
+                const bool expected = host && (member == (op == FilterOperator::IN));
+                EXPECT_EQ(original.evaluate(entry), expected);
+                EXPECT_EQ(printed->evaluate(entry), expected);
+            };
+            const std::string list = R"(["Web","a,\"b\"","end\\",""])";
+            check(list, "WEB", !sensitive);
+            check(list, R"(a,"b")", true);
+            check(list, "end\\", true);
+            check(list, "", true);
+            check(list, std::nullopt, false);
+            check("[]", "Web", false);
+            check("[]", std::nullopt, false);
+        }
     }
 }
 

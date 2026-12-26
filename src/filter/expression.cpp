@@ -241,6 +241,25 @@ std::string FilterExpression::conditionToString(const FilterCondition& cond) {
     }
 
     std::ostringstream out;
+    if (const auto* values = std::get_if<std::vector<std::string>>(&cond.value);
+        values && (cond.op == FilterOperator::IN || cond.op == FilterOperator::NOT_IN)) {
+        const bool in = cond.op == FilterOperator::IN;
+        // Query lists require a member. Even NOT_IN fails for a missing field.
+        if (values->empty()) {
+            if (!in) return fieldStr + " IS_PRESENT";
+            return "(" + fieldStr + " IS_PRESENT AND " + fieldStr + " IS_ABSENT)";
+        }
+        // Only level lists ignore case in the query language.
+        if (!cond.caseSensitive && cond.field != LogEntryField::LEVEL) {
+            out << '(';
+            for (size_t i = 0; i < values->size(); ++i) {
+                if (i > 0) out << (in ? " OR " : " AND ");
+                out << fieldStr << (in ? " EQUALS_I " : " NOT_EQUALS_I ") << std::quoted((*values)[i]);
+            }
+            out << ')';
+            return std::move(out).str();
+        }
+    }
     out << fieldStr << ' ' << filter::toString(cond.op);
     if (cond.op == FilterOperator::IS_PRESENT || cond.op == FilterOperator::IS_ABSENT || cond.op == FilterOperator::IS_NULL || cond.op == FilterOperator::IS_NOT_NULL) {
         return std::move(out).str();

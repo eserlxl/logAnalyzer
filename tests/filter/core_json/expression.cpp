@@ -37,6 +37,54 @@ TEST_F(FilterExpressionJsonTest, SingleConditionExpressionToJson) {
     EXPECT_EQ(j["condition"]["value"].get<std::string>(), "error");
 }
 
+TEST_F(FilterExpressionJsonTest, ListsWrittenAsTextAreSavedAsArraysByEveryFactory) {
+    const std::string list = R"(["ERROR", 5])";
+    for (const auto& condition : {
+             FilterCondition::createString(LogEntryField::MESSAGE, FilterOperator::IN, list),
+             FilterCondition::createTyped(LogEntryField::MESSAGE, FilterOperator::NOT_IN, list, FilterValueType::STRING),
+             FilterCondition::createCustomString("state", FilterOperator::IN, list),
+             FilterCondition::createCustomTyped("state", FilterOperator::NOT_IN, list, FilterValueType::STRING)}) {
+        ASSERT_TRUE(condition);
+        const nlohmann::json saved = FilterExpression(*condition);
+        EXPECT_EQ(saved.at("condition").at("value"), nlohmann::json::parse(R"(["ERROR", "5"])"));
+        FilterExpression loaded;
+        const auto result = from_json(saved, loaded);
+        EXPECT_TRUE(result) << result.error().message;
+    }
+    EXPECT_FALSE(FilterCondition::createString(LogEntryField::MESSAGE, FilterOperator::IN, "ERROR"));
+}
+
+TEST_F(FilterExpressionJsonTest, SetRulesSaveAsArraysAndKeepCaseSensitivity) {
+    const std::vector<std::string> values{"Web", "12345.67", "18446744073709551615", "true"};
+    for (const auto op : {FilterOperator::IN, FilterOperator::NOT_IN}) {
+        SCOPED_TRACE(toString(op));
+        for (bool sensitive : {false, true}) {
+            SCOPED_TRACE(sensitive);
+            const auto condition = createFilterRuleCondition({
+                LogEntryField::MESSAGE, op, R"(["Web",12345.67,18446744073709551615,true])", sensitive
+            });
+            ASSERT_TRUE(condition);
+            ASSERT_TRUE(std::holds_alternative<std::vector<std::string>>(condition->value));
+            EXPECT_EQ(std::get<std::vector<std::string>>(condition->value), values);
+            const FilterExpression original(*condition);
+            const nlohmann::json saved = original;
+            EXPECT_EQ(saved.at("condition").at("value"), nlohmann::json(values));
+            EXPECT_EQ(saved.at("condition").at("caseSensitive"), sensitive);
+            FilterExpression loaded;
+            const auto result = from_json(saved, loaded);
+            ASSERT_TRUE(result) << result.error().message;
+            for (const std::string message : {"Web", "web", "12345.67", "18446744073709551615", "true", "other"}) {
+                LogEntry entry;
+                entry.message = message;
+                const bool member = message != "other" && (message != "web" || !sensitive);
+                const bool expected = member == (op == FilterOperator::IN);
+                EXPECT_EQ(original.evaluate(entry), expected);
+                EXPECT_EQ(loaded.evaluate(entry), expected);
+            }
+        }
+    }
+}
+
 TEST_F(FilterExpressionJsonTest, SingleConditionExpressionFromJson) {
     nlohmann::json j = {
         {"condition", {
