@@ -188,29 +188,41 @@ std::optional<std::string> getFieldValue(const LogEntry& entry, const FilterCond
 
 namespace {
 
+ErrorCode::Result<std::chrono::system_clock::time_point> parseConditionTime(const FilterCondition& cond,
+                                                                           const std::string& text) {
+    return cond.datetimeFormat ? Utils::parseTimeWithFormats(text, {*cond.datetimeFormat}) : Utils::parseTime(text);
+}
+
 ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                                               const detail::PreparedCondition* prepared,
                                               const LogEntry& entry) {
-    if (const auto* timestamp = std::get_if<std::chrono::system_clock::time_point>(&cond.value)) {
+    // --- Presence Checks ---
+    if (cond.op == FilterOperator::IS_PRESENT || cond.op == FilterOperator::IS_NOT_NULL) {
+        return getFieldValue(entry, cond).has_value();
+    }
+    if (cond.op == FilterOperator::IS_ABSENT || cond.op == FilterOperator::IS_NULL) {
+        return !getFieldValue(entry, cond).has_value();
+    }
+
+    const auto* timestamp = std::get_if<std::chrono::system_clock::time_point>(&cond.value);
+    if (timestamp && cond.field == LogEntryField::TIMESTAMP) {
         if (!entry.timestamp) return false;
         return compareOrder(*entry.timestamp <=> *timestamp, cond.op);
     }
 
-    auto fieldValueOpt = getFieldValue(entry, cond);
-
-    // --- Presence Checks ---
-    if (cond.op == FilterOperator::IS_PRESENT || cond.op == FilterOperator::IS_NOT_NULL) {
-        return fieldValueOpt.has_value();
-    }
-    if (cond.op == FilterOperator::IS_ABSENT || cond.op == FilterOperator::IS_NULL) {
-        return !fieldValueOpt.has_value();
-    }
-
     // If field is absent, all other operators evaluate to false.
+    auto fieldValueOpt = getFieldValue(entry, cond);
     if (!fieldValueOpt) {
         return false;
     }
     const std::string& fieldValue = *fieldValueOpt;
+
+    const auto compareFieldTime = [&](std::chrono::system_clock::time_point time) -> ErrorCode::Result<bool> {
+        const auto fieldTime = parseConditionTime(cond, fieldValue);
+        if (!fieldTime) return std::unexpected(fieldTime.error());
+        return compareOrder(*fieldTime <=> time, cond.op);
+    };
+    if (timestamp) return compareFieldTime(*timestamp);
 
     // --- Set Operations (IN / NOT_IN) ---
     if (cond.op == FilterOperator::IN || cond.op == FilterOperator::NOT_IN) {
@@ -327,19 +339,14 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                 }
 
                 case FilterValueType::DATETIME: {
-                    const auto getFormats = [&]() {
-                        return cond.datetimeFormat.has_value() ? std::vector<std::string>{*cond.datetimeFormat} : std::vector<std::string>{};
-                    };
                     const auto condTime = (prepared && prepared->datetime)
                         ? *prepared->datetime
-                        : Utils::parseTimeWithFormats(condValue, getFormats());
+                        : parseConditionTime(cond, condValue);
                     if (!condTime) return std::unexpected(condTime.error());
                     if (cond.field == LogEntryField::TIMESTAMP) {
                         return compareOrder(*entry.timestamp <=> *condTime, cond.op);
                     }
-                    auto fieldTime = Utils::parseTimeWithFormats(fieldValue, getFormats());
-                    if (!fieldTime) return std::unexpected(fieldTime.error());
-                    return compareOrder(*fieldTime <=> *condTime, cond.op);
+                    return compareFieldTime(*condTime);
                 }
 
                 case FilterValueType::IP_ADDRESS: {
@@ -494,11 +501,9 @@ std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition&
         case FilterValueType::BOOL:
             prepared->boolean = detail::parseFilterBool(*condValue, true);
             break;
-        case FilterValueType::DATETIME: {
-            auto formats = cond.datetimeFormat.has_value() ? std::vector<std::string>{*cond.datetimeFormat} : std::vector<std::string>{};
-            prepared->datetime = Utils::parseTimeWithFormats(*condValue, formats);
+        case FilterValueType::DATETIME:
+            prepared->datetime = parseConditionTime(cond, *condValue);
             break;
-        }
         case FilterValueType::IP_ADDRESS:
             prepared->ipAddress = Utils::parseIpAddress(*condValue);
             break;

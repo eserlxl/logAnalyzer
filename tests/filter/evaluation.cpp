@@ -236,6 +236,76 @@ TEST_F(FilterTestFixture, EvaluateDateTimeComparison) {
     ASSERT_FALSE(expr_invalid_dt.evaluate(entry_now).has_value());
 }
 
+TEST_F(FilterTestFixture, PresenceIgnoresTimeConstant) {
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    const auto time = getFixedTimestamp();
+    for (auto op : {FilterOperator::IS_ABSENT, FilterOperator::IS_NULL, FilterOperator::IS_PRESENT, FilterOperator::IS_NOT_NULL}) {
+        SCOPED_TRACE(toString(op));
+        const bool whenMissing = op == FilterOperator::IS_ABSENT || op == FilterOperator::IS_NULL;
+        const FilterCondition condition(LogEntryField::TIMESTAMP, op, time, FilterValueType::DATETIME);
+        const FilterExpression expression(condition);
+        EXPECT_TRUE(expression.validate());
+        LogEntry entry;
+        EXPECT_EQ(evaluateCondition(condition, entry), whenMissing);
+        EXPECT_EQ(expression.evaluate(entry), whenMissing);
+        entry.timestamp = time;
+        EXPECT_EQ(evaluateCondition(condition, entry), !whenMissing);
+        EXPECT_EQ(expression.evaluate(entry), !whenMissing);
+
+        const FilterCondition custom(LogEntryField::CUSTOM, op, time, FilterValueType::DATETIME, false, std::nullopt, "started_at");
+        EXPECT_EQ(evaluateCondition(custom, entry), whenMissing);
+        entry.customFields["started_at"] = "invalid";
+        EXPECT_EQ(FilterExpression(custom).evaluate(entry), !whenMissing);
+    }
+}
+
+TEST_F(FilterTestFixture, TimeConstantComparesTheNamedField) {
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    const auto time = getFixedTimestamp();
+    FilterCondition condition(LogEntryField::CUSTOM, FilterOperator::GREATER_THAN, time,
+                              FilterValueType::DATETIME, false, std::nullopt, "started_at");
+    const FilterExpression expression(condition);
+    EXPECT_TRUE(expression.validate());
+    LogEntry entry;
+    entry.timestamp = time + std::chrono::hours(1);
+    EXPECT_EQ(evaluateCondition(condition, entry), false);
+    EXPECT_EQ(expression.evaluate(entry), false);
+    entry.customFields["started_at"] = "2024-01-01T11:59:59Z";
+    EXPECT_EQ(expression.evaluate(entry), false);
+    entry.timestamp.reset();
+    entry.customFields["started_at"] = "2024-01-01T12:00:00.001Z";
+    EXPECT_EQ(evaluateCondition(condition, entry), true);
+    EXPECT_EQ(expression.evaluate(entry), true);
+
+    condition.datetimeFormat = "%d/%m/%Y %H:%M:%S";
+    const FilterExpression formatted(condition);
+    const auto invalid = formatted.evaluate(entry);
+    ASSERT_FALSE(invalid);
+    EXPECT_EQ(invalid.error().code, Code::TimestampParsingFailed);
+    entry.customFields["started_at"] = "01/01/2024 12:00:01";
+    EXPECT_EQ(evaluateCondition(condition, entry), true);
+    EXPECT_EQ(formatted.evaluate(entry), true);
+}
+
+TEST_F(FilterTestFixture, CreateSetOnlyAcceptsSetOperators) {
+    LogEntry entry;
+    entry.level = LogLevel::ERROR;
+    for (int i = 0; i <= static_cast<int>(FilterOperator::IS_NOT_NULL); ++i) {
+        const auto op = static_cast<FilterOperator>(i);
+        SCOPED_TRACE(toString(op));
+        const auto condition = FilterCondition::createSet(LogEntryField::LEVEL, op, {"ERROR"});
+        if (op == FilterOperator::IN || op == FilterOperator::NOT_IN) {
+            ASSERT_TRUE(condition);
+            EXPECT_EQ(evaluateCondition(*condition, entry), op == FilterOperator::IN);
+        } else {
+            ASSERT_FALSE(condition);
+            EXPECT_EQ(condition.error().code, Code::InvalidArgument);
+        }
+    }
+}
+
 TEST_F(FilterTestFixture, EvaluateInOperator) {
     auto entry_apple = createLogEntry(LogLevel::INFO, "Fruit: Apple", "fruit.log", {{"item", "Apple"}});
     auto entry_banana = createLogEntry(LogLevel::INFO, "Fruit: Banana", "fruit.log", {{"item", "Banana"}});

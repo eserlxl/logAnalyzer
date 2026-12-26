@@ -215,6 +215,9 @@ struct FilterCondition {
     }
 
     static ErrorCode::Result<FilterCondition> createSet(LogEntryField field, FilterOperator op, std::vector<std::string> values) {
+        if (op != FilterOperator::IN && op != FilterOperator::NOT_IN) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "createSet requires IN or NOT_IN."));
+        }
         FilterCondition fc(field, op, std::move(values), FilterValueType::STRING);
         auto res = fc.validate();
         if (!res) return std::unexpected(res.error());
@@ -271,6 +274,7 @@ struct FilterCondition {
             return {};
         }
         if (valueType == FilterValueType::DATETIME) {
+            if (!datetimeFormat && std::holds_alternative<std::chrono::system_clock::time_point>(value)) return {};
             if (!datetimeFormat || datetimeFormat->empty()) {
                 return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "DATETIME value_type requires a non-empty 'datetimeFormat'."));
             }
