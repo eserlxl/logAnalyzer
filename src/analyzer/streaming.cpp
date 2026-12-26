@@ -22,7 +22,6 @@
 #include <utility>
 #include <future>
 #include <functional>
-#include <iterator>
 #include <map>
 #include <filesystem>
 
@@ -33,59 +32,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::streamIn(
     std::optional<CancellationToken*> cancellationToken,
     std::optional<ProgressCallback> progressCallback
 ) {
-    auto [newEntries, report] = parseAndReport(is, sourceIdentifier, errorAction, cancellationToken, progressCallback);
-    if (is.bad()) {
-        return std::unexpected(ErrorCode::Error::fileNotReadable(sourceIdentifier));
-    }
-
-    std::stable_sort(newEntries.begin(), newEntries.end(), [](const LogEntry& a, const LogEntry& b) {
-        return a.timestamp < b.timestamp;
-    });
-
-    // H1: Check if newEntries is empty AFTER sorting, before acquiring locks.
-    if (newEntries.empty()) {
-        std::unique_lock<std::shared_mutex> uniqueLock(stateMutex_);
-        lastReport = report;
-        return report;
-    }
-
-    { // Scope for unique_lock to modify entries_ and process stats atomically
-        std::unique_lock<std::shared_mutex> uniqueLock(stateMutex_);
-        // Collect stats before ownership moves from newEntries.
-        processEntriesForStatistics_NoLock(newEntries);
-
-        if (entries_.empty()) {
-            entries_ = std::move(newEntries);
-        } else if (entries_.back().timestamp <= newEntries.front().timestamp) {
-            entries_.reserve(entries_.size() + newEntries.size());
-            entries_.insert(entries_.end(),
-                            std::make_move_iterator(newEntries.begin()),
-                            std::make_move_iterator(newEntries.end()));
-        } else if (newEntries.back().timestamp < entries_.front().timestamp) {
-            std::vector<LogEntry> mergedEntries;
-            mergedEntries.reserve(entries_.size() + newEntries.size());
-            mergedEntries.insert(mergedEntries.end(),
-                                 std::make_move_iterator(newEntries.begin()),
-                                 std::make_move_iterator(newEntries.end()));
-            mergedEntries.insert(mergedEntries.end(),
-                                 std::make_move_iterator(entries_.begin()),
-                                 std::make_move_iterator(entries_.end()));
-            entries_.swap(mergedEntries);
-        } else {
-            std::vector<LogEntry> mergedEntries;
-            mergedEntries.reserve(entries_.size() + newEntries.size());
-            std::merge(std::make_move_iterator(entries_.begin()), std::make_move_iterator(entries_.end()),
-                       std::make_move_iterator(newEntries.begin()), std::make_move_iterator(newEntries.end()),
-                       std::back_inserter(mergedEntries),
-                       [](const LogEntry& a, const LogEntry& b) {
-                           return a.timestamp < b.timestamp;
-                       });
-            entries_.swap(mergedEntries);
-        }
-        lastReport = report;
-    } // unique_lock is released here
-
-    return report;
+    return appendStream(is, sourceIdentifier, errorAction, cancellationToken, std::move(progressCallback), nullptr);
 }
 
 ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string>& filePaths, std::function<bool(const LogEntry&)> entryCallback, ParserErrorAction errorAction) {

@@ -257,6 +257,10 @@ private:
         const std::string& filePath, ParserErrorAction errorAction,
         std::optional<CancellationToken*> cancellationToken,
         std::optional<ProgressCallback> progressCallback, ILogParser* parser);
+    ErrorCode::Result<AnalysisReport> appendStream(
+        std::istream& input, const std::string& sourceName, ParserErrorAction errorAction,
+        std::optional<CancellationToken*> cancellationToken,
+        std::optional<ProgressCallback> progressCallback, ILogParser* parser);
     static ErrorCode::Result<void> analyzeStreamWithParser(
         const std::vector<std::string>& filePaths, const std::function<bool(const LogEntry&)>& entryCallback,
         ParserErrorAction errorAction, ILogParser& parser);

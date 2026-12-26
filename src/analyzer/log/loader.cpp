@@ -163,11 +163,18 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::appendWithParser(
     if (!streamResult) {
         return std::unexpected(streamResult.error());
     }
-    auto [input, sourceName] = *streamResult;
+    const auto& [input, sourceName] = *streamResult;
+    return appendStream(*input, sourceName, errorAction, cancellationToken, std::move(progressCallback), parser);
+}
 
+ErrorCode::Result<AnalysisReport> LogAnalyzer::appendStream(
+    std::istream& input, const std::string& sourceName, ParserErrorAction errorAction,
+    std::optional<CancellationToken*> cancellationToken,
+    std::optional<ProgressCallback> progressCallback, ILogParser* parser
+) {
     auto [newEntries, report] = parseAndReportWithParser(
-        *input, sourceName, errorAction, cancellationToken, std::move(progressCallback), parser);
-    if (input->bad()) {
+        input, sourceName, errorAction, cancellationToken, std::move(progressCallback), parser);
+    if (input.bad()) {
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }
     
@@ -175,15 +182,8 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::appendWithParser(
         return a.timestamp < b.timestamp;
     });
 
-    // H1: Check if newEntries is empty AFTER sorting, before acquiring locks.
-    if (newEntries.empty()) {
-        std::unique_lock<std::shared_mutex> uniqueLock(stateMutex_);
-        lastReport = report;
-        return report;
-    }
-
-    { // Scope for unique_lock to modify entries_ and process stats atomically
-        std::unique_lock<std::shared_mutex> uniqueLock(stateMutex_);
+    std::unique_lock lock(stateMutex_);
+    if (!newEntries.empty()) {
         // Collect stats before ownership moves from newEntries.
         processEntriesForStatistics_NoLock(newEntries);
 
@@ -215,9 +215,8 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::appendWithParser(
                        });
             entries_.swap(mergedEntries);
         }
-        lastReport = report;
-    } // unique_lock is released here
-
+    }
+    lastReport = report;
     return report;
 }
 

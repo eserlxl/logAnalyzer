@@ -127,8 +127,13 @@ std::future<ErrorCode::Result<AnalysisReport>> loadAsync(
 
 #### Stream Processing
 
-Use `streamIn` to read entries into the analyzer, or `streamAnalyze` to yield entries as
-they are parsed. With `ParserErrorAction::Throw`, iterating `streamAnalyze` throws
+`streamIn` appends entries from a stream just as `append` does for a file.
+Both take the progress callback by value and forward it by move. They merge
+entries in timestamp order, keeping existing entries first on ties, and update
+statistics and the last report together. A read error leaves all three unchanged.
+
+Use `streamAnalyze` to yield entries as they are parsed.
+With `ParserErrorAction::Throw`, iterating `streamAnalyze` throws
 `ErrorCode::Error` at the failed line. `Warn` reports parse failures to standard error and
 `Ignore` handles them silently. Both yield usable entries with field errors attached.
 If a read fails, the next attempt to advance the generator throws `ErrorCode::Error`

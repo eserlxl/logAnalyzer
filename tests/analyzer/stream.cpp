@@ -10,6 +10,7 @@
 #include <atomic>
 #include <thread>
 #include <span>
+#include <stdexcept>
 #include <cstdlib>
 #include <unistd.h>
 
@@ -29,6 +30,56 @@ TEST_F(LogAnalyzerStreamTest, AppendCorrectness) {
     auto result1 = analyzer.append(filePath1, ParserErrorAction::Warn);
     ASSERT_TRUE(result1.has_value());
     std::remove(filePath1.c_str());
+}
+
+TEST_F(LogAnalyzerStreamTest, AppendAndStreamInMoveProgressAndMergeIdentically) {
+    struct Progress {
+        double& value;
+        explicit Progress(double& value) : value(value) {}
+        Progress(Progress&&) = default;
+        Progress(const Progress& other) : value(other.value) { throw std::runtime_error("copied"); }
+        void operator()(double percent, std::string_view) const { value = percent; }
+    };
+
+    ::setenv("TZ", "UTC", 1);
+    const std::string path = std::string(LOGANALYZER_TEST_DATA_DIR) + "/test2.log";
+    auto settings = analyzer.getSettings();
+    settings.lineParsePattern = R"(^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] (\w+): (.*)$)";
+    LogAnalyzer streamed(settings);
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    const auto action = ParserErrorAction::Throw;
+    for (auto* target : {&analyzer, &streamed}) {
+        target->addStatisticCollector(std::make_shared<LogLevelCountCollector>());
+        std::istringstream seed("[2023-10-27 10:00:01] ERROR: tied\n"
+                                "[2023-10-27 10:00:02] INFO: later\n");
+        ASSERT_TRUE(target->streamIn(seed, "seed", action));
+    }
+
+    double fileProgress = -1, streamProgress = -1;
+    ProgressCallback fileCallback = Progress(fileProgress);
+    ProgressCallback streamCallback = Progress(streamProgress);
+    std::ifstream input(path);
+    auto file = analyzer.append(path, action, std::nullopt, std::move(fileCallback));
+    auto stream = streamed.streamIn(input, path, action, std::nullopt, std::move(streamCallback));
+    ASSERT_TRUE(file);
+    ASSERT_TRUE(stream);
+    EXPECT_EQ(fileProgress, 100);
+    EXPECT_EQ(streamProgress, 100);
+    for (const auto& report : {*file, *stream, analyzer.getLastReportSnapshot(), streamed.getLastReportSnapshot()}) {
+        EXPECT_EQ(report.status, ParseError::SUCCESS);
+        EXPECT_EQ(report.linesProcessed, 1u);
+        EXPECT_EQ(report.successfulParses, 1u);
+        EXPECT_TRUE(report.parseErrors.empty());
+    }
+    const auto entries = analyzer.getEntriesSnapshot();
+    EXPECT_EQ(entries, streamed.getEntriesSnapshot());
+    ASSERT_EQ(entries.size(), 3u);
+    EXPECT_EQ(entries[0].message, "tied");
+    EXPECT_EQ(entries[1].message, "Message 2 from file 2");
+    EXPECT_EQ(entries[2].message, "later");
+    const auto stats = analyzer.getAllStatisticReports();
+    EXPECT_EQ(stats, streamed.getAllStatisticReports());
+    EXPECT_EQ(stats.at("log_level_count")["total_entries"], 3);
 }
 
 TEST_F(LogAnalyzerStreamTest, AppendUpdatesLastReportSnapshot) {
