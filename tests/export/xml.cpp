@@ -5,6 +5,7 @@
 #include "export/core.h"
 
 #include <cstdint>
+#include <spanstream>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -302,6 +303,59 @@ TEST(ExportXmlTest, NonJsonStructuredDataWithCdataTerminatorIsXmlEscaped) {
 
     EXPECT_EQ(output, expected);
     EXPECT_TRUE(checkWellFormedXml(output));
+}
+
+TEST(ExportXmlTest, DeepArraysAndObjectsAreEscapedAsText) {
+    constexpr std::size_t depth = 200'000;
+    auto array = makePlainEntry(2, LogLevel::INFO, "array");
+    array.structuredData = std::string(depth, '[') + "0" + std::string(depth, ']');
+    auto object = makePlainEntry(3, LogLevel::INFO, "object");
+    object.structuredData.emplace();
+    std::string escapedObject;
+    for (std::size_t i = 0; i < depth; ++i) {
+        *object.structuredData += R"({"key":)";
+        escapedObject += "{&quot;key&quot;:";
+    }
+    const auto suffix = "0" + std::string(depth, '}');
+    *object.structuredData += suffix;
+    escapedObject += suffix;
+
+    ExportSettings settings;
+    settings.format = ExportFormat::XML;
+    settings.fieldsToExport = {{LogEntryField::MESSAGE}, {LogEntryField::STRUCTURED_FIELD}};
+    // Bound the output even if deeply nested containers are accidentally expanded.
+    std::vector<char> buffer(array.structuredData->size() + escapedObject.size() + 1024);
+    std::ospanstream out(buffer);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    Exporter exporter;
+    exporter.exportLogEntries(out, {makePlainEntry(1, LogLevel::INFO, "first"), array, object,
+                                    makePlainEntry(4, LogLevel::INFO, "last")}, settings);
+
+    const std::string_view xml(out.span().data(), out.span().size());
+    const auto first = xml.find("<MESSAGE>first</MESSAGE>");
+    const auto arrayText = xml.find("<STRUCTURED_FIELD>" + *array.structuredData + "</STRUCTURED_FIELD>");
+    const auto objectText = xml.find("<STRUCTURED_FIELD>" + escapedObject + "</STRUCTURED_FIELD>");
+    const auto last = xml.find("<MESSAGE>last</MESSAGE>");
+    ASSERT_NE(last, std::string_view::npos);
+    EXPECT_LT(first, arrayText);
+    EXPECT_LT(arrayText, objectText);
+    EXPECT_LT(objectText, last);
+    EXPECT_TRUE(checkWellFormedXml(xml));
+}
+
+TEST(ExportXmlTest, ExpandsStructuredDataThroughDepth256) {
+    LogEntry atLimit;
+    atLimit.structuredData = std::string(256, '[') + "7" + std::string(256, ']');
+    LogEntry overLimit;
+    overLimit.structuredData = std::string(257, '[') + "8" + std::string(257, ']');
+
+    ExportSettings settings;
+    settings.format = ExportFormat::XML;
+    settings.fieldsToExport = {{LogEntryField::STRUCTURED_FIELD}};
+    const auto output = exportXml({atLimit, overLimit}, settings);
+    EXPECT_NE(output.find("<item>7</item>"), std::string::npos);
+    EXPECT_NE(output.find("<STRUCTURED_FIELD>" + *overLimit.structuredData + "</STRUCTURED_FIELD>"),
+              std::string::npos);
 }
 
 TEST(ExportXmlTest, SanitizesColonsLeadingDigitsAndNonAsciiInFieldNames) {

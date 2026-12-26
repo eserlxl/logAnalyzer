@@ -5,6 +5,7 @@
 #include "core/log/parser_utils.h"
 #include "utils/time.h"
 #include "utils/core.h" // For Utils::generateLogEntryId
+#include "../../utils/log_json.h"
 #include <iostream> // For std::cerr
 
 // For nlohmann::json_object_t
@@ -21,7 +22,7 @@ JsonLogParser::JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerIn
 ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
     nlohmann::json j;
     try {
-        j = nlohmann::json::parse(line);
+        j = Utils::parseLogJson(line, true);
     } catch (const nlohmann::json::parse_error& e) {
         return std::unexpected(ErrorCode::Error(
             Code::JsonParseError,
@@ -34,6 +35,12 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
             std::to_string(lineNumber)));
     }
 
+    if (j.is_discarded()) {
+        return std::unexpected(ErrorCode::Error(
+            Code::JsonParseError,
+            "JSON nesting exceeds the limit of " + std::to_string(Utils::maxLogJsonDepth) + " levels.",
+            std::to_string(lineNumber)));
+    }
     if (!j.is_object()) {
         return std::unexpected(ErrorCode::Error(
             Code::JsonTypeError,

@@ -3,6 +3,7 @@
 
 #include "export/core.h"
 #include "utils/string.h"
+#include "../utils/log_json.h"
 #include <cstdint>
 #include <iostream>
 #include <string>
@@ -237,7 +238,7 @@ void Exporter::exportAsXml(
 
             os << "    <" << xmlTag << ">";
             if (isStructured) {
-                const json structuredJson = json::parse(value, nullptr, false);
+                const json structuredJson = Utils::parseLogJson(value);
                 if (structuredJson.is_discarded()) {
                     os << xmlEscape(value);
                 } else if (structuredJson.is_structured()) {

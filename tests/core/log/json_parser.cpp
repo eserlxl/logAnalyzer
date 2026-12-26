@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include "core/log/json_parser.h"
+#include <sstream>
 
 TEST(JsonLogParserTest, ParseValidJsonLine) {
     JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
@@ -122,6 +123,84 @@ TEST(JsonLogParserTest, MalformedJsonDiagnosticLimitsTheLogPreview) {
     EXPECT_NE(result->error().message.find("byte " + std::to_string(line.size())), std::string::npos);
     EXPECT_EQ(result->error().message.find("TAIL"), std::string::npos);
     EXPECT_TRUE(result->error().message.ends_with(std::string(188, 'a') + "..."));
+}
+
+TEST(JsonLogParserTest, Accepts256LevelsAndIgnoresBracketsInStrings) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const std::string message = "quote \" and slash \\" + std::string(300, '{');
+    const auto extra = std::string(255, '[') + "0" + std::string(255, ']');
+    const auto input = R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":)" +
+                       nlohmann::json(message).dump() + R"(,"extra":)" + extra + '}';
+    const auto entry = parser.parseLine(input, 1, "json.log");
+    ASSERT_TRUE(entry) << entry.error().message;
+    EXPECT_EQ(entry->message, message);
+    EXPECT_EQ(entry->customFields.at("extra"), extra);
+}
+
+TEST(JsonLogParserTest, ReportsDepthFailureUnderEachErrorAction) {
+    const auto input = R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":"deep","extra":)" +
+                       std::string(256, '[') + "0" + std::string(256, ']') + '}';
+    for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
+        SCOPED_TRACE(static_cast<int>(action));
+        std::vector<std::string> warnings;
+        JsonLogParser parser({}, action, [&](const std::string& warning) { warnings.push_back(warning); });
+
+        const auto processed = parser.processLine(input, 7, "json.log");
+        ASSERT_TRUE(processed);
+        ASSERT_FALSE(*processed);
+        const auto& error = processed->error();
+        EXPECT_EQ(error.code, Code::JsonParseError);
+        EXPECT_EQ(error.jsonPath, "7");
+        EXPECT_NE(error.message.find("256"), std::string::npos);
+
+        const auto parsed = parser.parseLine(input, 7, "json.log");
+        if (action == ParserErrorAction::Throw) {
+            ASSERT_FALSE(parsed);
+            EXPECT_EQ(parsed.error(), error);
+        } else {
+            ASSERT_TRUE(parsed);
+            ASSERT_EQ(parsed->parsingErrors.size(), 1u);
+            EXPECT_EQ(parsed->parsingErrors.front(), error);
+            EXPECT_TRUE(parsed->message.ends_with(input));
+        }
+        if (action == ParserErrorAction::Warn) {
+            ASSERT_EQ(warnings.size(), 1u);
+            EXPECT_NE(warnings.front().find(error.message), std::string::npos);
+        } else {
+            EXPECT_TRUE(warnings.empty());
+        }
+    }
+}
+
+TEST(JsonLogParserTest, ProcessesEntriesAroundOverdeepArraysAndObjects) {
+    constexpr std::size_t depth = 200'000;
+    const std::string prefix = R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO",)";
+    const std::string array = std::string(depth, '[') + "0" + std::string(depth, ']');
+    std::string object;
+    for (std::size_t i = 0; i < depth; ++i) {
+        object += R"({"key":)";
+    }
+    object += '0';
+    object.append(depth, '}');
+    std::istringstream input(prefix + R"("message":"first"})" "\n" +
+                             prefix + R"("message":"array","extra":)" + array + "}\n" +
+                             prefix + R"("message":"object","extra":)" + object + "}\n" +
+                             prefix + R"("message":"last"})" "\n");
+    JsonLogParser parser({}, ParserErrorAction::Warn);
+    std::vector<ErrorCode::Result<LogEntry>> results;
+    parser.processStream(input, [&](auto result) { results.push_back(std::move(result)); }, "json.log");
+    ASSERT_EQ(results.size(), 4u);
+    ASSERT_TRUE(results.front());
+    EXPECT_EQ(results.front()->message, "first");
+    for (std::size_t i : {1u, 2u}) {
+        ASSERT_FALSE(results[i]);
+        EXPECT_EQ(results[i].error().code, Code::JsonParseError);
+        EXPECT_EQ(results[i].error().jsonPath, std::to_string(i + 1));
+        EXPECT_NE(results[i].error().message.find("256"), std::string::npos);
+    }
+    ASSERT_TRUE(results.back());
+    EXPECT_EQ(results.back()->message, "last");
+    EXPECT_EQ(results.back()->sourceLineNumber, 4u);
 }
 
 TEST(JsonLogParserTest, PopulatesStructuredDataAndCustomFieldsConsistently) {

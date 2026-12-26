@@ -3,13 +3,14 @@
 
 #include "core/log/types.h"
 #include "utils/time.h" // For Utils::formatTimestamp
+#include "../../utils/log_json.h"
 
 nlohmann::json LogEntry::toJson() const {
     nlohmann::json j;
     const auto jsonOrText = [](const std::string& value) -> nlohmann::json {
         if (value.size() > 1 && ((value.front() == '{' && value.back() == '}') ||
                                  (value.front() == '[' && value.back() == ']'))) {
-            auto parsed = nlohmann::json::parse(value, nullptr, false);
+            auto parsed = Utils::parseLogJson(value);
             if (!parsed.is_discarded()) return parsed;
         }
         return value;

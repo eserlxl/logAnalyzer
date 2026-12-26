@@ -283,6 +283,93 @@ TEST(ExporterJsonTest, StructuredFieldInvalidJsonFallsBackToRawString) {
     ASSERT_EQ(sf.get<std::string>(), "{not valid json");
 }
 
+TEST(ExporterJsonTest, DeepArraysAndObjectsAreTextInJsonAndNdjson) {
+    constexpr std::size_t depth = 200'000;
+    LogEntry array = createLogEntry(2, LogLevel::INFO, "array");
+    array.structuredData = std::string(depth, '[') + "0" + std::string(depth, ']');
+    LogEntry object = createLogEntry(3, LogLevel::INFO, "object");
+    object.structuredData.emplace();
+    for (std::size_t i = 0; i < depth; ++i) {
+        *object.structuredData += R"({"key":)";
+    }
+    *object.structuredData += '0';
+    object.structuredData->append(depth, '}');
+    const std::vector entries{createLogEntry(1, LogLevel::INFO, "first"), array, object,
+                              createLogEntry(4, LogLevel::INFO, "last")};
+
+    Exporter exporter;
+    ExportSettings settings;
+    settings.fieldsToExport = {{LogEntryField::MESSAGE}, {LogEntryField::STRUCTURED_FIELD}};
+    for (const bool stream : {false, true}) {
+        for (const auto format : {ExportFormat::JSON, ExportFormat::NDJSON}) {
+            if (stream && format == ExportFormat::JSON) continue;
+            SCOPED_TRACE(::testing::Message() << "stream=" << stream << " format=" << static_cast<int>(format));
+            settings.format = format;
+            std::stringstream out;
+            if (stream) {
+                for (const auto& entry : entries) {
+                    exporter.exportLogEntry(out, entry, settings);
+                }
+            } else {
+                exporter.exportLogEntries(out, entries, settings);
+            }
+
+            auto rows = json::array();
+            if (format == ExportFormat::JSON) {
+                rows = json::parse(out).at("entries");
+            } else {
+                for (std::string line; std::getline(out, line);) {
+                    rows.push_back(json::parse(line));
+                }
+            }
+            ASSERT_EQ(rows.size(), entries.size());
+            for (std::size_t i = 0; i < entries.size(); ++i) {
+                EXPECT_EQ(rows[i].at("MESSAGE"), entries[i].message);
+                const auto& field = rows[i].at("STRUCTURED_FIELD");
+                if (entries[i].structuredData) {
+                    ASSERT_TRUE(field.is_string());
+                    EXPECT_TRUE(field.get_ref<const std::string&>() == *entries[i].structuredData);
+                } else {
+                    EXPECT_TRUE(field.is_null());
+                }
+            }
+        }
+    }
+}
+
+TEST(ExporterJsonTest, StructuredFieldDepthCountsContainersOutsideStrings) {
+    const std::string quoted = "quote \" and backslash \\ " + std::string(300, '[') +
+                               std::string(300, '{') + '\\';
+    LogEntry atLimit;
+    atLimit.structuredData = std::string(256, '[') + json(quoted).dump() + std::string(256, ']');
+    LogEntry overLimit;
+    overLimit.structuredData = R"(["\\",)" + std::string(256, '[') + "0" + std::string(257, ']');
+    LogEntry wide;
+    wide.structuredData = "[[]";
+    for (int i = 0; i < 300; ++i) {
+        *wide.structuredData += ",{}";
+    }
+    *wide.structuredData += ']';
+
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    settings.fieldsToExport = {{LogEntryField::STRUCTURED_FIELD}};
+    std::stringstream out;
+    Exporter exporter;
+    exporter.exportLogEntries(out, {atLimit, overLimit, wide}, settings);
+    const auto rows = json::parse(out).at("entries");
+    const auto* nested = &rows.at(0).at("STRUCTURED_FIELD");
+    for (int i = 0; i < 256; ++i) {
+        ASSERT_TRUE(nested->is_array()) << i;
+        ASSERT_EQ(nested->size(), 1u);
+        nested = &nested->at(0);
+    }
+    EXPECT_EQ(*nested, quoted);
+    EXPECT_EQ(rows.at(1).at("STRUCTURED_FIELD"), *overLimit.structuredData);
+    ASSERT_TRUE(rows.at(2).at("STRUCTURED_FIELD").is_array());
+    EXPECT_EQ(rows.at(2).at("STRUCTURED_FIELD").size(), 301u);
+}
+
 TEST(ExporterJsonTest, PreservesDocumentFormatting) {
     auto first = createLogEntry(1, LogLevel::INFO, "first\nline");
     first.structuredData = R"({"nested":[1,{"answer":true}]})";

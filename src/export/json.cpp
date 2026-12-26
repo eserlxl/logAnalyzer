@@ -4,6 +4,7 @@
 #include "export/core.h"
 #include "config/common_types.h"
 #include "utils/string.h"
+#include "../utils/log_json.h"
 #include <iostream>
 #include <vector>
 #include <map>
@@ -140,7 +141,7 @@ json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFie
                         break;
                     case LogEntryField::STRUCTURED_FIELD:
                         if (entry.structuredData.has_value()) {
-                            value_json = json::parse(*entry.structuredData, nullptr, false);
+                            value_json = Utils::parseLogJson(*entry.structuredData);
                             if (value_json.is_discarded()) {
                                 value_json = *entry.structuredData;
                             }

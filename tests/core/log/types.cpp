@@ -116,6 +116,37 @@ TEST_F(LogEntryTest, GetParsingErrorsAsString_NoErrors) {
     EXPECT_EQ(entry1.getParsingErrorsAsString(), "");
 }
 
+TEST_F(LogEntryTest, ToJsonPreservesDeepStructuredAndCustomFieldsAsText) {
+    constexpr std::size_t depth = 200'000;
+    const auto array = std::string(depth, '[') + "0" + std::string(depth, ']');
+    std::string object;
+    for (std::size_t i = 0; i < depth; ++i) {
+        object += R"({"key":)";
+    }
+    object += '0';
+    object.append(depth, '}');
+
+    for (const std::string_view text : {std::string_view(array), std::string_view(object)}) {
+        LogEntry entry;
+        entry.structuredData = text;
+        entry.customFields["payload"] = text;
+        const auto json = entry.toJson();
+        const auto& structured = json.at("structuredData");
+        const auto& custom = json.at("customFields").at("payload");
+        ASSERT_TRUE(structured.is_string());
+        ASSERT_TRUE(custom.is_string());
+        EXPECT_TRUE(structured.get_ref<const std::string&>() == text);
+        EXPECT_TRUE(custom.get_ref<const std::string&>() == text);
+    }
+}
+
+TEST_F(LogEntryTest, ToJsonExpandsStructuredDataThroughDepth256) {
+    entry1.structuredData = std::string(256, '[') + "0" + std::string(256, ']');
+    entry2.structuredData = std::string(257, '[') + "0" + std::string(257, ']');
+    EXPECT_TRUE(entry1.toJson().at("structuredData").is_array());
+    EXPECT_EQ(entry2.toJson().at("structuredData"), *entry2.structuredData);
+}
+
 
 // --- FieldMapping Tests ---
 

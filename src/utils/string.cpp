@@ -3,12 +3,40 @@
 
 #include "utils/string.h" // Explicitly include String.h
 #include "utils/core.h" // Includes all necessary declarations for Utils namespace
+#include "log_json.h"
 #include <algorithm>
 #include <vector>
 #include <regex> // For globToRegex only
 #include <iomanip> // For std::hex, std::uppercase in appendJsonUnicodeEscape
 
 namespace Utils {
+
+nlohmann::json parseLogJson(std::string_view text, bool allowExceptions) {
+    // Copying and writing parsed JSON use stack space proportional to its depth.
+    std::size_t depth = 0;
+    bool inString = false;
+    bool escaped = false;
+    for (const char c : text) {
+        if (inString) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                inString = false;
+            }
+        } else if (c == '"') {
+            inString = true;
+        } else if (c == '[' || c == '{') {
+            if (++depth > maxLogJsonDepth) {
+                return nlohmann::json::value_t::discarded;
+            }
+        } else if ((c == ']' || c == '}') && depth != 0) {
+            --depth;
+        }
+    }
+    return nlohmann::json::parse(text, nullptr, allowExceptions);
+}
 
 // Custom ASCII-only toLower to avoid locale issues with std::tolower.
 // Only characters 'A' through 'Z' are converted. Others are returned as is.
