@@ -92,6 +92,48 @@ bool readFormattedTime(const std::string& text, const std::string& format, std::
     return !stream.fail() && stream.peek() == std::char_traits<char>::eof();
 }
 
+std::optional<std::chrono::sys_seconds>
+readOffsetTime(const std::string& text, const std::string& format, size_t zone, bool inferYear) {
+    using namespace std::chrono;
+    local_seconds local;
+    minutes offset{};
+    const auto read = [&](const std::string& fmt) {
+        std::istringstream stream(text);
+        std::chrono::from_stream(stream, fmt.c_str(), local, static_cast<std::string*>(nullptr), &offset);
+        if (stream.fail() || abs(offset) >= hours(24)) return false;
+        stream >> std::ws;
+        return stream.eof();
+    };
+    if (!read(format) && (format[zone - 1] != '%' || !read(std::string(format).insert(zone, "E")))) {
+        return std::nullopt;
+    }
+    if (!inferYear) return sys_seconds{local.time_since_epoch()} - offset;
+
+    const auto date = floor<days>(local);
+    const year_month_day ymd{date};
+    const hh_mm_ss tod{local - date};
+    std::tm tm{};
+    tm.tm_mon = static_cast<unsigned>(ymd.month()) - 1;
+    tm.tm_mday = static_cast<unsigned>(ymd.day());
+    tm.tm_hour = tod.hours().count();
+    tm.tm_min = tod.minutes().count();
+    tm.tm_sec = tod.seconds().count();
+    return detail::resolveYearlessTime(tm, system_clock::now(), offset);
+}
+
+bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time) {
+    std::tm tm = original;
+    tm.tm_wday = -1;
+    if (utc) {
+        time = portable_timegm(&tm);
+    } else {
+        tm.tm_isdst = -1;
+        std::lock_guard<std::mutex> lock(localtimeMutex);
+        time = std::mktime(&tm);
+    }
+    return !(time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) && isTmValid(original, tm);
+}
+
 // Fast path for common fixed-width formats to avoid istringstream/get_time setup on every line.
 bool parseStandardDateTimeTm(std::string_view text, std::string_view format, std::tm& tm) {
     char sep = '\0';
@@ -274,21 +316,8 @@ parseFixedDateTime(std::string_view input, bool iso) {
     tm.tm_hour = hour;
     tm.tm_min = minute;
     tm.tm_sec = second;
-    const std::tm tm_orig = tm;
-    tm.tm_wday = -1;
-
-    std::time_t time = -1;
-    if (tzMode == TzMode::Local) {
-        tm.tm_isdst = -1;
-        {
-            std::lock_guard<std::mutex> lock(localtimeMutex);
-            time = std::mktime(&tm);
-        }
-    } else {
-        time = portable_timegm(&tm);
-    }
-
-    if ((time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) || !isTmValid(tm_orig, tm)) {
+    std::time_t time;
+    if (!convertFormattedTime(tm, tzMode != TzMode::Local, time)) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to convert to time_t or invalid date: " + formatErrorPreview(input)));
     }
 
@@ -490,8 +519,32 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
     return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Unsupported time format: " + formatErrorPreview(trimmed)));
 }
 
+std::optional<std::chrono::sys_seconds>
+detail::resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
+                            std::optional<std::chrono::minutes> offset) {
+    using namespace std::chrono;
+    const auto nowT = system_clock::to_time_t(now);
+    {
+        std::lock_guard<std::mutex> lock(localtimeMutex);
+        const auto* local = std::localtime(&nowT);
+        if (!local) return std::nullopt;
+        tm.tm_year = local->tm_year;
+    }
+
+    // Leap days can be eight years apart across a non-leap century.
+    for (int back = 0; back <= 8; ++back, --tm.tm_year) {
+        if (!(year{tm.tm_year + 1900}/(tm.tm_mon + 1)/tm.tm_mday).ok()) continue;
+        std::time_t time;
+        if (!convertFormattedTime(tm, offset.has_value(), time)) return std::nullopt;
+        const auto candidate = sys_seconds{seconds(time)} - offset.value_or(minutes::zero());
+        if (candidate <= floor<seconds>(now) + days(1)) return candidate;
+    }
+    return std::nullopt;
+}
+
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>& formats) {
+    using namespace std::chrono;
     if (formats.empty()) return parseTime(timeStr);
 
     for (const auto& fmt : formats) {
@@ -502,21 +555,30 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
         std::tm tm{};
         tm.tm_year = 70;
         tm.tm_mday = 1;
-        if (!parseStandardDateTimeTm(timeStr, fmt, tm) && !readFormattedTime(timeStr, fmt, tm)) {
-            continue;
+        const bool utc = endsWithLiteralZ(fmt);
+        if (!parseStandardDateTimeTm(timeStr, fmt, tm)) {
+            const bool hasYear = detail::findTimeSpecifier(fmt, "YyCGgDFcxs") != std::string::npos;
+            const bool inferYear = !hasYear && detail::findTimeSpecifier(fmt, "mbBh") != std::string::npos;
+            const auto zone = detail::findTimeSpecifier(fmt, "z");
+            if (zone != std::string::npos) {
+                // from_stream needs a complete date. A leap year keeps February 29 available.
+                const auto result = hasYear
+                    ? readOffsetTime(timeStr, fmt, zone, false)
+                    : readOffsetTime(timeStr + (inferYear ? " 2000" : " 1970-01-01"),
+                                     fmt + (inferYear ? " %Y" : " %F"), zone, inferYear);
+                if (!result) continue;
+                return checkedEpochTime(result->time_since_epoch().count(), timeStr);
+            }
+            if (!readFormattedTime(timeStr, fmt, tm)) continue;
+            if (inferYear) {
+                const auto offset = utc ? std::optional{minutes::zero()} : std::nullopt;
+                const auto result = detail::resolveYearlessTime(tm, system_clock::now(), offset);
+                if (!result) continue;
+                return checkedEpochTime(result->time_since_epoch().count(), timeStr);
+            }
         }
-
-        const std::tm tm_orig = tm;
-        tm.tm_wday = -1;
         std::time_t t;
-        if (endsWithLiteralZ(fmt)) {
-            t = portable_timegm(&tm);
-        } else {
-            tm.tm_isdst = -1;
-            std::lock_guard<std::mutex> lock(localtimeMutex);
-            t = std::mktime(&tm);
-        }
-        if (!(t == static_cast<std::time_t>(-1) && tm.tm_wday == -1) && isTmValid(tm_orig, tm)) {
+        if (convertFormattedTime(tm, utc, t)) {
             return checkedEpochTime(t, timeStr);
         }
     }

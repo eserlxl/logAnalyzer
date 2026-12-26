@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <chrono>
 #include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
@@ -143,6 +144,56 @@ TEST(CliFieldMapTest, CustomTimestampFormatAndIsoFallbackInJsonOutput) {
     EXPECT_EQ(entries[1]["TIMESTAMP"], "2023-10-27 10:00:00");
     EXPECT_EQ(entries[1]["LEVEL"], "INFO");
     EXPECT_EQ(entries[1]["MESSAGE"], "iso-entry");
+}
+
+TEST(CliFieldMapTest, SyslogTimestampPassesStartFilter) {
+    using namespace std::chrono;
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.writeFile("syslog", "Dec 26 12:00:00 host app: x\n");
+    const auto decemberYear = [](system_clock::time_point now) {
+        auto year = year_month_day{floor<days>(now)}.year();
+        if (sys_days{year/December/26} + 12h > now + 24h) year -= years{1};
+        return std::to_string(int(year));
+    };
+    const auto before = decemberYear(system_clock::now());
+
+    const auto res = runCli(tmp, {
+        logFile.string(),
+        "--pattern", R"(^(\w{3}\s+\d{1,2} \d\d:\d\d:\d\d) (\S+) ([^:]+): (.*)$)",
+        "--field-map", "1=timestamp:%b %d %H:%M:%S",
+        "--field-map", "2=host", "--field-map", "3=module", "--field-map", "4=message",
+        "--start", before + "-12-01", "--format", "json"
+    }, {{"TZ", "UTC"}, {"HOME", tmp.path().string()}});
+
+    ASSERT_EQ(res.exitCode, 0) << res.stderrStr;
+    const auto entries = nlohmann::json::parse(res.stdoutStr).at("entries");
+    ASSERT_EQ(entries.size(), 1u) << res.stderrStr;
+    const auto after = decemberYear(system_clock::now());
+    EXPECT_TRUE(entries[0]["TIMESTAMP"] == before + "-12-26 12:00:00" ||
+                entries[0]["TIMESTAMP"] == after + "-12-26 12:00:00") << entries[0];
+    EXPECT_EQ(entries[0]["MESSAGE"], "x");
+}
+
+TEST(CliFieldMapTest, NginxCombinedTimestampUsesNumericOffset) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.writeFile("access.log",
+        "192.0.2.1 - - [26/Dec/2026:12:00:00 +0300] \"GET / HTTP/1.1\" 200 123 \"-\" \"client\"\n");
+
+    const auto res = runCli(tmp, {
+        logFile.string(),
+        "--pattern", R"log(^(\S+) \S+ \S+ \[([^\]]+)\] "([^"]*)" (\d{3}) \S+ ".*" ".*"$)log",
+        "--field-map", "1=host", "--field-map", "2=timestamp:%d/%b/%Y:%H:%M:%S %z",
+        "--field-map", "3=message", "--field-map", "4=status", "--format", "json"
+    }, {{"TZ", "UTC"}, {"HOME", tmp.path().string()}});
+
+    ASSERT_EQ(res.exitCode, 0) << res.stderrStr;
+    const auto entries = nlohmann::json::parse(res.stdoutStr).at("entries");
+    ASSERT_EQ(entries.size(), 1u) << res.stderrStr;
+    EXPECT_EQ(entries[0]["TIMESTAMP"], "2026-12-26 09:00:00");
+    EXPECT_EQ(entries[0]["MESSAGE"], "GET / HTTP/1.1");
+    EXPECT_EQ(entries[0]["status"], "200");
 }
 
 TEST(CliFieldMapTest, GroupIndexZeroRefusedOnCli) {

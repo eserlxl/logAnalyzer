@@ -147,6 +147,27 @@ logAnalyzer production.log --level ERROR --format xml --output errors.xml
 logAnalyzer server.log --start "today" --format xml --output today_logs.xml
 ```
 
+### Parsing syslog and nginx logs
+
+For a syslog line such as `Dec 26 12:00:00 host app: x`, capture the timestamp, host, program, and message. The timestamp uses the [year inference rule](configuration.md#fieldmappings).
+
+```bash
+logAnalyzer syslog \
+  --pattern '^(\w{3}\s+\d{1,2} \d\d:\d\d:\d\d) (\S+) ([^:]+): (.*)$' \
+  --field-map '1=timestamp:%b %d %H:%M:%S' \
+  --field-map 2=host --field-map 3=module --field-map 4=message \
+  --format json
+```
+
+For an nginx combined log line such as `192.0.2.1 - - [26/Dec/2026:12:00:00 +0300] "GET / HTTP/1.1" 200 123 "-" "client"`, map the client address to `host`, the request to `message`, and the response code to a custom `status` field. With `TZ=UTC`, the timestamp appears as `2026-12-26 09:00:00`.
+
+```bash
+TZ=UTC logAnalyzer access.log \
+  --pattern '^(\S+) \S+ \S+ \[([^\]]+)\] "([^"]*)" (\d{3}) \S+ ".*" ".*"$' \
+  --field-map 1=host --field-map '2=timestamp:%d/%b/%Y:%H:%M:%S %z' \
+  --field-map 3=message --field-map 4=status --format json
+```
+
 ### Advanced Expression Examples
 
 `--expression` accepts standard fields and custom `key=value` fields extracted from messages. Values for `in` and `not in` go inside parentheses `(...)`. Both `=` and `in` respect letter case on text fields.

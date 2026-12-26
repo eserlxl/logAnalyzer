@@ -5,7 +5,9 @@
 #define UTILS_TIME_H
 
 #include <chrono>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <expected>
 #include <ctime> // For std::tm
@@ -13,6 +15,13 @@
 #include "core/error.h" // For ErrorCode::Error
 
 namespace Utils {
+
+namespace detail {
+size_t findTimeSpecifier(std::string_view format, std::string_view specifiers);
+std::optional<std::chrono::sys_seconds>
+resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
+                    std::optional<std::chrono::minutes> offset = std::nullopt);
+} // namespace detail
 
 // Forward declaration of the mutex for external linkage if needed,
 // but for now, it's internal to the .cpp.

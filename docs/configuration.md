@@ -103,6 +103,9 @@ Maps 1-based capture groups from `lineParsePattern` to standard or custom log en
 | `formats` | array of strings or `null` | no | Timestamp parse formats for `TIMESTAMP`; required non-empty regex pattern(s) for `STRUCTURED_FIELD`. |
 | `customFieldType` | string or `null` | no | Optional type hint (non-empty after trimming). Allowed only on custom fields; rejected on standard fields. |
 
+In timestamp `formats`, a month without a year uses the current local year, stepping back up to eight years until the date exists and the timestamp is at most 24 hours in the future.
+Use `%z` for numeric UTC offsets with or without a colon, such as `+03:00` or `-0530`.
+
 Accepted standard field names (case-insensitive):
 - `ID` (`PID`)
 - `TIMESTAMP` (`TIME`)

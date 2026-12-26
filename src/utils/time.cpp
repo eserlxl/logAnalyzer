@@ -59,23 +59,19 @@ std::chrono::system_clock::time_point parse_utc(const std::string& time_str, con
     return std::chrono::system_clock::from_time_t(time);
 }
 
-namespace {
-
-bool hasOffsetSpecifier(std::string_view fmt) {
+size_t detail::findTimeSpecifier(std::string_view fmt, std::string_view specifiers) {
     for (size_t i = 0; i < fmt.size(); ++i) {
         if (fmt[i] != '%') continue;
         ++i;
         if (i < fmt.size() && (fmt[i] == 'E' || fmt[i] == 'O')) {
             ++i;
         }
-        if (i < fmt.size() && fmt[i] == 'z') {
-            return true;
+        if (i < fmt.size() && specifiers.contains(fmt[i])) {
+            return i;
         }
     }
-    return false;
+    return std::string_view::npos;
 }
-
-} // namespace
 
 std::string format_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* zone, const std::string& format_str) {
     if (!zone) return "Invalid time zone";
@@ -92,7 +88,7 @@ std::chrono::system_clock::time_point parse_zone(const std::string& time_str, co
     if (!zone) throw std::runtime_error("Invalid time zone provided for parsing.");
     std::chrono::local_time<std::chrono::system_clock::duration> local_tp;
     std::stringstream ss(time_str);
-    const bool usesOffset = hasOffsetSpecifier(format_str);
+    const bool usesOffset = detail::findTimeSpecifier(format_str, "z") != std::string_view::npos;
     std::chrono::minutes offset{0};
     if (usesOffset) {
         ss >> std::chrono::parse(format_str, local_tp, offset);

@@ -11,6 +11,7 @@
 #include "utils/time.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <ctime>
 #include <string>
 #include <vector>
@@ -37,6 +38,73 @@ TEST(TimeParserWithFormats, SingleValidFormatParses) {
     auto result = Utils::parseTimeWithFormats("2023-01-15 13:05:09", {"%Y-%m-%d %H:%M:%S"});
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result.value(), localTimePoint(2023, 1, 15, 13, 5, 9));
+}
+
+TEST(TimeParserWithFormats, YearlessDatesUseLocalYearAndAllowOneDayAhead) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC-3", 1);
+    tzset();
+    const auto now = sys_days{2025y/December/31} + 22h;
+    std::tm tm{};
+    tm.tm_mon = 11;
+    tm.tm_mday = 26;
+    tm.tm_hour = 12;
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, now), sys_days{2025y/December/26} + 9h);
+
+    tm.tm_mon = 0;
+    tm.tm_mday = 2;
+    tm.tm_hour = 1;
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, now), sys_days{2026y/January/1} + 22h);
+    tm.tm_sec = 1;
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, now), sys_days{2025y/January/1} + 22h + 1s);
+}
+
+TEST(TimeParserWithFormats, YearlessLeapDayUsesMostRecentValidYear) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC", 1);
+    tzset();
+    std::tm tm{};
+    tm.tm_mon = 1;
+    tm.tm_mday = 29;
+    tm.tm_hour = 12;
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, sys_days{2026y/March/1}),
+              sys_days{2024y/February/29} + 12h);
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, sys_days{2104y/January/1}),
+              sys_days{2096y/February/29} + 12h);
+    EXPECT_TRUE(Utils::parseTimeWithFormats("Feb 29 12:00:00", {"%b %d %H:%M:%S"}));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("Feb 30 12:00:00", {"%b %d %H:%M:%S"}));
+}
+
+TEST(TimeParserWithFormats, NumericOffsetsOverrideLocalZoneAndRequireCompleteInput) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC-8", 1);
+    tzset();
+    const auto day = sys_days{2026y/December/26};
+    const std::vector<std::string> formats{"%d/%b/%Y:%H:%M:%S %z"};
+    EXPECT_EQ(Utils::parseTimeWithFormats("26/Dec/2026:12:00:00 +0300", formats), day + 9h);
+    EXPECT_EQ(Utils::parseTimeWithFormats("26/Dec/2026:12:00:00 +03:00", formats), day + 9h);
+    EXPECT_EQ(Utils::parseTimeWithFormats("26/Dec/2026:12:00:00 -0530", formats), day + 17h + 30min);
+    EXPECT_FALSE(Utils::parseTimeWithFormats("26/Dec/2026:12:00:00 +0300 junk", formats));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("26/Dec/2026:12:00:00 +2400", formats));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("29/Feb/2026:12:00:00 +0300", formats));
+    const auto overflow = Utils::parseTimeWithFormats("31/Dec/9999:23:59:59 +0000", formats);
+    ASSERT_FALSE(overflow);
+    EXPECT_EQ(overflow.error().code, Code::ConversionError);
+}
+
+TEST(TimeParserWithFormats, OffsetsCombineWithMissingDatesAndEscapedSpecifiers) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC", 1);
+    tzset();
+    EXPECT_EQ(Utils::parseTimeWithFormats("12:34:56 +03:00", {"%H:%M:%S %z"}),
+              sys_seconds{} + 9h + 34min + 56s);
+    EXPECT_EQ(Utils::parseTimeWithFormats("%z 26/Dec/1970 +03:00", {"%%z %d/%b/%Y %z"}),
+              sys_days{1970y/December/26} - 3h);
+    EXPECT_EQ(Utils::parseTimeWithFormats("26/Dec/70 -05:30", {"%d/%b/%y %Ez"}),
+              sys_days{1970y/December/26} + 5h + 30min);
+    const auto leap = Utils::parseTimeWithFormats("Feb 29 12:00:00 +03:00", {"%b %d %H:%M:%S %z"});
+    ASSERT_TRUE(leap);
+    EXPECT_EQ(Utils::format_utc(*leap, "%m-%d %H:%M:%S"), "02-29 09:00:00");
 }
 
 TEST(TimeParserWithFormats, FallsBackThroughFormatsUntilOneMatches) {
