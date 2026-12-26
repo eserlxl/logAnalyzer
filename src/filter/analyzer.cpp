@@ -9,8 +9,10 @@
 #include <vector>
 
 namespace {
-// Helper for sorting, extracted to avoid duplication.
-void sortEntries(std::vector<LogEntry>& entries, filter::SortBy sortBy, filter::SortOrder sortOrder) {
+ErrorCode::Result<std::vector<LogEntry>> sortEntries(
+    ErrorCode::Result<std::vector<LogEntry>> entries, filter::SortBy sortBy, filter::SortOrder sortOrder) {
+    if (!entries) return entries;
+
     auto sortLambda = [&](const LogEntry& a, const LogEntry& b) {
         if (sortOrder == filter::SortOrder::ASCENDING) {
             return LogAnalyzer::lessByField(a, b, sortBy);
@@ -18,7 +20,8 @@ void sortEntries(std::vector<LogEntry>& entries, filter::SortBy sortBy, filter::
         return LogAnalyzer::lessByField(b, a, sortBy);
     };
 
-    std::stable_sort(entries.begin(), entries.end(), sortLambda);
+    std::stable_sort(entries->begin(), entries->end(), sortLambda);
+    return entries;
 }
 
 } // namespace
@@ -137,31 +140,16 @@ ErrorCode::Result<std::vector<LogEntry>> LogAnalyzer::getSortedFilteredEntries(c
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
-    auto filteredResult = getFilteredEntries(criteria);
+    return sortEntries(getFilteredEntries(criteria), sortBy, sortOrder);
 #ifdef __clang__
 #pragma clang diagnostic pop
 #elifdef __GNUC__
 #pragma GCC diagnostic pop
 #endif
-
-    if (!filteredResult.has_value()) {
-        return filteredResult; // Propagate error
-    }
-
-    auto entries = filteredResult.value();
-    sortEntries(entries, sortBy, sortOrder);
-    return entries;
 }
 
 ErrorCode::Result<std::vector<LogEntry>> LogAnalyzer::getSortedFilteredEntries(const filter::FilterExpression& expression, filter::SortBy sortBy, filter::SortOrder sortOrder) const {
-    auto filteredResult = getFilteredEntries(expression);
-    if (!filteredResult.has_value()) {
-        return filteredResult; // Propagate error
-    }
-
-    auto entries = filteredResult.value();
-    sortEntries(entries, sortBy, sortOrder);
-    return entries;
+    return sortEntries(getFilteredEntries(expression), sortBy, sortOrder);
 }
 
 bool LogAnalyzer::lessByField(const LogEntry& lhs, const LogEntry& rhs, filter::SortBy key) {

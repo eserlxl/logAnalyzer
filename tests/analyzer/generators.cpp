@@ -73,6 +73,30 @@ TEST_F(GeneratorsTest, ClearWhileFilteredEntriesAreSuspended) {
     cleared.get();
 }
 
+TEST_F(GeneratorsTest, SortedGeneratorPreservesTiesAndAnalyzerSnapshot) {
+    std::vector<LogEntry> input(40);
+    std::vector<size_t> expected;
+    for (size_t i = 0; i < input.size(); ++i) {
+        input[i].id = i;
+        input[i].level = i % 2 == 0 ? LogLevel::INFO : LogLevel::ERROR;
+        if (i % 2 == 1) expected.push_back(i);
+    }
+    for (size_t i = 0; i < input.size(); i += 2) expected.push_back(i);
+    analyzer.replaceEntries(input);
+
+    std::vector<size_t> actual;
+    for (const auto& entry : analyzer.streamSortedFilteredEntries(all, filter::SortBy::LEVEL,
+                                                                  filter::SortOrder::DESCENDING)) {
+        actual.push_back(entry.id.value());
+    }
+    EXPECT_EQ(actual, expected);
+    EXPECT_EQ(analyzer.getEntriesSnapshot(), input);
+
+    const filter::FilterExpression invalid(filter::FilterLogicalOperator::AND, {});
+    auto rejected = analyzer.streamSortedFilteredEntries(invalid, filter::SortBy::ID, filter::SortOrder::ASCENDING);
+    EXPECT_EQ(rejected.begin(), rejected.end());
+}
+
 TEST_F(GeneratorsTest, NullAndCancelledTokensForEveryInputMethod) {
     const auto path = writeLog(kLog);
     auto cancelledToken = std::make_shared<CancellationToken>();

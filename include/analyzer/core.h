@@ -244,10 +244,6 @@ public:
     virtual ErrorCode::Result<filter::FilterExpression> createFilterExpressionFromCriteria(const filter::FilterCriteria& criteria) const;
 
 private:
-    // Internal helper methods that generators would call
-    std::generator<const LogEntry&> filterEntriesInternal(const filter::FilterExpression& expression) const;
-    std::generator<const LogEntry&> sortEntriesInternal(std::generator<const LogEntry&> input, filter::SortBy sortBy, filter::SortOrder sortOrder) const;
-
     std::unique_ptr<ILogParser> cloneParser() const;
     ErrorCode::Result<std::unique_ptr<ILogParser>> makePatternParser(const std::string& pattern);
 

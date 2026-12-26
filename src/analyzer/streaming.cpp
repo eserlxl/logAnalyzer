@@ -437,26 +437,3 @@ std::generator<nlohmann::json> LogAnalyzer::project(std::generator<const LogEntr
         co_yield j;
     }
 }
-
-std::generator<const LogEntry&> LogAnalyzer::filterEntriesInternal(const filter::FilterExpression& expression) const {
-    return streamFilteredEntries(expression);
-}
-
-std::generator<const LogEntry&> LogAnalyzer::sortEntriesInternal(std::generator<const LogEntry&> input, filter::SortBy sortBy, filter::SortOrder sortOrder) const {
-    std::vector<LogEntry> entries;
-    for (const auto& entry : input) {
-        entries.push_back(entry);
-    }
-    
-    auto sortLambda = [&](const LogEntry& a, const LogEntry& b) {
-        if (sortOrder == filter::SortOrder::ASCENDING) {
-            return lessByField(a, b, sortBy);
-        }
-        return lessByField(b, a, sortBy);
-    };
-    std::sort(entries.begin(), entries.end(), sortLambda);
-    
-    for (const auto& entry : entries) {
-        co_yield entry;
-    }
-}

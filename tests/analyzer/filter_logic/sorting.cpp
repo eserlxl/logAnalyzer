@@ -2,6 +2,22 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer_test_fixture.h"
+#include <cstdlib>
+#include <new>
+
+namespace {
+constexpr std::size_t messageSize = 256 * 1024;
+thread_local std::size_t largeAllocations = 0;
+}
+
+void* operator new(std::size_t size) {
+    if (size >= messageSize) ++largeAllocations;
+    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* ptr) noexcept { std::free(ptr); }
+void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 // --- getSortedFilteredEntries(const filter::FilterCriteria& criteria, ...) tests ---
 
@@ -174,4 +190,51 @@ TEST_F(AnalyzerTestFixture, EqualSortKeysKeepInputOrderInBothDirections) {
             EXPECT_EQ(messages, expected);
         }
     }
+}
+
+TEST_F(AnalyzerTestFixture, BothSortedQueriesAllocateOnlyTheFilteredMessage) {
+    LogEntry entry;
+    entry.message.assign(messageSize, 'x');
+    analyzer.replaceEntries({entry});
+    const filter::FilterExpression all;
+
+    const auto start = largeAllocations;
+    const auto plain = analyzer.getFilteredEntries(all);
+    const auto afterPlain = largeAllocations;
+    const auto byExpression = analyzer.getSortedFilteredEntries(all, filter::SortBy::ID, filter::SortOrder::ASCENDING);
+    const auto afterExpression = largeAllocations;
+    const auto byCriteria = analyzer.getSortedFilteredEntries(filter::FilterCriteria{}, filter::SortBy::ID,
+                                                              filter::SortOrder::ASCENDING);
+    const auto afterCriteria = largeAllocations;
+
+    EXPECT_EQ(afterPlain - start, 1u);
+    EXPECT_EQ(afterExpression - afterPlain, 1u);
+    EXPECT_EQ(afterCriteria - afterExpression, 1u);
+    ASSERT_TRUE(plain);
+    ASSERT_TRUE(byExpression);
+    ASSERT_TRUE(byCriteria);
+    EXPECT_EQ(*plain, std::vector<LogEntry>{entry});
+    EXPECT_EQ(*byExpression, *plain);
+    EXPECT_EQ(*byCriteria, *plain);
+    EXPECT_EQ(analyzer.getEntriesSnapshot(), *plain);
+}
+
+TEST(SortedQueriesTest, PropagatesErrorsFromEachVirtualFilter) {
+    struct RejectingAnalyzer : LogAnalyzer {
+        ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries(const filter::FilterCriteria&) const override {
+            return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "criteria"));
+        }
+        ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries(const filter::FilterExpression&) const override {
+            return std::unexpected(ErrorCode::Error(Code::ValidationError, "expression"));
+        }
+    } analyzer;
+
+    const auto criteria = analyzer.getSortedFilteredEntries(filter::FilterCriteria{}, filter::SortBy::ID,
+                                                            filter::SortOrder::ASCENDING);
+    ASSERT_FALSE(criteria);
+    EXPECT_EQ(criteria.error(), ErrorCode::Error(Code::InvalidRegex, "criteria"));
+    const auto expression = analyzer.getSortedFilteredEntries(filter::FilterExpression{}, filter::SortBy::ID,
+                                                              filter::SortOrder::ASCENDING);
+    ASSERT_FALSE(expression);
+    EXPECT_EQ(expression.error(), ErrorCode::Error(Code::ValidationError, "expression"));
 }
