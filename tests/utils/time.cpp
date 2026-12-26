@@ -452,6 +452,20 @@ TEST(UtilsTime, ParseUtcStrictDateValidation) {
     EXPECT_THROW(Utils::parse_utc("2023-10-27 10:30:00 UTC trailing"), std::runtime_error);
 }
 
+TEST(UtilsTime, ParseUtcRequiresAllFieldsAndLiterals) {
+    using namespace std::chrono;
+    const ScopedTimezone tz("Asia/Kathmandu");
+    const auto day = sys_days{2026y/January/1};
+    for (const char* text : {"2026-01-01", "2026-01-01 12", "2026-01-01 12:34",
+                             "2026-01-01 12:34:56", "2026-01-01 12:34:56 UT"}) {
+        SCOPED_TRACE(text);
+        EXPECT_THROW(Utils::parse_utc(text), std::runtime_error);
+    }
+    EXPECT_THROW(Utils::parse_utc("2026-01-01T12:34:56", "%Y-%m-%dT%H:%M:%SZ"), std::runtime_error);
+    EXPECT_EQ(Utils::parse_utc("2026-01-01 12:34:56 UTC  \t"), day + 12h + 34min + 56s);
+    EXPECT_EQ(Utils::parse_utc("2026-01-01", "%Y-%m-%d"), day);
+}
+
 TEST(UtilsTime, ParseUtcRejectsDatesOutsideTheClockRange) {
     const ScopedTimezone tz("UTC");
     for (const auto* text : {"9999-12-31 23:59:59 UTC", "1600-01-01 00:00:00 UTC"}) {

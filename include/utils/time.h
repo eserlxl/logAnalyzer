@@ -20,6 +20,7 @@ namespace detail {
 ErrorCode::Result<std::chrono::system_clock::time_point>
 checkedEpochTime(long long wholeSeconds, std::string_view input, std::chrono::nanoseconds fraction = {});
 bool sameDate(const std::tm& original, const std::tm& normalized);
+bool readFormattedTime(const std::string& text, const std::string& format, std::tm& tm);
 bool endsWithLiteralZ(std::string_view format);
 size_t findTimeSpecifier(std::string_view format, std::string_view specifiers);
 std::optional<std::chrono::sys_seconds>
@@ -53,7 +54,8 @@ std::string format_utc(const std::chrono::system_clock::time_point& tp, const st
  * @param time_str The UTC time string to parse.
  * @param format_str The format of the input time string (e.g., "%Y-%m-%d %H:%M:%S UTC").
  * @return The parsed time_point.
- * @throws std::runtime_error if parsing fails.
+ * @throws std::runtime_error for missing fields or literals, extra non-whitespace
+ *         text, invalid dates or timestamps outside the system clock's range.
  */
 std::chrono::system_clock::time_point parse_utc(const std::string& time_str, const std::string& format_str = "%Y-%m-%d %H:%M:%S UTC");
 

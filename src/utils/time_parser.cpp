@@ -59,6 +59,14 @@ detail::checkedEpochTime(long long wholeSeconds, std::string_view input, std::ch
     return system_clock::time_point(seconds(wholeSeconds) + duration_cast<ClockDuration>(fraction));
 }
 
+bool detail::readFormattedTime(const std::string& text, const std::string& format, std::tm& tm) {
+    // A trailing literal forces get_time to finish matching before it reaches EOF.
+    constexpr char sentinel = '\x01';
+    std::istringstream stream(text + sentinel);
+    stream >> std::get_time(&tm, (format + " " + sentinel).c_str());
+    return !stream.fail() && stream.peek() == std::char_traits<char>::eof();
+}
+
 namespace {
 
 ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStrict(std::string_view input) {
@@ -88,14 +96,6 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStric
         return checkedEpochTime(whole.count(), input, millis - whole);
     }
     return checkedEpochTime(value, input);
-}
-
-bool readFormattedTime(const std::string& text, const std::string& format, std::tm& tm) {
-    // A trailing literal forces get_time to finish matching before it reaches EOF.
-    constexpr char sentinel = '\x01';
-    std::istringstream stream(text + sentinel);
-    stream >> std::get_time(&tm, (format + " " + sentinel).c_str());
-    return !stream.fail() && stream.peek() == std::char_traits<char>::eof();
 }
 
 std::optional<std::chrono::sys_seconds>
@@ -581,7 +581,7 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
                                      fmt + (inferYear ? " %Y" : " %F"), zone, inferYear);
                 if (!instant) continue;
             } else {
-                if (!readFormattedTime(timeStr, fmt, tm)) continue;
+                if (!detail::readFormattedTime(timeStr, fmt, tm)) continue;
                 dateOnly = detail::findTimeSpecifier(fmt, "HIklMSpPrRTXcs") == std::string::npos;
                 if (inferYear) {
                     const auto offset = utc ? std::optional{minutes::zero()} : std::nullopt;
