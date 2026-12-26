@@ -64,7 +64,7 @@ public:
                 continue;
             }
 
-            if (ch == '=' || ch == '!' || ch == '<' || ch == '>') {
+            if (ch == '=' || ch == '!' || ch == '<' || ch == '>' || atLogicalSymbol()) {
                 tokens.push_back(readOperator());
                 continue;
             }
@@ -81,6 +81,11 @@ public:
     }
 
 private:
+    bool atLogicalSymbol() const {
+        const auto rest = input_.substr(pos_);
+        return rest.starts_with("&&") || rest.starts_with("||");
+    }
+
     ErrorCode::Result<Token> readStringLiteral() {
         const char quote = input_[pos_];
         const size_t start = pos_;
@@ -99,7 +104,7 @@ private:
             value.push_back(ch);
         }
 
-        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unterminated string literal in query."));
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unterminated string literal at position " + std::to_string(start)));
     }
 
     Token readOperator() {
@@ -110,7 +115,8 @@ private:
             if ((first == '!' && second == '=') ||
                 (first == '<' && second == '=') ||
                 (first == '>' && second == '=') ||
-                (first == '=' && second == '=')) {
+                (first == '=' && second == '=') ||
+                ((first == '&' || first == '|') && second == first)) {
                 ++pos_;
                 return Token{TokenKind::Operator, std::string{first, second}, start};
             }
@@ -124,14 +130,14 @@ private:
         while (pos_ < input_.size()) {
             const char ch = input_[pos_];
             if (std::isspace(static_cast<unsigned char>(ch)) || ch == '(' || ch == ')' || ch == ',' ||
-                ch == '\'' || ch == '"' || ch == '=' || ch == '!' || ch == '<' || ch == '>') {
+                ch == '\'' || ch == '"' || ch == '=' || ch == '!' || ch == '<' || ch == '>' || atLogicalSymbol()) {
                 break;
             }
             value.push_back(ch);
             ++pos_;
         }
         if (value.empty()) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unexpected token in query."));
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unexpected token at position " + std::to_string(start)));
         }
         return Token{TokenKind::Identifier, std::move(value), start};
     }
@@ -145,56 +151,63 @@ public:
     explicit QueryParser(const std::vector<Token>& tokens) : tokens_(tokens) {}
 
     ErrorCode::Result<FilterExpression> parse() {
-        auto expr = parseOrExpression();
+        auto expr = parseOrExpression(0);
         if (!expr) {
             return std::unexpected(expr.error());
         }
         if (current().kind != TokenKind::End) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unexpected trailing tokens in query."));
+            return syntaxError("Unexpected trailing tokens in query.");
         }
         return expr;
     }
 
 private:
-    ErrorCode::Result<FilterExpression> parseOrExpression() {
-        auto left = parseAndExpression();
-        if (!left) return std::unexpected(left.error());
+    ErrorCode::Result<FilterExpression> parseOrExpression(size_t depth) {
+        auto first = parseAndExpression(depth);
+        if (!first || !matchOrOperator()) return first;
 
-        while (matchOrOperator()) {
-            auto right = parseAndExpression();
-            if (!right) return std::unexpected(right.error());
-            left = FilterExpression::makeOr({*left, *right});
-        }
-        return left;
+        std::vector<FilterExpression> operands;
+        operands.push_back(std::move(*first));
+        do {
+            auto next = parseAndExpression(depth);
+            if (!next) return std::unexpected(next.error());
+            operands.push_back(std::move(*next));
+        } while (matchOrOperator());
+        return FilterExpression::makeOr(std::move(operands));
     }
 
-    ErrorCode::Result<FilterExpression> parseAndExpression() {
-        auto left = parseUnaryExpression();
-        if (!left) return std::unexpected(left.error());
+    ErrorCode::Result<FilterExpression> parseAndExpression(size_t depth) {
+        auto first = parseUnaryExpression(depth);
+        if (!first || !matchAndOperator()) return first;
 
-        while (matchAndOperator()) {
-            auto right = parseUnaryExpression();
-            if (!right) return std::unexpected(right.error());
-            left = FilterExpression::makeAnd({*left, *right});
-        }
-        return left;
+        std::vector<FilterExpression> operands;
+        operands.push_back(std::move(*first));
+        do {
+            auto next = parseUnaryExpression(depth);
+            if (!next) return std::unexpected(next.error());
+            operands.push_back(std::move(*next));
+        } while (matchAndOperator());
+        return FilterExpression::makeAnd(std::move(operands));
     }
 
-    ErrorCode::Result<FilterExpression> parseUnaryExpression() {
+    ErrorCode::Result<FilterExpression> parseUnaryExpression(size_t depth) {
+        if (depth > MAX_JSON_RECURSION_DEPTH) {
+            return syntaxError("Maximum query nesting depth exceeded.");
+        }
         if (matchNotOperator()) {
-            auto expr = parseUnaryExpression();
+            auto expr = parseUnaryExpression(depth + 1);
             if (!expr) return std::unexpected(expr.error());
-            return FilterExpression::makeNot(*expr);
+            return FilterExpression::makeNot(std::move(*expr));
         }
-        return parsePrimaryExpression();
+        return parsePrimaryExpression(depth);
     }
 
-    ErrorCode::Result<FilterExpression> parsePrimaryExpression() {
+    ErrorCode::Result<FilterExpression> parsePrimaryExpression(size_t depth) {
         if (match(TokenKind::LParen)) {
-            auto expr = parseOrExpression();
+            auto expr = parseOrExpression(depth + 1);
             if (!expr) return std::unexpected(expr.error());
             if (!match(TokenKind::RParen)) {
-                return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Missing closing parenthesis in query."));
+                return syntaxError("Missing closing parenthesis in query.");
             }
             return expr;
         }
@@ -215,15 +228,15 @@ private:
         if (isUnaryOperator(op)) {
             auto condRes = buildCondition(field, customField, op, "");
             if (!condRes) return std::unexpected(condRes.error());
-            return FilterExpression::makeCondition(*condRes);
+            return FilterExpression::makeCondition(std::move(*condRes));
         }
 
         if (op == FilterOperator::IN || op == FilterOperator::NOT_IN) {
             auto setValuesRes = parseSetValues();
             if (!setValuesRes) return std::unexpected(setValuesRes.error());
-            auto setCondRes = buildSetCondition(field, customField, op, *setValuesRes);
+            auto setCondRes = buildSetCondition(field, customField, op, std::move(*setValuesRes));
             if (!setCondRes) return std::unexpected(setCondRes.error());
-            return FilterExpression::makeCondition(*setCondRes);
+            return FilterExpression::makeCondition(std::move(*setCondRes));
         }
 
         const bool quoted = current().kind == TokenKind::StringLiteral;
@@ -232,19 +245,19 @@ private:
 
         auto condRes = buildCondition(field, customField, op, std::move(*valueRes), quoted);
         if (!condRes) return std::unexpected(condRes.error());
-        return FilterExpression::makeCondition(*condRes);
+        return FilterExpression::makeCondition(std::move(*condRes));
     }
 
     ErrorCode::Result<std::vector<std::string>> parseSetValues() {
         if (!match(TokenKind::LParen)) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "IN/NOT_IN expects values inside parentheses."));
+            return syntaxError("IN/NOT_IN expects values inside parentheses.");
         }
 
         std::vector<std::string> values;
         while (true) {
             auto valueRes = consumeValue("Expected value in IN/NOT_IN list.");
             if (!valueRes) return std::unexpected(valueRes.error());
-            values.push_back(*valueRes);
+            values.push_back(std::move(*valueRes));
 
             if (match(TokenKind::Comma)) {
                 continue;
@@ -253,7 +266,7 @@ private:
         }
 
         if (!match(TokenKind::RParen)) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Missing closing ')' for IN/NOT_IN list."));
+            return syntaxError("Missing closing ')' for IN/NOT_IN list.");
         }
 
         return values;
@@ -272,7 +285,7 @@ private:
         }
 
         if (current().kind != TokenKind::Identifier) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Expected operator in condition."));
+            return syntaxError("Expected operator in condition.");
         }
 
         const std::string opToken = Utils::toUpper(consume().text);
@@ -360,19 +373,9 @@ private:
         FilterOperator op,
         std::vector<std::string> values) {
         
-        nlohmann::json json_cond;
-        if (field == LogEntryField::CUSTOM && customField) {
-            json_cond["field"] = *customField;
-        } else {
-            json_cond["field"] = Utils::logEntryFieldToString(field);
-        }
-        json_cond["op"] = toString(op);
-        json_cond["value"] = values; // nlohmann::json automatically handles std::vector<std::string>
-        json_cond["value_type"] = "STRING"; // Set-based comparisons are typically string-based at this level
-
-        FilterCondition cond;
-        auto result = from_json(json_cond, cond);
-        if (!result) return std::unexpected(result.error());
+        FilterCondition cond(field, op, std::move(values), FilterValueType::STRING,
+                             true, std::nullopt, customField);
+        if (auto result = cond.validate(); !result) return std::unexpected(result.error());
         return cond;
     }
 
@@ -447,7 +450,7 @@ private:
     }
 
     bool matchLogicalSymbol(const char* symbol) {
-        if (current().kind != TokenKind::Operator && current().kind != TokenKind::Identifier) {
+        if (current().kind != TokenKind::Operator) {
             return false;
         }
         if (current().text != symbol) {
@@ -459,16 +462,20 @@ private:
 
     ErrorCode::Result<std::string> consumeIdentifier(const std::string& errMsg) {
         if (current().kind != TokenKind::Identifier) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, errMsg));
+            return syntaxError(errMsg);
         }
         return consume().text;
     }
 
     ErrorCode::Result<std::string> consumeValue(const std::string& errMsg) {
         if (current().kind != TokenKind::Identifier && current().kind != TokenKind::StringLiteral) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, errMsg));
+            return syntaxError(errMsg);
         }
         return consume().text;
+    }
+
+    std::unexpected<ErrorCode::Error> syntaxError(const std::string& message) const {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, message + " At position " + std::to_string(current().pos)));
     }
 
     const Token& current() const {

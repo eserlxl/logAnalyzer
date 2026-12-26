@@ -284,3 +284,17 @@ TEST_F(FilterJsonTest, FromJsonFailureDatetimeNullFormat) {
     EXPECT_EQ(result.error().code, Code::InvalidArgument);
     EXPECT_EQ(result.error().message, "DATETIME value_type requires a non-empty 'datetimeFormat'.");
 }
+
+TEST_F(FilterJsonTest, FromJsonUsesExplicitCustomKey) {
+    const nlohmann::json json = {
+        {"field", "CUSTOM"}, {"customField", "msg"}, {"op", "EQUALS"}, {"value", "value"}
+    };
+    FilterCondition condition;
+    ASSERT_TRUE(from_json(json, condition).has_value());
+    EXPECT_EQ(condition.field, LogEntryField::CUSTOM);
+    EXPECT_EQ(condition.customField, "msg");
+
+    ASSERT_TRUE(from_json({{"field", "msg"}, {"op", "EQUALS"}, {"value", "value"}}, condition).has_value());
+    EXPECT_EQ(condition.field, LogEntryField::MESSAGE);
+    EXPECT_FALSE(condition.customField.has_value());
+}

@@ -198,8 +198,14 @@ struct FilterCondition {
 // --- JSON Serialization ---
 
 inline void to_json(nlohmann::json& j, const FilterCondition& fc) {
+    if (j.contains("customField")) j.erase("customField");
     if (fc.field == LogEntryField::CUSTOM && fc.customField) {
-        j["field"] = *fc.customField;
+        if (Utils::stringToLogEntryField(*fc.customField) == LogEntryField::UNKNOWN) {
+            j["field"] = *fc.customField;
+        } else {
+            j["field"] = "CUSTOM";
+            j["customField"] = *fc.customField;
+        }
     } else {
         j["field"] = Utils::logEntryFieldToString(fc.field);
     }
@@ -235,8 +241,17 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     if (!fieldStrRes) return std::unexpected(fieldStrRes.error());
     std::string fieldStr = *fieldStrRes;
 
+    fc.customField.reset();
     fc.field = Utils::stringToLogEntryField(fieldStr);
-    if (fc.field == LogEntryField::UNKNOWN) {
+    if (j.contains("customField")) {
+        auto custom = getRequired<std::string>(j, "customField", current_path);
+        if (!custom) return std::unexpected(custom.error());
+        if (custom->empty()) {
+            return std::unexpected(makeError(Code::InvalidArgument, "Custom field name cannot be empty.", current_path, "customField"));
+        }
+        fc.field = LogEntryField::CUSTOM;
+        fc.customField = std::move(*custom);
+    } else if (fc.field == LogEntryField::UNKNOWN) {
         if (fieldStr.empty()) {
             return std::unexpected(makeError(Code::InvalidArgument, "Field name cannot be empty.", current_path, "field"));
         }

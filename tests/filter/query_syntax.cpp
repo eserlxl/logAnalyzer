@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include <gtest/gtest.h>
+#include "filter/parser.h"
+#include <chrono>
+
+using namespace filter;
+
+namespace {
+
+void expectQuery(const std::string& query, const LogEntry& entry, bool expected) {
+    SCOPED_TRACE(query);
+    auto expression = parseQuery(query);
+    ASSERT_TRUE(expression.has_value()) << expression.error().toString();
+    auto result = expression->evaluate(entry);
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    EXPECT_EQ(*result, expected);
+}
+
+} // namespace
+
+TEST(QuerySyntax, LogicalSymbolsWithoutSpaces) {
+    LogEntry entry;
+    entry.customFields = {{"a", "1"}, {"b", "2"}};
+    expectQuery("a=1&&b=2", entry, true);
+    expectQuery("a=1||b=2", entry, true);
+    entry.customFields["b"] = "3";
+    expectQuery("a=1&&b=2", entry, false);
+    expectQuery("a=1||b=2", entry, true);
+}
+
+TEST(QuerySyntax, LogicalPrecedence) {
+    LogEntry entry;
+    entry.customFields = {{"a", "1"}, {"b", "2"}, {"c", "3"}};
+    expectQuery("a=1 or b=2 and not c=3", entry, true);
+    expectQuery("(a=1 or b=2) and not c=3", entry, false);
+    expectQuery("a=0 or b=2 and not c=4", entry, true);
+    expectQuery("a=0||b=2 and !c=3", entry, false);
+}
+
+TEST(QuerySyntax, CustomFieldCanShareAStandardName) {
+    LogEntry entry;
+    entry.level = LogLevel::ERROR;
+    entry.customFields = {{"level", "x"}, {"custom.level", "y"}};
+
+    auto expression = parseQuery("custom.level = 'x'");
+    ASSERT_TRUE(expression.has_value()) << expression.error().toString();
+    EXPECT_TRUE(expression->evaluate(entry).value_or(false));
+    ASSERT_TRUE(expression->getCondition().has_value());
+    nlohmann::json json = *expression->getCondition();
+    EXPECT_EQ(json.at("field"), "CUSTOM");
+    EXPECT_EQ(json.at("customField"), "level");
+
+    FilterCondition condition;
+    ASSERT_TRUE(from_json(json, condition).has_value());
+    EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
+
+    json = {{"field", "custom.level"}, {"op", "EQUALS"}, {"value", "y"}};
+    ASSERT_TRUE(from_json(json, condition).has_value());
+    EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
+    json = condition;
+    EXPECT_EQ(json.at("field"), "custom.level");
+    EXPECT_FALSE(json.contains("customField"));
+    ASSERT_TRUE(from_json(json, condition).has_value());
+    EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
+
+    expectQuery("custom.level in ('x')", entry, true);
+    expectQuery("custom.level is present", entry, true);
+}
+
+TEST(QuerySyntax, InListsUseTextCaseAndLevelAliases) {
+    LogEntry entry;
+    entry.customFields = {{"user", "Alice"}};
+    expectQuery("user in ('Alice')", entry, true);
+    entry.customFields["user"] = "alice";
+    expectQuery("user in ('Alice')", entry, false);
+    expectQuery("user not in ('Alice')", entry, true);
+    expectQuery("user = 'Alice'", entry, false);
+
+    entry.level = LogLevel::WARNING;
+    expectQuery("level in ('warn', 'error')", entry, true);
+    entry.level = LogLevel::ERROR;
+    expectQuery("level in ('warn', 'error')", entry, true);
+    entry.level = LogLevel::INFO;
+    expectQuery("level in ('warn', 'error')", entry, false);
+}
+
+TEST(QuerySyntax, LongChainsParseIntoOneNode) {
+    for (const auto* op : {" and ", " or "}) {
+        SCOPED_TRACE(op);
+        std::string query = "a=1";
+        for (int i = 1; i < 4000; ++i) {
+            query += op;
+            query += "a=1";
+        }
+        const auto start = std::chrono::steady_clock::now();
+        auto expression = parseQuery(query);
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+        ASSERT_TRUE(expression.has_value()) << expression.error().toString();
+        EXPECT_EQ(expression->getExpressions().size(), 4000u);
+    }
+}
+
+TEST(QuerySyntax, NestingIsBounded) {
+    LogEntry entry;
+    entry.customFields = {{"a", "1"}};
+    expectQuery(std::string(50, '(') + "a=1" + std::string(50, ')'), entry, true);
+    expectQuery(std::string(50, '!') + "a=1", entry, true);
+
+    auto parentheses = parseQuery(std::string(100000, '(') + "a=1" + std::string(100000, ')'));
+    ASSERT_FALSE(parentheses.has_value());
+    EXPECT_NE(parentheses.error().message.find("nesting"), std::string::npos);
+
+    std::string negations;
+    for (int i = 0; i < 100000; ++i) negations += "not ";
+    auto unary = parseQuery(negations + "a=1");
+    ASSERT_FALSE(unary.has_value());
+    EXPECT_NE(unary.error().message.find("nesting"), std::string::npos);
+
+    auto mixed = parseQuery(std::string(25, '!') + std::string(26, '(') + "a=1" + std::string(26, ')'));
+    ASSERT_FALSE(mixed.has_value());
+    EXPECT_NE(mixed.error().message.find("nesting"), std::string::npos);
+}
+
+TEST(QuerySyntax, ErrorsIdentifyThePositionOrWord) {
+    for (const auto* query : {"", "a=", "a=1 and", "a=&&b=2", "a='unterminated", "(a=1", "a=1 b=2"}) {
+        SCOPED_TRACE(query);
+        auto result = parseQuery(query);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_NE(Utils::toLower(result.error().message).find("position"), std::string::npos);
+    }
+    auto wrongOperator = parseQuery("a EQQ 1");
+    ASSERT_FALSE(wrongOperator.has_value());
+    EXPECT_NE(wrongOperator.error().message.find("EQQ"), std::string::npos);
+}

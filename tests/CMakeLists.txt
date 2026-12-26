@@ -80,6 +80,7 @@ set(TEST_SOURCES
     "filter/legacy.cpp"
     "filter/fluent_api.cpp"
     "filter/query_values.cpp"
+    "filter/query_syntax.cpp"
     "filter/evaluation.cpp"
     "filter/evaluation_extended.cpp"
     "filter/logical_negation.cpp"

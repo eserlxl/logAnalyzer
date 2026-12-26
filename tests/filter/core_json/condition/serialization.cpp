@@ -46,3 +46,11 @@ TEST_F(FilterJsonTest, ToJsonCustomField) {
     EXPECT_FALSE(j.contains("datetimeFormat"));
     EXPECT_FALSE(j.contains("customField")); // Redundant key should NOT be serialized
 }
+
+TEST_F(FilterJsonTest, ToJsonCustomFieldWithStandardAlias) {
+    auto condition = FilterCondition::createCustomString("msg", FilterOperator::EQUALS, "value");
+    ASSERT_TRUE(condition.has_value());
+    nlohmann::json json = *condition;
+    EXPECT_EQ(json.at("field"), "CUSTOM");
+    EXPECT_EQ(json.at("customField"), "msg");
+}

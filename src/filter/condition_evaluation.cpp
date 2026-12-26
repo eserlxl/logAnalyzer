@@ -8,6 +8,7 @@
 #include "utils/string.h"
 #include "utils/version.h"
 #include "utils/ip_address.h"
+#include <algorithm>
 #include <compare>
 #include <utility>
 #include <regex>
@@ -149,14 +150,14 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
             }
         }
         
-        bool found = false;
-        for (const auto& val : *valueSet) {
-             // The comparison here is always string-based as per the JSON parsing logic
-            if (cond.caseSensitive ? (fieldValue == val) : Utils::caseInsensitiveEquals(fieldValue, val)) {
-                found = true;
-                break;
+        const bool found = std::ranges::any_of(*valueSet, [&](const auto& val) {
+            if (cond.field == LogEntryField::LEVEL) {
+                const auto level = Utils::stringToLogLevel(val);
+                return entry.level == level &&
+                       (level != LogLevel::UNKNOWN || Utils::caseInsensitiveEquals(val, "UNKNOWN"));
             }
-        }
+            return cond.caseSensitive ? (fieldValue == val) : Utils::caseInsensitiveEquals(fieldValue, val);
+        });
         return (cond.op == FilterOperator::IN) ? found : !found;
     }
 
