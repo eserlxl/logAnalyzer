@@ -105,6 +105,67 @@ TEST_F(CliOrderAndLimitTest, LevelSortKeepsTimeOrderWithinEachLevel) {
     expectOutput({path, "--sort-by", "level"}, first + last + warning);
 }
 
+TEST_F(CliOrderAndLimitTest, CustomSortFindsTheSlowestRequestsBeforeDedupAndLimit) {
+    const auto path = dir.write("requests.log",
+        "2026-01-01 10:00:00 INFO: req=b ms=9007199254740992\n"
+        "2026-01-01 10:00:01 INFO: req=a ms=9007199254740993\n"
+        "2026-01-01 10:00:02 INFO: req=a ms=9007199254740994\n"
+        "2026-01-01 10:00:03 INFO: req=c ms=99\n"
+        "2026-01-01 10:00:04 INFO: req=d ms=timeout\n"
+        "2026-01-01 10:00:05 INFO: req=e\n");
+    std::vector<std::string> args{path, "--sort-by", "custom.ms", "--order", "desc", "--limit", "2",
+                                  "--text-format", "{message}"};
+    expectOutput(args, "req=a ms=9007199254740994\nreq=a ms=9007199254740993\n");
+    args.insert(args.end(), {"--dedup-field", "req"});
+    expectOutput(args, "req=a ms=9007199254740994\nreq=b ms=9007199254740992\n");
+}
+
+TEST_F(CliOrderAndLimitTest, CustomSortKeepsTimeTiesAndMissingValuesLastInBothDirections) {
+    const auto path = dir.write("values.log",
+        "2026-01-01 10:00:05 INFO: tag=late ms=2.00\n"
+        "2026-01-01 10:00:04 INFO: tag=missing2\n"
+        "2026-01-01 10:00:03 INFO: tag=missing1\n"
+        "2026-01-01 10:00:02 INFO: tag=early ms=20e-1\n"
+        "2026-01-01 10:00:01 INFO: tag=small ms=-1.5\n"
+        "2026-01-01 10:00:00 INFO: tag=empty ms=\"\"\n"
+        "2026-01-01 10:00:00 INFO: tag=units ms=12ms\n"
+        "2026-01-01 10:00:00 INFO: tag=large ms=10\n");
+    std::vector<std::string> args{path, "--sort-by", "level", "--sort-by=custom.ms", "--text-format", "{custom.tag}"};
+    expectOutput(args, "small\nearly\nlate\nlarge\nempty\nunits\nmissing1\nmissing2\n");
+    args.insert(args.end(), {"--order", "desc"});
+    expectOutput(args, "large\nearly\nlate\nsmall\nunits\nempty\nmissing1\nmissing2\n");
+}
+
+TEST_F(CliOrderAndLimitTest, CustomSortLeavesStandardAliasesAndDiagnosticsIntact) {
+    const auto path = dir.write("sort.log",
+        "2026-01-01 10:00:00 INFO: beta ms=1\n"
+        "2026-01-01 10:00:01 INFO: alpha ms=2\n");
+    expectOutput({path, "--sort-by", "custom.ms", "--sort-by", "MsG", "--text-format", "{message}"},
+                 "alpha ms=2\nbeta ms=1\n");
+    const std::string choices = "value in {host->6,id->7,level->1,line->8,line_number->8,linenumber->8,"
+                                "message->2,module->5,msg->2,source->3,source_file->3,thread->4,thread_id->4,"
+                                "time->0,timestamp->0} OR {6,7,1,8,8,8,2,5,2,3,3,4,4,0,0}";
+    for (const std::string name : {"priority", "custom."}) {
+        const auto bad = runProgram({path, "--sort-by", "custom.ms", "--sort-by", name});
+        EXPECT_EQ(bad.exitCode, 1);
+        EXPECT_EQ(bad.err, "--sort-by: Check " + name + " " + choices + " FAILED\n"
+                           "Run with --help for more information.\n\n");
+    }
+    const auto missing = runProgram({path, "--sort-by"});
+    EXPECT_EQ(missing.exitCode, 1);
+    EXPECT_EQ(missing.err, "--sort-by: 1 required ENUM:" + choices + " missing\n"
+                           "Run with --help for more information.\n\n");
+}
+
+TEST_F(CliOrderAndLimitTest, StreamWarnsAndIgnoresCustomSort) {
+    const std::string lines = "2026-01-01 10:00:01 INFO: ms=10\n2026-01-01 10:00:00 INFO: ms=1\n";
+    const auto result = runProgram({"-", "--sort-by", "custom.ms", "--stream"}, {.input = lines});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, lines);
+    EXPECT_EQ(result.err, "Warning: --sort-by/--order are ignored in --stream mode "
+                          "(sorting requires buffering all entries).\n");
+}
+
 TEST_F(CliOrderAndLimitTest, ZeroPaddedPagesUseDecimalOffsetsAndLimits) {
     const auto path = dir.write("page.log", equalTimeLines(0, 20));
     expectOutput({path, "--last", "010"}, equalTimeLines(10, 20));

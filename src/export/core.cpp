@@ -48,7 +48,10 @@ void ExportSettings::merge(const ExportSettings& other) {
     if (other.separator) separator = other.separator;
     if (other.textFormatString) textFormatString = other.textFormatString;
     if (other.useAnsiColors) useAnsiColors = other.useAnsiColors;
-    if (other.sortBy) sortBy = other.sortBy;
+    if (other.sortBy || !other.customSortField.empty()) {
+        sortBy = other.sortBy;
+        customSortField = other.customSortField;
+    }
     if (other.sortOrder) sortOrder = other.sortOrder;
     if (other.includeSummary) includeSummary = other.includeSummary;
 }

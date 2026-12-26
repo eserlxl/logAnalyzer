@@ -173,13 +173,41 @@ TEST(CliConfigFileTest, BuiltInPatternCanBeAnExplicitOverride) {
     EXPECT_EQ(result.out, line);
 }
 
-TEST(CliConfigFileTest, StreamingWarnsOnceForConfiguredDefaultSorts) {
+TEST(CliConfigFileTest, CustomSortPreservesKeySpellingAndCommandLineOverrides) {
+    TempDir dir;
+    const auto log = dir.write("requests.log",
+        "2026-01-01 10:00:00 INFO: tag=a MS=4 custom.MS=10 ms=1\n"
+        "2026-01-01 10:00:01 INFO: tag=c MS=5 ms=20\n"
+        "2026-01-01 10:00:02 INFO: tag=b MS=6 ms=2\n");
+    const auto config = dir.write("custom.json", R"({"exportSettings":{
+        "sortBy":"custom.MS","sortOrder":"desc","textFormatString":"{custom.tag}"}})");
+    const auto settings = LogAnalyzerSettings::fromFile(config);
+    ASSERT_TRUE(settings) << settings.error().front();
+    EXPECT_EQ(json::parse(settings->toJson()).at("exportSettings").at("sortBy"), "custom.MS");
+    const auto configured = runProgram({log, "--config", config});
+    ASSERT_EQ(configured.exitCode, 0) << configured.err;
+    EXPECT_EQ(configured.out, "a\nb\nc\n");
+    const auto ascending = runProgram({log, "--config", config, "--order", "asc"});
+    EXPECT_EQ(ascending.out, "c\nb\na\n") << ascending.err;
+    const auto standard = runProgram({log, "--config", config, "--sort-by", "time"});
+    EXPECT_EQ(standard.out, "b\nc\na\n") << standard.err;
+
+    const auto byTime = dir.write("standard.json", R"({"exportSettings":{
+        "sortBy":"time","sortOrder":"desc","textFormatString":"{custom.tag}"}})");
+    const auto custom = runProgram({log, "--config", byTime, "--sort-by", "custom.ms"});
+    EXPECT_EQ(custom.out, "c\nb\na\n") << custom.err;
+    const auto empty = LogAnalyzerSettings::fromJson(R"({"exportSettings":{"sortBy":"custom."}})");
+    ASSERT_FALSE(empty);
+    EXPECT_EQ(empty.error(), std::vector<std::string>{"Error parsing 'exportSettings': Invalid 'sortBy' value."});
+}
+
+TEST(CliConfigFileTest, StreamingWarnsOnceForConfiguredSorts) {
     TempDir dir;
     const std::string lines =
         "2026-01-01 10:00:01 INFO: first\n"
         "2026-01-01 10:00:00 INFO: earlier\n";
     const auto log = dir.write("app.log", lines);
-    for (const json& settings : {json{{"sortBy", "time"}}, json{{"sortOrder", "ascending"}},
+    for (const json& settings : {json{{"sortBy", "time"}}, json{{"sortBy", "custom.ms"}}, json{{"sortOrder", "ascending"}},
                                  json{{"sortBy", "TIMESTAMP"}, {"sortOrder", "ASC"}}}) {
         SCOPED_TRACE(settings.dump());
         const auto config = dir.write("app.json", json{{"exportSettings", settings}}.dump());

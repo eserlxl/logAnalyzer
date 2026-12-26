@@ -9,6 +9,7 @@
 #include <iostream>
 #include <vector>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <optional>
 #include <variant>
@@ -69,6 +70,7 @@ struct ExportSettings {
     std::optional<std::string> textFormatString; 
     std::optional<bool> useAnsiColors; 
     std::optional<filter::SortBy> sortBy;
+    std::string customSortField;
     std::optional<filter::SortOrder> sortOrder;
     std::optional<bool> includeSummary;
 
@@ -77,6 +79,11 @@ struct ExportSettings {
 
     // Merge another settings object into this one
     void merge(const ExportSettings& other);
+
+    static std::string_view customSortKey(std::string_view name) {
+        constexpr std::string_view prefix = "custom.";
+        return name.starts_with(prefix) ? name.substr(prefix.size()) : std::string_view{};
+    }
 
     // Only a text template with {raw} needs the original line of an entry.
     bool usesRawText() const {

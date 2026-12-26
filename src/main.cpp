@@ -434,7 +434,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         return std::nullopt;
     }
 
-    if (exportSettings.sortBy || exportSettings.sortOrder) {
+    if (exportSettings.sortBy || !exportSettings.customSortField.empty() || exportSettings.sortOrder) {
         std::cerr << "Warning: --sort-by/--order are ignored in --stream mode (sorting requires buffering all entries).\n";
     }
 
@@ -552,7 +552,9 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
             });
         }
 
-        if (sortBy == SortBy::TIMESTAMP && sortOrder == SortOrder::DESCENDING) {
+        if (!exportSettings.customSortField.empty()) {
+            LogAnalyzer::sortByCustomField(filteredEntries, exportSettings.customSortField, sortOrder);
+        } else if (sortBy == SortBy::TIMESTAMP && sortOrder == SortOrder::DESCENDING) {
             // Reverse timestamp groups without reversing file and line order within ties.
             std::ranges::reverse(filteredEntries);
             const auto tied = [](const LogEntry& a, const LogEntry& b) { return a.timestamp == b.timestamp; };

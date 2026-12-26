@@ -245,14 +245,22 @@ Expression warnings follow timestamp order.
 
 ### Sorting
 
-Sort field names and directions are case-insensitive.
+Standard sort field names and directions are case-insensitive. Custom keys are case-sensitive.
 Streaming keeps input order. It warns once if you explicitly request a sort field or direction on the
 command line or in `exportSettings`, even for the defaults `timestamp` and `ascending`.
 
 | Option | Shorthand | Description | Default |
 | :--- | :--- | :--- | :--- |
-| `--sort-by FIELD` | | Sorts entries in batch mode. Values: `time`/`timestamp`, `level`, `msg`/`message`, `source`/`source_file`, `thread`/`thread_id`, `module`, `host`, `id`, `line`/`line_number`/`linenumber`. Entries missing an optional field sort first in ascending order; `id` and `line_number` sort numerically. Ignored with a warning in `--stream` mode. | `timestamp` |
+| `--sort-by FIELD` | | Sorts by `custom.KEY` or a standard field. Standard fields include `time`/`timestamp`, `level`, `msg`/`message`, `source`/`source_file`, `thread`/`thread_id`, `module`, `host`, `id`, `line`/`line_number`/`linenumber`. Missing standard fields sort first in ascending order. Both `id` and `line_number` sort numerically. | `timestamp` |
 | `--order ORDER` | | Sort direction: `asc`/`ascending` or `desc`/`descending`. Ignored with a warning in `--stream` mode. | `ascending` |
+
+`logAnalyzer app.log --sort-by custom.ms --order desc --limit 2` shows the two slowest requests.
+Add `--dedup-field host` to keep the slowest request per host before applying the limit.
+
+In either direction, custom fields sort in three groups. Finite decimal numbers come first,
+then text in byte order, then entries without the field. Descending order reverses the
+comparisons within the first two groups. Equal values such as `2`, `2.0` and `2e0` keep timestamp
+order. Empty strings, `NaN`, `inf` and `12ms` count as text.
 
 ### Output & Export
 
@@ -314,7 +322,7 @@ When you select `structured_field` with `--json-fields`, JSON and NDJSON expand 
 A literal NUL byte makes the entire capture a string, including any text after
 the NUL. The JSON escape `\u0000` inside a quoted string remains valid.
 
-In `--csv-fields`, `--json-fields` and `--dedup-field`, `custom.x` looks for the exact key `custom.x`
+In `--csv-fields`, `--json-fields`, `--sort-by` and `--dedup-field`, `custom.x` looks for the exact key `custom.x`
 in each entry. Only if that key is absent does it try `x`. An empty value still counts.
 The output name stays `custom.x` unless you supply an alias. The fallback removes just one prefix,
 so `custom.custom.x` can also reach `custom.x`. Unprefixed names select standard fields first.

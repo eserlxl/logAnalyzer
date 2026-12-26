@@ -314,9 +314,14 @@ CSV header before reading input. Streaming entries requires `text`, `csv` or `nd
 | `separator` | 1-byte string or `null` | `,` | Field delimiter for `CSV` output. Double quote (`"`), carriage return (`\r`), line feed (`\n`), and NUL (`\u0000`) are forbidden. |
 | `textFormatString` | string or `null` | `{timestamp} {level}: {message}` (CLI) | Format template for `PLAINTEXT` output. |
 | `useAnsiColors` | boolean or `null` | auto (terminal and `NO_COLOR`) | Enables or disables ANSI colors on `{level}` in `PLAINTEXT` output. |
-| `sortBy` | string or `null` | `TIMESTAMP` | Batch sort key: `timestamp` (`time`), `level`, `message` (`msg`), `source` (`source_file`), `thread` (`thread_id`), `module`, `host`, `id`, `line` (`line_number`, `linenumber`), case-insensitive. |
+| `sortBy` | string or `null` | `TIMESTAMP` | Use `custom.KEY` for a case-sensitive custom key. Standard keys ignore case and include `timestamp` (`time`), `level`, `message` (`msg`), `source` (`source_file`), `thread` (`thread_id`), `module`, `host`, `id`, `line` (`line_number`, `linenumber`). |
 | `sortOrder` | string or `null` | `ASCENDING` | Batch sort order: `asc` / `ascending` or `desc` / `descending` (case-insensitive). |
 | `includeSummary` | boolean or `null` | `true` | Includes the `summary` object (`count`) in `JSON` output. |
+
+For example, `"sortBy": "custom.ms", "sortOrder": "desc"` puts the largest durations first.
+Both directions place finite decimal numbers before text and missing fields last.
+Text sorts by byte value. Equal keys keep timestamp order. The CLI uses the same
+[sorting rules](cli-reference.md#sorting) and warns when streaming ignores these settings.
 
 **`fieldsToExport` item keys:**
 
@@ -328,7 +333,7 @@ CSV header before reading input. Streaming entries requires `text`, `csv` or `nd
 
 For example, with `x=1 custom.x=A`, `{"field": "custom.x"}` exports `A`. With only `x=1` it exports `1`
 under the same name. The fallback checks one custom key, so `custom.level` can read a custom key named
-`level` and `custom.custom.x` can read `custom.x`. The CLI uses the same rule for `--dedup-field`.
+`level` and `custom.custom.x` can read `custom.x`. The same rule applies to `sortBy` and `--dedup-field`.
 
 If a custom field shares an output name with a standard field, the exporter adds `custom.` to the custom name until it is unique. The original key still supplies the value, including in CSV without a header.
 

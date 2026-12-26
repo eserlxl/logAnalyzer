@@ -217,6 +217,7 @@ Result<void> syncOptionsToSettings(const CLI::App& app, CLIConfig::CLIOptions& a
 
     if (app.count("--sort-by")) {
         settings.exportSettings.sortBy = appOptions.sortBy;
+        settings.exportSettings.customSortField = appOptions.customSortField;
     }
     if (app.count("--order")) {
         settings.exportSettings.sortOrder = appOptions.sortOrder;
@@ -320,8 +321,14 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--since", sinceStr, "Set the start time to DURATION ago (us, ms, s, m, h, d)");
 
     // Sorting
-    app.add_option("--sort-by", appOptions.sortBy, "Sort entries by field")
-       ->transform(CLI::CheckedTransformer(Config::SortByMap, CLI::ignore_case))
+    static const CLI::CheckedTransformer standardSort(Config::SortByMap, CLI::ignore_case);
+    static const CLI::Validator sortField([](std::string& name) {
+        if (!ExportSettings::customSortKey(name).empty()) return std::string{};
+        return standardSort(name);
+    }, standardSort.get_description());
+    const auto* sortOption = app.add_option("--sort-by", "Sort entries by a standard field or custom.KEY")
+       ->type_name("ENUM")
+       ->transform(sortField)
        ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast);
     
     app.add_option("--order", appOptions.sortOrder, "Sort order")
@@ -512,6 +519,10 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         app.name(argv[0]);
         std::reverse(args.begin(), args.end());
         app.parse(std::move(args));
+        if (sortOption->count()) {
+            appOptions.customSortField = ExportSettings::customSortKey(sortOption->results().back());
+            if (appOptions.customSortField.empty()) appOptions.sortBy = sortOption->as<filter::SortBy>();
+        }
     } catch (const CLI::CallForHelp &e) {
         appOptions.exitAfterParse = true;
         std::cout << app.help() << '\n';

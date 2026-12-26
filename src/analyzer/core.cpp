@@ -10,6 +10,7 @@
 #include "stats/core.h"
 #include "export/core.h"
 #include "utils/core.h"
+#include "utils/dedup.h"
 #include "core/error.h"
 #include <fstream>
 #include <iostream>
@@ -28,6 +29,7 @@
 #include <expected>
 #include <string_view>
 #include <span>
+#include <variant>
 
 #include "config/core.h" // Renamed from config/Core.h
 #include "export/json.h"
@@ -37,6 +39,15 @@
 namespace {
 
 std::mutex parserFactoriesMutex;
+
+// Numbers sort before text, and entries without the field come last.
+using CustomSortValue = std::variant<long double, std::string_view, std::monostate>;
+
+CustomSortValue customSortValue(std::string_view text) {
+    const auto number = filter::detail::parseFilterNumber(text);
+    if (!number) return text;
+    return std::visit([](auto value) { return CustomSortValue(static_cast<long double>(value)); }, *number);
+}
 
 ErrorCode::Result<std::unique_ptr<ILogParser>> makePatternParserFromSettings(const LogAnalyzerSettings& settings) {
     return DefaultLogParser::create(
@@ -181,6 +192,36 @@ bool LogAnalyzer::sortByTimestamp(std::span<LogEntry> entries) {
     if (std::ranges::is_sorted(entries, {}, &LogEntry::timestamp)) return false;
     std::ranges::stable_sort(entries, {}, &LogEntry::timestamp);
     return true;
+}
+
+void LogAnalyzer::sortByCustomField(std::span<LogEntry> entries, const std::string& key, filter::SortOrder order) {
+    struct Key {
+        CustomSortValue value;
+        std::size_t source;
+    };
+    const auto prefixed = "custom." + key;
+    // Parse each field just once and leave the text in place until comparisons finish.
+    std::vector<Key> keys;
+    keys.reserve(entries.size());
+    for (auto& entry : entries) {
+        const auto it = Utils::findCustomField(entry, prefixed, key);
+        keys.push_back({it == entry.customFields.end() ? std::monostate{} : customSortValue(it->second), keys.size()});
+    }
+    std::ranges::stable_sort(keys, [order](const CustomSortValue& lhs, const CustomSortValue& rhs) {
+        if (lhs.index() != rhs.index()) return lhs.index() < rhs.index();
+        return order == filter::SortOrder::ASCENDING ? lhs < rhs : rhs < lhs;
+    }, &Key::value);
+
+    // Follow each permutation cycle once to avoid allocating another batch of entries.
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        auto dest = i;
+        while (keys[dest].source != i) {
+            const auto source = std::exchange(keys[dest].source, dest);
+            std::swap(entries[dest], entries[source]);
+            dest = source;
+        }
+        keys[dest].source = dest;
+    }
 }
 
 void LogAnalyzer::replaceEntriesWithReport(std::vector<LogEntry> newEntries, AnalysisReport report) {

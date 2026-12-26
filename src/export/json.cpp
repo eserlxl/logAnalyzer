@@ -280,7 +280,8 @@ void to_json(nlohmann::json& j, const ExportSettings& es) {
     if (es.separator) j["separator"] = std::string(1, *es.separator);
     if (es.textFormatString) j["textFormatString"] = *es.textFormatString;
     if (es.useAnsiColors) j["useAnsiColors"] = *es.useAnsiColors;
-    if (es.sortBy) j["sortBy"] = Utils::sortByToString(*es.sortBy);
+    if (!es.customSortField.empty()) j["sortBy"] = "custom." + es.customSortField;
+    else if (es.sortBy) j["sortBy"] = Utils::sortByToString(*es.sortBy);
     if (es.sortOrder) j["sortOrder"] = Utils::sortOrderToString(*es.sortOrder);
     if (es.includeSummary) j["includeSummary"] = *es.includeSummary;
     if (!es.fieldsToExport.empty()) j["fieldsToExport"] = es.fieldsToExport;
@@ -379,11 +380,12 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         if (!it->is_string()) {
             throw ExportException("'sortBy' must be a string or null.");
         }
-        const auto sort = Config::SortByMap.find(Utils::trim(it->get<std::string>()));
-        if (sort == Config::SortByMap.end()) {
-            throw ExportException("Invalid 'sortBy' value.");
+        const auto name = Utils::trim(it->get<std::string>());
+        es.customSortField = ExportSettings::customSortKey(name);
+        if (es.customSortField.empty()) {
+            es.sortBy = Utils::stringToSortBy(name);
+            if (!es.sortBy) throw ExportException("Invalid 'sortBy' value.");
         }
-        es.sortBy = sort->second;
     }
     if (const auto it = j.find("sortOrder"); it != j.end() && !it->is_null()) {
         if (!it->is_string()) {

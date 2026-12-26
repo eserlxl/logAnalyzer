@@ -41,6 +41,7 @@ public:
         std::optional<std::chrono::system_clock::time_point> endTime;
         std::optional<std::chrono::microseconds> duration;
         std::optional<filter::SortBy> sortBy;
+        std::string customSortField;
         std::optional<filter::SortOrder> sortOrder;
         std::string outputFormat = "text";
         std::string outputPath;

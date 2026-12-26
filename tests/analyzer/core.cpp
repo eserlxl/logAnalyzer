@@ -26,6 +26,32 @@ protected:
     LogAnalyzer analyzer;
 };
 
+TEST(LogAnalyzerSortTest, CustomNumbersSortByValueAndEqualOnesKeepTheirOrder) {
+    std::vector<LogEntry> entries;
+    for (const auto* value : {"18446744073709551615", "9", "-0.00", "0", "1e+2", ".005", "-2", "-12", "0100.00"}) {
+        entries.emplace_back().customFields["n"] = value;
+    }
+    LogAnalyzer::sortByCustomField(entries, "n", SortOrder::ASCENDING);
+    std::vector<std::string> values;
+    for (const auto& entry : entries) values.push_back(entry.customFields.at("n"));
+    EXPECT_EQ(values, (std::vector<std::string>{"-12", "-2", "-0.00", "0", ".005", "9", "1e+2", "0100.00",
+                                                "18446744073709551615"}));
+}
+
+TEST(LogAnalyzerSortTest, CustomTextUsesByteOrderAndMissingFollowsEmpty) {
+    std::vector<LogEntry> entries(1);
+    for (const auto* value : {"", "nan", "0x10", "3ms", "inf", "-inf", "\x80", "Z", "12"}) {
+        entries.emplace_back().customFields["x"] = value;
+    }
+    LogAnalyzer::sortByCustomField(entries, "x", SortOrder::DESCENDING);
+    EXPECT_TRUE(entries.back().customFields.empty());
+    std::vector<std::string> values;
+    for (const auto& entry : entries) {
+        if (!entry.customFields.empty()) values.push_back(entry.customFields.at("x"));
+    }
+    EXPECT_EQ(values, (std::vector<std::string>{"12", "\x80", "nan", "inf", "Z", "3ms", "0x10", "-inf", ""}));
+}
+
 TEST_F(LogAnalyzerTest, SetCustomLogLevelMapping) {
     analyzer.setCustomLogLevelMapping("VERBOSE", LogLevel::DEBUG);
     SUCCEED();
