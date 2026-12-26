@@ -400,6 +400,30 @@ TEST(UtilsTime, FormatTimestamp) {
     }
 }
 
+TEST(UtilsTime, CalendarSecondsFloorFractionsAcrossTheEpoch) {
+    using namespace std::chrono;
+    const ScopedTimezone tz("UTC");
+    const struct {
+        system_clock::time_point instant;
+        std::string expected;
+    } cases[] = {
+        {system_clock::time_point::min(), "1677-09-21 00:12:43"},
+        {system_clock::time_point{-1s}, "1969-12-31 23:59:59"},
+        {system_clock::time_point{-500ms}, "1969-12-31 23:59:59"},
+        {system_clock::time_point{}, "1970-01-01 00:00:00"},
+        {system_clock::time_point{500ms}, "1970-01-01 00:00:00"},
+    };
+    for (const auto& [instant, expected] : cases) {
+        SCOPED_TRACE(instant.time_since_epoch().count());
+        EXPECT_EQ(Utils::formatTimestamp(instant), expected);
+        EXPECT_EQ(Utils::format_utc(instant), expected + " UTC");
+    }
+    std::tm januaryFirst{};
+    januaryFirst.tm_mday = 1;
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(januaryFirst, system_clock::time_point{-500ms}),
+              sys_days{1969y/January/1});
+}
+
 TEST(UtilsTime, LiteralZFormatsRoundTripLocalMidnightInUtc) {
     const ScopedTimezone tz("Asia/Kathmandu");
     const auto midnight = createTimePoint(2026, 1, 1, 0, 0, 0);

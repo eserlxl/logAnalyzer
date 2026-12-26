@@ -160,6 +160,10 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 
 In `--text-format`, placeholders can repeat. Braces in field values and unknown placeholders stay literal.
 
+Whole-second timestamps display the start of the second containing the event, even before the Unix epoch.
+In UTC, `1969-12-31T23:59:59.5Z` displays as `1969-12-31 23:59:59` and falls in the one-second bucket starting at `-1`.
+Time filters still use the full timestamp.
+
 In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are required. The alias keeps its spelling.
 For example, `level` produces `LEVEL` and `level as level` produces `level`.
 JSON and NDJSON omit missing custom fields, leaving `{}` if none of the selected fields are present.

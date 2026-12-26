@@ -38,7 +38,7 @@ time_t portable_timegm(struct tm *tm) {
 
 std::string format_utc(const std::chrono::system_clock::time_point& tp, const std::string& format_str) {
     std::lock_guard<std::mutex> lock(localtimeMutex);
-    std::time_t time = std::chrono::system_clock::to_time_t(tp);
+    const std::time_t time = std::chrono::floor<std::chrono::seconds>(tp.time_since_epoch()).count();
     std::tm tm_utc = *std::gmtime(&time);
     std::stringstream ss;
     ss << std::put_time(&tm_utc, format_str.c_str());
@@ -152,7 +152,7 @@ std::string formatTimestamp(std::chrono::system_clock::time_point tp, std::strin
     if (detail::endsWithLiteralZ(format)) {
         return format_utc(tp, std::string(format));
     }
-    const std::time_t t = std::chrono::system_clock::to_time_t(tp);
+    const std::time_t t = std::chrono::floor<std::chrono::seconds>(tp.time_since_epoch()).count();
     std::tm tm{};
     {
         std::lock_guard<std::mutex> lock(localtimeMutex);

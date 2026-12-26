@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <chrono>
 #include <ctime>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -189,6 +190,30 @@ TEST(CliTimeOptionsTest, SinceDateErrorNamesStartAndAcceptedDurationForms) {
     EXPECT_NE(durRes.err.find("30m"), std::string::npos) << durRes.err;
     EXPECT_NE(durRes.err.find("2h"), std::string::npos) << durRes.err;
     EXPECT_NE(durRes.err.find("1d"), std::string::npos) << durRes.err;
+}
+
+TEST(CliTimeOptionsTest, WholeSecondOutputMatchesBucketsAcrossTheEpoch) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.write("epoch.log",
+        "1969-12-31T23:59:59.5Z before\n"
+        "1970-01-01T00:00:00.5Z after\n");
+    const auto stats = tmp.path() / "stats.json";
+    for (const char* format : {"text", "csv", "json", "ndjson", "xml"}) {
+        SCOPED_TRACE(format);
+        const auto result = runProgram({
+            logFile, "--pattern", R"(^(\S+) (.+)$)", "--field-map", "1=timestamp",
+            "--field-map", "2=message", "--format", format, "--on-parse-error", "fail",
+            "--stats", "time_bucket_histogram:1", "--stats-output", stats.string()
+        }, {.env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_TRUE(result.out.contains("1969-12-31 23:59:59")) << result.out;
+        EXPECT_TRUE(result.out.contains("1970-01-01 00:00:00")) << result.out;
+        const auto report = nlohmann::json::parse(std::ifstream(stats));
+        EXPECT_EQ(report.at("buckets"), (nlohmann::json{
+            {{"start_time", -1}, {"count", 1}}, {{"start_time", 0}, {"count", 1}}
+        }));
+    }
 }
 
 TEST(CliTimeOptionsTest, FractionalSecondsAndCompactOffsetsViaFieldMap) {

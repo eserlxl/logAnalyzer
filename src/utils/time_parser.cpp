@@ -205,7 +205,7 @@ bool parseStandardDateTimeTm(std::string_view text, std::string_view format, std
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 localMidnightOffsetDays(std::chrono::system_clock::time_point now, int dayOffset) {
-    std::time_t nowT = std::chrono::system_clock::to_time_t(now);
+    const std::time_t nowT = std::chrono::floor<std::chrono::seconds>(now.time_since_epoch()).count();
     std::tm tm{};
     std::time_t midnightT = -1;
     {
@@ -533,7 +533,7 @@ std::optional<std::chrono::sys_seconds>
 detail::resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
                             std::optional<std::chrono::minutes> offset, bool dateOnly) {
     using namespace std::chrono;
-    const auto nowT = system_clock::to_time_t(now);
+    const std::time_t nowT = floor<seconds>(now.time_since_epoch()).count();
     {
         std::lock_guard<std::mutex> lock(localtimeMutex);
         const auto* local = std::localtime(&nowT);
