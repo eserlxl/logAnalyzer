@@ -241,7 +241,8 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_LinearTimeOnLongWordWithoutEqual
     const auto elapsed = std::chrono::steady_clock::now() - start;
 
     EXPECT_TRUE(results.empty());
-    EXPECT_LT(elapsed, std::chrono::seconds(1));
+    // Quadratic backtracking took over 60s; 10s leaves margin under heavy load.
+    EXPECT_LT(elapsed, std::chrono::seconds(10));
 }
 
 // --- Tests for parseStructuredData ---

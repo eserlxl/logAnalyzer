@@ -282,10 +282,12 @@ TEST_F(FilterTest, TimeRangeFilterFromStrings) {
     std::tm tm = {};
     std::stringstream ss_in("2023-01-15 10:30:00");
     ss_in >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
+    tm.tm_isdst = -1;
     auto time_in = std::chrono::system_clock::from_time_t(std::mktime(&tm));
 
     std::stringstream ss_out("2023-01-15 12:00:00");
     ss_out >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
+    tm.tm_isdst = -1;
     auto time_out = std::chrono::system_clock::from_time_t(std::mktime(&tm));
 
     auto entry1 = createLogEntry(1, LogLevel::INFO, "In time", time_in, {}, "time.log");
@@ -314,27 +316,32 @@ TEST_F(FilterTest, TimeRangeFilterForDay) {
     std::tm tm = {};
     std::stringstream ss_day_in_morning("2023-03-10 08:30:00");
     ss_day_in_morning >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
+    tm.tm_isdst = -1;
     auto day_in_morning = std::chrono::system_clock::from_time_t(std::mktime(&tm));
     EXPECT_TRUE(filter_ymd.matches(createLogEntry(1, LogLevel::INFO, "Morning log", day_in_morning, {}, "day.log")));
 
     std::stringstream ss_day_in_evening("2023-03-10 22:15:00");
     ss_day_in_evening >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
+    tm.tm_isdst = -1;
     auto day_in_evening = std::chrono::system_clock::from_time_t(std::mktime(&tm));
     EXPECT_TRUE(filter_ymd.matches(createLogEntry(2, LogLevel::INFO, "Evening log", day_in_evening, {}, "day.log")));
 
     std::stringstream ss_day_before("2023-03-09 23:59:59");
     ss_day_before >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
+    tm.tm_isdst = -1;
     auto day_before = std::chrono::system_clock::from_time_t(std::mktime(&tm));
     EXPECT_FALSE(filter_ymd.matches(createLogEntry(3, LogLevel::INFO, "Day before", day_before, {}, "day.log")));
 
     std::stringstream ss_day_after("2023-03-11 00:00:00");
     ss_day_after >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
+    tm.tm_isdst = -1;
     auto day_after = std::chrono::system_clock::from_time_t(std::mktime(&tm));
     EXPECT_FALSE(filter_ymd.matches(createLogEntry(4, LogLevel::INFO, "Day after", day_after, {}, "day.log")));
     
     // Test end of day boundary (fixed bug)
     std::stringstream ss_day_end("2023-03-10 23:59:59");
     ss_day_end >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
+    tm.tm_isdst = -1;
     auto day_end = std::chrono::system_clock::from_time_t(std::mktime(&tm));
     EXPECT_TRUE(filter_ymd.matches(createLogEntry(5, LogLevel::INFO, "End of day", day_end, {}, "day.log")));
 

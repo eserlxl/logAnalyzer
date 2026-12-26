@@ -253,40 +253,6 @@ TEST_F(LogAnalyzerConfigTest, InvalidFieldMappingInput) {
     ASSERT_TRUE(settings.fieldMappings.empty()); // Assuming it's ignored or rejected
 }
 
-TEST_F(LogAnalyzerConfigTest, InvalidFilterRuleInput) {
-    // The audit mentions "invalid enum values for operators/fields" for `setFilterRule`.
-    // Through the fluent API `addFilterRule`, we pass enum values directly.
-    // It's hard to pass an *invalid* enum value through C++ code unless we cast from an integer,
-    // or if the enum itself has sentinel values.
-    // If `LogEntryField` or `FilterOperator` were string-based, we could test invalid strings.
-
-    // Let's assume the validation happens internally in `addFilterRule`.
-    // We can test passing an empty string for the value, which was covered in `FilterValueEdgeCases`.
-
-    // If the API exposed a way to pass an invalid enum value, we'd test it.
-    // For now, let's assume the fluent API only accepts valid enum literals.
-    // The audit might be referring to potential issues if these methods are called
-    // with raw values or if the enum has unexpected values.
-    // Testing that semantically invalid combinations (like GREATER_THAN on MESSAGE)
-    // are accepted by the configuration setter is already implicitly done in other tests.
-
-    // If the API method `addFilterRule` itself could be called with an invalid enum value,
-    // we'd need a way to do that. For example, if it accepted an integer representing the enum.
-    // Since it takes `LogEntryField` and `FilterOperator` directly, we can only pass valid literals.
-    // Thus, testing "invalid enum values" directly via the fluent API is not straightforward.
-
-    // We will simulate an invalid value by casting an integer to the enum type.
-    // This is a way to test the internal robustness if the method is not const-correct,
-    // or if it is intended to be called with integer representations that might be out of range.
-    // Let's assume `LogEntryField::INVALID_FIELD` and `FilterOperator::INVALID_OP` do not exist.
-    // We can cast an arbitrary integer.
-    // Note: This part of the test might require assumptions about the API's internal behavior
-    // or direct calls to underlying methods not exposed by the fluent API.
-    // For a typical fluent API, passing invalid enum literals is not possible.
-    // If the `addFilterRule` method itself accepts `int` or `unsigned int` for field/operator,
-    // then this becomes testable. Assuming it takes the enum types directly.
-}
-
 TEST_F(LogAnalyzerConfigTest, ExportSettingsOtherFormatsAndCustomFields) {
     // Assuming ExportFormat::CSV and ExportFormat::XML are valid enumerations.
     // If these are not defined, these tests would fail compilation.

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (c) 2026 Eser KUBALI
 
-if(NOT DEFINED BUILD_DIR OR NOT DEFINED SOURCE_DIR OR NOT DEFINED CXX_COMPILER)
-    message(FATAL_ERROR "BUILD_DIR, SOURCE_DIR, and CXX_COMPILER must be defined")
+if(NOT DEFINED BUILD_DIR OR NOT DEFINED SOURCE_DIR OR NOT DEFINED CXX_COMPILER OR NOT DEFINED EXPECTED_VERSION OR "${EXPECTED_VERSION}" STREQUAL "")
+    message(FATAL_ERROR "BUILD_DIR, SOURCE_DIR, CXX_COMPILER, and EXPECTED_VERSION must be defined")
 endif()
 
 if(DEFINED ENV{TMPDIR} AND NOT "$ENV{TMPDIR}" STREQUAL "")
@@ -30,21 +30,19 @@ if(NOT _rc EQUAL 0)
     _fail_and_cleanup("cmake --install failed with exit code ${_rc}")
 endif()
 
-if(DEFINED EXPECTED_VERSION AND NOT "${EXPECTED_VERSION}" STREQUAL "")
-    if(DEFINED BIN_DIR AND NOT "${BIN_DIR}" STREQUAL "")
-        set(_installed_bin "${_install_prefix}/${BIN_DIR}/logAnalyzer")
-    else()
-        set(_installed_bin "${_install_prefix}/bin/logAnalyzer")
-    endif()
-    execute_process(
-        COMMAND "${_installed_bin}" --version
-        RESULT_VARIABLE _rc
-        OUTPUT_VARIABLE _ver_out
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    if(NOT _rc EQUAL 0 OR NOT "${_ver_out}" STREQUAL "${EXPECTED_VERSION}")
-        _fail_and_cleanup("Installed logAnalyzer --version returned '${_ver_out}' (rc=${_rc}), expected '${EXPECTED_VERSION}'")
-    endif()
+if(DEFINED BIN_DIR AND NOT "${BIN_DIR}" STREQUAL "")
+    set(_installed_bin "${_install_prefix}/${BIN_DIR}/logAnalyzer")
+else()
+    set(_installed_bin "${_install_prefix}/bin/logAnalyzer")
+endif()
+execute_process(
+    COMMAND "${_installed_bin}" --version
+    RESULT_VARIABLE _rc
+    OUTPUT_VARIABLE _ver_out
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+if(NOT _rc EQUAL 0 OR NOT "${_ver_out}" STREQUAL "${EXPECTED_VERSION}")
+    _fail_and_cleanup("Installed logAnalyzer --version returned '${_ver_out}' (rc=${_rc}), expected '${EXPECTED_VERSION}'")
 endif()
 
 set(_configure_cmd
@@ -58,6 +56,7 @@ endif()
 list(APPEND _configure_cmd
     "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}"
     "-DCMAKE_PREFIX_PATH=${_install_prefix}"
+    "-DEXPECTED_VERSION=${EXPECTED_VERSION}"
 )
 # A nlohmann_json package outside the default places was found through settings that the consumer does not have.
 if(IS_DIRECTORY "${JSON_DIR}")

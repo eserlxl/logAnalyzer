@@ -110,8 +110,7 @@ CliResult runCli(const TempDir& tmp,
     return res;
 }
 
-std::string utcDateOffsetDays(int dayOffset) {
-    std::time_t nowT = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+std::string utcDateOffsetDays(std::time_t nowT, int dayOffset) {
     std::tm tm{};
     gmtime_r(&nowT, &tm);
     tm.tm_hour = 0;
@@ -131,31 +130,47 @@ TEST(CliTimeOptionsTest, StartTodayAndYesterdayToToday) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
 
-    const std::string twoDaysAgo = utcDateOffsetDays(-2);
-    const std::string yesterday = utcDateOffsetDays(-1);
-    const std::string today = utcDateOffsetDays(0);
+    CliResult todayRes;
+    CliResult yesterdayRes;
+    bool sameDay = false;
 
-    const auto logFile = tmp.writeFile(
-        "days.log",
-        twoDaysAgo + " 23:59:59 INFO: two_days_ago\n" +
-        yesterday + " 00:00:00 INFO: yesterday_start\n" +
-        yesterday + " 23:59:59 INFO: yesterday_end\n" +
-        today + " 00:00:00 INFO: today_start\n" +
-        today + " 12:00:00 INFO: today_mid\n");
+    // Repeat once if UTC midnight passes between building the log and running the program.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const std::time_t before = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        const std::string twoDaysAgo = utcDateOffsetDays(before, -2);
+        const std::string yesterday = utcDateOffsetDays(before, -1);
+        const std::string today = utcDateOffsetDays(before, 0);
 
-    const auto todayRes = runCli(
-        tmp,
-        {logFile.string(), "--start", "today"},
-        {{"TZ", "UTC"}});
+        const auto logFile = tmp.writeFile(
+            "days.log",
+            twoDaysAgo + " 23:59:59 INFO: two_days_ago\n" +
+            yesterday + " 00:00:00 INFO: yesterday_start\n" +
+            yesterday + " 23:59:59 INFO: yesterday_end\n" +
+            today + " 00:00:00 INFO: today_start\n" +
+            today + " 12:00:00 INFO: today_mid\n");
+
+        todayRes = runCli(
+            tmp,
+            {logFile.string(), "--start", "today"},
+            {{"TZ", "UTC"}});
+        yesterdayRes = runCli(
+            tmp,
+            {logFile.string(), "--start", "yesterday", "--end", "today"},
+            {{"TZ", "UTC"}});
+
+        const std::time_t after = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        if (utcDateOffsetDays(after, 0) == today) {
+            sameDay = true;
+            break;
+        }
+    }
+
+    ASSERT_TRUE(sameDay);
     ASSERT_EQ(todayRes.exitCode, 0) << "stderr: " << todayRes.stderrStr;
     EXPECT_EQ(todayRes.stdoutStr.find("yesterday"), std::string::npos);
     EXPECT_NE(todayRes.stdoutStr.find("today_start"), std::string::npos);
     EXPECT_NE(todayRes.stdoutStr.find("today_mid"), std::string::npos);
 
-    const auto yesterdayRes = runCli(
-        tmp,
-        {logFile.string(), "--start", "yesterday", "--end", "today"},
-        {{"TZ", "UTC"}});
     ASSERT_EQ(yesterdayRes.exitCode, 0) << "stderr: " << yesterdayRes.stderrStr;
     EXPECT_EQ(yesterdayRes.stdoutStr.find("two_days_ago"), std::string::npos);
     EXPECT_NE(yesterdayRes.stdoutStr.find("yesterday_start"), std::string::npos);

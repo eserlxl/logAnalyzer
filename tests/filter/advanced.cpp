@@ -265,13 +265,6 @@ TEST_F(FilterTestFixture, EvaluateNegationOfLogicalExpression) {
     EXPECT_TRUE(expr.evaluate(entry_warn).value_or(false));
 }
 
-// --- FilterExpression::EMPTY Type ---
-TEST_F(FilterTestFixture, EvaluateEmptyExpression_Advanced) { // Renamed to avoid duplicate test name
-    FilterExpression empty_expr; // Default constructor creates an EMPTY expression
-    LogEntry any_entry = createLogEntry(LogLevel::INFO, "Any message");
-    EXPECT_TRUE(empty_expr.evaluate(any_entry));
-}
-
 // --- Comprehensive String Operator Tests ---
 TEST_F(FilterTestFixture, EvaluateStringStartsEndsWithEdgeCases) {
     LogEntry entry = createLogEntry(LogLevel::INFO, "HelloWorld");
