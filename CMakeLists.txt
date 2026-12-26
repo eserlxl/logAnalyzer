@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (c) 2026 Eser KUBALI
 
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.21)
 project(logAnalyzer VERSION 1.0.0 LANGUAGES CXX)
 
 # Prevent in-source builds
@@ -63,6 +63,7 @@ if(NOT TARGET nlohmann_json::nlohmann_json)
                 GIT_TAG v3.11.3
             )
         endif()
+        set(JSON_Install ON CACHE BOOL "" FORCE)
         FetchContent_MakeAvailable(nlohmann_json)
     else()
         message(FATAL_ERROR "nlohmann_json was not found. Install it locally or enable LOGANALYZER_FETCH_DEPS.")
@@ -107,71 +108,71 @@ if(NOT TARGET CLI11::CLI11)
     endif()
 endif()
 
+include(CTest)
+
 # GoogleTest
-find_package(GTest 1.14.0 QUIET CONFIG)
-if(NOT TARGET GTest::gtest AND NOT TARGET gtest)
-    if(LOGANALYZER_FETCH_DEPS)
-        set(_gtest_source_dir "")
-        if(LOGANALYZER_GTEST_SOURCE_DIR)
-            if(NOT EXISTS "${LOGANALYZER_GTEST_SOURCE_DIR}/CMakeLists.txt")
-                message(FATAL_ERROR "LOGANALYZER_GTEST_SOURCE_DIR does not contain CMakeLists.txt: ${LOGANALYZER_GTEST_SOURCE_DIR}")
+if(BUILD_TESTING)
+    find_package(GTest 1.14.0 QUIET CONFIG)
+    if(NOT TARGET GTest::gtest AND NOT TARGET gtest)
+        if(LOGANALYZER_FETCH_DEPS)
+            set(_gtest_source_dir "")
+            if(LOGANALYZER_GTEST_SOURCE_DIR)
+                if(NOT EXISTS "${LOGANALYZER_GTEST_SOURCE_DIR}/CMakeLists.txt")
+                    message(FATAL_ERROR "LOGANALYZER_GTEST_SOURCE_DIR does not contain CMakeLists.txt: ${LOGANALYZER_GTEST_SOURCE_DIR}")
+                endif()
+                set(_gtest_source_dir "${LOGANALYZER_GTEST_SOURCE_DIR}")
+            elseif(LOGANALYZER_DEPS_MIRROR_DIR AND EXISTS "${LOGANALYZER_DEPS_MIRROR_DIR}/googletest/CMakeLists.txt")
+                set(_gtest_source_dir "${LOGANALYZER_DEPS_MIRROR_DIR}/googletest")
+            elseif(EXISTS "${CMAKE_SOURCE_DIR}/_deps/googletest-src/CMakeLists.txt")
+                set(_gtest_source_dir "${CMAKE_SOURCE_DIR}/_deps/googletest-src")
+            elseif(EXISTS "${CMAKE_SOURCE_DIR}/build/_deps/googletest-src/CMakeLists.txt")
+                set(_gtest_source_dir "${CMAKE_SOURCE_DIR}/build/_deps/googletest-src")
             endif()
-            set(_gtest_source_dir "${LOGANALYZER_GTEST_SOURCE_DIR}")
-        elseif(LOGANALYZER_DEPS_MIRROR_DIR AND EXISTS "${LOGANALYZER_DEPS_MIRROR_DIR}/googletest/CMakeLists.txt")
-            set(_gtest_source_dir "${LOGANALYZER_DEPS_MIRROR_DIR}/googletest")
-        elseif(EXISTS "${CMAKE_SOURCE_DIR}/_deps/googletest-src/CMakeLists.txt")
-            set(_gtest_source_dir "${CMAKE_SOURCE_DIR}/_deps/googletest-src")
-        elseif(EXISTS "${CMAKE_SOURCE_DIR}/build/_deps/googletest-src/CMakeLists.txt")
-            set(_gtest_source_dir "${CMAKE_SOURCE_DIR}/build/_deps/googletest-src")
-        endif()
 
-        # For Windows: Prevent overriding the parent project's compiler/linker settings
-        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-        # Don't let the fetched GoogleTest contribute its own install() rules to
-        # this project: with cmake_minimum_required(3.14), FetchContent does not
-        # add it EXCLUDE_FROM_ALL, so INSTALL_GTEST (default ON) would otherwise
-        # install GoogleTest's headers and libraries into the consumer's prefix
-        # alongside logAnalyzer. Tests still build and link against it normally.
-        set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-        if(_gtest_source_dir)
-            FetchContent_Declare(
-                googletest
-                SOURCE_DIR "${_gtest_source_dir}"
-            )
-        elseif(LOGANALYZER_OFFLINE_DEPS)
-            message(FATAL_ERROR "GTest was not found and offline mode is enabled. Provide system package, LOGANALYZER_GTEST_SOURCE_DIR, or LOGANALYZER_DEPS_MIRROR_DIR.")
+            # For Windows: Prevent overriding the parent project's compiler/linker settings
+            set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+            # Keep fetched GoogleTest out of the install tree; tests still build and link against it.
+            set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+            if(_gtest_source_dir)
+                FetchContent_Declare(
+                    googletest
+                    SOURCE_DIR "${_gtest_source_dir}"
+                )
+            elseif(LOGANALYZER_OFFLINE_DEPS)
+                message(FATAL_ERROR "GTest was not found and offline mode is enabled. Provide system package, LOGANALYZER_GTEST_SOURCE_DIR, or LOGANALYZER_DEPS_MIRROR_DIR.")
+            else()
+                FetchContent_Declare(
+                    googletest
+                    GIT_REPOSITORY https://github.com/google/googletest.git
+                    GIT_TAG v1.14.0
+                )
+            endif()
+            FetchContent_MakeAvailable(googletest)
         else()
-            FetchContent_Declare(
-                googletest
-                GIT_REPOSITORY https://github.com/google/googletest.git
-                GIT_TAG v1.14.0
-            )
+            message(FATAL_ERROR "GTest was not found. Install it locally or enable LOGANALYZER_FETCH_DEPS.")
         endif()
-        FetchContent_MakeAvailable(googletest)
-    else()
-        message(FATAL_ERROR "GTest was not found. Install it locally or enable LOGANALYZER_FETCH_DEPS.")
     endif()
-endif()
-include(GoogleTest)
+    include(GoogleTest)
 
-if(TARGET GTest::gtest AND NOT TARGET GTest::GTest)
-    add_library(GTest::GTest ALIAS GTest::gtest)
-endif()
-if(TARGET GTest::gtest_main AND NOT TARGET GTest::Main)
-    add_library(GTest::Main ALIAS GTest::gtest_main)
-endif()
-if(TARGET gtest AND NOT TARGET GTest::GTest)
-    add_library(GTest::GTest ALIAS gtest)
-endif()
-if(TARGET gtest_main AND NOT TARGET GTest::Main)
-    add_library(GTest::Main ALIAS gtest_main)
-endif()
+    if(TARGET GTest::gtest AND NOT TARGET GTest::GTest)
+        add_library(GTest::GTest ALIAS GTest::gtest)
+    endif()
+    if(TARGET GTest::gtest_main AND NOT TARGET GTest::Main)
+        add_library(GTest::Main ALIAS GTest::gtest_main)
+    endif()
+    if(TARGET gtest AND NOT TARGET GTest::GTest)
+        add_library(GTest::GTest ALIAS gtest)
+    endif()
+    if(TARGET gtest_main AND NOT TARGET GTest::Main)
+        add_library(GTest::Main ALIAS gtest_main)
+    endif()
 
-if(TARGET gtest)
-    if(NOT MSVC)
-        target_compile_options(gtest PRIVATE -Wno-character-conversion)
-        if(TARGET gtest_main)
-            target_compile_options(gtest_main PRIVATE -Wno-character-conversion)
+    if(TARGET gtest)
+        if(NOT MSVC)
+            target_compile_options(gtest PRIVATE -Wno-character-conversion)
+            if(TARGET gtest_main)
+                target_compile_options(gtest_main PRIVATE -Wno-character-conversion)
+            endif()
         endif()
     endif()
 endif()
@@ -218,6 +219,8 @@ set(LIB_SOURCES
 
 add_library(LogAnalyzerLib ${LIB_SOURCES})
 loganalyzer_apply_sanitizers_and_coverage(LogAnalyzerLib)
+target_compile_features(LogAnalyzerLib PUBLIC cxx_std_23)
+target_compile_definitions(LogAnalyzerLib PRIVATE PROJECT_VERSION="${PROJECT_VERSION}")
 target_include_directories(LogAnalyzerLib
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -240,6 +243,11 @@ endif()
 add_executable(logAnalyzer src/main.cpp)
 target_link_libraries(logAnalyzer PRIVATE LogAnalyzerLib)
 loganalyzer_apply_sanitizers_and_coverage(logAnalyzer)
+if(MSVC)
+    target_compile_options(logAnalyzer PRIVATE /W4 /WX)
+else()
+    target_compile_options(logAnalyzer PRIVATE -Wall -Wextra -Wpedantic -Werror -Wno-uninitialized)
+endif()
 
 
 
@@ -304,5 +312,7 @@ install(FILES
 )
 
 # Enable testing
-enable_testing()
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

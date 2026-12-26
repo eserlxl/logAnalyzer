@@ -10,7 +10,7 @@ Before you begin, ensure you have the following dependencies installed on your s
     -   GCC 13 or later.
     -   Clang 16 or later.
 -   **CMake**: A modern build system generator.
-    -   Version 3.14 or later is required.
+    -   Version 3.21 or later is required.
 -   **Git**: The version control system used to clone the repository.
 
 ### Installing Dependencies

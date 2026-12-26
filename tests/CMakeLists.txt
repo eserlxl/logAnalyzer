@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (c) 2026 Eser KUBALI
 
-include(CTest)
-
 # Default C++ standard for tests if not explicitly set
 if(NOT DEFINED LOGANALYZER_TEST_CXX_STANDARD)
     set(LOGANALYZER_TEST_CXX_STANDARD 23) # Default to C++23
@@ -173,6 +171,7 @@ foreach(TEST_SOURCE IN LISTS TEST_SOURCES)
 
     add_test(NAME ${TEST_NAME}
         COMMAND $<TARGET_FILE:${TEST_NAME}>
+        WORKING_DIRECTORY "${TEST_EXECUTION_DIR}"
     )
 
     # When ASan is enabled, set the options on the test itself — this is the
@@ -182,4 +181,18 @@ foreach(TEST_SOURCE IN LISTS TEST_SOURCES)
             ENVIRONMENT "ASAN_OPTIONS=${LOGANALYZER_TEST_ASAN_OPTIONS}")
     endif()
 endforeach()
+
+if(NOT ENABLE_ASAN AND NOT ENABLE_UBSAN AND NOT ENABLE_COVERAGE)
+    add_test(NAME package_consumer
+        COMMAND ${CMAKE_COMMAND}
+            -DBUILD_DIR=${CMAKE_BINARY_DIR}
+            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/package/consumer
+            -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
+            -DGENERATOR=${CMAKE_GENERATOR}
+            -DBIN_DIR=${CMAKE_INSTALL_BINDIR}
+            -DEXPECTED_VERSION=${PROJECT_VERSION}
+            "-DJSON_DIR=${nlohmann_json_DIR}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/package/check.cmake
+    )
+endif()
 

@@ -57,7 +57,7 @@ To get started with `logAnalyzer`, you can build it from source.
 #### Prerequisites
 
 -   A C++23 compatible compiler (GCC 13+, Clang 16+).
--   CMake (version 3.14+).
+-   CMake (version 3.21+).
 -   Git.
 
 #### Build

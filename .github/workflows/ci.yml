@@ -14,7 +14,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON
+          -DCMAKE_DISABLE_FIND_PACKAGE_CLI11=ON
+          -DCMAKE_DISABLE_FIND_PACKAGE_GTest=ON
 
       - name: Build
         run: cmake --build build --parallel
@@ -32,17 +36,16 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
-      - name: Concurrency Stability (analyzer_Core x20)
-        run: ctest --test-dir build --output-on-failure --repeat until-fail:20 -R analyzer_Core
+      - name: Concurrency Stability (analyzer_core x20)
+        run: ctest --test-dir build --output-on-failure --repeat until-fail:20 -R "^analyzer_core$"
 
-      - name: Concurrency Stress (analyzer_Core shuffle x50)
-        run: ./build/tests/analyzer_Core --gtest_repeat=50 --gtest_shuffle --gtest_brief=1
+      - name: Concurrency Stress (analyzer_core shuffle x50)
+        run: ./build/tests/analyzer_core --gtest_repeat=50 --gtest_shuffle --gtest_brief=1
 
       - name: Parser/Analyzer Integration Regression
-        run: >
-          ./build/tests/analyzer_Core
-          --gtest_filter=LogAnalyzerTest.LoadAndReplaceSupportsMultilineEntries:LogAnalyzerTest.ConcurrentAnalyzeStreamUsesIndependentParserState
-          --gtest_brief=1
+        run: |
+          ./build/tests/analyzer_core --gtest_filter=LogAnalyzerTest.LoadAndReplaceSupportsMultilineEntries --gtest_brief=1
+          ./build/tests/analyzer_stream --gtest_filter=LogAnalyzerStreamTest.ConcurrentAnalyzeStreamUsesIndependentParserState --gtest_brief=1
 
   tsan-analyzer-core:
     runs-on: ubuntu-latest
@@ -61,10 +64,10 @@ jobs:
           -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=thread"
 
       - name: Build (TSAN)
-        run: cmake --build build-tsan --parallel --target analyzer_Core
+        run: cmake --build build-tsan --parallel --target analyzer_core
 
-      - name: Test (TSAN analyzer_Core)
-        run: TSAN_OPTIONS=halt_on_error=1 ./build-tsan/tests/analyzer_Core --gtest_brief=1
+      - name: Test (TSAN analyzer_core)
+        run: TSAN_OPTIONS=halt_on_error=1 ./build-tsan/tests/analyzer_core --gtest_brief=1
 
   package-consumer:
     runs-on: ubuntu-latest
@@ -97,7 +100,7 @@ jobs:
           target_link_libraries(consumer PRIVATE logAnalyzer::LogAnalyzerLib)
           EOF
           cat > /tmp/loganalyzer-consumer/main.cpp <<'EOF'
-          #include "analyzer/Core.h"
+          #include "analyzer/core.h"
 
           int main() {
               LogAnalyzer analyzer;
