@@ -55,6 +55,11 @@ TEST(CliFilterOptionsTest, CountReportsOnlyEligibleExpressionErrorsInTimestampOr
     EXPECT_EQ(result.out, "1\n");
     const std::string warning = "Warning: Failed to evaluate filter for entry: ConversionError: Field value is not a valid INT: ";
     EXPECT_EQ(result.err, warning + "early\n" + warning + "late\n");
+
+    const auto printed = runProgram({first, second, "--config", config, "--level", "INFO", "--text-format", "{custom.n}"},
+                                    {.env = {"HOME=" + dir.path().string()}});
+    EXPECT_EQ(printed.out, "2\n");
+    EXPECT_EQ(printed.err, result.err);
 }
 
 TEST(CliFilterOptionsTest, SavedOrWarnsOnlyWhenNoOperandMatches) {

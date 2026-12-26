@@ -349,10 +349,18 @@ bool buildFilters(
     return true;
 }
 
-bool expressionMatches(const FilterExpression& expression, const LogEntry& entry) {
+struct FilterWarning {
+    decltype(LogEntry::timestamp) timestamp;
+    std::string message;
+};
+
+bool expressionMatches(const FilterExpression& expression, const LogEntry& entry,
+                       std::vector<FilterWarning>* deferred = nullptr) {
     auto evalResult = expression.evaluate(entry);
     if (!evalResult) {
-        std::cerr << "Warning: Failed to evaluate filter for entry: " << evalResult.error().toString() << '\n';
+        auto message = "Warning: Failed to evaluate filter for entry: " + evalResult.error().toString();
+        if (deferred) deferred->push_back({entry.timestamp, std::move(message)});
+        else std::cerr << message << '\n';
         return false;
     }
     return *evalResult;
@@ -568,27 +576,19 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
     const auto sortBy = exportSettings.sortBy.value_or(SortBy::TIMESTAMP);
     const auto sortOrder = exportSettings.sortOrder.value_or(SortOrder::ASCENDING);
 
-    const bool hasExpression = !expression.getExpressions().empty();
-    const bool needsAllMatches = hasExpression || !cliOptions.dedupField.empty();
-    const bool countDirectly = cliOptions.countOnly && !needsAllMatches && statisticConfigs.empty();
+    const bool countDirectly = cliOptions.countOnly && statisticConfigs.empty() && cliOptions.dedupField.empty();
     const auto offset = cliOptions.offset.value_or(0);
     size_t keep = cliOptions.last.value_or(0);
     if (cliOptions.limit && *cliOptions.limit <= std::numeric_limits<size_t>::max() - offset) {
         keep = offset + *cliOptions.limit;
     }
-    const bool canTrim = keep != 0 && !needsAllMatches;
+    const bool canTrim = keep != 0 && cliOptions.dedupField.empty();
 
     size_t matchCount = 0;
+    std::vector<FilterWarning> warnings;
     std::vector<LogEntry> filteredEntries;
-    const auto filterAndSort = [&] {
+    const auto sortEntries = [&] {
         LogAnalyzer::sortByTimestamp(filteredEntries);
-        if (hasExpression) {
-            // Expression errors must be reported in timestamp order.
-            std::erase_if(filteredEntries, [&](const LogEntry& entry) {
-                return !expressionMatches(expression, entry);
-            });
-        }
-
         if (!exportSettings.customSortField.empty()) {
             LogAnalyzer::sortByCustomField(filteredEntries, exportSettings.customSortField, sortOrder);
         } else if (sortBy == SortBy::TIMESTAMP && sortOrder == SortOrder::DESCENDING) {
@@ -609,7 +609,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
 
     for (const auto& path : inputPaths) {
         auto res = analyzer.visitFile(path, parserErrorAction, [&](LogEntry&& entry) {
-            if (!rootFilter.matches(entry)) return;
+            if (!rootFilter.matches(entry) || !expressionMatches(expression, entry, &warnings)) return;
             if (countDirectly) {
                 ++matchCount;
                 return;
@@ -617,7 +617,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
             filteredEntries.push_back(std::move(entry));
             // Stable sorts keep earlier entries ahead of new ones on ties.
             if (canTrim && filteredEntries.size() >= 4096 && filteredEntries.size() / 2 >= keep) {
-                filterAndSort();
+                sortEntries();
                 if (cliOptions.last) {
                     const auto start = filteredEntries.end() - static_cast<std::ptrdiff_t>(keep);
                     filteredEntries.erase(filteredEntries.begin(), start);
@@ -638,8 +638,12 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
             return std::nullopt;
         }
     }
+    // The entries were read in the order of the files, their warnings follow the timestamps.
+    std::ranges::stable_sort(warnings, {}, &FilterWarning::timestamp);
+    for (const auto& warning : warnings) std::cerr << warning.message << '\n';
+
     if (!countDirectly) {
-        filterAndSort();
+        sortEntries();
         Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast,
                                cliOptions.additionalDedupFields);
         matchCount = filteredEntries.size();

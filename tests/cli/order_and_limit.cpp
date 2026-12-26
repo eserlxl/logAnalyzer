@@ -49,11 +49,14 @@ TEST_F(CliOrderAndLimitTest, CountAndSelectiveOutputFitWithoutStoringAllEntries)
     const auto path = dir.write("many.log", lines + "y\n");
     const auto run = [&](std::vector<std::string> args) {
         args.insert(args.end(), {path, "--pattern", "^(.)$", "--field-map", "1=message"});
-        return runProgram(args, {.dataLimit = 32 * 1024 * 1024});
+        return runProgram(args, {.env = {"HOME=" + dir.path().string()}, .dataLimit = 32 * 1024 * 1024});
     };
     EXPECT_EQ(run({"--count"}).out, "70001\n");
     EXPECT_EQ(run({"--count", "--last", "2"}).out, "2\n");
+    EXPECT_EQ(run({"--count", "--expression", "message contains 'x'"}).out, "70000\n");
     EXPECT_EQ(run({"--keyword", "y", "--text-format", "{message}"}).out, "y\n");
+    EXPECT_EQ(run({"--expression", "message = 'y'", "--text-format", "{message}"}).out, "y\n");
+    EXPECT_EQ(run({"--expression", "message contains 'x'", "--limit", "1", "--text-format", "{message}"}).out, "x\n");
 }
 
 TEST_F(CliOrderAndLimitTest, SmallSortedPagesFitWithinTwentyMiB) {

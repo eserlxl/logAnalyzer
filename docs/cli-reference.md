@@ -244,11 +244,10 @@ client_ip = "10.0.0.1"
    With one match, `--offset 1 --count --exit-code` prints `0` and exits with status `1`.
 
 Batch mode reads to EOF even with a limit. A late parse failure can still prevent
-the output file from opening. A plain `--count` with only level, keyword, regex
-or time filters counts without storing entries. With `--limit` or `--last`, batch
-mode trims the sorted list to the requested entries plus any `--offset` while it reads.
-Without them, or when an expression, a configuration filter rule or deduplication needs
-the full list, it buffers all entries that pass those filters.
+the output file from opening. It buffers only entries that pass every filter, and
+`--count` stores none unless statistics or deduplication need them. With `--limit` or
+`--last`, the sorted list is trimmed to the requested entries plus any `--offset` while
+reading, except when deduplication needs the full list.
 Expression warnings follow timestamp order.
 
 ### Sorting
