@@ -198,6 +198,28 @@ TEST(CliInputTest, SourceDedupUsesCapturesForFilesAndStdinInBothModes) {
     }
 }
 
+TEST(CliInputTest, EmptyAndLiteralStdinSourcesAreDistinctAfterDeduplication) {
+    const std::string input = ":\nstdin:\n";
+    for (bool stream : {false, true}) {
+        for (bool multiline : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "stream=" << stream << " multiline=" << multiline);
+            std::vector<std::string> args{"-", "--pattern", "(.*):", "--format", "ndjson",
+                "--json-fields", "source", "--dedup-field", "source"};
+            if (stream) args.emplace_back("--stream");
+            if (multiline) args.insert(args.end(), {"--multiline-start-pattern", "^"});
+            args.insert(args.end(), {"--field-map", "1=source"});
+            const auto mapped = runProgram(args, {.input = input});
+            ASSERT_EQ(mapped.exitCode, 0) << mapped.err;
+            EXPECT_EQ(mapped.out, "{\"SOURCE_FILE\":\"\"}\n{\"SOURCE_FILE\":\"stdin\"}\n");
+
+            args.back() = "1=msg";
+            const auto unmapped = runProgram(args, {.input = input});
+            ASSERT_EQ(unmapped.exitCode, 0) << unmapped.err;
+            EXPECT_EQ(unmapped.out, "{\"SOURCE_FILE\":\"stdin\"}\n");
+        }
+    }
+}
+
 TEST(CliInputTest, MappedSourceGroupOnStdinIsPreservedInStreamMode) {
     const std::string content =
         "auth.log INFO first line\n"

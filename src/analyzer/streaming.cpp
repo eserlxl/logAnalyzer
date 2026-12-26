@@ -99,6 +99,8 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
 ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
     const std::vector<std::string>& filePaths, const std::function<bool(const LogEntry&)>& entryCallback,
     ParserErrorAction errorAction, ILogParser& parser) {
+    // The default parser sets the source before applying captures, which can be empty.
+    const bool useSourceFallback = dynamic_cast<DefaultLogParser*>(&parser) == nullptr;
     for (const auto& filePath : filePaths) {
         std::istream* input;
         std::ifstream file;
@@ -160,7 +162,7 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
                 auto& result = *parseResultOpt;
                 if (result) {
                     LogEntry entry = std::move(*result);
-                    if (entry.sourceFile.empty()) {
+                    if (useSourceFallback && entry.sourceFile.empty()) {
                         entry.sourceFile = displaySource;
                     }
                     if (entry.hasParsingErrors()) {
@@ -205,7 +207,7 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
             for (auto& result : flushResults) {
                 if (result) {
                     LogEntry entry = std::move(*result);
-                    if (entry.sourceFile.empty()) {
+                    if (useSourceFallback && entry.sourceFile.empty()) {
                         entry.sourceFile = displaySource;
                     }
                     if (entry.hasParsingErrors()) {

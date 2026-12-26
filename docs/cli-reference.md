@@ -52,8 +52,9 @@ The rest of the format must still match. For example, `%a %b %d %H:%M:%S %Y` rea
 `Sun Dec 06 10:03:00 2026` and `Sun Dec 06 10:03:00.123456 2026`. The year is required.
 
 The source defaults to the file path or `stdin`. A matching `source` capture overrides
-that default for filtering, deduplication and output. If an optional group does not
-participate, the default remains. Diagnostics always name the physical input.
+that default for filtering, deduplication and output. A group that matches an empty
+string sets the source to `""`, distinct from `stdin` in both modes. If an optional
+group does not participate, the default remains. Diagnostics always name the physical input.
 
 ### Monitoring
 

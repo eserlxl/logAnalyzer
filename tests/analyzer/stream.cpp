@@ -332,6 +332,25 @@ TEST_F(LogAnalyzerStreamTest, AnalyzeStreamDoesNotThrowWhenParserConfiguredToThr
     EXPECT_EQ(callbackCount, 0u);
 }
 
+TEST_F(LogAnalyzerStreamTest, EmptySourceCapturesSurviveDeliveryAndFlush) {
+    const std::string path = std::string(LOGANALYZER_TEST_DATA_DIR) + "/test1.log";
+    auto settings = analyzer.getSettings();
+    settings.lineParsePattern = R"(^(.*)\[.*$)";
+    settings.fieldMappings = {{LogEntryField::SOURCE_FILE, std::make_optional(1)}};
+    for (bool multiline : {false, true}) {
+        SCOPED_TRACE(multiline);
+        if (multiline) settings.logEntryStartPattern = R"(^\[)";
+        ASSERT_TRUE(analyzer.setSettings(settings));
+        std::vector<std::string> sources;
+        const auto result = analyzer.analyzeStream({path}, [&](const LogEntry& entry) {
+            sources.push_back(entry.sourceFile);
+            return true;
+        }, ParserErrorAction::Throw);
+        ASSERT_TRUE(result) << result.error().toString();
+        EXPECT_EQ(sources, (std::vector<std::string>{"", ""}));
+    }
+}
+
 TEST_F(LogAnalyzerStreamTest, StopSkipsBufferedEntryAndRemainingFiles) {
     ::setenv("TZ", "UTC", 1);
     auto settings = analyzer.getSettings();
