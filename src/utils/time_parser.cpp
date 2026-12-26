@@ -136,6 +136,21 @@ bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time, 
         tm.tm_isdst = -1;
         std::lock_guard<std::mutex> lock(localtimeMutex);
         time = std::mktime(&tm);
+        if (tm.tm_wday == -1) return false;
+
+        // Forcing DST in a zone without it can make mktime search years of transitions.
+        // Only an offset change since yesterday can hide an earlier DST occurrence.
+        const std::time_t dayBefore = time - 24 * 60 * 60;
+        const auto* previous = std::localtime(&dayBefore);
+        if (previous && previous->tm_isdst != tm.tm_isdst) {
+            std::tm other = original;
+            other.tm_isdst = previous->tm_isdst;
+            other.tm_wday = -1;
+            const auto candidate = std::mktime(&other);
+            if (other.tm_wday != -1 && candidate < time && isTmValid(original, other)) {
+                time = candidate;
+            }
+        }
     }
     if (time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) return false;
     // A local day can start after midnight when the clocks move forward.

@@ -75,6 +75,10 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--duration DURATION` | | Defines a time window (`s`, `m`, `h`, `d`) starting from `--start`/`--since` or ending at `--end`. Cannot be combined with both `--start` and `--end`. | |
 | `--expression "EXPR"` | | Filters entries with a boolean expression. Example: `(level = ERROR and msg contains_i "database") or status not in ("200", "304")`. See [Expression Filter Reference](#expression-filter-reference). | |
 
+When clocks move back and a local time occurs twice, log entries and `--start` and `--end` bounds
+use the earlier occurrence. In Berlin, `2026-10-25 02:00:00` means `2026-10-25T02:00:00+02:00`.
+Use `2026-10-25T02:00:00+01:00` to select the occurrence one hour later.
+
 #### Expression Filter Reference
 
 **Fields:** Standard field names are case-insensitive:

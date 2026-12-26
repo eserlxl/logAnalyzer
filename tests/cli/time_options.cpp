@@ -107,6 +107,26 @@ TEST(CliTimeOptionsTest, StartDateIncludesTheFirstEntryAfterSkippedMidnight) {
     }
 }
 
+TEST(CliTimeOptionsTest, RepeatedHourMatchesLocalBoundsInEitherInputOrder) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const std::string before = "2026-10-25 01:59:59 INFO: before\n";
+    const std::string repeated = "2026-10-25 02:00:00 INFO: repeated\n";
+    for (const auto& input : {before + repeated, repeated + before}) {
+        SCOPED_TRACE(input);
+        const auto logFile = tmp.write("berlin.log", input);
+        const auto check = [&](const char* bound, const char* time, const char* expected) {
+            const auto result = runProgram({logFile, bound, time, "--text-format", "{message}"}, {.env = {"TZ=Europe/Berlin", "HOME=" + tmp.path().string()}});
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, expected) << bound << " " << time;
+        };
+        check("--start", "2026-10-25 02:00:00", "repeated\n");
+        check("--end", "2026-10-25 02:00:00", "before\n");
+        check("--start", "2026-10-25T02:00:00+02:00", "repeated\n");
+        check("--start", "2026-10-25T02:00:00+01:00", "");
+    }
+}
+
 TEST(CliTimeOptionsTest, SinceOverflowFailsWithClearMessage) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

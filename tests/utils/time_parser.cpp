@@ -115,6 +115,34 @@ TEST(TimeParserWithFormats, FallsBackThroughFormatsUntilOneMatches) {
     EXPECT_EQ(result.value(), localTimePoint(2023, 6, 20, 0, 0, 0));
 }
 
+TEST(TimeParserWithFormats, RepeatedHourUsesEarlierInstantAfterEitherSideOfTransition) {
+    using namespace std::chrono;
+    setenv("TZ", "Europe/Berlin", 1);
+    tzset();
+    const auto first = sys_days{2026y/October/25};
+    for (const char* neighbor : {"2026-10-25 01:59:59", "2026-10-25 03:00:00"}) {
+        SCOPED_TRACE(neighbor);
+        ASSERT_TRUE(Utils::parseTime(neighbor));
+        EXPECT_EQ(Utils::validateTimestampCliOption("2026-10-25 02:00:00"), first);
+        ASSERT_TRUE(Utils::parseTime(neighbor));
+        EXPECT_EQ(Utils::parseTimeWithFormats("25/Oct/2026 02:30", {"%d/%b/%Y %H:%M"}), first + 30min);
+    }
+    EXPECT_EQ(Utils::parseTime("2026-10-25T02:00:00+02:00"), first);
+    EXPECT_EQ(Utils::parseTime("2026-10-25T02:00:00+01:00"), first + 1h);
+    EXPECT_EQ(Utils::parseTime("2026-10-25 03:00:00"), first + 2h);
+    EXPECT_FALSE(Utils::parseTime("2026-03-29 02:30:00"));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("29/Mar/2026 02:30", {"%d/%b/%Y %H:%M"}));
+}
+
+TEST(TimeParserWithFormats, RepeatedHalfHourUsesEarlierInstant) {
+    using namespace std::chrono;
+    setenv("TZ", "Australia/Lord_Howe", 1);
+    tzset();
+    const auto day = sys_days{2026y/April/4};
+    EXPECT_EQ(Utils::parseTime("2026-04-05 02:00:00"), day + 15h + 30min);
+    EXPECT_EQ(Utils::parseTime("2026-04-05 01:45:00"), day + 14h + 45min);
+}
+
 TEST(TimeParserWithFormats, SkippedMidnightIsValidOnlyForADate) {
     using namespace std::chrono;
     setenv("TZ", "Africa/Cairo", 1);
