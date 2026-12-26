@@ -32,6 +32,10 @@ statistics report. It rejects conflicts before processing entries, including app
 `logAnalyzer - --stream <app.log >>app.log`. The shell opens files before the program starts, so a
 truncating `>` may already have erased the file. Pipes, devices and unused standard streams are exempt.
 
+`--output` (or the configured `outputPath`) and `--stats-output` must refer to different regular files.
+Before opening either file, the program checks existing hard links and follows symbolic links on both paths.
+If both paths lead to the same new file, or a link forms a loop, the program exits without creating the file.
+
 ### Parsing
 
 | Option | Description | Default |

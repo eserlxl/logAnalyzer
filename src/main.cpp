@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -42,18 +43,46 @@ CompositeFilter::Logic toCompositeLogic(filter::FilterLogicalOperator op) {
         : CompositeFilter::Logic::AND;
 }
 
-// Whether writing to outputPath would write to the file otherPath. Devices and pipes hold no content that could be lost.
-bool pathsReferToSameFile(const std::filesystem::path& otherPath, const std::filesystem::path& outputPath) {
+std::expected<std::filesystem::path, std::error_code> prospectivePath(const std::filesystem::path& path) {
+    namespace fs = std::filesystem;
     std::error_code ec;
-    const auto outputStatus = std::filesystem::status(outputPath, ec);
-    if (std::filesystem::exists(outputStatus)) {
-        return std::filesystem::is_regular_file(outputStatus) && std::filesystem::equivalent(otherPath, outputPath, ec);
+    auto current = fs::absolute(path, ec);
+    std::unordered_set<fs::path> visited;
+    while (!ec) {
+        // weakly_canonical resolves the parent but leaves a dangling final link in place.
+        current = fs::weakly_canonical(current, ec);
+        if (ec) break;
+        const auto status = fs::symlink_status(current, ec);
+        if (ec == std::errc::no_such_file_or_directory) return current;
+        if (ec) break;
+        if (!fs::is_symlink(status)) return current;
+        if (!visited.insert(current).second) {
+            return std::unexpected(std::make_error_code(std::errc::too_many_symbolic_link_levels));
+        }
+        const auto target = fs::read_symlink(current, ec);
+        current = current.parent_path() / target;
     }
-    // Absolute first: weakly_canonical keeps the relative path of a new file relative, "./" in front of it or not.
-    const auto fullPath = [&ec](const std::filesystem::path& path) {
-        return std::filesystem::weakly_canonical(std::filesystem::absolute(path), ec);
-    };
-    return fullPath(otherPath) == fullPath(outputPath) && !ec;
+    return std::unexpected(ec);
+}
+
+// Whether writing to outputPath would write to the file otherPath. Devices and pipes hold no content that could be lost.
+std::expected<bool, std::error_code> pathsReferToSameFile(const std::filesystem::path& otherPath,
+                                                        const std::filesystem::path& outputPath) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const auto outputStatus = fs::status(outputPath, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) return std::unexpected(ec);
+    if (fs::exists(outputStatus)) {
+        if (!fs::is_regular_file(outputStatus)) return false;
+        const bool same = fs::equivalent(otherPath, outputPath, ec);
+        if (ec && ec != std::errc::no_such_file_or_directory) return std::unexpected(ec);
+        return same;
+    }
+    const auto other = prospectivePath(otherPath);
+    if (!other) return std::unexpected(other.error());
+    const auto output = prospectivePath(outputPath);
+    if (!output) return std::unexpected(output.error());
+    return *other == *output;
 }
 
 template <typename T>
@@ -189,10 +218,17 @@ bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOpti
             return false;
         }
     }
-    if (!outputPath.empty() && !cliOptions.statsOutputPath.empty() &&
-        pathsReferToSameFile(outputPath, cliOptions.statsOutputPath)) {
-        std::cerr << "Error: --output and --stats-output cannot refer to the same file: "
-                  << outputPath << '\n';
+    const auto conflict = [](const std::string& other, const std::string& path, const char* message) {
+        if (other.empty() || path.empty()) return false;
+        const auto same = pathsReferToSameFile(other, path);
+        if (!same) {
+            std::cerr << "Error: Cannot compare " << other << " and " << path << ": " << same.error().message() << '\n';
+            return true;
+        }
+        if (*same) std::cerr << "Error: " << message << path << '\n';
+        return *same;
+    };
+    if (conflict(outputPath, cliOptions.statsOutputPath, "--output and --stats-output cannot refer to the same file: ")) {
         return false;
     }
     auto pathsToKeep = cliOptions.filePaths;
@@ -204,12 +240,8 @@ bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOpti
             std::cerr << "Error: standard output cannot overwrite input file: " << inputPath << '\n';
             return false;
         }
-        if (!outputPath.empty() && pathsReferToSameFile(inputPath, outputPath)) {
-            std::cerr << "Error: --output cannot overwrite input file: " << outputPath << '\n';
-            return false;
-        }
-        if (!cliOptions.statsOutputPath.empty() && pathsReferToSameFile(inputPath, cliOptions.statsOutputPath)) {
-            std::cerr << "Error: --stats-output cannot overwrite input file: " << cliOptions.statsOutputPath << '\n';
+        if (conflict(inputPath, outputPath, "--output cannot overwrite input file: ") ||
+            conflict(inputPath, cliOptions.statsOutputPath, "--stats-output cannot overwrite input file: ")) {
             return false;
         }
     }

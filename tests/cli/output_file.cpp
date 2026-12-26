@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -152,6 +153,66 @@ TEST_P(CliOutputFileTest, RefusesOutputAndStatsOutputSameNewFileTwoSpellings) {
     EXPECT_NE(res.err.find("cannot refer to the same file"), std::string::npos) << res.err;
     EXPECT_FALSE(std::filesystem::exists(dir.path() / "combined.txt"));
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, RefusesDanglingLinksToTheSameNewFileInEitherDirection) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto target = (dir.path() / "result").string();
+    const auto latest = (dir.path() / "latest").string();
+    const auto chain = (dir.path() / "links" / "chain").string();
+    std::filesystem::create_directory(dir.path() / "links");
+    std::filesystem::create_symlink(target, latest);
+    std::filesystem::create_symlink("../next", chain);
+    std::filesystem::create_symlink("./result", dir.path() / "next");
+
+    const auto check = [&](std::vector<std::string> args) {
+        SCOPED_TRACE(::testing::PrintToString(args));
+        args.insert(args.end(), {log, "--stats", "count_by_level", "--count"});
+        const auto res = runProgram(withMode(args));
+        EXPECT_EQ(res.exitCode, 1);
+        EXPECT_NE(res.err.find("cannot refer to the same file"), std::string::npos) << res.err;
+        EXPECT_FALSE(std::filesystem::exists(target));
+    };
+    check({"--output", target, "--stats-output", latest});
+    check({"--output", latest, "--stats-output", target});
+    check({"--output", target, "--stats-output", chain});
+    const nlohmann::json config = {{"exportSettings", {{"outputPath", chain}}}};
+    check({"--config", dir.write("config.json", config.dump()), "--stats-output", latest});
+}
+
+TEST_P(CliOutputFileTest, RefusesSymlinkLoopBeforeCreatingOtherOutput) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto output = (dir.path() / "result").string();
+    const auto link = (dir.path() / "loop").string();
+    std::filesystem::create_symlink("./loop", link);
+    const auto res = runProgram(withMode({log, "--output", output, "--stats", "count_by_level",
+                                          "--stats-output", link}));
+    EXPECT_EQ(res.exitCode, 1);
+    EXPECT_NE(res.err.find(link), std::string::npos) << res.err;
+    EXPECT_FALSE(std::filesystem::exists(output));
+}
+
+TEST_P(CliOutputFileTest, DistinctNewTargetsWorkAndHardLinkedOutputsConflict) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto output = (dir.path() / "result").string();
+    const auto stats = (dir.path() / "stats").string();
+    const auto alias = (dir.path() / "alias").string();
+    std::filesystem::create_symlink("report.json", stats);
+    std::vector<std::string> args{log, "--count", "--stats", "count_by_level", "--output", output, "--stats-output", stats};
+    const auto res = runProgram(withMode(args));
+    ASSERT_EQ(res.exitCode, 0) << res.err;
+    EXPECT_EQ(readFileBytes(output), "2\n");
+    EXPECT_EQ(nlohmann::json::parse(readFileBytes(stats)).at("total_entries"), 2);
+
+    std::filesystem::create_hard_link(output, alias);
+    args.back() = alias;
+    const auto failed = runProgram(withMode(args));
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_NE(failed.err.find("cannot refer to the same file"), std::string::npos) << failed.err;
+    EXPECT_EQ(readFileBytes(output), "2\n");
 }
 
 TEST_P(CliOutputFileTest, RefusesOutputEqualToStdinRedirectedFile) {
