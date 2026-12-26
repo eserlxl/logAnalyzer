@@ -413,6 +413,31 @@ TEST(UtilsTime, ParseUtcStrictDateValidation) {
     EXPECT_THROW(Utils::parse_utc("2023-10-27 10:30:00 UTC trailing"), std::runtime_error);
 }
 
+TEST(UtilsTime, ParseUtcRejectsDatesOutsideTheClockRange) {
+    const ScopedTimezone tz("UTC");
+    for (const auto* text : {"9999-12-31 23:59:59 UTC", "1600-01-01 00:00:00 UTC"}) {
+        SCOPED_TRACE(text);
+        try {
+            Utils::parse_utc(text);
+            FAIL() << "Expected a range error";
+        } catch (const std::runtime_error& error) {
+            EXPECT_NE(std::string(error.what()).find("out of range"), std::string::npos) << error.what();
+        }
+    }
+}
+
+TEST(UtilsTime, ParseZoneResolvesRepeatedHoursAndRejectsSkippedHours) {
+    using namespace std::chrono;
+    const ScopedTimezone tz("UTC");
+    const auto* zone = locate_zone("America/New_York");
+    const auto day = sys_days{2026y/November/1};
+    EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00 EST", zone), day + 6h + 30min);
+    EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00 EDT", zone), day + 5h + 30min);
+    EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00", zone, "%Y-%m-%d %H:%M:%S"), day + 5h + 30min);
+    EXPECT_THROW(Utils::parse_zone("2026-03-08 02:30:00 EST", zone), std::runtime_error);
+    EXPECT_THROW(Utils::parse_zone("2026-03-08 02:30:00", zone, "%Y-%m-%d %H:%M:%S"), std::runtime_error);
+}
+
 TEST(UtilsTime, ParseAbsoluteTimeRespectsDstAutoDetection) {
     ScopedTimezone tz("America/New_York");
 

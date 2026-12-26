@@ -14,11 +14,15 @@ namespace Utils {
 
 std::mutex localtimeMutex;
 
+bool detail::sameDate(const std::tm& original, const std::tm& normalized) {
+    return normalized.tm_year == original.tm_year &&
+           normalized.tm_mon == original.tm_mon &&
+           normalized.tm_mday == original.tm_mday;
+}
+
 bool isTmValid(const std::tm& tm_orig, std::tm& tm_new) {
     tm_new.tm_isdst = tm_orig.tm_isdst;
-    return tm_new.tm_year == tm_orig.tm_year &&
-           tm_new.tm_mon == tm_orig.tm_mon &&
-           tm_new.tm_mday == tm_orig.tm_mday &&
+    return detail::sameDate(tm_orig, tm_new) &&
            tm_new.tm_hour == tm_orig.tm_hour &&
            tm_new.tm_min == tm_orig.tm_min &&
            tm_new.tm_sec == tm_orig.tm_sec;
@@ -56,7 +60,9 @@ std::chrono::system_clock::time_point parse_utc(const std::string& time_str, con
     if ((time == static_cast<time_t>(-1) && tm_utc.tm_wday == -1) || !isTmValid(tm_orig, tm_utc)) {
         throw std::runtime_error("Failed to convert parsed tm to time_t for UTC string: " + time_str);
     }
-    return std::chrono::system_clock::from_time_t(time);
+    const auto result = detail::checkedEpochTime(time, time_str);
+    if (!result) throw std::runtime_error(result.error().message);
+    return *result;
 }
 
 size_t detail::findTimeSpecifier(std::string_view fmt, std::string_view specifiers) {
@@ -90,18 +96,20 @@ std::chrono::system_clock::time_point parse_zone(const std::string& time_str, co
     std::stringstream ss(time_str);
     const bool usesOffset = detail::findTimeSpecifier(format_str, "z") != std::string_view::npos;
     std::chrono::minutes offset{0};
-    if (usesOffset) {
-        ss >> std::chrono::parse(format_str, local_tp, offset);
-    } else {
-        ss >> std::chrono::parse(format_str, local_tp);
-    }
+    std::string abbreviation;
+    ss >> std::chrono::parse(format_str, local_tp, abbreviation, offset);
     if (ss.fail()) throw std::runtime_error("Failed to parse time string with format.");
     ss >> std::ws;
     if (!ss.eof()) throw std::runtime_error("Trailing characters in time string: " + time_str);
     if (usesOffset) {
         return std::chrono::sys_time<std::chrono::system_clock::duration>(local_tp.time_since_epoch()) - offset;
     }
-    return std::chrono::zoned_time(zone, local_tp).get_sys_time();
+    const auto info = zone->get_info(local_tp);
+    if (info.result == std::chrono::local_info::ambiguous) {
+        const bool later = abbreviation == info.second.abbrev && abbreviation != info.first.abbrev;
+        return zone->to_sys(local_tp, later ? std::chrono::choose::latest : std::chrono::choose::earliest);
+    }
+    return zone->to_sys(local_tp);
 }
 
 std::chrono::system_clock::time_point convert_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* from_zone, const tz::Zone* to_zone) {

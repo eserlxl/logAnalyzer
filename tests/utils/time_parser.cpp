@@ -8,6 +8,7 @@
 // empty-input error paths of parseTime and parseDuration.
 
 #include "gtest/gtest.h"
+#include "filter/condition_evaluation.h"
 #include "utils/time.h"
 
 #include <chrono>
@@ -112,6 +113,46 @@ TEST(TimeParserWithFormats, FallsBackThroughFormatsUntilOneMatches) {
     auto result = Utils::parseTimeWithFormats("2023-06-20", {"%H:%M:%S", "%Y-%m-%d"});
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result.value(), localTimePoint(2023, 6, 20, 0, 0, 0));
+}
+
+TEST(TimeParserWithFormats, SkippedMidnightIsValidOnlyForADate) {
+    using namespace std::chrono;
+    setenv("TZ", "Africa/Cairo", 1);
+    tzset();
+    const auto first = sys_days{2026y/April/23} + 22h;
+    EXPECT_EQ(Utils::validateTimestampCliOption("2026-04-24"), first);
+    EXPECT_EQ(Utils::parseTimeWithFormats("24/Apr/2026", {"%d/%b/%Y"}), first);
+    EXPECT_EQ(Utils::parseTimeWithFormats("2026-04-24 %H", {"%Y-%m-%d %%H"}), first);
+    EXPECT_FALSE(Utils::parseTime("2026-04-24 00:00:00"));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("24/Apr/2026 00:30", {"%d/%b/%Y %H:%M"}));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("2026-04-31", {"%Y-%m-%d"}));
+
+    auto condition = filter::FilterCondition::createDatetime(
+        LogEntryField::TIMESTAMP, filter::FilterOperator::EQUALS, "2026-04-24", "%Y-%m-%d");
+    ASSERT_TRUE(condition);
+    LogEntry entry;
+    entry.timestamp = first;
+    EXPECT_EQ(filter::evaluateCondition(*condition, entry), true);
+    entry.timestamp = first - 1s;
+    EXPECT_EQ(filter::evaluateCondition(*condition, entry), false);
+}
+
+TEST(TimeParserWithFormats, SkippedMidnightDayRangeEndsAtNextLocalMidnight) {
+    using namespace std::chrono;
+    setenv("TZ", "America/Havana", 1);
+    tzset();
+    const auto range = Utils::parseDayRange("03/08/2026");
+    ASSERT_TRUE(range) << range.error().message;
+    EXPECT_EQ(range->first, sys_days{2026y/March/8} + 5h);
+    EXPECT_EQ(range->second, sys_days{2026y/March/9} + 4h);
+    EXPECT_EQ(range->second - range->first, 23h);
+    EXPECT_FALSE(Utils::parseTime("2026-03-08 00:30:00"));
+
+    std::tm march8{};
+    march8.tm_mon = 2;
+    march8.tm_mday = 8;
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(march8, range->second, std::nullopt, true), range->first);
+    EXPECT_FALSE(Utils::detail::resolveYearlessTime(march8, range->second));
 }
 
 TEST(TimeParserWithFormats, AllFormatsFailReturnsError) {

@@ -17,10 +17,13 @@
 namespace Utils {
 
 namespace detail {
+ErrorCode::Result<std::chrono::system_clock::time_point>
+checkedEpochTime(long long wholeSeconds, std::string_view input, std::chrono::nanoseconds fraction = {});
+bool sameDate(const std::tm& original, const std::tm& normalized);
 size_t findTimeSpecifier(std::string_view format, std::string_view specifiers);
 std::optional<std::chrono::sys_seconds>
 resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
-                    std::optional<std::chrono::minutes> offset = std::nullopt);
+                    std::optional<std::chrono::minutes> offset = std::nullopt, bool dateOnly = false);
 } // namespace detail
 
 // Forward declaration of the mutex for external linkage if needed,
@@ -71,6 +74,9 @@ std::string format_zone(const std::chrono::system_clock::time_point& tp, const t
 
 /**
  * @brief Parses a string (potentially with timezone info) into a time_point.
+ *
+ * A repeated local time selects the earlier occurrence unless the abbreviation
+ * identifies the later one. Nonexistent local times throw.
  *
  * @param time_str The time string to parse.
  * @param zone The time zone to assume for the time string.

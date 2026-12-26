@@ -16,6 +16,8 @@ namespace Utils {
 
 extern std::mutex localtimeMutex;
 
+using detail::checkedEpochTime;
+
 namespace {
 
 bool isAsciiDigit(char c) {
@@ -35,8 +37,10 @@ bool parseFixedUnsignedDigits(std::string_view sv, int& out) {
     return ec == std::errc{} && ptr == sv.data() + sv.size();
 }
 
+} // namespace
+
 ErrorCode::Result<std::chrono::system_clock::time_point>
-checkedEpochTime(long long wholeSeconds, std::string_view input, std::chrono::nanoseconds fraction = {}) {
+detail::checkedEpochTime(long long wholeSeconds, std::string_view input, std::chrono::nanoseconds fraction) {
     using namespace std::chrono;
     using ClockDuration = system_clock::duration;
     constexpr auto minSeconds = duration_cast<seconds>(ClockDuration::min()).count();
@@ -54,6 +58,8 @@ checkedEpochTime(long long wholeSeconds, std::string_view input, std::chrono::na
     }
     return system_clock::time_point(seconds(wholeSeconds) + duration_cast<ClockDuration>(fraction));
 }
+
+namespace {
 
 ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStrict(std::string_view input) {
     using namespace std::chrono;
@@ -121,7 +127,7 @@ readOffsetTime(const std::string& text, const std::string& format, size_t zone, 
     return detail::resolveYearlessTime(tm, system_clock::now(), offset);
 }
 
-bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time) {
+bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time, bool dateOnly = false) {
     std::tm tm = original;
     tm.tm_wday = -1;
     if (utc) {
@@ -131,7 +137,9 @@ bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time) 
         std::lock_guard<std::mutex> lock(localtimeMutex);
         time = std::mktime(&tm);
     }
-    return !(time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) && isTmValid(original, tm);
+    if (time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) return false;
+    // A local day can start after midnight when the clocks move forward.
+    return dateOnly ? detail::sameDate(original, tm) : isTmValid(original, tm);
 }
 
 // Fast path for common fixed-width formats to avoid istringstream/get_time setup on every line.
@@ -521,7 +529,7 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
 
 std::optional<std::chrono::sys_seconds>
 detail::resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
-                            std::optional<std::chrono::minutes> offset) {
+                            std::optional<std::chrono::minutes> offset, bool dateOnly) {
     using namespace std::chrono;
     const auto nowT = system_clock::to_time_t(now);
     {
@@ -535,7 +543,7 @@ detail::resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point no
     for (int back = 0; back <= 8; ++back, --tm.tm_year) {
         if (!(year{tm.tm_year + 1900}/(tm.tm_mon + 1)/tm.tm_mday).ok()) continue;
         std::time_t time;
-        if (!convertFormattedTime(tm, offset.has_value(), time)) return std::nullopt;
+        if (!convertFormattedTime(tm, offset.has_value(), time, dateOnly)) return std::nullopt;
         const auto candidate = sys_seconds{seconds(time)} - offset.value_or(minutes::zero());
         if (candidate <= floor<seconds>(now) + days(1)) return candidate;
     }
@@ -556,6 +564,7 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
         tm.tm_year = 70;
         tm.tm_mday = 1;
         const bool utc = endsWithLiteralZ(fmt);
+        bool dateOnly = false;
         if (!parseStandardDateTimeTm(timeStr, fmt, tm)) {
             const bool hasYear = detail::findTimeSpecifier(fmt, "YyCGgDFcxs") != std::string::npos;
             const bool inferYear = !hasYear && detail::findTimeSpecifier(fmt, "mbBh") != std::string::npos;
@@ -570,15 +579,16 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
                 return checkedEpochTime(result->time_since_epoch().count(), timeStr);
             }
             if (!readFormattedTime(timeStr, fmt, tm)) continue;
+            dateOnly = detail::findTimeSpecifier(fmt, "HIklMSpPrRTXcs") == std::string::npos;
             if (inferYear) {
                 const auto offset = utc ? std::optional{minutes::zero()} : std::nullopt;
-                const auto result = detail::resolveYearlessTime(tm, system_clock::now(), offset);
+                const auto result = detail::resolveYearlessTime(tm, system_clock::now(), offset, dateOnly);
                 if (!result) continue;
                 return checkedEpochTime(result->time_since_epoch().count(), timeStr);
             }
         }
         std::time_t t;
-        if (convertFormattedTime(tm, utc, t)) {
+        if (convertFormattedTime(tm, utc, t, dateOnly)) {
             return checkedEpochTime(t, timeStr);
         }
     }
@@ -591,47 +601,15 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> validateT
 
 std::expected<std::pair<std::chrono::system_clock::time_point, std::chrono::system_clock::time_point>, ErrorCode::Error>
 parseDayRange(const std::string& dateString) {
-    const std::vector<std::string> formats = {"%Y-%m-%d", "%Y/%m/%d", "%m-%d-%Y", "%m/%d/%Y"};
-
-    for (const auto& format : formats) {
-        std::tm tm = {};
-        if (readFormattedTime(dateString, format, tm)) {
-            tm.tm_hour = 0;
-            tm.tm_min = 0;
-            tm.tm_sec = 0;
-            std::tm tm_orig = tm;
-            tm.tm_isdst = -1;
-            tm.tm_wday = -1;
-
-            std::tm end_tm = tm_orig;
-            end_tm.tm_mday += 1;
-            end_tm.tm_isdst = -1;
-            end_tm.tm_wday = -1;
-
-            std::time_t start_time;
-            std::time_t end_time;
-            {
-                std::lock_guard<std::mutex> lock(localtimeMutex);
-                start_time = std::mktime(&tm);
-                end_time = std::mktime(&end_tm);
-            }
-            if (!(start_time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) &&
-                !(end_time == static_cast<std::time_t>(-1) && end_tm.tm_wday == -1) &&
-                isTmValid(tm_orig, tm)) {
-                auto start_tp = checkedEpochTime(start_time, dateString);
-                if (!start_tp) {
-                    return std::unexpected(start_tp.error());
-                }
-                auto end_tp = checkedEpochTime(end_time, dateString);
-                if (!end_tp) {
-                    return std::unexpected(end_tp.error());
-                }
-                return std::make_pair(*start_tp, *end_tp);
-            }
-        }
+    static const std::vector<std::string> formats = {"%Y-%m-%d", "%Y/%m/%d", "%m-%d-%Y", "%m/%d/%Y"};
+    const auto start = parseTimeWithFormats(dateString, formats);
+    if (!start) {
+        if (start.error().code == Code::ConversionError) return std::unexpected(start.error());
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date format: " + formatErrorPreview(dateString)));
     }
-
-    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date format: " + formatErrorPreview(dateString)));
+    const auto end = localMidnightOffsetDays(*start, 1);
+    if (!end) return std::unexpected(end.error());
+    return std::make_pair(*start, *end);
 }
 
 } // namespace Utils

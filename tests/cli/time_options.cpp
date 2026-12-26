@@ -178,6 +178,35 @@ TEST(CliTimeOptionsTest, StartTodayAndYesterdayToToday) {
     EXPECT_EQ(yesterdayRes.stdoutStr.find("today_start"), std::string::npos);
 }
 
+TEST(CliTimeOptionsTest, StartDateIncludesTheFirstEntryAfterSkippedMidnight) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const struct {
+        const char* zone;
+        const char* previous;
+        const char* date;
+    } cases[] = {
+        {"Africa/Cairo", "2026-04-23", "2026-04-24"},
+        {"America/Havana", "2026-03-07", "2026-03-08"},
+    };
+    for (const auto& [zone, previous, date] : cases) {
+        SCOPED_TRACE(zone);
+        const auto logFile = tmp.writeFile("app.log",
+            std::string(previous) + " 23:59:59 INFO: previous_day\n" +
+            date + " 01:00:00 INFO: first_entry\n");
+        const std::vector<std::pair<std::string, std::string>> env{
+            {"TZ", zone}, {"HOME", tmp.path().string()}};
+        const auto res = runCli(tmp, {logFile.string(), "--start", date}, env);
+        ASSERT_EQ(res.exitCode, 0) << res.stderrStr;
+        EXPECT_EQ(res.stdoutStr.find("previous_day"), std::string::npos);
+        EXPECT_NE(res.stdoutStr.find("first_entry"), std::string::npos);
+
+        const auto gap = runCli(tmp, {logFile.string(), "--start", std::string(date) + " 00:30:00"}, env);
+        EXPECT_EQ(gap.exitCode, 1);
+        EXPECT_NE(gap.stderrStr.find("Unsupported time format"), std::string::npos) << gap.stderrStr;
+    }
+}
+
 TEST(CliTimeOptionsTest, SinceOverflowFailsWithClearMessage) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
