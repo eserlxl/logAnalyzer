@@ -512,12 +512,44 @@ TEST(UtilsTime, ParseUtcRejectsDatesOutsideTheClockRange) {
     }
 }
 
+TEST(UtilsTime, ParseZoneChecksTheAdjustedInstantAgainstTheClockRange) {
+    using namespace std::chrono;
+    const ScopedTimezone tz("UTC0");
+    const auto* utc = locate_zone("UTC");
+    for (const auto* text : {"9999-12-31 23:59:59 UTC", "1600-01-01 00:00:00 UTC",
+                             "1677-09-21 00:12:43.145224191 UTC", "2262-04-11 23:47:16.854775808 UTC"}) {
+        SCOPED_TRACE(text);
+        try {
+            Utils::parse_zone(text, utc);
+            FAIL() << "Expected a range error";
+        } catch (const std::runtime_error& error) {
+            EXPECT_EQ(error.what(), std::string("Timestamp out of range: ") + text);
+        }
+    }
+    EXPECT_THROW(Utils::parse_zone("2262-04-11 23:00:00 -0100", utc, "%F %T %z"), std::runtime_error);
+    EXPECT_THROW(Utils::parse_zone("1677-09-21 01:00:00 +01:00", utc, "%F %T %Ez"), std::runtime_error);
+    EXPECT_THROW(Utils::parse_zone("2262-04-11 23:00:00", locate_zone("America/New_York"), "%F %T"),
+                 std::runtime_error);
+}
+
+TEST(UtilsTime, ParseZoneKeepsEveryDigitOfAFractionNearBothClockLimits) {
+    using namespace std::chrono;
+    const ScopedTimezone tz("UTC0");
+    const auto* utc = locate_zone("UTC");
+    EXPECT_EQ(Utils::parse_zone("1677-09-22 01:02:03.123456789 -0100", utc, "%F %T %z"),
+              sys_days{1677y/9/22} + 2h + 2min + 3s + 123456789ns);
+    EXPECT_EQ(Utils::parse_zone("2262-04-10 01:02:03.123456789 +01:00", utc, "%F %T %Ez"),
+              sys_days{2262y/4/10} + 2min + 3s + 123456789ns);
+    EXPECT_EQ(Utils::parse_zone("1969-12-31 23:59:59.5 UTC", utc), system_clock::time_point{-500ms});
+}
+
 TEST(UtilsTime, ParseZoneResolvesRepeatedHoursAndRejectsSkippedHours) {
     using namespace std::chrono;
     const ScopedTimezone tz("UTC");
     const auto* zone = locate_zone("America/New_York");
     const auto day = sys_days{2026y/November/1};
     EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00 EST", zone), day + 6h + 30min);
+    EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00.123456789 EST", zone), day + 6h + 30min + 123456789ns);
     EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00 EDT", zone), day + 5h + 30min);
     EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00", zone, "%Y-%m-%d %H:%M:%S"), day + 5h + 30min);
     EXPECT_THROW(Utils::parse_zone("2026-03-08 02:30:00 EST", zone), std::runtime_error);

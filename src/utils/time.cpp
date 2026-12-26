@@ -143,17 +143,28 @@ std::string format_zone(const std::chrono::system_clock::time_point& tp, const t
 
 std::chrono::system_clock::time_point parse_zone(const std::string& time_str, const tz::Zone* zone, const std::string& format_str) {
     if (!zone) throw std::runtime_error("Invalid time zone provided for parsing.");
-    std::chrono::local_time<std::chrono::system_clock::duration> local_tp;
-    std::stringstream ss(time_str);
+    using Clock = std::chrono::system_clock;
     const bool usesOffset = detail::findTimeSpecifier(format_str, "z") != std::string_view::npos;
     std::chrono::minutes offset{0};
     std::string abbreviation;
-    ss >> std::chrono::parse(format_str, local_tp, abbreviation, offset);
-    if (ss.fail()) throw std::runtime_error("Failed to parse time string with format.");
-    ss >> std::ws;
-    if (!ss.eof()) throw std::runtime_error("Trailing characters in time string: " + time_str);
+    const auto read = [&](auto& local) {
+        std::istringstream ss(time_str);
+        ss >> std::chrono::parse(format_str, local, abbreviation, offset);
+        if (ss.fail()) throw std::runtime_error("Failed to parse time string with format.");
+        ss >> std::ws;
+        if (!ss.eof()) throw std::runtime_error("Trailing characters in time string: " + time_str);
+    };
+    // The integers of the clock overflow on a date outside its range, floating-point numbers do not.
+    // One day at each end is left for the offset.
+    std::chrono::local_time<std::chrono::duration<double, std::nano>> approximate;
+    read(approximate);
+    if (std::chrono::abs(approximate.time_since_epoch()) > Clock::duration::max() - std::chrono::days{1}) {
+        throw std::runtime_error("Timestamp out of range: " + time_str);
+    }
+    std::chrono::local_time<Clock::duration> local_tp;
+    read(local_tp);
     if (usesOffset) {
-        return std::chrono::sys_time<std::chrono::system_clock::duration>(local_tp.time_since_epoch()) - offset;
+        return Clock::time_point(local_tp.time_since_epoch()) - offset;
     }
     const auto info = zone->get_info(local_tp);
     if (info.result == std::chrono::local_info::ambiguous) {
