@@ -10,6 +10,8 @@
 #include <atomic>
 #include <thread>
 #include <span>
+#include <cstdlib>
+#include <unistd.h>
 
 using namespace filter;
 
@@ -328,4 +330,69 @@ TEST_F(LogAnalyzerStreamTest, AnalyzeStreamDoesNotThrowWhenParserConfiguredToThr
 
     ASSERT_FALSE(streamResult.has_value());
     EXPECT_EQ(callbackCount, 0u);
+}
+
+TEST_F(LogAnalyzerStreamTest, StopSkipsBufferedEntryAndRemainingFiles) {
+    ::setenv("TZ", "UTC", 1);
+    auto settings = analyzer.getSettings();
+    settings.lineParsePattern = R"(^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] (\w+): (.*)$)";
+    settings.logEntryStartPattern = R"(^\[\d{4}-)";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+
+    const std::string filePath = std::string(LOGANALYZER_TEST_DATA_DIR) + "/test1.log";
+    const std::string missing = filePath + ".missing";
+    std::vector<std::string> messages;
+    auto result = analyzer.analyzeStream({filePath, missing}, [&](const LogEntry& entry) {
+        messages.push_back(entry.message);
+        return false;
+    }, ParserErrorAction::Throw);
+
+    ASSERT_TRUE(result) << result.error().toString();
+    EXPECT_EQ(messages, (std::vector<std::string>{"Message 1 from file 1"}));
+}
+
+TEST_F(LogAnalyzerStreamTest, StreamInKeepsOrderWithinAndAcrossOverlappingBatches) {
+    ::setenv("TZ", "UTC", 1);
+    std::stringstream first;
+    std::stringstream second;
+    second << "2026-01-01 09:59:59 INFO: earlier\n";
+    std::vector<std::string> expected{"earlier"};
+    for (int i = 0; i < 50; ++i) {
+        auto message = "first " + std::to_string(i);
+        first << "2026-01-01 10:00:00 INFO: " << message << '\n';
+        expected.push_back(std::move(message));
+    }
+    second << "2026-01-01 10:00:00 INFO: later input\n";
+    expected.push_back("later input");
+
+    ASSERT_TRUE(analyzer.streamIn(first, "first", ParserErrorAction::Throw));
+    ASSERT_TRUE(analyzer.streamIn(second, "second", ParserErrorAction::Throw));
+    std::vector<std::string> messages;
+    for (const auto& entry : analyzer.getEntriesSnapshot()) {
+        messages.push_back(entry.message);
+    }
+    EXPECT_EQ(messages, expected);
+}
+
+TEST_F(LogAnalyzerStreamTest, LoadAndReplaceKeepsEqualTimestampsInInputOrder) {
+    ::setenv("TZ", "UTC", 1);
+    std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_replace_XXXXXX").string();
+    const int fd = ::mkstemp(path.data());
+    ASSERT_GE(fd, 0);
+    ::close(fd);
+    {
+        std::ofstream file(path);
+        for (int i = 0; i < 50; ++i) {
+            file << "2026-01-01 10:00:00 INFO: entry " << i << '\n';
+        }
+    }
+    auto result = analyzer.loadAndReplace(path, ParserErrorAction::Throw);
+    std::filesystem::remove(path);
+
+    ASSERT_TRUE(result) << result.error().toString();
+    auto entries = analyzer.getEntriesSnapshot();
+    ASSERT_EQ(entries.size(), 50u);
+    for (size_t i = 0; i < entries.size(); ++i) {
+        EXPECT_EQ(entries[i].message, "entry " + std::to_string(i));
+    }
 }

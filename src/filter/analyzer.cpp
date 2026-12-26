@@ -18,7 +18,7 @@ void sortEntries(std::vector<LogEntry>& entries, filter::SortBy sortBy, filter::
         return LogAnalyzer::lessByField(b, a, sortBy);
     };
 
-    std::ranges::sort(entries, sortLambda);
+    std::stable_sort(entries.begin(), entries.end(), sortLambda);
 }
 
 } // namespace

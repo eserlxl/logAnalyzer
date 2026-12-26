@@ -397,9 +397,6 @@ int main(int argc, char *argv[]) {
                     ++streamSkipCount;
                     return true;
                 }
-                if (cliOptions.limit && streamMatchCount >= *cliOptions.limit) {
-                    return false;
-                }
                 ++streamMatchCount;
                 if (statisticsEnabled) {
                     analyzer.processEntryForStatistics(entry);
@@ -425,6 +422,7 @@ int main(int argc, char *argv[]) {
                         outputStream->flush();
                     }
                 }
+                return !cliOptions.limit || streamMatchCount < *cliOptions.limit;
             }
             return true;
         };
@@ -500,7 +498,7 @@ int main(int argc, char *argv[]) {
         }
 
         if (sortBy != SortBy::TIMESTAMP || sortOrder != SortOrder::ASCENDING) {
-            std::sort(filteredEntries.begin(), filteredEntries.end(), [&](const LogEntry& a, const LogEntry& b) {
+            std::stable_sort(filteredEntries.begin(), filteredEntries.end(), [&](const LogEntry& a, const LogEntry& b) {
                 // Single source of truth: delegate to the library comparator, reversing
                 // argument order for descending (as src/filter/analyzer.cpp:sortEntries does).
                 return sortOrder == SortOrder::ASCENDING

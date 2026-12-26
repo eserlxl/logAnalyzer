@@ -128,6 +128,7 @@ set(TEST_SOURCES
     "cli/dedup.cpp"
     "cli/stream_output.cpp"
     "cli/input.cpp"
+    "cli/order_and_limit.cpp"
 )
 
 # Loop through each test source file

@@ -67,7 +67,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplace(
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }
 
-    std::sort(parsedEntries.begin(), parsedEntries.end(), [](const LogEntry& a, const LogEntry& b) {
+    std::stable_sort(parsedEntries.begin(), parsedEntries.end(), [](const LogEntry& a, const LogEntry& b) {
         return a.timestamp < b.timestamp;
     });
 
@@ -257,7 +257,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::append(
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }
     
-    std::sort(newEntries.begin(), newEntries.end(), [](const LogEntry& a, const LogEntry& b) {
+    std::stable_sort(newEntries.begin(), newEntries.end(), [](const LogEntry& a, const LogEntry& b) {
         return a.timestamp < b.timestamp;
     });
 
@@ -282,7 +282,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::append(
             entries_.insert(entries_.end(),
                             std::make_move_iterator(newEntries.begin()),
                             std::make_move_iterator(newEntries.end()));
-        } else if (newEntries.back().timestamp <= entries_.front().timestamp) {
+        } else if (newEntries.back().timestamp < entries_.front().timestamp) {
             std::vector<LogEntry> mergedEntries;
             mergedEntries.reserve(entries_.size() + newEntries.size());
             mergedEntries.insert(mergedEntries.end(),
@@ -295,8 +295,8 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::append(
         } else {
             std::vector<LogEntry> mergedEntries;
             mergedEntries.reserve(entries_.size() + newEntries.size());
-            std::merge(entries_.begin(), entries_.end(),
-                       newEntries.begin(), newEntries.end(),
+            std::merge(std::make_move_iterator(entries_.begin()), std::make_move_iterator(entries_.end()),
+                       std::make_move_iterator(newEntries.begin()), std::make_move_iterator(newEntries.end()),
                        std::back_inserter(mergedEntries),
                        [](const LogEntry& a, const LogEntry& b) {
                            return a.timestamp < b.timestamp;

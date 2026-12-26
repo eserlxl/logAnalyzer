@@ -153,3 +153,25 @@ TEST_F(AnalyzerTestFixture, SortedFilteredEntriesWithInvalidRegexCriteria) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, Code::InvalidRegex);
 }
+
+TEST_F(AnalyzerTestFixture, EqualSortKeysKeepInputOrderInBothDirections) {
+    std::vector<LogEntry> entries;
+    std::vector<std::string> expected;
+    for (size_t i = 0; i < 50; ++i) {
+        expected.push_back(std::to_string(i));
+        entries.push_back(createLogEntry(LogLevel::INFO, expected.back()));
+    }
+    analyzer.replaceEntries(entries);
+
+    for (auto key : {filter::SortBy::TIMESTAMP, filter::SortBy::LEVEL}) {
+        for (auto order : {filter::SortOrder::ASCENDING, filter::SortOrder::DESCENDING}) {
+            auto result = analyzer.getSortedFilteredEntries(filter::FilterCriteria{}, key, order);
+            ASSERT_TRUE(result) << result.error().toString();
+            std::vector<std::string> messages;
+            for (const auto& entry : *result) {
+                messages.push_back(entry.message);
+            }
+            EXPECT_EQ(messages, expected);
+        }
+    }
+}
