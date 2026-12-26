@@ -573,22 +573,19 @@ std::optional<std::chrono::sys_seconds>
 detail::resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
                             std::optional<std::chrono::minutes> offset, bool dateOnly) {
     using namespace std::chrono;
-    const auto latest = now + days(1); // On New Year's Eve this lies in the next year.
-    const std::time_t latestT = floor<seconds>(latest.time_since_epoch()).count();
-    {
-        std::lock_guard<std::mutex> lock(localtimeMutex);
-        const auto* local = std::localtime(&latestT);
-        if (!local) return std::nullopt;
-        tm.tm_year = local->tm_year;
-    }
+    const auto latest = floor<seconds>(now + days(1));
+    // At New Year the zone of the text can already be in the next year.
+    auto textYear = year_month_day{floor<days>(latest)}.year() + years(1);
 
     // Leap days can be eight years apart across a non-leap century.
-    for (int back = 0; back <= 8; ++back, --tm.tm_year) {
-        if (!(year{tm.tm_year + 1900}/(tm.tm_mon + 1)/tm.tm_mday).ok()) continue;
+    for (int back = 0; back <= 9; ++back, --textYear) {
+        const auto date = textYear/(tm.tm_mon + 1)/tm.tm_mday;
+        if (!date.ok() || sys_days{date} - days(1) > latest) continue; // No zone is a whole day from UTC.
+        tm.tm_year = static_cast<int>(textYear) - 1900;
         std::time_t time;
         if (!convertFormattedTime(tm, offset.has_value(), time, dateOnly)) continue; // Skipped by the clocks that year.
         const auto candidate = sys_seconds{seconds(time)} - offset.value_or(minutes::zero());
-        if (candidate <= floor<seconds>(latest)) return candidate;
+        if (candidate <= latest) return candidate;
     }
     return std::nullopt;
 }

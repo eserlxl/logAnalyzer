@@ -80,6 +80,15 @@ TEST(TimeParserWithFormats, YearlessTimeCanBelongToTheNextYearOnNewYearsEve) {
     const auto newYear = sys_days{2027y/January/1};
     EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, newYear - 1h), newYear + 1h);
     EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, newYear - 24h), sys_days{2026y/January/1} + 1h);
+
+    // The zone of the text decides, not the local one.
+    setenv("TZ", "America/Los_Angeles", 1);
+    tzset();
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, newYear - 22h, 0min), newYear + 1h);
+    setenv("TZ", "Pacific/Pago_Pago", 1);
+    tzset();
+    tm.tm_hour = 0;
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, newYear - 13h - 30min, 14h), newYear - 14h);
 }
 
 TEST(TimeParserWithFormats, YearlessLeapDayUsesMostRecentValidYear) {
