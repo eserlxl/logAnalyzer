@@ -6,6 +6,8 @@
 #include "core/log/types.h"
 #include <nlohmann/json.hpp>
 #include "filter_json_fixture.h"
+#include <cstdlib>
+#include <ctime>
 
 using namespace filter;
 
@@ -28,6 +30,23 @@ TEST_F(FilterJsonTest, ToJsonStandardField) {
     EXPECT_EQ(j["caseSensitive"], false);
     EXPECT_EQ(j["datetimeFormat"], "%Y-%m-%dT%H:%M:%SZ");
     EXPECT_FALSE(j.contains("customField")); // Should not be present
+}
+
+TEST_F(FilterJsonTest, LocalTimestampTextKeepsItsFormatUntilResolved) {
+    setenv("TZ", "Asia/Tokyo", 1);
+    tzset();
+    const auto text = FilterCondition::createDatetime(
+        LogEntryField::TIMESTAMP, FilterOperator::EQUALS, "01/01/2026 09:00", "%d/%m/%Y %H:%M");
+    ASSERT_TRUE(text) << text.error().message;
+    const nlohmann::json local = *text;
+    EXPECT_EQ(local.at("value"), "01/01/2026 09:00");
+    EXPECT_EQ(local.at("datetimeFormat"), "%d/%m/%Y %H:%M");
+
+    FilterCondition resolved;
+    ASSERT_TRUE(from_json(local, resolved));
+    const nlohmann::json saved = resolved;
+    EXPECT_EQ(saved.at("value"), "2026-01-01T00:00:00Z");
+    EXPECT_EQ(saved.at("datetimeFormat"), "%Y-%m-%dT%H:%M:%SZ");
 }
 
 TEST_F(FilterJsonTest, ToJsonCustomField) {

@@ -102,10 +102,31 @@ TEST(QueryValues, TimestampFromJsonUsesItsFormatForTheConstant) {
     EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
 
     const nlohmann::json serialized = condition;
-    EXPECT_EQ(serialized.at("datetimeFormat"), "%Y-%m-%d %H:%M:%S");
-    EXPECT_EQ(serialized.at("value"), "2023-10-27 10:00:00");
+    EXPECT_EQ(serialized.at("datetimeFormat"), "%Y-%m-%dT%H:%M:%SZ");
+    EXPECT_EQ(serialized.at("value"), "2023-10-27T15:00:00Z");
     ASSERT_TRUE(from_json(serialized, condition).has_value());
     EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
+}
+
+TEST(QueryValues, TimestampEqualitySurvivesSavingInTokyoAndLoadingInUtc) {
+    using namespace std::chrono;
+    setenv("TZ", "Asia/Tokyo", 1);
+    tzset();
+    const auto original = parseQuery("timestamp = '2026-01-01T00:00:00Z'");
+    ASSERT_TRUE(original) << original.error().message;
+    LogEntry entry;
+    entry.timestamp = sys_days{2026y/January/1};
+    EXPECT_EQ(original->evaluate(entry), true);
+    const nlohmann::json saved = *original;
+
+    setenv("TZ", "UTC", 1);
+    tzset();
+    FilterExpression loaded;
+    const auto parsed = from_json(saved, loaded);
+    ASSERT_TRUE(parsed) << parsed.error().message;
+    EXPECT_EQ(loaded.evaluate(entry), true);
+    *entry.timestamp += 9h;
+    EXPECT_EQ(loaded.evaluate(entry), false);
 }
 
 TEST(QueryValues, CaseInsensitiveLevelEqualityResolvesOnlyStandardLevelAliases) {

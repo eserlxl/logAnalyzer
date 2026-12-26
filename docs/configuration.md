@@ -188,6 +188,8 @@ An empty object `{}` or `null` matches all entries; `{ "negated": true }` matche
 
 Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instants. The loader resolves the same local dates and times, ISO 8601 timestamps with `Z` or an offset, and relative times as `--start`. Unix seconds and 13-digit milliseconds can be JSON strings or integers. Use `DATETIME` with `datetimeFormat` for a custom format.
 
+When saving a filter, the library writes resolved timestamps in UTC at whole-second precision with `datetimeFormat` set to `%Y-%m-%dT%H:%M:%SZ`. This keeps the same instant across time zones. String values keep their supplied formats. Existing timestamps without a zone still load as local time.
+
 With `value_type: "STRING"`, all four ordering operators use the same lexical order and `caseSensitive` setting as inferred text. Both operands stay text even when they look numeric, so `"10"` precedes `"2"`.
 
 With `value_type: "REGEX"`, `EQUALS` and `CONTAINS` search the field for a match. `NOT_EQUALS` and `NOT_CONTAINS` (including their `_I` forms) require a present field with no match. The node's `negated` flag then inverts the result.

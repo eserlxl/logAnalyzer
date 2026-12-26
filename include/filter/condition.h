@@ -314,8 +314,8 @@ inline void to_json(nlohmann::json& j, const FilterCondition& fc) {
             if constexpr (std::is_same_v<T, std::monostate>) {
                 j["value"] = nullptr;
             } else if constexpr (std::is_same_v<T, std::chrono::system_clock::time_point>) {
-                j["value"] = Utils::formatTimestamp(arg, detail::timestampFormat);
-                j["datetimeFormat"] = detail::timestampFormat;
+                j["value"] = Utils::format_iso8601(arg);
+                j["datetimeFormat"] = "%Y-%m-%dT%H:%M:%SZ";
             } else {
                 j["value"] = arg;
             }
