@@ -87,6 +87,25 @@ TEST_F(FilterExpressionJsonTest, AndExpressionFromJson) {
     EXPECT_EQ(expr.getExpressions().size(), 2);
 }
 
+TEST_F(FilterExpressionJsonTest, OrMatchesInEitherOrderDespiteInvalidStatus) {
+    auto j = nlohmann::json::parse(R"({
+        "operator": "OR",
+        "operands": [
+            {"condition": {"field": "status", "op": "GREATER_THAN_OR_EQUAL", "value_type": "INT", "value": 500}},
+            {"condition": {"field": "level", "op": "EQUALS", "value": "ERROR"}}
+        ]
+    })");
+    for (bool reverse : {false, true}) {
+        if (reverse) std::swap(j["operands"][0], j["operands"][1]);
+        FilterExpression expr;
+        ASSERT_TRUE(from_json(j, expr));
+        ASSERT_TRUE(expr.validate());
+        EXPECT_TRUE(expr.evaluate({.level = LogLevel::ERROR, .customFields = {{"status", "-"}}}).value_or(false));
+        EXPECT_FALSE(expr.evaluate({.level = LogLevel::INFO, .customFields = {{"status", "200"}}}).value_or(true));
+        EXPECT_TRUE(expr.evaluate({.level = LogLevel::WARNING, .customFields = {{"status", "502"}}}).value_or(false));
+    }
+}
+
 TEST_F(FilterExpressionJsonTest, NegatedAndExpressionFromJson) {
     nlohmann::json j = {
         {"operator", "AND"},

@@ -74,6 +74,26 @@ TEST_F(FilterTestFixture, NegationOfLogicalExpressions) {
     EXPECT_TRUE(res_neg_or_f_f.value());
 }
 
+TEST_F(FilterTestFixture, OrKeepsTheFirstErrorUnlessAnOperandMatches) {
+    auto entry = createLogEntry(LogLevel::ERROR, "request", "access.log", {{"status", "-"}, {"size", "?"}});
+    const auto status = createExpr(LogEntryField::CUSTOM, FilterOperator::GREATER_THAN_OR_EQUAL,
+                                   "500", FilterValueType::INT, true, "status");
+    const auto size = createExpr(LogEntryField::CUSTOM, FilterOperator::GREATER_THAN,
+                                 "0", FilterValueType::INT, true, "size");
+    const auto error = createExpr(LogEntryField::LEVEL, FilterOperator::EQUALS, "ERROR");
+    const auto either = status.Or(size).Or(error);
+    EXPECT_TRUE(either.evaluate(entry).value_or(false));
+    EXPECT_FALSE(either.Not().evaluate(entry).value_or(true));
+
+    entry.level = LogLevel::INFO;
+    for (const auto& expr : {status, status.Not(), status.And(error), either, either.Not()}) {
+        const auto result = expr.evaluate(entry);
+        ASSERT_FALSE(result.has_value()) << expr.toString();
+        EXPECT_EQ(result.error().code, Code::ConversionError);
+        EXPECT_EQ(result.error().message, "Field value is not a valid INT: -");
+    }
+}
+
 TEST_F(FilterTestFixture, DoubleNegation) {
     auto entry_true = createLogEntry(LogLevel::INFO, "true_message", "test.log");
     auto entry_false = createLogEntry(LogLevel::INFO, "false_message", "test.log");

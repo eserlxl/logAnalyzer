@@ -56,6 +56,37 @@ TEST(CliFilterOptionsTest, CountReportsOnlyEligibleExpressionErrorsInTimestampOr
     EXPECT_EQ(result.err, warning + "early\n" + warning + "late\n");
 }
 
+TEST(CliFilterOptionsTest, SavedOrWarnsOnlyWhenNoOperandMatches) {
+    TempDir dir;
+    const std::string error = "2026-01-01 10:00:00 ERROR: status=-\n";
+    const std::string info = "2026-01-01 10:00:01 INFO: status=200\n";
+    const std::string warning = "2026-01-01 10:00:02 WARNING: status=502\n";
+    const std::string status = R"({"condition":{"field":"status","op":"GREATER_THAN_OR_EQUAL","value_type":"INT","value":500}})";
+    const std::string level = R"({"condition":{"field":"level","op":"EQUALS","value":"ERROR"}})";
+    for (const auto& operands : {status + "," + level, level + "," + status}) {
+        const auto config = dir.write("filter.json",
+            R"({"rootFilterExpression":{"operator":"OR","operands":[)" + operands + "]}}");
+        for (bool stream : {false, true}) {
+            SCOPED_TRACE(operands);
+            SCOPED_TRACE(stream);
+            std::vector<std::string> args{"-", "--config", config};
+            if (stream) args.emplace_back("--stream");
+            ProgramOptions options{.input = error + info + warning, .env = {"HOME=" + dir.path().string()}};
+            const auto result = runProgram(args, options);
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, error + warning);
+            EXPECT_TRUE(result.err.empty()) << result.err;
+
+            options.input = "2026-01-01 10:00:03 INFO: status=-\n";
+            const auto unmatched = runProgram(args, options);
+            EXPECT_EQ(unmatched.exitCode, 0);
+            EXPECT_TRUE(unmatched.out.empty());
+            EXPECT_EQ(unmatched.err, "Warning: Failed to evaluate filter for entry: ConversionError: "
+                                     "Field value is not a valid INT: -\n");
+        }
+    }
+}
+
 TEST(CliFilterOptionsTest, CountStatisticsDescribeTheSortedPage) {
     TempDir dir;
     const auto path = dir.write("access.log", warningOther + warningTimeout + infoTimeout + errorRefused);

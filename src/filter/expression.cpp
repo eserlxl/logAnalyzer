@@ -104,7 +104,10 @@ ErrorCode::Result<bool> FilterExpression::evaluate(const LogEntry& entry) const 
                 result = false;
                 for (const auto& expr : expressions_) {
                     auto subResult = expr.evaluate(entry);
-                    if (!subResult) return subResult;
+                    if (!subResult) {
+                        if (result.has_value()) result = std::move(subResult);
+                        continue;
+                    }
                     if (*subResult) { result = true; break; }
                 }
             }
