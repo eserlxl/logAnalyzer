@@ -139,8 +139,7 @@ Accepted standard field names (case-insensitive):
 To extract a custom field named `session` from capture group 5, set `"field": "session"` directly: `{ "field": "session", "groupIndex": 5 }`.
 
 A matching `SOURCE_FILE` capture replaces the input path or `stdin` in both CLI modes.
-The same rule applies to the C++ parser when the source identifier is `stream`,
-the default for `ILogParser::processStream`. To keep both names, map the captured
+In the C++ parser it replaces every source identifier. To keep both names, map the captured
 path to `{ "field": "origin", "groupIndex": 1 }` and use
 `"{sourceFile} {custom.origin}"` as the `textFormatString`.
 
