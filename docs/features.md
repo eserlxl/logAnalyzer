@@ -2,7 +2,7 @@
 
 | Feature | Description |
 | :--- | :--- |
-| **Stream Processing** | Processes large files and pipes line by line with `--stream`, without loading the entire input into memory. |
+| **Stream Processing** | Reads one entry at a time with `--stream`. Deduplication and some statistics [retain data across entries](why-loganalyzer.md#what-stays-in-memory). |
 | **Multi-File Support** | Reads and analyzes multiple log files in a single run. |
 | **Sorting** | Sorts batch-mode results by timestamp, log level, message, source, thread id, module, host, id, or line number in ascending or descending order. |
 | **Structured Field Parsing** | Parses lines using the built-in pattern (`YYYY-MM-DD HH:MM:SS LEVEL: message`) or custom `--pattern` / `--field-map` regexes, and extracts `key=value` pairs from messages as custom fields. Native parsing of full JSON log lines is available through the C++ API (`JsonLogParser`). |
@@ -19,6 +19,6 @@
 | **Complex Filter Expressions** | Combines conditions with parenthesized `and`/`&&`, `or`/`\|\|`, and `not`/`!` logic. |
 | **Filter JSON Roundtrip** | Serializes and deserializes `filter::FilterExpression` trees to/from JSON for config files and C++ API workflows. |
 | **Export Formats** | Exports to `text`, `json`, `ndjson`, `csv`, or `xml`, with selectable and aliasable fields (`--csv-fields`, `--json-fields`, `--text-format`). `text`, `csv`, and `ndjson` also work in `--stream` mode. |
-| **Statistical Analysis** | Computes entry rates, log level counts, unique/top messages, field value counts, top-N field values, time-bucket histograms, P50/P95/P99 (or custom) percentiles for `id`, `lineNumber`, or numeric custom fields, moving average rates, and gap detection in batch and `--stream` mode (`--stats-interval N` emits periodic reports in `--stream` mode). |
+| **Statistical Analysis** | Computes entry rates, log level counts, unique/top messages, field value counts, top-N field values, time-bucket histograms, P50/P95/P99 (or custom) percentiles for `id`, `lineNumber`, or numeric custom fields, moving average rates, and gap detection in both modes. In streaming mode `--stats-interval N` emits cumulative reports. |
 | **Deduplication** | `--dedup-field FIELD` keeps the first match per value in batch sort order or streaming input order. Batch mode can keep the last with `--dedup-keep-last`. |
 | **Output & Exit Control** | After deduplication, `--offset` and `--limit` select a [page](cli-reference.md#processing-order). Only streaming stops reading when it fills. Statistics and `--count` cover that page. With `--exit-code`, a nonempty page returns `0` and an empty page returns `1`. |

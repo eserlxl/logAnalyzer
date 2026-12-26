@@ -22,7 +22,7 @@ Only `--offset` accepts zero.
 | `--config FILE` | | Loads settings from a JSON configuration file. Command-line options override file settings. | |
 | `--output FILE` | | Writes matching entries (or `--count`) to `FILE` instead of standard output. | `(stdout)` |
 | `--color OPT` | | Controls ANSI color: `always`, `auto` (colors when stdout is a TTY, not redirected to a file, and `NO_COLOR` is unset or empty), or `never`. | `auto` |
-| `--stream` | | Streams entries without loading the full file into memory. Supports `text`, `csv`, and `ndjson` output only; `--sort-by`, `--order`, and `--dedup-keep-last` are ignored with a warning. | `false` |
+| `--stream` | | Reads one entry at a time. Supports `text`, `csv`, and `ndjson` output only. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
 | `--exit-code` | | Exits with status `0` for a nonempty page and `1` for an empty page in both modes. Errors also return a nonzero status. | `false` |
 
@@ -233,11 +233,16 @@ fields and object members follow key order. For example, with `1=a _1=b _1_2=c`,
 
 ### Statistics
 
+For a fixed number of counters, use `--stats count_by_level`. Even `--stats top_messages:1`
+counts every distinct message. The size limits the report only. Streaming
+[storage costs](why-loganalyzer.md#what-stays-in-memory) also depend on the number
+of distinct keys, occupied time buckets, numeric samples or timestamps retained.
+
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `--stats NAME` | Enables a statistic collector. Repeat to enable more than one. Names and shorthands: `unique_messages`, `top_messages[:N]`, `entry_rate`, `count_by_level`, `time_bucket_histogram[:BUCKET_SECONDS]`, `percentile_stats:FIELD` (`id`, `lineNumber`, or a custom field; reports `count`, `min`, `max`, `mean`, `stddev`, and P50/P95/P99 by default, or custom percentiles via `type=PERCENTILE_STATS,field=FIELD,percentiles=50;90;99.9`), `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`. Also accepts key-value form such as `type=TOP_MESSAGES,top_n=5`, which two statistics need: `type=FIELD_VALUE_COUNT,target_field=level` and `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`. Works in batch and `--stream` mode. | |
 | `--stats-output PATH` | Writes the statistics JSON report to `PATH` instead of stderr. When omitted, statistics go to stderr so log output on stdout can be piped cleanly. Written even if zero entries match. | `(stderr)` |
-| `--stats-interval N` | In `--stream` mode, writes an intermediate statistics report to stderr every `N` matching entries (`N > 0`). Ignored with a warning without `--stream`. | |
+| `--stats-interval N` | In `--stream` mode, writes cumulative reports to stderr every `N` results (`N > 0`) without resetting the collectors. Ignored with a warning in batch mode. | |
 | `--top-n N` | Deprecated. Supplies a fallback size for every `TOP_MESSAGES` collector from the configuration file or `--stats`. A collector's own `top_n` or inline size (e.g., `top_messages:5`) takes precedence. | `10` |
 | `--stats-window SEC` | Counts entries in `SEC`-second buckets. Equivalent to `--stats time_bucket_histogram:SEC`. Deprecated. | |
 | `--find-gaps MS` | Reports gaps between adjacent entries longer than `MS` milliseconds. Equivalent to `--stats find_gaps:MS`. Deprecated. | |

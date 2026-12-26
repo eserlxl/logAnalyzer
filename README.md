@@ -2,7 +2,7 @@
 
 > **Command-line utility and C++23 library for parsing, filtering, and summarizing log files.**
 
-`logAnalyzer` parses, filters, exports, and summarizes log files from the command line or through a C++23 library API. With `--stream`, it processes large files and pipes line by line without loading the entire input into memory.
+`logAnalyzer` parses, filters, exports, and summarizes log files from the command line or through a C++23 library API. With `--stream`, it processes files and pipes one entry at a time.
 
 [![Project Status: Active](https://img.shields.io/badge/Status-Active-brightgreen.svg?style=for-the-badge)](https://github.com/eserlxl/logAnalyzer)
 [![GitHub release (latest by date)](https://img.shields.io/github/v/release/eserlxl/logAnalyzer?style=for-the-badge)](https://github.com/eserlxl/logAnalyzer/releases)
@@ -25,7 +25,7 @@
 
 ## Why logAnalyzer?
 
-- **Streaming mode**: `--stream` processes large files and live pipes (`tail -F FILE | logAnalyzer - --stream`) with bounded memory.
+- **Streaming mode** works on large files and live pipes. A plain `--stream --count` uses a fixed-size counter. Deduplication and some statistics [retain data as input grows](docs/why-loganalyzer.md#what-stays-in-memory), even with `--stats top_messages:1`.
 - **Expression filtering**: Combine field comparisons, regex, sets, presence checks, and `and`/`or`/`not` logic in one command.
 - **Automatic type inference**: Numeric, boolean, semantic version, IP address, and timestamp comparisons work without cast functions.
 - **Multiple output formats**: Export filtered results as text, JSON, NDJSON, CSV, or XML, and compute statistics in the same pass.

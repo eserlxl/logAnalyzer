@@ -6,8 +6,26 @@
 
 ### Performance and Scalability
 
--   **Stream Processing**: `logAnalyzer` is built to handle log files that are too large to fit into memory. It processes files in a streaming fashion, ensuring low memory overhead regardless of the file size.
+-   **Stream Processing** reads one entry at a time with `--stream`. A single long line or multi-line entry can still be large.
 -   **Optimized C++ Core**: The core of `logAnalyzer` is written in modern C++ (C++23), compiled for maximum performance. This allows for rapid parsing and filtering, even on complex queries.
+
+#### What stays in memory
+
+For a long-running pipe, `logAnalyzer - --stream --count --stats count_by_level`
+keeps a total and a fixed number of level counters. Other options can use more
+memory as the stream grows.
+
+| Streaming option | Data kept across entries |
+| :--- | :--- |
+| `--stats entry_rate` | A count and the earliest and latest timestamps. |
+| `--dedup-field` | Each distinct key seen after filtering, across all inputs, including keys skipped by `--offset`. |
+| `unique_messages`, `top_messages`, `FIELD_VALUE_COUNT`, `TOP_N_FIELD_VALUES` | A count for every distinct message or field value. Even `top_messages:1` tracks all distinct messages to choose the winner. |
+| `time_bucket_histogram`, `moving_average_rate` | One count per occupied time bucket. The moving average also includes empty buckets between the first and last in its calculation. |
+| `percentile_stats` | Every accepted numeric sample. |
+| `find_gaps` | Every timestamp. |
+
+`--stats-interval N` prints cumulative reports. It leaves all counts, keys,
+samples and timestamps in place. See the [statistics options](cli-reference.md#statistics).
 
 ### Advanced Filtering and Querying
 
