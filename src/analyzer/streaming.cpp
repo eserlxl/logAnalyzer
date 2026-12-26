@@ -331,7 +331,8 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
             return false;
         }
         if (result->hasParsingErrors()) {
-            handleError(result->parsingErrors.front().code, result->sourceLineNumber.value_or(lineNumber),
+            const auto& error = result->parsingErrors.front();
+            handleError(error.code, Utils::extractErrorLineNumber(error, lineNumber),
                         result->getParsingErrorsAsString());
         }
         if (filter) {
@@ -345,7 +346,15 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
     };
 
     std::string line;
-    while (!cancelled() && Utils::readLogLine(is, line, lineNumber == 0) && !cancelled()) {
+    while (!cancelled()) {
+        try {
+            if (!Utils::readLogLine(is, line, lineNumber == 0)) break;
+        } catch (...) {
+            // With badbit exceptions enabled the stream can rethrow the buffer's exception.
+            if (!is.bad()) throw;
+            break;
+        }
+        if (cancelled()) co_return;
         ++lineNumber;
         std::optional<ErrorCode::Result<LogEntry>> result;
         try {
@@ -359,6 +368,9 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
         }
     }
     if (cancelled()) co_return;
+    if (is.bad()) {
+        throw ErrorCode::Error::fileNotReadable(sourceIdentifier);
+    }
 
     std::vector<ErrorCode::Result<LogEntry>> remaining;
     try {

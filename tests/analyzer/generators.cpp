@@ -11,6 +11,7 @@
 #include <fstream>
 #include <future>
 #include <sstream>
+#include <stdexcept>
 
 namespace {
 
@@ -208,6 +209,75 @@ TEST_F(GeneratorsTest, StreamAnalyzeAppliesFilterExpression) {
         messages.push_back(entry.message);
     }
     EXPECT_EQ(messages, std::vector<std::string>{"second"});
+}
+
+struct FailingInputBuffer : std::stringbuf {
+    using std::stringbuf::stringbuf;
+    CancellationToken* cancelOnFailure = nullptr;
+
+    int_type underflow() override {
+        if (cancelOnFailure) cancelOnFailure->cancel();
+        throw std::runtime_error("simulated read failure");
+    }
+};
+
+TEST_F(GeneratorsTest, ReadFailureFollowsYieldedEntriesWithoutReportingCompletion) {
+    for (auto action : {kIgnore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
+        for (bool exceptions : {false, true}) {
+            SCOPED_TRACE(testing::Message() << static_cast<int>(action) << " exceptions=" << exceptions);
+            FailingInputBuffer buffer(kLog, std::ios::in);
+            std::istream input(&buffer);
+            if (exceptions) input.exceptions(std::ios::badbit);
+            std::vector<std::string> progress;
+            auto entries = analyzer.streamAnalyze(input, "broken.log", action, {}, {}, {},
+                [&](double, std::string_view message) { progress.emplace_back(message); });
+            std::vector<std::string> messages;
+            try {
+                for (const auto& entry : entries) messages.push_back(entry.message);
+                ADD_FAILURE() << "Expected a read error";
+            } catch (const ErrorCode::Error& error) {
+                EXPECT_EQ(error, ErrorCode::Error::fileNotReadable("broken.log"));
+            }
+            EXPECT_EQ(messages, (std::vector<std::string>{"first", "second"}));
+            EXPECT_EQ(progress, (std::vector<std::string>{"Starting", "Parsing line 1", "Parsing line 2"}));
+        }
+    }
+}
+
+TEST_F(GeneratorsTest, CancellationDuringFailedReadEndsIterationQuietly) {
+    auto settings = analyzer.getSettings();
+    settings.logEntryStartPattern = "^2026-";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    for (bool cancel : {false, true}) {
+        CancellationToken token;
+        FailingInputBuffer buffer("2026-02-12 10:00:00 INFO: buffered\n", std::ios::in);
+        if (cancel) buffer.cancelOnFailure = &token;
+        std::istream input(&buffer);
+        auto entries = analyzer.streamAnalyze(input, "input", ParserErrorAction::Throw, {}, {}, &token);
+        if (cancel) {
+            EXPECT_TRUE(entries.begin() == entries.end());
+            EXPECT_TRUE(token.isCancelled());
+        } else {
+            EXPECT_THROW((void)entries.begin(), ErrorCode::Error);
+        }
+    }
+}
+
+TEST_F(GeneratorsTest, FieldWarningUsesPhysicalStartLineEvenWithMappedLineNumber) {
+    LogAnalyzerSettings settings(R"(^(\d+) (\w+) (.*)$)");
+    settings.addFieldMapping(LogEntryField::LINE_NUMBER, 1)
+            .addFieldMapping(LogEntryField::LEVEL, 2)
+            .addFieldMapping(LogEntryField::MESSAGE, 3)
+            .setLogEntryStartPattern(R"(^\d+ )");
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    std::istringstream input("789 BOGUS failed\n  detail\n");
+    testing::internal::CaptureStderr();
+    for (const auto& entry : analyzer.streamAnalyze(input, "input", ParserErrorAction::Warn)) {
+        EXPECT_EQ(entry.sourceLineNumber, 789u);
+    }
+    const auto warning = testing::internal::GetCapturedStderr();
+    EXPECT_TRUE(warning.contains("line 1 in input")) << warning;
+    EXPECT_FALSE(warning.contains("line 789"));
 }
 
 TEST_F(GeneratorsTest, WarnAndIgnoreYieldEntriesWithFieldErrors) {

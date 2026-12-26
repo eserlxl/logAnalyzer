@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <future>
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 #include <nlohmann/json.hpp>
 
@@ -84,16 +85,28 @@ TEST_F(LogAnalyzerExportTest, ConcurrentLoadAsyncWithFilterAndExport) {
     EXPECT_EQ(analyzer.getEntriesSnapshot().size(), 1000);
 }
 
-TEST_F(LogAnalyzerExportTest, ExportAsCsvReportsOutputFailureWithOrWithoutExceptions) {
+TEST_F(LogAnalyzerExportTest, JsonAndCsvReportOutputFailureWithOrWithoutExceptions) {
     FilterExpression expression;
-    for (bool throwOnWrite : {false, true}) {
-        struct RejectingBuffer : std::streambuf {} rejectingBuffer;
-        std::ostream out(&rejectingBuffer);
-        if (throwOnWrite) {
-            out.exceptions(std::ios::badbit | std::ios::failbit);
-        }
-        ErrorCode::Result<void> result;
-        EXPECT_NO_THROW(result = analyzer.exportAsCsv(out, expression));
-        EXPECT_FALSE(result.has_value());
+    struct RejectingBuffer : std::streambuf {} rejectingBuffer;
+    struct ThrowingBuffer : std::streambuf {
+        int_type overflow(int_type) override { throw std::runtime_error("simulated write failure"); }
+    } throwingBuffer;
+
+    for (bool json : {false, true}) {
+        SCOPED_TRACE(json ? "JSON" : "CSV");
+        auto check = [&](std::streambuf& buffer, bool throwOnWrite) {
+            std::ostream out(&buffer);
+            if (throwOnWrite) {
+                out.exceptions(std::ios::badbit | std::ios::failbit);
+            }
+            ErrorCode::Result<void> result;
+            EXPECT_NO_THROW(result = json ? analyzer.exportAsJson(out, expression) : analyzer.exportAsCsv(out, expression));
+            ASSERT_FALSE(result.has_value());
+            EXPECT_EQ(result.error().code, Code::Unexpected);
+            EXPECT_TRUE(result.error().message.contains(json ? "Failed to write JSON output" : "Failed to write CSV output"));
+        };
+        check(rejectingBuffer, false);
+        check(rejectingBuffer, true);
+        check(throwingBuffer, true);
     }
 }

@@ -161,7 +161,7 @@ public:
         filter::SortOrder sortOrder
     ) const;
 
-    // With Throw, iteration throws ErrorCode::Error when a line fails to parse.
+    // Iteration throws ErrorCode::Error on read failures for all actions and on parse failures with Throw.
     // The analyzer, input stream and any cancellation token must outlive iteration.
     std::generator<const LogEntry&> streamAnalyze(
         std::istream& is, 

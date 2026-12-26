@@ -130,8 +130,12 @@ Use `streamIn` to read entries into the analyzer, or `streamAnalyze` to yield en
 they are parsed. With `ParserErrorAction::Throw`, iterating `streamAnalyze` throws
 `ErrorCode::Error` at the failed line. `Warn` reports parse failures to standard error and
 `Ignore` handles them silently. Both yield usable entries with field errors attached.
+If a read fails, the next attempt to advance the generator throws `ErrorCode::Error`
+with `Code::FileNotReadable` for every parser action. The generator discards any
+incomplete entry and skips the `Complete` progress notification.
 A missing or null cancellation token leaves parsing enabled. Cancellation is checked between
-lines: a load that waits for a pipe ends when the next line arrives or the pipe closes.
+lines. Cancelling `streamAnalyze` ends iteration without reporting a read error.
+A load that waits for a pipe ends when the next line arrives or the pipe closes.
 
 Use `getEntriesSnapshot()` and `getLastReportSnapshot()` when another thread may
 change the analyzer. `getEntries()`, `getEntriesView()` and `getLastReport()`
@@ -198,6 +202,9 @@ ErrorCode::Result<std::vector<LogEntry>> filterErrors(const LogAnalyzer& analyze
 ### Exporting
 
 Export filtered logs directly from `LogAnalyzer` as JSON or CSV. For `PLAINTEXT`, `NDJSON`, `XML`, custom delimiters, or field selection, use `Exporter` from `include/export/core.h`.
+
+Both `exportAsJson` and `exportAsCsv` return a `Code::Unexpected` error if the
+output stream rejects a write or throws a write exception.
 
 ```cpp
 ErrorCode::Result<void> exportAsJson(
@@ -315,7 +322,7 @@ void loadOrReport(LogAnalyzer& analyzer) {
 
 ### Error Boundary Policy
 
-- Public operational APIs report recoverable failures via `ErrorCode::Result<T>` instead of throwing (for example: `load`, `loadAndReplace`, `append`, `streamIn`, `analyzeStream`, `getFilteredEntries`, `setSettings`).
+- `load`, `loadAndReplace`, `append`, `streamIn`, `analyzeStream`, `getFilteredEntries` and `setSettings` report recoverable failures via `ErrorCode::Result<T>`. The `streamAnalyze` generator reports failures during iteration as described under Stream Processing.
 - Invalid user input (bad files, invalid regex/settings, malformed expression/config data) surfaces as structured error codes and messages.
 - Constructors may throw only for unrecoverable initialization failures after fallback attempts.
 - Deprecated legacy overloads returning `std::expected<void, LogParseError>` preserve their existing contract.

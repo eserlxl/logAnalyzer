@@ -50,6 +50,18 @@ ErrorCode::Result<std::unique_ptr<ILogParser>> makePatternParserFromSettings(con
     );
 }
 
+ErrorCode::Result<void> writeExport(std::ostream& out, const char* failure, auto write) {
+    try {
+        write();
+    } catch (const std::exception& error) {
+        return std::unexpected(ErrorCode::Error::unexpected(std::string(failure) + ": " + error.what()));
+    }
+    if (!out.good()) {
+        return std::unexpected(ErrorCode::Error::unexpected(failure));
+    }
+    return {};
+}
+
 } // namespace
 
 LogAnalyzer::LogAnalyzer() {
@@ -256,8 +268,7 @@ ErrorCode::Result<void> LogAnalyzer::exportAsJson(
         j["entries"].push_back(entry.toJson());
     }
 
-    out << dumpLogJson(j, 4);
-    return {};
+    return writeExport(out, "Failed to write JSON output", [&] { out << dumpLogJson(j, 4); });
 }
 
 ErrorCode::Result<void> LogAnalyzer::exportAsCsv(
@@ -271,7 +282,7 @@ ErrorCode::Result<void> LogAnalyzer::exportAsCsv(
     }
 
     constexpr char separator = ',';
-    try {
+    return writeExport(out, "Failed to write CSV output", [&] {
         if (includeHeader) {
             out << "id,timestamp,level,message,source_file\n";
         }
@@ -283,14 +294,7 @@ ErrorCode::Result<void> LogAnalyzer::exportAsCsv(
                 << Exporter::formatCsvField(entry.message, separator) << separator
                 << Exporter::formatCsvField(entry.sourceFile, separator) << '\n';
         }
-    } catch (const std::ios_base::failure& error) {
-        return std::unexpected(ErrorCode::Error::unexpected("Failed to write CSV output: " + std::string(error.what())));
-    }
-
-    if (!out.good()) {
-        return std::unexpected(ErrorCode::Error::unexpected("Failed to write CSV output"));
-    }
-    return {};
+    });
 }
 
 std::vector<LogEntry> LogAnalyzer::getEntriesSnapshot() const {
