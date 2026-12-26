@@ -47,6 +47,14 @@ TEST_F(FilterJsonTest, LocalTimestampTextKeepsItsFormatUntilResolved) {
     const nlohmann::json saved = resolved;
     EXPECT_EQ(saved.at("value"), "2026-01-01T00:00:00Z");
     EXPECT_EQ(saved.at("datetimeFormat"), "%Y-%m-%dT%H:%M:%SZ");
+
+    auto& instant = std::get<std::chrono::system_clock::time_point>(resolved.value);
+    instant += std::chrono::microseconds(500250);
+    const nlohmann::json fraction = resolved;
+    EXPECT_EQ(fraction.at("value"), "2026-01-01T00:00:00.50025Z");
+    FilterCondition loaded;
+    ASSERT_TRUE(from_json(fraction, loaded));
+    EXPECT_EQ(std::get<std::chrono::system_clock::time_point>(loaded.value), instant);
 }
 
 TEST_F(FilterJsonTest, ToJsonCustomField) {

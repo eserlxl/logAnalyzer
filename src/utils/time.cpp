@@ -137,7 +137,15 @@ std::chrono::system_clock::time_point subtract_duration(const std::chrono::syste
 std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::hours duration) { return tp - duration; }
 std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::days duration) { return tp - duration; }
 
-std::string format_iso8601(const std::chrono::system_clock::time_point& tp) { return format_utc(tp, "%Y-%m-%dT%H:%M:%SZ"); }
+std::string format_iso8601(const std::chrono::system_clock::time_point& tp) {
+    using namespace std::chrono;
+    auto text = format_utc(tp, "%Y-%m-%dT%H:%M:%S");
+    if (const auto fraction = duration_cast<nanoseconds>(tp - floor<seconds>(tp)).count(); fraction != 0) {
+        text += '.' + std::to_string(1'000'000'000 + fraction).substr(1);
+        text.erase(text.find_last_not_of('0') + 1);
+    }
+    return text + 'Z';
+}
 
 std::chrono::system_clock::time_point parse_iso8601(const std::string& time_str) {
     auto res = parseISO8601(time_str);

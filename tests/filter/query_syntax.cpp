@@ -147,6 +147,12 @@ TEST(QuerySyntax, RoundTripDistinguishesAutoAndQuotedLiterals) {
     expectRoundTrip("code!=7", "code NOT_EQUALS 7", entry, false);
     expectRoundTrip("code='7'", R"(code EQUALS "7")", entry, false);
     expectRoundTrip("ratio=-2.5e-1", "ratio EQUALS -2.5e-1", entry, true);
+    entry.timestamp = std::chrono::sys_days{std::chrono::year(2026)/11/1} + std::chrono::milliseconds(23400500);
+    expectRoundTrip("time='2026-11-01T06:30:00.5Z'", R"(TIMESTAMP EQUALS "2026-11-01T06:30:00.5Z")", entry, true);
+    const auto small = FilterExpression::makeCondition({LogEntryField::CUSTOM, FilterOperator::EQUALS, 1e-9,
+                                                        FilterValueType::AUTO, true, std::nullopt, "tiny"});
+    entry.customFields["tiny"] = "0.000000001";
+    expectQuery(small.toString(), entry, true);
     expectRoundTrip("flag=true", "flag EQUALS true", entry, true);
     expectRoundTrip("flag!='true'", R"(flag NOT_EQUALS "true")", entry, true);
     entry.customFields["flag"] = "FALSE";

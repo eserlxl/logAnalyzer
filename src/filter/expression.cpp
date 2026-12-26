@@ -255,7 +255,7 @@ std::string FilterExpression::conditionToString(const FilterCondition& cond) {
                 out << std::quoted(arg);
             }
         } else if constexpr (std::is_same_v<T, int64_t> || std::is_same_v<T, double>) {
-            out << std::to_string(arg);
+            out << nlohmann::json(arg).dump(); // Exact, with a decimal point in every locale.
         } else if constexpr (std::is_same_v<T, bool>) {
             out << (arg ? "true" : "false");
         } else if constexpr (std::is_same_v<T, std::vector<std::string>>) {
@@ -266,7 +266,7 @@ std::string FilterExpression::conditionToString(const FilterCondition& cond) {
             }
             out << ')';
         } else if constexpr (std::is_same_v<T, std::chrono::system_clock::time_point>) {
-            out << std::quoted(Utils::formatTimestamp(arg, detail::timestampFormat));
+            out << std::quoted(Utils::format_iso8601(arg));
         } else if constexpr (std::is_same_v<T, std::monostate>) {
             out << "NULL";
         }
