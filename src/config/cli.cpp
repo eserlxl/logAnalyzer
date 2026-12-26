@@ -129,7 +129,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--csv-sep", appOptions.csvSeparator, "Custom separator for CSV output (defaults to ',')");
     
     // CSV and JSON Fields
-    app.add_option("--csv-fields", appOptions.csvFields, "Ordered list of fields for CSV output (e.g., 'timestamp as Time, level, message')")
+    app.add_option("--csv-fields", appOptions.csvFields, "Ordered list of fields for CSV output (e.g., 'timestamp as Time, level, message'; custom.KEY for a custom field)")
        ->delimiter(',')
        ->each([](const std::string& f_raw) { // Throws on error
            std::string f = f_raw;
@@ -142,7 +142,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
                 throw CLI::ValidationError("Invalid --csv-fields entry: field '" + f_raw + "' has an empty name in an alias expression.");
            }
        });
-    app.add_option("--json-fields", appOptions.jsonFields, "Ordered list of fields for JSON and NDJSON output (e.g., 'timestamp as time, level as severity, message')")
+    app.add_option("--json-fields", appOptions.jsonFields, "Ordered list of fields for JSON and NDJSON output (e.g., 'timestamp as time, level as severity, message'; custom.KEY for a custom field)")
        ->delimiter(',')
        ->each([](const std::string& f_raw) { // Throws on error
            std::string f = f_raw;
@@ -448,8 +448,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         settings.exportSettings.csvFields.clear();
         for (const auto& f : appOptions.csvFields) {
             auto parsed = CLIConfigHelpers::parseFieldAlias(f);
-            if (parsed.first.empty()) {
-                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --csv-fields entry: field name cannot be empty."));
+            if (!ExportFieldMapping::fromName(parsed.first)) {
+                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --csv-fields entry '" + f + "': field name cannot be empty."));
             }
             settings.exportSettings.csvFields.push_back(std::move(parsed));
         }
@@ -459,8 +459,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         settings.exportSettings.jsonFields.clear();
         for (const auto& f : appOptions.jsonFields) {
             auto parsed = CLIConfigHelpers::parseFieldAlias(f);
-            if (parsed.first.empty()) {
-                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --json-fields entry: field name cannot be empty."));
+            if (!ExportFieldMapping::fromName(parsed.first)) {
+                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --json-fields entry '" + f + "': field name cannot be empty."));
             }
             settings.exportSettings.jsonFields.push_back(std::move(parsed));
         }

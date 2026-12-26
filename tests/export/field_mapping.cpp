@@ -66,6 +66,19 @@ TEST(ExportFieldMappingTest, FromJsonEmptyFieldStringRejected) {
     ASSERT_THROW(j.get<ExportFieldMapping>(), ExportException);
 }
 
+TEST(ExportFieldMappingTest, FromJsonEmptyCustomKeyRejected) {
+    json j = {{"field", "custom."}};
+    EXPECT_THROW(j.get<ExportFieldMapping>(), ExportException);
+}
+
+TEST(ExportFieldMappingTest, FromJsonStripsOnlyOneCustomPrefix) {
+    const json j = {{"field", "custom.custom.x"}, {"customHeader", nullptr}};
+    const auto mapping = j.get<ExportFieldMapping>();
+    ASSERT_TRUE(std::holds_alternative<std::string>(mapping.field));
+    EXPECT_EQ(std::get<std::string>(mapping.field), "custom.x");
+    EXPECT_EQ(mapping.customHeader, "custom.custom.x");
+}
+
 TEST(ExportFieldMappingTest, FromJsonInvalidFieldType) {
     json j = {{"field", 123}};
     ASSERT_THROW(j.get<ExportFieldMapping>(), ExportException);

@@ -48,6 +48,9 @@ struct ExportFieldMapping {
         : field(f), customHeader(std::move(header)), datetimeFormat(std::move(dtFormat)) {}
     ExportFieldMapping(std::string f, std::string header = "", std::optional<std::string> dtFormat = std::nullopt)
         : field(std::move(f)), customHeader(std::move(header)), datetimeFormat(std::move(dtFormat)) {}
+
+    static ErrorCode::Result<ExportFieldMapping> fromName(const std::string& name,
+                                                        const std::string& header = "");
 };
 
 // JSON conversion for ExportFieldMapping

@@ -158,12 +158,9 @@ int main(int argc, char *argv[]) {
                               outputFormat == ExportFormat::JSON || outputFormat == ExportFormat::NDJSON)) {
         exportSettings.fieldsToExport.clear();
         for (const auto& [field, alias] : cliFields) {
-            const auto standardField = Utils::stringToLogEntryField(field);
-            const auto header = field == alias ? "" : alias;
-            if (standardField == LogEntryField::UNKNOWN) {
-                exportSettings.fieldsToExport.emplace_back(field, header);
-            } else {
-                exportSettings.fieldsToExport.emplace_back(standardField, header);
+            // The command line parser has refused names that are not valid.
+            if (auto mapping = ExportFieldMapping::fromName(field, field == alias ? "" : alias)) {
+                exportSettings.fieldsToExport.push_back(std::move(*mapping));
             }
         }
     }

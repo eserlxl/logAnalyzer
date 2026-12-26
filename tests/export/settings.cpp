@@ -88,6 +88,28 @@ TEST(ExportSettingsTest, FromJsonValid) {
     ASSERT_EQ(std::get<LogEntryField>(es.fieldsToExport[1].field), LogEntryField::MESSAGE);
 }
 
+TEST(ExportSettingsTest, CustomFieldNamesRoundTrip) {
+    ExportSettings settings;
+    settings.fieldsToExport.emplace_back("id", "custom ID");
+    settings.fieldsToExport.emplace_back("custom.x");
+    settings.fieldsToExport.emplace_back("user");
+
+    const json serialized = settings;
+    const auto& fields = serialized.at("fieldsToExport");
+    EXPECT_EQ(fields.at(0).at("field"), "custom.id");
+    EXPECT_EQ(fields.at(1).at("field"), "custom.custom.x");
+    EXPECT_EQ(fields.at(2).at("field"), "user");
+
+    const auto loaded = serialized.get<ExportSettings>();
+    ASSERT_EQ(loaded.fieldsToExport.size(), settings.fieldsToExport.size());
+    for (std::size_t i = 0; i < loaded.fieldsToExport.size(); ++i) {
+        EXPECT_EQ(loaded.fieldsToExport[i].field, settings.fieldsToExport[i].field);
+    }
+    EXPECT_EQ(loaded.fieldsToExport[0].customHeader, "custom ID");
+    EXPECT_EQ(loaded.fieldsToExport[1].customHeader, "custom.x");
+    EXPECT_EQ(loaded.fieldsToExport[2].customHeader, "");
+}
+
 TEST(ExportSettingsTest, FromJsonInvalidOutputPathType) {
     json j = {{"outputPath", 123}};
     ASSERT_THROW(j.get<ExportSettings>(), ExportException);

@@ -107,6 +107,55 @@ TEST(CliBasicsTest, CsvFormatHeaderLine) {
     EXPECT_EQ(lines[0], "ID,TIMESTAMP,LEVEL,MESSAGE");
 }
 
+TEST(CliBasicsTest, CsvCanSelectCustomAndStandardIdTogether) {
+    ProgramOptions opts;
+    opts.input = "42 INFO: a id=5\n";
+    const auto result = runProgram(
+        {"-", "--pattern", R"(^(\d+) (\w+): (.*)$)", "--field-map", "1=id",
+         "--field-map", "2=level", "--field-map", "3=message",
+         "--format", "csv", "--csv-fields", "custom.id,id"}, opts);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, "custom.id,ID\n5,42\n");
+}
+
+TEST(CliBasicsTest, JsonFieldListsSelectAliasedAndPlainCustomKeys) {
+    using json = nlohmann::json;
+    ProgramOptions opts;
+    opts.input = "2026-01-01 10:00:00 INFO: a id=5 user=bob custom.x=literal\n";
+    const json expected = {{"i", "5"}, {"user", "bob"}, {"custom.custom.x", "literal"}};
+    const std::vector<std::string> fields{"-", "--json-fields", "custom.id as i,user,custom.custom.x"};
+    for (const std::vector<std::string>& mode : {std::vector<std::string>{"--format", "json"},
+                                                {"--format", "ndjson"}, {"--format", "ndjson", "--stream"}}) {
+        auto args = fields;
+        args.insert(args.end(), mode.begin(), mode.end());
+        const auto result = runProgram(args, opts);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        const auto parsed = json::parse(result.out);
+        EXPECT_EQ(mode[1] == "json" ? parsed.at("entries").at(0) : parsed, expected);
+    }
+}
+
+TEST(CliBasicsTest, ConfigurationSelectsCustomIdWithoutAlias) {
+    TempDir dir;
+    const auto path = dir.write("export.json", R"({
+        "exportSettings": {"format": "JSON", "fieldsToExport": [{"field": "custom.id"}]}
+    })");
+    ProgramOptions opts;
+    opts.input = "2026-01-01 10:00:00 INFO: a id=5\n";
+    const auto result = runProgram({"-", "--config", path}, opts);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(nlohmann::json::parse(result.out).at("entries").at(0).at("custom.id"), "5");
+}
+
+TEST(CliBasicsTest, ExportFieldListsRejectEmptyCustomKeys) {
+    for (const std::string option : {"--csv-fields", "--json-fields"}) {
+        const auto result = runProgram({"-", option, "custom."});
+        EXPECT_EQ(result.exitCode, 1);
+        EXPECT_NE(result.err.find(option), std::string::npos) << result.err;
+        EXPECT_NE(result.err.find("custom."), std::string::npos) << result.err;
+    }
+}
+
 TEST(CliBasicsTest, ExitCodeReturnsOneWhenNothingMatches) {
     TempDir dir;
     const std::string logPath = dir.write("nomatch.log",

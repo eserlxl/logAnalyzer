@@ -124,6 +124,10 @@ client_ip = "10.0.0.1"
 | `--dedup-field FIELD` | | Keeps only the first entry per unique value of `FIELD`. Standard names (case-insensitive): `level`, `message`, `sourceFile` (`source`, `source_file`), `id`, `lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host`, `timestamp` (`time`). Custom keys are case-sensitive; prefix with `custom.` if a custom key shares a standard name. Entries missing `FIELD` are always kept. Applied before `--offset` and `--limit`. | `(disabled)` |
 | `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per unique value instead of the first, preserving original order. Batch mode only; ignored with a warning under `--stream`. | `false` |
 
+In `--csv-fields` and `--json-fields`, use `custom.KEY` to select a custom field even if its key matches a standard field.
+Without an alias, the output name is `custom.KEY`. Use `custom.custom.x` for a key literally named `custom.x`.
+Unprefixed names still resolve to a standard field first, then to a custom field.
+
 **Default fields by format:**
 
 | Format | Batch mode (default fields) | `--stream` mode (default fields) |

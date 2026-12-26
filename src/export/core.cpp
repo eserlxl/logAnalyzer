@@ -15,6 +15,22 @@
 
 using json = nlohmann::json;
 
+ErrorCode::Result<ExportFieldMapping> ExportFieldMapping::fromName(
+    const std::string& name, const std::string& header) {
+    constexpr std::string_view customPrefix = "custom.";
+    if (name.empty() || name == customPrefix) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field name cannot be empty."));
+    }
+    if (name.starts_with(customPrefix)) {
+        return ExportFieldMapping(name.substr(customPrefix.size()), header.empty() ? name : header);
+    }
+    const auto field = Utils::stringToLogEntryField(name);
+    if (field != LogEntryField::UNKNOWN) {
+        return ExportFieldMapping(field, header);
+    }
+    return ExportFieldMapping(name, header);
+}
+
 std::string dumpLogJson(const json& value, int indent) {
     return value.dump(indent, ' ', false, json::error_handler_t::replace);
 }

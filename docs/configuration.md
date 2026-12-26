@@ -245,9 +245,11 @@ Configures output format, destination, sorting, and field selection. Every prope
 
 | Key | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `field` | string | yes | Standard field name (case-insensitive) or custom field name (non-empty after trimming). |
-| `customHeader` | string or `null` | no | Output key, CSV header, or XML tag name. Defaults to the field name. |
+| `field` | string | yes | `custom.KEY` selects the custom field `KEY`. Unprefixed names resolve to a standard field (case-insensitive) first, then to a custom field. |
+| `customHeader` | string or `null` | no | Output key, CSV header, or XML tag name. Defaults to the field name, including the `custom.` prefix when written. |
 | `datetimeFormat` | string or `null` | no | Non-empty timestamp format string. Valid only when `field` is `TIMESTAMP`. |
+
+For example, `{"field": "custom.id"}` selects a custom key named `id`, and `{"field": "custom.custom.x"}` selects a key named `custom.x`.
 
 **`textFormatString` placeholders:**
 - `{timestamp}`: formatted entry timestamp

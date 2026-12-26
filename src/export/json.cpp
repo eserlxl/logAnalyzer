@@ -13,15 +13,20 @@ using json = nlohmann::json;
 
 // JSON conversion for ExportFieldMapping
 void to_json(nlohmann::json& j, const ExportFieldMapping& efm) {
+    j["customHeader"] = efm.customHeader;
     std::visit([&](auto&& arg) {
         using T = std::decay_t<decltype(arg)>;
         if constexpr (std::is_same_v<T, LogEntryField>) {
             j["field"] = Utils::logEntryFieldToString(arg);
         } else if constexpr (std::is_same_v<T, std::string>) {
-            j["field"] = arg;
+            const bool needsPrefix = arg.starts_with("custom.") ||
+                                     Utils::stringToLogEntryField(arg) != LogEntryField::UNKNOWN;
+            j["field"] = needsPrefix ? "custom." + arg : arg;
+            if (needsPrefix && efm.customHeader.empty()) {
+                j["customHeader"] = arg; // Else the prefix would become part of the output name.
+            }
         }
     }, efm.field);
-    j["customHeader"] = efm.customHeader;
     if (efm.datetimeFormat) {
         j["datetimeFormat"] = *efm.datetimeFormat;
     }
@@ -31,28 +36,21 @@ void from_json(const nlohmann::json& j, ExportFieldMapping& efm) {
     if (!j.is_object()) {
         throw ExportException("ExportFieldMapping must be a JSON object.");
     }
-    efm = ExportFieldMapping{};
-
     if (j.contains("field") && j.at("field").is_string()) {
-        std::string fieldStr = Utils::trim(j.at("field").get<std::string>());
-        if (fieldStr.empty()) {
-            throw ExportException("ExportFieldMapping 'field' cannot be empty.");
+        auto mapping = ExportFieldMapping::fromName(Utils::trim(j.at("field").get<std::string>()));
+        if (!mapping) {
+            throw ExportException("ExportFieldMapping 'field': " + mapping.error().message);
         }
-        LogEntryField fieldEnum = Utils::stringToLogEntryField(fieldStr);
-        if (fieldEnum != LogEntryField::UNKNOWN) {
-            efm.field = fieldEnum;
-        } else {
-            efm.field = fieldStr; // Store as string for custom fields
-        }
+        efm = std::move(*mapping);
     } else {
         throw ExportException("ExportFieldMapping is missing or has invalid 'field'.");
     }
 
-    if (j.contains("customHeader")) {
-        if (j.at("customHeader").is_null()) {
-            efm.customHeader.clear();
-        } else if (j.at("customHeader").is_string()) {
-            efm.customHeader = j.at("customHeader").get<std::string>();
+    if (const auto it = j.find("customHeader"); it != j.end() && !it->is_null()) {
+        if (it->is_string()) {
+            if (!it->get_ref<const std::string&>().empty()) {
+                efm.customHeader = it->get<std::string>();
+            }
         } else {
             throw ExportException("ExportFieldMapping has invalid 'customHeader' type; expected string or null.");
         }
