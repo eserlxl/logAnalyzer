@@ -175,7 +175,11 @@ int main(int argc, char *argv[]) {
                   << outputPath << '\n';
         return 1;
     }
-    for (const auto& inputPath : cliOptions.filePaths) {
+    auto pathsToKeep = cliOptions.filePaths;
+    if (!cliOptions.configPath.empty()) {
+        pathsToKeep.push_back(cliOptions.configPath);
+    }
+    for (const auto& inputPath : pathsToKeep) {
         if (!outputPath.empty() && pathsReferToSameFile(inputPath, outputPath)) {
             std::cerr << "Error: --output cannot overwrite input file: " << outputPath << '\n';
             return 1;
@@ -337,6 +341,9 @@ int main(int argc, char *argv[]) {
         return *evalResult;
     };
 
+    // A pipe can deliver its next line much later, so its entries must not wait in a buffer.
+    bool hasLiveInput = cliOptions.readFromStdin;
+
     // Verify all named inputs before opening any output file.
     for (const auto& inputPath : cliOptions.filePaths) {
         std::error_code ec;
@@ -354,6 +361,7 @@ int main(int argc, char *argv[]) {
             std::cerr << "Error: Could not open input file: " << inputPath << '\n';
             return 1;
         }
+        hasLiveInput = hasLiveInput || !std::filesystem::is_regular_file(status);
     }
 
     auto inputPaths = cliOptions.filePaths;
@@ -425,7 +433,7 @@ int main(int argc, char *argv[]) {
                         needCsvHeader = false;
                     }
                     exporter.exportLogEntry(*outputStream, entry, exportSettings);
-                    if (cliOptions.readFromStdin) {
+                    if (hasLiveInput) {
                         outputStream->flush();
                     }
                 }

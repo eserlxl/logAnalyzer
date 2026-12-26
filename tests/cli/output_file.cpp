@@ -89,6 +89,21 @@ TEST_P(CliOutputFileTest, RefusesStatsOutputEqualToInput) {
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
 }
 
+TEST_P(CliOutputFileTest, RefusesOutputEqualToConfigFile) {
+    TempDir dir;
+    const std::string logPath = dir.write("app.log", kSampleLog);
+    const std::string configPath = dir.write("config.json", "{}");
+
+    for (const std::string option : {"--output", "--stats-output"}) {
+        const auto res = runProgram(withMode(
+            {logPath, "--config", configPath, "--stats", "unique_messages", option, configPath}));
+        ASSERT_FALSE(res.timedOut);
+        EXPECT_NE(res.exitCode, 0) << option;
+        EXPECT_NE(res.err.find(option + " cannot overwrite"), std::string::npos) << res.err;
+        EXPECT_EQ(readFileBytes(configPath), "{}") << option;
+    }
+}
+
 TEST_P(CliOutputFileTest, RefusesOutputAndStatsOutputSameNewFileTwoSpellings) {
     TempDir dir;
     const std::string logPath = dir.write("app.log", kSampleLog);

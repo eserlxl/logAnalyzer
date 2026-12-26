@@ -607,7 +607,7 @@ TEST(LogParserTest, MultiLineDefaultDotStarAppendsContinuationsAndFlushReturnsEr
     EXPECT_EQ(flushed[0].error().jsonPath, "3");
 }
 
-TEST(LogParserTest, ClonedParserProducesSameEntriesAndReusesCompiledStructuredRegex) {
+TEST(LogParserTest, ClonedParserProducesSameEntries) {
     ::setenv("TZ", "UTC0", 1);
     const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([a-z]+): ([^|]+) \| ([\s\S]*)$)";
     const std::vector<FieldMapping> mappings = {
@@ -629,12 +629,6 @@ TEST(LogParserTest, ClonedParserProducesSameEntriesAndReusesCompiledStructuredRe
     std::unique_ptr<ILogParser> original = std::move(*parserResult);
     std::unique_ptr<ILogParser> cloned = original->clone();
     ASSERT_NE(cloned, nullptr);
-
-    // Structured field regex must be reused rather than recompiled on clone.
-    ASSERT_EQ(original->getFieldMappings().size(), cloned->getFieldMappings().size());
-    ASSERT_NE(original->getFieldMappings()[3].compiledKvPattern, nullptr);
-    EXPECT_EQ(original->getFieldMappings()[3].compiledKvPattern.get(),
-              cloned->getFieldMappings()[3].compiledKvPattern.get());
 
     const std::string input =
         "2023-10-27 10:00:00 NOTICE: started | user=\"alice\", retries=2\n"
@@ -661,6 +655,20 @@ TEST(LogParserTest, ClonedParserProducesSameEntriesAndReusesCompiledStructuredRe
     EXPECT_EQ(clonedEntries[0].customFields.at("detail"), "continued");
     EXPECT_EQ(clonedEntries[1].level, LogLevel::ERROR);
     EXPECT_EQ(clonedEntries[1].customFields.at("code"), "500");
+}
+
+TEST(LogParserTest, ChangedStructuredFormatIsUsedAfterLoadingTheMapping) {
+    auto mapping = nlohmann::json::parse(
+        R"json({"field": "STRUCTURED_FIELD", "groupIndex": 1, "formats": ["(a)=(.*)"]})json").get<FieldMapping>();
+    mapping.formats = {"(b)=(.*)"};
+
+    auto parser = DefaultLogParser::create(
+        "^(.*)$", {mapping}, {}, std::nullopt, true,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parser.has_value()) << parser.error().message;
+    const auto entry = (*parser)->parseLine("b=1", 1, "app.log");
+    ASSERT_TRUE(entry.has_value()) << entry.error().message;
+    EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{{"b", "1"}}));
 }
 
 TEST(LogParserTest, ParseLineHandlesSubSliceStringViewWithoutNullTermination) {

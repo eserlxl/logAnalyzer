@@ -3,10 +3,15 @@
 
 #include "run_program.h"
 
+#include <chrono>
+#include <fcntl.h>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -142,3 +147,30 @@ TEST(CliStreamOutputTest, CustomFieldNamedLevelDoesNotReplaceStandardLevel) {
 }
 
 } // namespace
+
+TEST(CliStreamOutputTest, EntriesOfAnOpenPipeAppearAtOnce) {
+    const std::string line = "2026-01-01 10:00:01 INFO: live\n";
+    TempDir dir;
+    const std::string pipePath = (dir.path() / "pipe").string();
+    ASSERT_EQ(::mkfifo(pipePath.c_str(), 0600), 0);
+    const int keepOpen = ::open(pipePath.c_str(), O_RDWR | O_NONBLOCK);
+    ASSERT_GE(keepOpen, 0);
+    ASSERT_EQ(::write(keepOpen, line.data(), line.size()), static_cast<ssize_t>(line.size()));
+
+    ProgramOptions opts;
+    opts.limit = std::chrono::seconds(1);
+    const auto fromFifo = runProgram({pipePath, "--stream"}, opts);
+    ::close(keepOpen);
+    EXPECT_TRUE(fromFifo.timedOut);
+    EXPECT_EQ(fromFifo.out, line);
+
+    // Reading std::cin flushes std::cout by itself, but not an output file.
+    const std::string outPath = (dir.path() / "out.txt").string();
+    opts.input = line;
+    opts.keepStdinOpen = true;
+    const auto fromStdin = runProgram({"-", "--stream", "--output", outPath}, opts);
+    EXPECT_TRUE(fromStdin.timedOut);
+    std::ostringstream written;
+    written << std::ifstream(outPath).rdbuf();
+    EXPECT_EQ(written.str(), line);
+}

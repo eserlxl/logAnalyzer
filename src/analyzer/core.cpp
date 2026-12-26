@@ -300,11 +300,9 @@ std::vector<LogEntry> LogAnalyzer::getEntriesSnapshot() const {
 
 std::vector<LogEntry> LogAnalyzer::takeEntries() {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
-    std::vector<LogEntry> taken = std::move(entries_);
-    entries_.clear();
-    resetStatisticCollectors_NoLock();
+    resetStatisticCollectors_NoLock(); // First, because a collector may throw.
     lastReport = {};
-    return taken;
+    return std::exchange(entries_, {});
 }
 
 std::unique_ptr<ILogParser> LogAnalyzer::cloneParser() const {

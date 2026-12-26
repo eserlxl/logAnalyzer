@@ -122,7 +122,8 @@ Use `streamIn` to read entries into the analyzer, or `streamAnalyze` to yield en
 they are parsed. With `ParserErrorAction::Throw`, iterating `streamAnalyze` throws
 `ErrorCode::Error` at the failed line. `Warn` reports parse failures to standard error and
 `Ignore` handles them silently. Both yield usable entries with field errors attached.
-A missing or null cancellation token leaves parsing enabled.
+A missing or null cancellation token leaves parsing enabled. Cancellation is checked between
+lines: a load that waits for a pipe ends when the next line arrives or the pipe closes.
 
 Use `getEntriesSnapshot()` and `getLastReportSnapshot()` when another thread may
 change the analyzer. `getEntries()`, `getEntriesView()` and `getLastReport()`

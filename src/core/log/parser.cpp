@@ -108,9 +108,6 @@ DefaultLogParser::DefaultLogParser(
     // Pre-compile Kv patterns for structured fields using the first non-blank format.
     for (auto& mapping : this->fieldMappings) {
         if (std::holds_alternative<LogEntryField>(mapping.field) && std::get<LogEntryField>(mapping.field) == LogEntryField::STRUCTURED_FIELD) {
-            if (mapping.compiledKvPattern) {
-                continue;
-            }
             auto selectedPatternIt = std::ranges::find_if_not(mapping.formats, Utils::isBlank);
             if (selectedPatternIt != mapping.formats.end()) {
                 try {

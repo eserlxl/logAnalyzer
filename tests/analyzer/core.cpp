@@ -15,6 +15,8 @@
 #include <atomic>
 #include <thread>
 #include <span>
+#include <sstream>
+#include <stdexcept>
 #include <unistd.h>
 
 using namespace filter;
@@ -368,4 +370,16 @@ TEST_F(LogAnalyzerTest, TakeEntriesMovesEntriesOutAndResetsStatistics) {
     EXPECT_EQ(taken[1].message, "second");
     EXPECT_TRUE(analyzer.getEntriesSnapshot().empty());
     EXPECT_EQ(analyzer.getAllStatisticReports().at("log_level_count")["total_entries"], 0);
+}
+
+TEST_F(LogAnalyzerTest, TakeEntriesKeepsEntriesWhenACollectorThrows) {
+    struct ThrowingCollector : LogLevelCountCollector {
+        void reset() override { throw std::runtime_error("reset"); }
+    };
+    std::stringstream ss("2023-10-27 10:00:00 INFO: only copy\n");
+    ASSERT_TRUE(analyzer.streamIn(ss, "app.log", ParserErrorAction::Throw));
+    analyzer.addStatisticCollector(std::make_shared<ThrowingCollector>());
+
+    EXPECT_THROW(analyzer.takeEntries(), std::runtime_error);
+    EXPECT_EQ(analyzer.getEntriesSnapshot().size(), 1u);
 }
