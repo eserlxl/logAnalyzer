@@ -163,6 +163,12 @@ TEST_F(ParserSelectionTest, RegexFactoryExtractsTheSameMessagePairsAsTheBuiltInP
     ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));
     ASSERT_TRUE(analyzer.selectParser("regex"));
     EXPECT_EQ(analyzer.getCurrentParser()->parseLine(line, 1, "app.log"), builtin);
+
+    auto settings = analyzer.getSettings();
+    settings.exportSettings.textFormatString = "{raw}";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    ASSERT_TRUE(analyzer.selectParser("regex"));
+    EXPECT_EQ(analyzer.getCurrentParser()->parseLine(line, 1, "app.log")->raw, line);
 }
 
 TEST_F(ParserSelectionTest, AnalysisAppliesItsOwnFieldErrorActionOnce) {

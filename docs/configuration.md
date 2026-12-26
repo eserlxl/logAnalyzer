@@ -306,6 +306,7 @@ Other export formats use local time. Use `%Z` for the local zone name or `%z` fo
 - `{timestamp}`: formatted entry timestamp
 - `{level}`: log level (colorized when `useAnsiColors` is `true`)
 - `{message}`: log message
+- `{raw}` preserves the original header and buffered continuation lines
 - `{id}`: entry ID
 - `{sourceFile}` gives the input identifier or the value captured by a [source mapping](#fieldmappings)
 - `{lineNumber}`: line number in the source file
@@ -314,6 +315,13 @@ Other export formats use local time. Use `%Z` for the local zone name or `%z` fo
 - `{host}`: host name
 - `{customFields}`: all custom fields formatted as `key1:value1;key2:value2`
 - `{custom.KEY}`: value of custom field `KEY` (empty if absent)
+
+The parser retains the input text only when the active `PLAINTEXT` template contains `{raw}`.
+It removes a leading UTF-8 BOM from each input and joins lines with LF, preserving indentation.
+The exporter adds the final LF. If `maxMultilineBufferSize` truncates an entry, `{raw}` contains
+the whole first line and only the continuation text that fit. With `--input-format json` it is
+the JSON text of the line. A custom field named `raw`
+remains available as `{custom.raw}`.
 
 #### `statisticConfigs`
 

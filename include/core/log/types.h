@@ -328,6 +328,7 @@ struct LogEntry {
   std::map<std::string, std::string> customFields;
   std::optional<std::string> structuredData; // New: Raw structured data string
   std::vector<ErrorCode::Error> parsingErrors; // Added to store parsing errors
+  std::optional<std::string> raw;
 
   // Helper to check if any parsing errors occurred
   bool hasParsingErrors() const {

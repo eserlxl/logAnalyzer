@@ -11,7 +11,8 @@ class JsonLogParser : public ILogParser {
 public:
     JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& levelMappings,
                   ParserErrorAction errorAction,
-                  std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt);
+                  std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt,
+                  bool retainRaw = false);
 
     // ILogParser overrides
     ErrorCode::Result<LogEntry> parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const override;
@@ -39,6 +40,7 @@ private:
     const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> customLevelMappings_;
     ParserErrorAction parserErrorAction_;
     std::optional<std::function<void(const std::string&)>> warningLogger_;
+    bool retainRaw_;
     std::vector<FieldMapping> emptyFieldMappings_; // JSON parser doesn't use traditional FieldMappings
 
     ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const;

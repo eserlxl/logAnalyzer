@@ -47,7 +47,9 @@ ErrorCode::Result<std::unique_ptr<ILogParser>> makePatternParserFromSettings(con
         settings.caseSensitiveParsing,
         settings.parserErrorAction.value_or(ParserErrorAction::Warn),
         settings.maxMultilineBufferSize.value_or(DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE),
-        true // Preserve key-value extraction from messages with the built-in parser.
+        true, // Preserve key-value extraction from messages with the built-in parser.
+        std::nullopt,
+        settings.exportSettings.usesRawText()
     );
 }
 

@@ -48,10 +48,12 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseJsonTime(const nlo
 
 JsonLogParser::JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& levelMappings,
                              ParserErrorAction errorAction,
-                             std::optional<std::function<void(const std::string&)>> warningLogger)
+                             std::optional<std::function<void(const std::string&)>> warningLogger,
+                             bool retainRaw)
     : customLevelMappings_(levelMappings),
       parserErrorAction_(errorAction),
-      warningLogger_(std::move(warningLogger)) {
+      warningLogger_(std::move(warningLogger)),
+      retainRaw_(retainRaw) {
 }
 
 ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
@@ -90,6 +92,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     }
 
     LogEntry entry;
+    if (retainRaw_) entry.raw = line;
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
     entry.id = Utils::generateLogEntryId(sourceFile, lineNumber, line);
@@ -201,6 +204,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLine(std::string_view line, size
     const std::string_view prefix = parserErrorAction_ == ParserErrorAction::Ignore
         ? "IGNORED LINE (parse error): " : "WARNING (parse error): ";
     LogEntry entry;
+    if (retainRaw_) entry.raw = line;
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
     entry.message.reserve(prefix.size() + line.size());
@@ -210,7 +214,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLine(std::string_view line, size
 }
 
 std::unique_ptr<ILogParser> JsonLogParser::clone() const {
-    return std::make_unique<JsonLogParser>(customLevelMappings_, parserErrorAction_, warningLogger_);
+    return std::make_unique<JsonLogParser>(customLevelMappings_, parserErrorAction_, warningLogger_, retainRaw_);
 }
 
 std::optional<ErrorCode::Result<LogEntry>> JsonLogParser::processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) {

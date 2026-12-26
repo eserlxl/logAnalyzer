@@ -10,10 +10,11 @@
 class JsonLogParserFactory : public ILogParserFactory {
 public:
     std::unique_ptr<ILogParser> createParser(const LogAnalyzerSettings& settings) override {
-        // JsonLogParser doesn't use all settings, primarily customLogLevelMapping and parserErrorAction
         return std::make_unique<JsonLogParser>(
             settings.customLogLevelMappings,
-            settings.parserErrorAction.value_or(ParserErrorAction::Warn)
+            settings.parserErrorAction.value_or(ParserErrorAction::Warn),
+            std::nullopt,
+            settings.exportSettings.usesRawText()
         );
     }
 

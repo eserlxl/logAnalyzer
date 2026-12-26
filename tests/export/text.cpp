@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "analyzer/core.h"
+#include "core/log/parser.h"
 #include "export/core.h"
 
 // =============================================================================================================
@@ -102,6 +104,61 @@ TEST(ExporterTextTest, ExtendedPlaceholderSubstitution) {
         ss.str(),
         "service.log:77 [thr-1] (auth@node-a) Ready\n"
     );
+}
+
+TEST(ExporterTextTest, RawIsLiteralAndIndependentOfCustomFields) {
+    LogAnalyzerSettings settings(R"(^prefix (.*)$)");
+    settings.addFieldMapping(LogEntryField::MESSAGE, 1);
+    settings.exportSettings.textFormatString = "{custom.raw}|{raw}|{raw}|{customFields}";
+    const std::string line = "prefix raw=value {level} {raw}  ";
+    std::istringstream input(line);
+    auto [entries, report] = LogAnalyzer(settings).parseAndReport(input, "app", ParserErrorAction::Throw);
+    ASSERT_EQ(report.successfulParses, 1u);
+    std::ostringstream out;
+    Exporter{}.exportLogEntries(out, entries, settings.exportSettings);
+    EXPECT_EQ(out.str(), "value|" + line + "|" + line + "|raw:value\n");
+}
+
+TEST(ExporterTextTest, RawPreservesInputOnPartialEntriesFromParseLine) {
+    LogAnalyzerSettings settings;
+    settings.parserErrorAction = ParserErrorAction::Ignore;
+    settings.exportSettings.textFormatString = "{raw}";
+    LogAnalyzer analyzer(settings);
+    auto entry = analyzer.getCurrentParser()->parseLine("unrecognized line", 1, "app");
+    ASSERT_TRUE(entry);
+    ASSERT_TRUE(entry->hasParsingErrors());
+    std::ostringstream out;
+    Exporter{}.exportLogEntry(out, *entry, settings.exportSettings);
+    EXPECT_EQ(out.str(), "unrecognized line\n");
+}
+
+TEST(ExporterTextTest, OnlyActiveRawTemplatesRetainInput) {
+    LogAnalyzerSettings settings(R"(^prefix (.*)$)");
+    settings.addFieldMapping(LogEntryField::MESSAGE, 1);
+    const auto parse = [&] {
+        std::istringstream input("prefix hello");
+        return LogAnalyzer(settings).parseAndReport(input, "app", ParserErrorAction::Throw).first;
+    };
+    settings.exportSettings.textFormatString = "<{raw}>";
+    const auto text = settings.exportSettings;
+    const auto retained = parse();
+    ASSERT_EQ(retained.size(), 1u);
+    for (const auto format : {ExportFormat::PLAINTEXT, ExportFormat::JSON, ExportFormat::NDJSON,
+                              ExportFormat::CSV, ExportFormat::XML}) {
+        SCOPED_TRACE(static_cast<int>(format));
+        settings.exportSettings.format = format;
+        settings.exportSettings.textFormatString = format == ExportFormat::PLAINTEXT ? "{message}" : "{raw}";
+        const auto entries = parse();
+        ASSERT_EQ(entries.size(), 1u);
+        std::ostringstream out;
+        Exporter{}.exportLogEntries(out, entries, text);
+        EXPECT_EQ(out.str(), "<>\n");
+
+        std::ostringstream withRaw, withoutRaw;
+        Exporter{}.exportLogEntries(withRaw, retained, settings.exportSettings);
+        Exporter{}.exportLogEntries(withoutRaw, entries, settings.exportSettings);
+        EXPECT_EQ(withRaw.str(), withoutRaw.str());
+    }
 }
 
 TEST(ExporterTextTest, CustomFieldsPlaceholder) {

@@ -94,7 +94,8 @@ public:
         ParserErrorAction errorAction,
         size_t maxMultiLineBufferSize,
         bool enableMessageKvParsing, // New parameter: Explicitly enable legacy KV parsing in MESSAGE field
-        std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt // New: Configurable warning logger
+        std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt,
+        bool retainRaw = false
         );
 
     // New constructor with field mappings and level mappings, and optional log entry start pattern
@@ -109,7 +110,8 @@ public:
         ParserErrorAction errorAction,
         size_t maxMultiLineBufferSize,
         bool enableMessageKvParsing, // New parameter
-        std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt // New parameter
+        std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt,
+        bool retainRaw = false
         );
 
     // Removed deprecated constructor
@@ -154,6 +156,7 @@ private:
     size_t _maxMultiLineBufferSize;
     bool _enableMessageKvParsing; // New: Member to store the flag for MESSAGE field KV parsing
     std::optional<std::function<void(const std::string&)>> _warningLogger; // New: Configurable warning logger
+    bool _retainRaw;
 
 public:
     // Public override for ILogParser::parseLine

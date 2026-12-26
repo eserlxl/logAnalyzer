@@ -61,6 +61,16 @@ TEST(CliJsonInputTest, StdinSupportsMappingsTimeBoundsAndCustomFieldExpressions)
     }
 }
 
+TEST(CliJsonInputTest, RawKeepsTheOriginalJsonText) {
+    const std::string match = R"({ "msg":"a", "level":"error", "time":1700000000, "n":1.50 })";
+    const ProgramOptions options{.input = match + "\n" R"({"msg":"b","level":"info","time":1700000001})" "\n"};
+    for (const char* mode : {"--count=false", "--stream"}) {
+        const auto result = runProgram({"-", "--input-format", "json", "--level", "ERROR", "--text-format", "{raw}", mode}, options);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, match + "\n");
+    }
+}
+
 TEST(CliJsonInputTest, NonObjectsAndMalformedLinesFollowTheErrorAction) {
     ProgramOptions options;
     options.input = "\n[1,2]\n!\n" R"({"time":1,"level":"INFO","msg":"kept"})" "\n";

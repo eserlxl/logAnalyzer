@@ -66,6 +66,39 @@ TEST(CliStreamOutputTest, TextMatchesBatchByteForByte) {
     EXPECT_EQ(noTsStream.out.find("N/A"), std::string::npos) << noTsStream.out;
 }
 
+TEST(CliStreamOutputTest, RawKeepsFilteredStackTraceAtNextHeaderAndEof) {
+    const std::string trace = "\xEF\xBB\xBF[worker-3] ERROR write failed\r\n    at write()\r\n\tat main()  ";
+    for (const bool stream : {false, true}) {
+        std::vector<std::string> args{
+            "-", "--pattern", R"(^\[worker-\d+\] (\w+) (.*)$)", "--field-map", "1=level",
+            "--field-map", "2=message", "--multiline-start-pattern", R"(^\[worker-)",
+            "--level", "ERROR", "--text-format", "{raw}", "--color", "always", "--on-parse-error", "fail"};
+        if (stream) args.emplace_back("--stream");
+        for (const auto* next : {"\r\n[worker-4] INFO ready\r\n  skipped\r\n", ""}) {
+            SCOPED_TRACE(::testing::Message() << "stream=" << stream << " next=" << next);
+            const auto result = runProgram(args, {.input = trace + next});
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, "[worker-3] ERROR write failed\n    at write()\n\tat main()  \n");
+        }
+    }
+}
+
+TEST(CliStreamOutputTest, ConfiguredRawIncludesOnlyBufferedText) {
+    TempDir dir;
+    const auto config = dir.write("raw.json", R"({"exportSettings":{"format":"text","textFormatString":"<{raw}>"}})");
+    const std::string header = "2026-01-01 10:00:00 ERROR: failure";
+    const ProgramOptions input{.input = header + "\r\n  abcdef\r\n  discarded\n"};
+    std::vector<std::string> args{"-", "--config", config, "--multiline-start-pattern", R"(^\d{4}-)",
+                                  "--max-multiline-buffer", std::to_string(header.size() + 6)};
+    for (const bool stream : {false, true}) {
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, input);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "<" + header + "\n  abc>\n");
+        EXPECT_TRUE(result.err.contains("truncated")) << result.err;
+    }
+}
+
 TEST(CliStreamOutputTest, WarnsOnceForAnyExplicitSortAndKeepsInputOrder) {
     const std::string first = "2026-01-01 10:00:01 INFO: first\n";
     const ProgramOptions options{.input = first + "2026-01-01 10:00:00 INFO: earlier\n"};

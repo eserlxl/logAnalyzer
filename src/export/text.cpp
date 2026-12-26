@@ -75,6 +75,7 @@ std::string Exporter::formatEntryForText(
             return standardFieldValue(entry, LogEntryField::TIMESTAMP, std::nullopt);
         }
         if (token == PLACEHOLDER_MESSAGE) return standardFieldValue(entry, LogEntryField::MESSAGE, std::nullopt);
+        if (token == PLACEHOLDER_RAW) return entry.raw.value_or("");
         if (token == PLACEHOLDER_SOURCE_FILE) return standardFieldValue(entry, LogEntryField::SOURCE_FILE, std::nullopt);
         if (token == PLACEHOLDER_LINE_NUMBER) return standardFieldValue(entry, LogEntryField::LINE_NUMBER, std::nullopt);
         if (token == PLACEHOLDER_THREAD_ID) return standardFieldValue(entry, LogEntryField::THREAD_ID, std::nullopt);

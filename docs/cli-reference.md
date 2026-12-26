@@ -205,7 +205,7 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 | Option | Shorthand | Description | Default |
 | :--- | :--- | :--- | :--- |
 | `--format [text\|json\|ndjson\|csv\|xml]` | | Output format. `ndjson` writes one JSON object per line. In `--stream` mode only `text`, `csv`, and `ndjson` are supported. | `text` |
-| `--text-format FORMAT_STRING` | | Format string for `text` output. Placeholders: `{timestamp}`, `{level}`, `{message}`, `{id}`, `{sourceFile}`, `{lineNumber}`, `{threadId}`, `{module}`, `{host}`, `{customFields}`, `{custom.KEY}` (empty when `KEY` is absent). | `{timestamp} {level}: {message}` |
+| `--text-format FORMAT_STRING` | | The `text` template accepts `{timestamp}`, `{level}`, `{message}`, `{raw}`, `{id}`, `{sourceFile}`, `{lineNumber}`, `{threadId}`, `{module}`, `{host}`, `{customFields}`, and `{custom.KEY}` (empty when `KEY` is absent). | `{timestamp} {level}: {message}` |
 | `--csv-sep CHAR` | | One single-byte character for `csv` output. Double quotes, carriage returns, line feeds and NUL are invalid. | `,` |
 | `--csv-fields "FIELDS"` | | Comma-separated list of fields for `csv` output, with optional `as Alias` headers (e.g., `timestamp as Time, level, message`). | Batch: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `--stream`: `Timestamp, Level, Message, File` |
 | `--json-fields "FIELDS"` | | Comma-separated list of fields for `json` and `ndjson` output, with optional `as Alias` keys (e.g., `timestamp as time, level as severity, message`). | `json`: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `ndjson`: `ID, TIMESTAMP, LEVEL, MESSAGE, SOURCE_FILE, LINE_NUMBER, THREAD_ID, MODULE, HOST` + custom fields |
@@ -218,6 +218,12 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 | `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per value in batch sort order. Streaming warns and keeps the first. | `false` |
 
 In `--text-format`, placeholders can repeat. Braces in field values and unknown placeholders stay literal.
+
+Use `--level ERROR --text-format '{raw}'` to print each matching entry with its original header.
+With `--multiline-start-pattern`, this includes indented lines up to the next header or end of input.
+The reader removes an initial UTF-8 BOM and normalizes CRLF to LF. Text output adds one LF after
+each formatted entry, even if the input ended without a newline. The first line stays whole.
+`--max-multiline-buffer` can truncate continuation lines.
 
 Whole-second timestamps display the start of the second containing the event, even before the Unix epoch.
 In UTC, `1969-12-31T23:59:59.5Z` displays as `1969-12-31 23:59:59` and falls in the one-second bucket starting at `-1`.

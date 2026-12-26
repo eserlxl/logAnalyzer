@@ -82,7 +82,8 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
     ParserErrorAction errorAction,
     size_t maxMultiLineBufferSize,
     bool enableMessageKvParsing,
-    std::optional<std::function<void(const std::string&)>> warningLogger) {
+    std::optional<std::function<void(const std::string&)>> warningLogger,
+    bool retainRaw) {
 
     std::regex compiledLogPattern;
     try {
@@ -119,7 +120,8 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
         errorAction,
         maxMultiLineBufferSize,
         enableMessageKvParsing,
-        std::move(warningLogger)
+        std::move(warningLogger),
+        retainRaw
     );
     // A caller of the public constructor can supply a different compiled regex.
     parser->useDefaultLayout = parser->patternString == defaultLayoutPattern &&
@@ -139,7 +141,8 @@ DefaultLogParser::DefaultLogParser(
     ParserErrorAction errorAction,
     size_t maxMultiLineBufferSize,
     bool enableMessageKvParsing,
-    std::optional<std::function<void(const std::string&)>> warningLogger
+    std::optional<std::function<void(const std::string&)>> warningLogger,
+    bool retainRaw
 ) :
     logPattern(std::move(compiledLogPattern)),
     patternString(std::move(patternString)),
@@ -151,6 +154,7 @@ DefaultLogParser::DefaultLogParser(
     _maxMultiLineBufferSize(maxMultiLineBufferSize),
     _enableMessageKvParsing(enableMessageKvParsing),
     _warningLogger(std::move(warningLogger)),
+    _retainRaw(retainRaw),
     _parserErrorAction(errorAction)
 {
     for (auto& mapping : this->fieldMappings) {
@@ -181,7 +185,8 @@ std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
         _parserErrorAction,
         _maxMultiLineBufferSize,
         _enableMessageKvParsing,
-        _warningLogger
+        _warningLogger,
+        _retainRaw
     );
     newParser->useDefaultLayout = useDefaultLayout;
     newParser->currentLogEntryBuffer = currentLogEntryBuffer;
@@ -214,6 +219,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     }
 
     LogEntry entry;
+    if (_retainRaw) entry.raw = line;
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
     std::vector<std::pair<const std::string&, std::string>> namedCaptures;
@@ -393,6 +399,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLine(std::string_view line, s
     const std::string_view prefix = _parserErrorAction == ParserErrorAction::Ignore
         ? "Parse ignored: " : "Parse failed (warn): ";
     LogEntry entry;
+    if (_retainRaw) entry.raw = line;
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
     entry.message.reserve(prefix.size() + line.size());

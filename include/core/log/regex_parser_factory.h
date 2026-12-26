@@ -18,7 +18,9 @@ public:
             settings.caseSensitiveParsing,
             settings.parserErrorAction.value_or(ParserErrorAction::Warn),
             settings.maxMultilineBufferSize.value_or(DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE),
-            true
+            true,
+            std::nullopt,
+            settings.exportSettings.usesRawText()
         );
 
         return result ? std::move(*result) : nullptr;

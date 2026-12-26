@@ -76,6 +76,12 @@ struct ExportSettings {
 
     // Merge another settings object into this one
     void merge(const ExportSettings& other);
+
+    // Only a text template with {raw} needs the original line of an entry.
+    bool usesRawText() const {
+        return format.value_or(ExportFormat::PLAINTEXT) == ExportFormat::PLAINTEXT &&
+               textFormatString && textFormatString->contains("{raw}");
+    }
 };
 
 // --- JSON Conversion for ExportSettings ---
@@ -88,6 +94,8 @@ class LogAnalyzer;
 
 class Exporter {
 public:
+    static constexpr std::string_view PLACEHOLDER_RAW = "{raw}";
+
     // New unified export method that takes ExportSettings
     void exportLogEntries(
         std::ostream& os,
