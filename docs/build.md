@@ -1,12 +1,12 @@
 ## Building from Source
 
-This section guides you through setting up `LogAnalyzer` from its source code.
+This guide covers building `logAnalyzer` from source.
 
 ### Prerequisites
 
--   **C++ Compiler**: A compiler with C++23 support (e.g., GCC 13+, Clang 16+).
--   **Build System**: CMake (version 3.21 or higher).
--   **Version Control**: Git for cloning the repository.
+- **C++ Compiler**: GCC 14 or later, or Clang 19 or later with the standard library of GCC 14 or later (libstdc++). See the [Installation Guide](installation.md#prerequisites) for the reason.
+- **Build System**: CMake 3.21 or higher.
+- **Version Control**: Git.
 
 #### Installing Dependencies
 
@@ -14,7 +14,7 @@ This section guides you through setting up `LogAnalyzer` from its source code.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y g++-13 cmake git
+sudo apt-get install -y g++-14 cmake git
 ```
 
 **On macOS (using Homebrew):**
@@ -31,19 +31,17 @@ sudo pacman -Syu gcc cmake git
 
 **On Windows:**
 
-Ensure you have [Visual Studio 2022](https://visualstudio.microsoft.com/) with the "Desktop development with C++" workload installed, along with [CMake](https://cmake.org/download/) and [Git](https://git-scm.com/download/win). You can use the Developer PowerShell for VS to run the build commands.
+Use the Windows Subsystem for Linux (WSL) with a Linux distribution such as Ubuntu, then follow the Debian/Ubuntu instructions above. Native Windows (MSVC) builds are not supported because the codebase uses POSIX networking headers (`<arpa/inet.h>` and `<sys/socket.h>`).
 
 ### Dependencies
 
-`LogAnalyzer` leverages several excellent open-source libraries, which CMake will automatically fetch during the build process:
+CMake automatically locates or fetches these third-party libraries:
 
--   [**CLI11**](https://github.com/CLIUtils/CLI11): A header-only library for robust command-line argument parsing.
--   [**nlohmann/json**](https://github.com/nlohmann/json): A header-only JSON library for C++.
--   [**GoogleTest**](https://github.com/google/googletest): A Google testing and mocking framework for C++ (used for tests).
+- [**CLI11**](https://github.com/CLIUtils/CLI11): Header-only command-line argument parser.
+- [**nlohmann/json**](https://github.com/nlohmann/json): Header-only JSON library.
+- [**GoogleTest**](https://github.com/google/googletest): Unit testing framework (used when `BUILD_TESTING=ON`).
 
 ### Clone the Repository
-
-First, clone the repository and navigate into the project directory:
 
 ```bash
 git clone https://github.com/eserlxl/logAnalyzer.git
@@ -52,24 +50,22 @@ cd logAnalyzer
 
 ### Build
 
-Next, use CMake to configure and build the project. We recommend an out-of-source build.
+Configure and build out-of-source:
 
 ```bash
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
-The compiled `logAnalyzer` executable will be available at `build/bin/logAnalyzer`.
+The compiled executable is at `build/bin/logAnalyzer`.
 
 #### Build Options
 
-You can customize the build with the following CMake options:
+| Option | Description | Default |
+| :--- | :--- | :--- |
+| `-DBUILD_TESTING=ON/OFF` | Enable or disable building the test suite. | `ON` |
 
-| Option                       | Description                                                     | Default    |
-| :--------------------------- | :-------------------------------------------------------------- | :--------- |
-| `-DBUILD_TESTING=ON/OFF`     | Enable or disable the compilation of tests.                     | `ON`       |
-
-To use an option, add it to the `cmake` command:
+Example:
 
 ```bash
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
@@ -79,10 +75,10 @@ cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 
 ## Running Tests
 
-To ensure everything is working correctly after building:
+Run the test suite after building:
 
 ```bash
 ctest --test-dir build --output-on-failure
 ```
 
-For more comprehensive test instructions, including advanced testing configurations, please see this guide's full documentation.
+For additional test configuration options, see [Contributing Guide](../CONTRIBUTING.md#running-the-test-suite).

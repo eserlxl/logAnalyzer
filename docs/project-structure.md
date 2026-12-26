@@ -1,36 +1,37 @@
 ## Project Structure
 
-Understanding the project's layout can help you navigate the codebase, contribute, or find specific functionalities.
+Layout of the repository:
 
-```bash
+```text
 logAnalyzer/
-├── _deps/                   # External dependencies (e.g., CLI11, nlohmann/json) managed by CMake's FetchContent.
-├── build/                   # Build directory. Contains all compiled artifacts, executables, and libraries.
-├── cmake/                   # Helper CMake scripts for build configuration and settings.
-├── docs/                    # Project documentation files (Markdown).
-├── examples/                # Example usage scripts or code snippets.
-├── include/                 # Public header files for the library and application.
-│   ├── analyzer/            # Core analysis engine, including log parsing, streaming, and processing logic.
-│   ├── config/              # Configuration loading, CLI parsing, and settings management.
-│   ├── core/                # Core data structures, error handling, and fundamental types (e.g., LogEntry).
-│   ├── export/              # Logic for exporting data to different formats (JSON, CSV, text).
-│   ├── filter/              # Filtering engine, including expression parsing and condition evaluation.
-│   ├── stats/               # Statistical analysis tools and data collectors.
-│   └── utils/               # Common utility functions (time, string manipulation, versioning).
-├── src/                     # Source code files implementing the functionality declared in the headers.
-│   ├── analyzer/            # Implementation of the analysis engine.
-│   ├── config/              # Implementation of configuration and CLI.
-│   ├── core/                # Implementation of core data structures.
-│   ├── export/              # Implementation of data exporters.
-│   ├── filter/              # Implementation of the filtering engine.
-│   ├── stats/               # Implementation of statistical collectors.
-│   └── utils/               # Implementation of utility functions.
-├── tests/                   # Unit and integration tests for the codebase.
-├── .clang-format            # Style guide for code formatting with clang-format.
+├── build/                   # Out-of-source build directory (compiled binaries, libraries, fetched deps).
+├── cmake/                   # CMake helper modules and package config templates.
+├── docs/                    # Markdown documentation.
+├── include/                 # Public header files for LogAnalyzerLib.
+│   ├── analyzer/            # Core analysis engine, log reading/writing, and streaming.
+│   ├── config/              # Configuration loading, CLI parsing, and settings.
+│   ├── core/                # Core data structures, error handling, and log parsers.
+│   ├── export/              # Exporters for text, JSON, NDJSON, CSV, and XML.
+│   ├── filter/              # Filter expressions, query parser, and condition evaluation.
+│   ├── stats/               # Statistics collectors and helpers.
+│   └── utils/               # Time, string, IP address, and semantic version utilities.
+├── src/                     # Implementation files for LogAnalyzerLib and the CLI binary.
+│   ├── analyzer/            # Analysis engine implementation.
+│   ├── config/              # Configuration and CLI implementation.
+│   ├── core/                # Core data structures and log parsers.
+│   ├── export/              # Exporter implementations.
+│   ├── filter/              # Filter engine and query parser implementation.
+│   ├── stats/               # Statistics collector implementations.
+│   ├── utils/               # Utility implementations.
+│   └── main.cpp             # Command-line entry point.
+├── tests/                   # GoogleTest unit and integration tests.
+├── .clang-format            # Code formatting rules for clang-format.
+├── .clang-tidy              # Checks for clang-tidy.
 ├── .gitignore               # Files and directories ignored by Git.
-├── CMakeLists.txt           # Primary CMake build script for the project.
-├── CODE_OF_CONDUCT.md       # Guidelines for community behavior and contributions.
-├── CONTRIBUTING.md          # Guide for developers who want to contribute to the project.
-├── LICENSE                  # Project license information (GPLv3).
-└── README.md                # Project overview, quick start, and main documentation entry point.
+├── CMakeLists.txt           # Top-level CMake build script.
+├── CMakePresets.json        # Named build configurations.
+├── CODE_OF_CONDUCT.md       # Community guidelines.
+├── CONTRIBUTING.md          # Developer setup and contribution guide.
+├── LICENSE                  # License text (GPLv3).
+└── README.md                # Project overview and entry point.
 ```

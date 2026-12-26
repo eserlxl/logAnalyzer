@@ -1,52 +1,95 @@
 # Quick Start
 
-`logAnalyzer` is a versatile and powerful command-line utility. Here’s a quick overview of its basic usage to get you started.
+This guide shows the expected log format and common `logAnalyzer` commands.
+
+## Default Log Format
+
+By default, `logAnalyzer` expects lines in this format:
+
+```text
+YYYY-MM-DD HH:MM:SS LEVEL: message
+```
+
+Recognized levels are `TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, `CRITICAL`, and `FATAL`. Any `key=value` pairs inside `message` (for example `status=500` or `latency_ms=42`) are extracted as custom fields automatically.
+
+Try it directly by piping two lines into `logAnalyzer`:
+
+```bash
+printf '%s\n' \
+  '2023-10-27 10:00:00 INFO: server started port=8080' \
+  '2023-10-27 10:00:05 ERROR: request failed status=500' \
+  | logAnalyzer - --level ERROR
+```
+
+Output:
+
+```text
+2023-10-27 10:00:05 ERROR: request failed status=500
+```
+
+### Parsing a Different Format
+
+Use `--pattern` with a regular expression and `--field-map` (`INDEX=FIELD[:FORMAT]`, 1-based capture groups) when your log uses another layout:
+
+```bash
+printf '%s\n' \
+  '[2023-10-27 10:00:00] [INFO] started' \
+  '[2023-10-27 10:00:05] [ERROR] connection refused' \
+  | logAnalyzer - \
+      --pattern '^\[([^\]]+)\] \[([A-Z]+)\] (.*)$' \
+      --field-map '1=timestamp:%Y-%m-%d %H:%M:%S' \
+      --field-map '2=level' \
+      --field-map '3=message' \
+      --level ERROR
+```
+
+Output:
+
+```text
+2023-10-27 10:00:05 ERROR: connection refused
+```
+
+Unknown field names in `--field-map` (for example `4=request_id`) are stored as custom fields that can be queried with `--expression` or exported.
 
 ## Basic Syntax
-
-The general syntax for `logAnalyzer` commands is:
 
 ```bash
 logAnalyzer [input-file(s)] [options]
 ```
 
-Where:
-*   `[input-file(s)]`: One or more paths to log files you want to analyze. If omitted, `logAnalyzer` will attempt to read from standard input (`stdin`).
-*   `[options]`: Various command-line flags and arguments to control filtering, output format, statistics, and more.
+- `[input-file(s)]`: One or more paths to log files, or `-` for standard input. When no file path is given and input is piped, `logAnalyzer` reads from standard input.
+- `[options]`: Flags controlling parsing, filtering, sorting, output format, and statistics.
 
 ## Example: Basic Filtering
 
-Here are a few common scenarios to demonstrate `logAnalyzer`'s capabilities:
-
 ### Filter for specific log levels
 
-To analyze a specific log file (`/var/log/syslog`) and filter only for entries marked as `ERROR`:
+Show only `ERROR` entries from `app.log`:
 
 ```bash
-logAnalyzer /var/log/syslog --level ERROR
+logAnalyzer app.log --level ERROR
 ```
 
 ### Process data from standard input
 
-You can pipe output from other commands directly into `logAnalyzer` in either batch or `--stream` mode. Standard input can be read with `--stdin`, `-`, or by omitting file arguments when input is piped. For instance, to process `application.log` and search for the keyword "authentication failed":
+Standard input can be read with `--stdin`, `-`, or by omitting file arguments when input is piped. Both batch mode and `--stream` mode accept standard input:
 
 ```bash
-cat application.log | logAnalyzer --stdin --keyword "authentication failed"
-cat application.log | logAnalyzer - --keyword "authentication failed"
-cat application.log | logAnalyzer --keyword "authentication failed"
+cat app.log | logAnalyzer --stdin --keyword "authentication failed"
+cat app.log | logAnalyzer - --keyword "authentication failed"
+cat app.log | logAnalyzer --keyword "authentication failed"
 ```
-When invoked interactively on a terminal without input files, `logAnalyzer` exits with an error instead of waiting for input.
+
+When run on an interactive terminal with no file paths, `logAnalyzer` exits with an error instead of waiting for input.
 
 ### Export filtered logs to JSON
 
-To find all errors from `app.log` that occurred within the last 2 hours, and then export these results into a pretty-printed JSON file named `errors.json`:
+Export `ERROR` entries from the last 2 hours into a pretty-printed JSON file:
 
 ```bash
 logAnalyzer app.log --start "2h ago" --level ERROR --format json --pretty --output errors.json
 ```
 
-This command demonstrates filtering by time, log level, and exporting to a structured format.
-
 ---
 
-For a deep dive into all functionalities, advanced filtering techniques, multi-line parsing, and many more detailed examples, please check out our [**Usage Examples**](usage-examples.md) and the comprehensive [**CLI Reference**](cli-reference.md).
+For more scenarios, see [**Usage Examples**](usage-examples.md) and the [**CLI Reference**](cli-reference.md).

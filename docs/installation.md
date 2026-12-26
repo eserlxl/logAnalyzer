@@ -7,8 +7,8 @@ This guide provides detailed instructions for building and installing `logAnalyz
 Before you begin, ensure you have the following dependencies installed on your system:
 
 -   **A C++23 Compatible Compiler**: `logAnalyzer` uses features from the C++23 standard.
-    -   GCC 13 or later.
-    -   Clang 16 or later.
+    -   GCC 14 or later. It is the first release with `<generator>` and `std::chrono::parse`.
+    -   Clang 19 or later, with the standard library of GCC 14 or later (libstdc++).
 -   **CMake**: A modern build system generator.
     -   Version 3.21 or later is required.
 -   **Git**: The version control system used to clone the repository.
@@ -19,7 +19,7 @@ Before you begin, ensure you have the following dependencies installed on your s
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential g++-13 cmake git
+sudo apt-get install -y build-essential g++-14 cmake git
 ```
 
 #### On macOS
@@ -29,11 +29,11 @@ Using [Homebrew](https://brew.sh/):
 ```bash
 brew install gcc cmake git
 ```
-*Note: On macOS, you may need to set the compiler explicitly when running CMake, as the default Clang version provided by Xcode may not be up-to-date. You can do this by setting the `CC` and `CXX` environment variables, for example: `CC=/usr/local/bin/gcc-13 CXX=/usr/local/bin/g++-13 cmake ...`*
+*Note: The standard library of Xcode's Clang may lack parts of C++23 that `logAnalyzer` uses, such as `<generator>`. Use the GCC of Homebrew and name it in the configure step, as described [below](#2-configure-the-build).*
 
 #### On Windows
 
-We recommend using the Windows Subsystem for Linux (WSL) with a distribution like Ubuntu. Once you have WSL set up, you can follow the Debian/Ubuntu instructions above.
+Use the Windows Subsystem for Linux (WSL) with a distribution such as Ubuntu, then follow the Debian/Ubuntu instructions above. Native Windows builds are not supported because the codebase uses POSIX networking headers (`<arpa/inet.h>` and `<sys/socket.h>`).
 
 ## Building from Source
 
@@ -57,6 +57,8 @@ cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
 -   `-B build`: Specifies that the build files should be generated in a directory named `build`.
 -   `-S .`: Specifies that the source directory is the current directory.
 -   `-DCMAKE_BUILD_TYPE=Release`: Configures the build for release, which enables optimizations for the best performance.
+
+If the default compiler of your system is older than the versions above, name the newer one, for example `-DCMAKE_CXX_COMPILER=g++-14`.
 
 ### 3. Compile the Project
 

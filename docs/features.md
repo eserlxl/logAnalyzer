@@ -1,23 +1,24 @@
 # Features
 
-| Feature                      | Description                                                                                             |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| **Memory-Efficient Processing** | Handles massive files with minimal memory usage using the `--stream` mode.                              |
-| **Multi-File Support**       | Parses and analyzes multiple log files in a single run.                                                 |
-| **Sorting**                  | Sort results by timestamp, log level, message, source, thread id, module, host, id, or line number in ascending or descending order. |
-| **Structured FieldParsing** | Automatically parses log messages into fields using custom patterns (regex) or by natively parsing full JSON log lines. |
-| **Keyword & Regex Filtering**| Filter by log level, keywords, and case-sensitive/insensitive regular expressions. Supports `--min-level` / `--max-level` for inclusive severity range filtering. |
-| **Field-Value Matching**     | Match field values with case-sensitive/insensitive text, regex, and glob patterns.                      |
-| **Field Filtering**          | Target fields within structured data (e.g., specific JSON keys).                                         |
-| **Advanced Data Types**      | Compare fields as `version` numbers (semantic versioning) or `IP addresses`.                            |
-| **Numeric & Bool Filtering** | Perform numeric (`>`, `<`, `==`) or boolean (`true`, `false`) comparisons on flat and nested fields.     |
-| **Set-Based Filtering**      | Check if a field's value is `in` or `not in` a specific set of values.                                   |
-| **Time-based Filtering**     | Filter by absolute time range, relative time (`5m ago`), or for a specific day (`yesterday`, `2023-10-20`). Use `--since DURATION` as a shorthand for the last N (e.g., `--since 1h`). Use `--duration` to define a time window relative to `--start` or `--end`. |
-| **Field Presence Checks**    | Filter for logs where a specific field `is present` or `is absent`.                                       |
-| **Automatic Type Inference** | Automatically infers data types (Integer, Double, Boolean, IP, Version) in filter expressions, simplifying queries. |
-| **Complex Filter Expressions** | Build sophisticated filter logic using parenthesized, nested `AND`/`OR`/`NOT` conditions.                     |
-| **Filter JSON Roundtrip**    | Serialize/deserialize `filter::FilterExpression` trees to/from JSON for reusable configs and API-driven workflows. |
-| **Flexible Export**          | Save results in Text, JSON, NDJSON (newline-delimited JSON), CSV, or XML formats with customizable and aliasable output fields. NDJSON is also supported in `--stream` mode for low-latency, tool-chain-friendly output (compatible with `jq`, logstash, Elasticsearch Bulk API). |
-| **Statistical Analysis**     | Generate statistics on log data: entry rates, top messages, log level counts, unique value counts, time-bucket histograms (configurable window), P50/P95/P99 percentiles (or a custom percentile set via `percentiles=50;90;99.9`) for standard numeric fields (e.g., `lineNumber`, `id`) or any numeric custom field, moving average rate (mean/min/max per bucket), and gap detection (find time gaps between adjacent entries exceeding a threshold). Statistics are available in both batch and `--stream` mode. In `--stream` mode, `--stats-interval N` emits an intermediate report to stderr every N matching entries, enabling low-latency monitoring of long-running streams. |
-| **Deduplication**            | `--dedup-field FIELD` keeps only the first entry per unique value of the named field, removing duplicate log lines. Supports all standard fields (`level`, `message`, `source`, `timestamp` (alias: `time`), `lineNumber`, `threadId`, `module`, `host`, `id`) and any custom field key. |
-| **Output Control**           | `--limit N` caps matching output at N entries; `--offset N` skips the first N (enabling pagination: `--offset 200 --limit 100`); `--count` prints only the match count (like `grep -c`), with no per-entry output. |
+| Feature | Description |
+| :--- | :--- |
+| **Stream Processing** | Processes large files and pipes line by line with `--stream`, without loading the entire input into memory. |
+| **Multi-File Support** | Reads and analyzes multiple log files in a single run. |
+| **Sorting** | Sorts batch-mode results by timestamp, log level, message, source, thread id, module, host, id, or line number in ascending or descending order. |
+| **Structured Field Parsing** | Parses lines using the built-in pattern (`YYYY-MM-DD HH:MM:SS LEVEL: message`) or custom `--pattern` / `--field-map` regexes, and extracts `key=value` pairs from messages as custom fields. Native parsing of full JSON log lines is available through the C++ API (`JsonLogParser`). |
+| **Multi-Line Entries** | Combines multi-line entries (such as stack traces) with `--multiline-start-pattern` and `--max-multiline-buffer`. |
+| **Keyword & Regex Filtering** | Filters messages by log level (`--level`, `--min-level`, `--max-level`), custom level aliases (`--map-level`), keywords, and regular expressions (case-insensitive by default, or `--case-sensitive`). |
+| **Field-Value Matching** | Matches standard and custom field values in `--expression` with case-sensitive or case-insensitive equality (`=`, `equals_i`), substring operators (`contains`, `starts_with`, `ends_with` and `_i` variants), and regular expressions (`regex`). |
+| **Field Filtering** | Targets standard fields and custom `key=value` or regex-captured fields on the CLI (and nested JSON keys via the C++ `JsonLogParser` API). |
+| **Advanced Data Types** | Compares fields as semantic versions (`X.Y.Z`) or IPv4/IPv6 addresses in `--expression` without explicit casts. |
+| **Numeric & Bool Filtering** | Performs numeric (`<`, `>`, `<=`, `>=`, `=`, `!=`) and boolean (`true`, `false`) comparisons in `--expression`. |
+| **Set-Based Filtering** | Checks whether a field value is `in (...)` or `not in (...)` a list of values (case-sensitive for text; case-insensitive for `level`). |
+| **Time-Based Filtering** | Filters by `--start`, `--end`, `--since DURATION`, and `--duration DURATION`, accepting absolute timestamps (`YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD`), ISO 8601, Unix timestamps, and relative times (`today`, `yesterday`, `5m ago`). |
+| **Field Presence Checks** | Filters entries where a field `is present` (`is not null`) or `is absent` (`is null`). |
+| **Automatic Type Inference** | Infers semantic version, IP address, number, or boolean comparisons automatically from expression values (quote numbers or booleans with `=`/`!=` to force text comparison). |
+| **Complex Filter Expressions** | Combines conditions with parenthesized `and`/`&&`, `or`/`\|\|`, and `not`/`!` logic. |
+| **Filter JSON Roundtrip** | Serializes and deserializes `filter::FilterExpression` trees to/from JSON for config files and C++ API workflows. |
+| **Export Formats** | Exports to `text`, `json`, `ndjson`, `csv`, or `xml`, with selectable and aliasable fields (`--csv-fields`, `--json-fields`, `--text-format`). `text`, `csv`, and `ndjson` also work in `--stream` mode. |
+| **Statistical Analysis** | Computes entry rates, log level counts, unique/top messages, field value counts, top-N field values, time-bucket histograms, P50/P95/P99 (or custom) percentiles for `id`, `lineNumber`, or numeric custom fields, moving average rates, and gap detection in batch and `--stream` mode (`--stats-interval N` emits periodic reports in `--stream` mode). |
+| **Deduplication** | `--dedup-field FIELD` keeps the first entry per unique value of a standard or custom field; `--dedup-keep-last` keeps the last entry in batch mode. |
+| **Output & Exit Control** | `--limit N` and `--offset N` paginate matches; `--count` prints only the match count; `--exit-code` exits `0` when at least one entry matches and `1` when none match. |

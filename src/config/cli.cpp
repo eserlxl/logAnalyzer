@@ -43,7 +43,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("log_files", appOptions.filePaths, "Path to log files or '-' for stdin");
 
     // Filters
-    app.add_option("--level", appOptions.filterLevels, "Filter by log levels (e.g., ERROR,WARNING)")
+    app.add_option("--level", appOptions.filterLevels, "Filter by log level; repeat for multiple levels (e.g., --level ERROR --level WARNING)")
        ->transform(CLI::CheckedTransformer(Config::LogLevelMap, CLI::ignore_case));
        
     app.add_option("--min-level", appOptions.minLogLevel, "Filter entries with level greater than or equal to a specified level")
@@ -110,7 +110,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--format", appOptions.outputFormat, "Output format (text, json, ndjson, csv, xml)")
        ->transform(CLI::IsMember({"text", "json", "ndjson", "csv", "xml"}, CLI::ignore_case));
     app.add_option("--output", appOptions.outputPath, "Redirect output to a file");
-    app.add_option("--text-format", appOptions.textOutputFormat, "Custom format string for text output. Available: {timestamp}, {level}, {message}, {id}, {sourceFile}, {lineNumber}, {threadId}, {module}, {host}, {customFields}.")
+    app.add_option("--text-format", appOptions.textOutputFormat, "Custom format string for text output. Available: {timestamp}, {level}, {message}, {id}, {sourceFile}, {lineNumber}, {threadId}, {module}, {host}, {customFields}, {custom.KEY}.")
        ->check([](const std::string &str) -> std::string {
            long open_braces = std::count(str.begin(), str.end(), '{');
            long close_braces = std::count(str.begin(), str.end(), '}');
@@ -120,7 +120,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
            return "";
        });
     
-    app.add_flag("--include-summary", appOptions.includeSummary, "Include summary in JSON output");
+    app.add_flag("--include-summary", appOptions.includeSummary, "Include summary in JSON output (default: true; pass --include-summary=false to omit)");
     app.add_flag("--pretty", appOptions.prettyPrint, "Pretty-print JSON output");
 
     app.add_option("--color", appOptions.colorOption, "Control output color (always, auto, never)")
@@ -142,7 +142,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
                 throw CLI::ValidationError("Invalid --csv-fields entry: field '" + f_raw + "' has an empty name in an alias expression.");
            }
        });
-    app.add_option("--json-fields", appOptions.jsonFields, "Ordered list of fields for JSON output (e.g., 'timestamp as time, log_level as level')")
+    app.add_option("--json-fields", appOptions.jsonFields, "Ordered list of fields for JSON and NDJSON output (e.g., 'timestamp as time, level as severity, message')")
        ->delimiter(',')
        ->each([](const std::string& f_raw) { // Throws on error
            std::string f = f_raw;
@@ -163,7 +163,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     // Delimiter removed to support complex strings with commas.
     // Multiple stats should be provided via multiple --stats flags.
 
-    app.add_option("--stats-output", appOptions.statsOutputPath, "Write statistics JSON to this file instead of stdout");
+    app.add_option("--stats-output", appOptions.statsOutputPath, "Write statistics JSON to this file instead of stderr");
 
     app.add_option("--dedup-field", appOptions.dedupField, "Keep only the first entry per unique value of FIELD. Standard fields: level, message, source (alias: source_file), id, lineNumber (alias: line_number, line), threadId (alias: thread_id, tid), module, host, timestamp (alias: time). Any other name is treated as a custom field key.");
     app.add_flag("--dedup-keep-last", appOptions.dedupKeepLast, "With --dedup-field, keep the last entry per unique value instead of the first (batch mode only; ignored with --stream).");
@@ -212,12 +212,12 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
        ->check(CLI::PositiveNumber);
 
     // New options from Iteration 7 Design
-    app.add_option("--on-parse-error", appOptions.parserErrorAction, "Action on parse error (skip, log, fail)")
+    app.add_option("--on-parse-error", appOptions.parserErrorAction, "Action on parse error: skip/ignore, warn/log (default), or fail/throw")
        ->transform(CLI::CheckedTransformer(Config::ParserErrorActionMap, CLI::ignore_case));
 
-    app.add_flag("--tail", appOptions.tailMode, "Enable tail mode to monitor files for new lines");
+    app.add_flag("--tail", appOptions.tailMode, "Not implemented; use 'tail -F FILE | logAnalyzer - --stream'");
     int tailIntervalMs = 1000;
-    app.add_option("--tail-interval", tailIntervalMs, "Polling interval for tail mode in ms (default: 1000)")
+    app.add_option("--tail-interval", tailIntervalMs, "Reserved for tail mode (not implemented)")
        ->check(CLI::PositiveNumber);
 
     app.add_option("--expression", appOptions.complexFilterExpression, "Complex filter expression");
