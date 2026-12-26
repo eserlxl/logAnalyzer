@@ -20,14 +20,6 @@
 namespace filter {
 
 namespace {
-// Helper to convert string_view to bool
-std::optional<bool> stringToBool(std::string_view s) {
-    if (s.empty()) return std::nullopt;
-    if (Utils::caseInsensitiveEquals(s, "true") || s == "1" || Utils::caseInsensitiveEquals(s, "t") || Utils::caseInsensitiveEquals(s, "yes")) return true;
-    if (Utils::caseInsensitiveEquals(s, "false") || s == "0" || Utils::caseInsensitiveEquals(s, "f") || Utils::caseInsensitiveEquals(s, "no")) return false;
-    return std::nullopt;
-}
-
 // Robust floating-point comparison
 bool areAlmostEqual(long double a, long double b) {
     if (!std::isfinite(a) || !std::isfinite(b)) return false;
@@ -69,6 +61,51 @@ ErrorCode::Result<bool> compareNumbers(const detail::FilterNumber& field, const 
             return compareOrder(static_cast<long double>(a) <=> static_cast<long double>(b), op);
         }
     }, field, value);
+}
+
+template <typename T>
+ErrorCode::Result<bool> compareValues(const T& field, const T& value, FilterOperator op) {
+    switch (op) {
+        case FilterOperator::EQUALS: return field == value;
+        case FilterOperator::NOT_EQUALS: return field != value;
+        case FilterOperator::GREATER_THAN: return field > value;
+        case FilterOperator::LESS_THAN: return field < value;
+        case FilterOperator::GREATER_THAN_OR_EQUAL: return field >= value;
+        case FilterOperator::LESS_THAN_OR_EQUAL: return field <= value;
+        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid relational operator."));
+    }
+}
+
+ErrorCode::Result<bool> matchRegex(const FilterCondition& cond, const std::string& fieldValue,
+                                  const std::string& condValue) {
+    if (cond.compiledRegex) return std::regex_search(fieldValue, *cond.compiledRegex);
+
+    try {
+        auto flags = cond.caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
+        return std::regex_search(fieldValue, std::regex(condValue, flags));
+    } catch (const std::regex_error& e) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex in condition: ") + e.what()));
+    }
+}
+
+ErrorCode::Result<bool> compareText(const FilterCondition& cond, const std::string& fieldValue,
+                                    const std::string& condValue) {
+    switch (cond.op) {
+        case FilterOperator::EQUALS: return cond.caseSensitive ? (fieldValue == condValue) : Utils::caseInsensitiveEquals(fieldValue, condValue);
+        case FilterOperator::EQUALS_I: return Utils::caseInsensitiveEquals(fieldValue, condValue);
+        case FilterOperator::NOT_EQUALS: return cond.caseSensitive ? (fieldValue != condValue) : !Utils::caseInsensitiveEquals(fieldValue, condValue);
+        case FilterOperator::NOT_EQUALS_I: return !Utils::caseInsensitiveEquals(fieldValue, condValue);
+        case FilterOperator::CONTAINS: return cond.caseSensitive ? (fieldValue.find(condValue) != std::string::npos) : Utils::caseInsensitiveSearch(fieldValue, condValue);
+        case FilterOperator::CONTAINS_I: return Utils::caseInsensitiveSearch(fieldValue, condValue);
+        case FilterOperator::NOT_CONTAINS: return cond.caseSensitive ? (fieldValue.find(condValue) == std::string::npos) : !Utils::caseInsensitiveSearch(fieldValue, condValue);
+        case FilterOperator::NOT_CONTAINS_I: return !Utils::caseInsensitiveSearch(fieldValue, condValue);
+        case FilterOperator::STARTS_WITH: return cond.caseSensitive ? fieldValue.starts_with(condValue) : Utils::caseInsensitiveStarts(fieldValue, condValue);
+        case FilterOperator::STARTS_WITH_I: return Utils::caseInsensitiveStarts(fieldValue, condValue);
+        case FilterOperator::ENDS_WITH: return cond.caseSensitive ? fieldValue.ends_with(condValue) : Utils::caseInsensitiveEnds(fieldValue, condValue);
+        case FilterOperator::ENDS_WITH_I: return Utils::caseInsensitiveEnds(fieldValue, condValue);
+        case FilterOperator::REGEX: return matchRegex(cond, fieldValue, condValue);
+        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for STRING type."));
+    }
 }
 
 } // namespace
@@ -152,9 +189,8 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
         
         const bool found = std::ranges::any_of(*valueSet, [&](const auto& val) {
             if (cond.field == LogEntryField::LEVEL) {
-                const auto level = Utils::stringToLogLevel(val);
-                return entry.level == level &&
-                       (level != LogLevel::UNKNOWN || Utils::caseInsensitiveEquals(val, "UNKNOWN"));
+                const auto level = detail::parseFilterLevel(val);
+                return level && entry.level == *level;
             }
             return cond.caseSensitive ? (fieldValue == val) : Utils::caseInsensitiveEquals(fieldValue, val);
         });
@@ -178,8 +214,13 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
             }
         }
         else if constexpr (std::is_same_v<T, bool>) {
-            auto fieldBool = stringToBool(fieldValue);
-            if (!fieldBool.has_value()) return false;
+            auto fieldBool = detail::parseFilterBool(fieldValue, cond.valueType != FilterValueType::AUTO);
+            if (cond.valueType == FilterValueType::AUTO) {
+                if (cond.op == FilterOperator::EQUALS) return fieldBool == condValue;
+                if (cond.op == FilterOperator::NOT_EQUALS) return fieldBool != condValue;
+                if (detail::isRelationalOperator(cond.op)) return false;
+            }
+            if (!fieldBool) return false;
 
             switch (cond.op) {
                 case FilterOperator::EQUALS: return *fieldBool == condValue;
@@ -191,36 +232,8 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
         else if constexpr (std::is_same_v<T, std::string>) {
              switch (cond.valueType) {
                 case FilterValueType::STRING:
-                    switch (cond.op) {
-                        case FilterOperator::EQUALS: return cond.caseSensitive ? (fieldValue == condValue) : Utils::caseInsensitiveEquals(fieldValue, condValue);
-                        case FilterOperator::EQUALS_I: return Utils::caseInsensitiveEquals(fieldValue, condValue);
-                        case FilterOperator::NOT_EQUALS: return cond.caseSensitive ? (fieldValue != condValue) : !Utils::caseInsensitiveEquals(fieldValue, condValue);
-                        case FilterOperator::NOT_EQUALS_I: return !Utils::caseInsensitiveEquals(fieldValue, condValue);
-                        case FilterOperator::CONTAINS: return cond.caseSensitive ? (fieldValue.find(condValue) != std::string::npos) : Utils::caseInsensitiveSearch(fieldValue, condValue);
-                        case FilterOperator::CONTAINS_I: return Utils::caseInsensitiveSearch(fieldValue, condValue);
-                        case FilterOperator::NOT_CONTAINS: return cond.caseSensitive ? (fieldValue.find(condValue) == std::string::npos) : !Utils::caseInsensitiveSearch(fieldValue, condValue);
-                        case FilterOperator::NOT_CONTAINS_I: return !Utils::caseInsensitiveSearch(fieldValue, condValue);
-                        case FilterOperator::STARTS_WITH: return cond.caseSensitive ? fieldValue.starts_with(condValue) : Utils::caseInsensitiveStarts(fieldValue, condValue);
-                        case FilterOperator::STARTS_WITH_I: return Utils::caseInsensitiveStarts(fieldValue, condValue);
-                        case FilterOperator::ENDS_WITH: return cond.caseSensitive ? fieldValue.ends_with(condValue) : Utils::caseInsensitiveEnds(fieldValue, condValue);
-                        case FilterOperator::ENDS_WITH_I: return Utils::caseInsensitiveEnds(fieldValue, condValue);
-                        case FilterOperator::REGEX: {
-                            std::regex re;
-                            if (cond.compiledRegex) {
-                                re = *cond.compiledRegex;
-                            } else {
-                                try {
-                                    auto flags = cond.caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
-                                    re = std::regex(condValue, flags);
-                                } catch (const std::regex_error& e) {
-                                    return std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex in condition: ") + e.what()));
-                                }
-                            }
-                            return std::regex_search(fieldValue, re);
-                        }
-                        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for STRING type."));
-                    }
-                
+                    return compareText(cond, fieldValue, condValue);
+
                 case FilterValueType::INT:
                 case FilterValueType::DOUBLE: {
                     auto fieldNum = detail::parseFilterNumber(fieldValue);
@@ -238,8 +251,8 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                 }
 
                 case FilterValueType::BOOL: {
-                    auto fieldBool = stringToBool(fieldValue);
-                    auto condBool = stringToBool(condValue);
+                    auto fieldBool = detail::parseFilterBool(fieldValue, true);
+                    auto condBool = detail::parseFilterBool(condValue, true);
                     if (!fieldBool.has_value()) {
                          return std::unexpected(ErrorCode::Error(Code::ConversionError, "Field value is not a valid BOOL: " + fieldValue));
                     }
@@ -271,15 +284,7 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                     if (!fieldIp) return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field value is not a valid IP address: " + fieldValue));
                     auto condIp = Utils::parseIpAddress(condValue);
                     if (!condIp) return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Condition value is not a valid IP address: " + condValue));
-                    switch (cond.op) {
-                        case FilterOperator::EQUALS: return *fieldIp == *condIp;
-                        case FilterOperator::NOT_EQUALS: return *fieldIp != *condIp;
-                        case FilterOperator::GREATER_THAN: return *fieldIp > *condIp;
-                        case FilterOperator::LESS_THAN: return *fieldIp < *condIp;
-                        case FilterOperator::GREATER_THAN_OR_EQUAL: return *fieldIp >= *condIp;
-                        case FilterOperator::LESS_THAN_OR_EQUAL: return *fieldIp <= *condIp;
-                        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for IP_ADDRESS type."));
-                    }
+                    return compareValues(*fieldIp, *condIp, cond.op);
                 }
 
                 case FilterValueType::VERSION: {
@@ -291,117 +296,46 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                     if (!condVer) {
                         return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Condition value is not a valid Semantic Version: " + condValue));
                     }
-                    switch (cond.op) {
-                        case FilterOperator::EQUALS: return (*fieldVer == *condVer);
-                        case FilterOperator::NOT_EQUALS: return (*fieldVer != *condVer);
-                        case FilterOperator::GREATER_THAN: return (*fieldVer > *condVer);
-                        case FilterOperator::LESS_THAN: return (*fieldVer < *condVer);
-                        case FilterOperator::GREATER_THAN_OR_EQUAL: return (*fieldVer >= *condVer);
-                        case FilterOperator::LESS_THAN_OR_EQUAL: return (*fieldVer <= *condVer);
-                        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for VERSION type."));
-                    }
+                    return compareValues(*fieldVer, *condVer, cond.op);
                 }
                 
                 case FilterValueType::LOG_LEVEL: {
-                    auto fieldLevel = Utils::stringToLogLevel(fieldValue);
-                    auto condLevel = Utils::stringToLogLevel(condValue);
-                    // This comparison relies on the underlying enum integer values.
-                    switch (cond.op) {
-                        case FilterOperator::EQUALS: return fieldLevel == condLevel;
-                        case FilterOperator::NOT_EQUALS: return fieldLevel != condLevel;
-                        case FilterOperator::GREATER_THAN: return fieldLevel > condLevel;
-                        case FilterOperator::LESS_THAN: return fieldLevel < condLevel;
-                        case FilterOperator::GREATER_THAN_OR_EQUAL: return fieldLevel >= condLevel;
-                        case FilterOperator::LESS_THAN_OR_EQUAL: return fieldLevel <= condLevel;
-                        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for LOG_LEVEL type."));
-                    }
-                }
-                
-                case FilterValueType::REGEX: {
-                    std::regex re;
-                    if (cond.compiledRegex) {
-                        re = *cond.compiledRegex;
-                    } else {
-                        try {
-                            auto flags = cond.caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
-                            re = std::regex(condValue, flags);
-                        } catch (const std::regex_error& e) {
-                            return std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex in condition: ") + e.what()));
-                        }
-                    }
-                    return std::regex_search(fieldValue, re);
+                    auto fieldLevel = cond.field == LogEntryField::LEVEL ? entry.level : Utils::stringToLogLevel(fieldValue);
+                    auto condLevel = detail::parseFilterLevel(condValue);
+                    if (!condLevel) return std::unexpected(condLevel.error());
+                    return compareOrder(detail::compareLogLevel(fieldLevel, *condLevel), cond.op);
                 }
 
+                case FilterValueType::REGEX:
+                    return matchRegex(cond, fieldValue, condValue);
+
                 case FilterValueType::AUTO: {
-                    // Try version comparison heuristically
-                    auto condVer = Utils::parseSemanticVersion(condValue);
-                    auto fieldVer = Utils::parseSemanticVersion(std::string(fieldValue));
-                    if (condVer && fieldVer) {
-                        switch (cond.op) {
-                            case FilterOperator::EQUALS: return *fieldVer == *condVer;
-                            case FilterOperator::NOT_EQUALS: return *fieldVer != *condVer;
-                            case FilterOperator::GREATER_THAN: return *fieldVer > *condVer;
-                            case FilterOperator::LESS_THAN: return *fieldVer < *condVer;
-                            case FilterOperator::GREATER_THAN_OR_EQUAL: return *fieldVer >= *condVer;
-                            case FilterOperator::LESS_THAN_OR_EQUAL: return *fieldVer <= *condVer;
-                            default: break;
-                        }
+                    if (!detail::isRelationalOperator(cond.op)) return compareText(cond, fieldValue, condValue);
+
+                    if (auto version = Utils::parseSemanticVersion(condValue)) {
+                        auto field = Utils::parseSemanticVersion(fieldValue);
+                        return field ? compareValues(*field, *version, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
-                    // Try IP address comparison heuristically
-                    auto condIp = Utils::parseIpAddress(condValue);
-                    auto fieldIp = Utils::parseIpAddress(std::string(fieldValue));
-                    if (condIp && fieldIp) {
-                        switch (cond.op) {
-                            case FilterOperator::EQUALS: return *fieldIp == *condIp;
-                            case FilterOperator::NOT_EQUALS: return *fieldIp != *condIp;
-                            default: break;
-                        }
+                    if (auto address = Utils::parseIpAddress(condValue)) {
+                        auto field = Utils::parseIpAddress(fieldValue);
+                        return field ? compareValues(*field, *address, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
-                    if (auto condNum = detail::parseFilterNumber(condValue)) {
-                        if (auto fieldNum = detail::parseFilterNumber(fieldValue)) {
-                            if (auto result = compareNumbers(*fieldNum, *condNum, cond.op)) return result;
-                        }
+                    if (auto number = detail::parseFilterNumber(condValue)) {
+                        auto field = detail::parseFilterNumber(fieldValue);
+                        return field ? compareNumbers(*field, *number, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
-                    // Try BOOL inference
-                    auto bVal = stringToBool(condValue);
-                    if (bVal) {
-                        auto fBVal = stringToBool(fieldValue);
-                        if (fBVal) {
-                            switch (cond.op) {
-                                case FilterOperator::EQUALS: return *fBVal == *bVal;
-                                case FilterOperator::NOT_EQUALS: return *fBVal != *bVal;
-                                default: break;
-                            }
-                        }
+                    if (auto boolean = detail::parseFilterBool(condValue, false)) {
+                        auto field = detail::parseFilterBool(fieldValue, false);
+                        if (cond.op == FilterOperator::EQUALS) return field == boolean;
+                        if (cond.op == FilterOperator::NOT_EQUALS) return field != boolean;
+                        return false;
                     }
-                    // Fallback to STRING comparison (covers all string operators)
-                    switch (cond.op) {
-                        case FilterOperator::EQUALS: return cond.caseSensitive ? (fieldValue == condValue) : Utils::caseInsensitiveEquals(fieldValue, condValue);
-                        case FilterOperator::EQUALS_I: return Utils::caseInsensitiveEquals(fieldValue, condValue);
-                        case FilterOperator::NOT_EQUALS: return cond.caseSensitive ? (fieldValue != condValue) : !Utils::caseInsensitiveEquals(fieldValue, condValue);
-                        case FilterOperator::NOT_EQUALS_I: return !Utils::caseInsensitiveEquals(fieldValue, condValue);
-                        case FilterOperator::CONTAINS: return cond.caseSensitive ? (fieldValue.find(condValue) != std::string::npos) : Utils::caseInsensitiveSearch(fieldValue, condValue);
-                        case FilterOperator::CONTAINS_I: return Utils::caseInsensitiveSearch(fieldValue, condValue);
-                        case FilterOperator::NOT_CONTAINS: return cond.caseSensitive ? (fieldValue.find(condValue) == std::string::npos) : !Utils::caseInsensitiveSearch(fieldValue, condValue);
-                        case FilterOperator::NOT_CONTAINS_I: return !Utils::caseInsensitiveSearch(fieldValue, condValue);
-                        case FilterOperator::STARTS_WITH: return cond.caseSensitive ? fieldValue.starts_with(condValue) : Utils::caseInsensitiveStarts(fieldValue, condValue);
-                        case FilterOperator::STARTS_WITH_I: return Utils::caseInsensitiveStarts(fieldValue, condValue);
-                        case FilterOperator::ENDS_WITH: return cond.caseSensitive ? fieldValue.ends_with(condValue) : Utils::caseInsensitiveEnds(fieldValue, condValue);
-                        case FilterOperator::ENDS_WITH_I: return Utils::caseInsensitiveEnds(fieldValue, condValue);
-                        case FilterOperator::REGEX: {
-                            std::regex re;
-                            try {
-                                auto flags = cond.caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
-                                re = std::regex(condValue, flags);
-                            } catch (const std::regex_error& e) {
-                                return std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex in condition: ") + e.what()));
-                            }
-                            return std::regex_search(fieldValue, re);
-                        }
-                        default: return cond.caseSensitive ? (fieldValue == condValue) : Utils::caseInsensitiveEquals(fieldValue, condValue);
+                    if (cond.op == FilterOperator::EQUALS || cond.op == FilterOperator::NOT_EQUALS) {
+                        return compareText(cond, fieldValue, condValue);
                     }
+                    return compareOrder(fieldValue <=> condValue, cond.op);
                 }
-                
+
                 default:
                     return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unsupported value type for string-based comparison."));
              }

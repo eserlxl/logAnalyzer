@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cmath>
 #include <chrono>
+#include <compare>
 #include <limits>
 #include <nlohmann/json.hpp>
 #include "core/error.h"
@@ -67,6 +68,37 @@ inline std::optional<FilterNumber> parseFilterNumber(std::string_view text) {
     const auto [ptr, ec] = std::from_chars(text.data(), end, value);
     if (ec != std::errc{} || ptr != end || !std::isfinite(value)) return std::nullopt;
     return filterNumberFromFloat(value);
+}
+
+inline bool isRelationalOperator(FilterOperator op) {
+    return op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS ||
+           op == FilterOperator::GREATER_THAN || op == FilterOperator::LESS_THAN ||
+           op == FilterOperator::GREATER_THAN_OR_EQUAL || op == FilterOperator::LESS_THAN_OR_EQUAL;
+}
+
+inline std::optional<bool> parseFilterBool(std::string_view text, bool allowAliases) {
+    if (Utils::caseInsensitiveEquals(text, "true")) return true;
+    if (Utils::caseInsensitiveEquals(text, "false")) return false;
+    if (allowAliases) {
+        if (text == "1" || Utils::caseInsensitiveEquals(text, "t") || Utils::caseInsensitiveEquals(text, "yes")) return true;
+        if (text == "0" || Utils::caseInsensitiveEquals(text, "f") || Utils::caseInsensitiveEquals(text, "no")) return false;
+    }
+    return std::nullopt;
+}
+
+inline ErrorCode::Result<LogLevel> parseFilterLevel(const std::string& text) {
+    const auto level = Utils::stringToLogLevel(text);
+    if (level == LogLevel::UNKNOWN && !Utils::caseInsensitiveEquals(text, "UNKNOWN")) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unknown log level: " + text));
+    }
+    return level;
+}
+
+inline std::partial_ordering compareLogLevel(LogLevel entryLevel, LogLevel reference) {
+    if ((entryLevel == LogLevel::UNKNOWN) != (reference == LogLevel::UNKNOWN)) {
+        return std::partial_ordering::unordered;
+    }
+    return entryLevel <=> reference;
 }
 
 inline constexpr auto timestampFormat = "%Y-%m-%d %H:%M:%S";
@@ -191,6 +223,18 @@ struct FilterCondition {
                 return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "DATETIME value_type requires a non-empty 'datetimeFormat'."));
             }
         }
+        if (valueType == FilterValueType::LOG_LEVEL) {
+            if (const auto* text = std::get_if<std::string>(&value)) {
+                if (auto level = detail::parseFilterLevel(*text); !level) return std::unexpected(level.error());
+            }
+        }
+        if (field == LogEntryField::LEVEL) {
+            if (const auto* values = std::get_if<std::vector<std::string>>(&value)) {
+                for (const auto& text : *values) {
+                    if (auto level = detail::parseFilterLevel(text); !level) return std::unexpected(level.error());
+                }
+            }
+        }
         return {};
     }
 };
@@ -308,6 +352,11 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     const bool wideInteger = valJson.is_number_unsigned() &&
                              valJson.get<uint64_t>() > static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 
+    if (fc.field == LogEntryField::LEVEL && fc.valueType == FilterValueType::AUTO &&
+        detail::isRelationalOperator(fc.op)) {
+        fc.valueType = FilterValueType::LOG_LEVEL;
+    }
+
     // --- Pre-computation and Type-safe Value Parsing ---
     FilterValueType targetType = fc.valueType;
 
@@ -359,10 +408,10 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 if (valJson.is_boolean()) {
                     fc.value = valJson.get<bool>();
                 } else if (valJson.is_string()) {
-                    std::string s = valJson.get<std::string>();
-                    if (s == "true") fc.value = true;
-                    else if (s == "false") fc.value = false;
-                    else return std::unexpected(makeError(Code::InvalidArgument, "Invalid boolean value: " + s, current_path, "value"));
+                    const auto text = valJson.get<std::string>();
+                    auto parsed = detail::parseFilterBool(text, true);
+                    if (!parsed) return std::unexpected(makeError(Code::InvalidArgument, "Invalid boolean value: " + text, current_path, "value"));
+                    fc.value = *parsed;
                 } else {
                     return std::unexpected(makeError(Code::InvalidArgument, "Type mismatch: value for BOOL must be a boolean or string.", current_path, "value"));
                 }
@@ -391,15 +440,12 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 break;
             case FilterValueType::AUTO:
                 if (valJson.is_boolean()) {
-                    fc.valueType = FilterValueType::BOOL;
                     fc.value = valJson.get<bool>();
+                } else if (wideInteger) {
+                    fc.value = valJson.dump(); // No alternative of the variant holds it; AUTO compares the digits as a number.
                 } else if (valJson.is_number_integer()) {
                     fc.valueType = FilterValueType::INT;
-                    if (wideInteger) {
-                        fc.value = valJson.dump();
-                    } else {
-                        fc.value = valJson.get<int64_t>();
-                    }
+                    fc.value = valJson.get<int64_t>();
                 } else if (valJson.is_number()) {
                     fc.valueType = FilterValueType::DOUBLE;
                     fc.value = valJson.get<double>();
@@ -434,6 +480,12 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
             else return std::unexpected(makeError(Code::InvalidArgument, "Invalid type in 'value' array for IN/NOT_IN.", current_path, "value"));
         }
         fc.value = values;
+    }
+
+    if (fc.valueType == FilterValueType::LOG_LEVEL || fc.field == LogEntryField::LEVEL) {
+        if (auto result = fc.validate(); !result) {
+            return std::unexpected(makeError(result.error().code, result.error().message, current_path, "value"));
+        }
     }
 
     // --- Pre-compile Regex ---

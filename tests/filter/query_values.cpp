@@ -111,6 +111,13 @@ TEST(QueryValues, UnsignedWholeNumbersCompareExactly) {
     EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
     ASSERT_TRUE(std::holds_alternative<std::string>(condition.value));
     EXPECT_EQ(std::get<std::string>(condition.value), "18446744073709551615");
+
+    condition.field = LogEntryField::CUSTOM;
+    condition.customField = "req_id";
+    entry.customFields["req_id"] = "abc";
+    const auto otherText = FilterExpression::makeCondition(condition).evaluate(entry);
+    ASSERT_TRUE(otherText.has_value()) << otherText.error().toString();
+    EXPECT_FALSE(*otherText);
 }
 
 TEST(QueryValues, NonDecimalAndNonFiniteValuesRemainText) {

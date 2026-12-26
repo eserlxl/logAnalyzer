@@ -175,7 +175,7 @@ class MinLevelFilter : public IFilter {
 public:
     explicit MinLevelFilter(LogLevel level) : minLevel_(level) {}
     bool matches(const LogEntry &entry) const override {
-        return entry.level >= minLevel_;
+        return detail::compareLogLevel(entry.level, minLevel_) >= 0;
     }
 private:
     LogLevel minLevel_;
@@ -185,7 +185,7 @@ class MaxLevelFilter : public IFilter {
 public:
     explicit MaxLevelFilter(LogLevel level) : maxLevel_(level) {}
     bool matches(const LogEntry& entry) const override {
-        return entry.level <= maxLevel_;
+        return detail::compareLogLevel(entry.level, maxLevel_) <= 0;
     }
 private:
     LogLevel maxLevel_;

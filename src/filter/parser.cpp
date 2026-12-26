@@ -346,12 +346,6 @@ private:
                op == FilterOperator::IS_PRESENT || op == FilterOperator::IS_ABSENT;
     }
 
-    static bool isRelationalOperator(FilterOperator op) {
-        return op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS ||
-               op == FilterOperator::GREATER_THAN || op == FilterOperator::LESS_THAN ||
-               op == FilterOperator::GREATER_THAN_OR_EQUAL || op == FilterOperator::LESS_THAN_OR_EQUAL;
-    }
-
     static std::pair<LogEntryField, std::optional<std::string>> resolveField(const std::string& token) {
         const std::string upper = Utils::toUpper(token);
         if (upper.rfind("CUSTOM.", 0) == 0 && token.size() > 7) {
@@ -393,19 +387,18 @@ private:
         cond.caseSensitive = op != FilterOperator::EQUALS_I && op != FilterOperator::NOT_EQUALS_I &&
                              op != FilterOperator::CONTAINS_I && op != FilterOperator::NOT_CONTAINS_I &&
                              op != FilterOperator::STARTS_WITH_I && op != FilterOperator::ENDS_WITH_I;
-        if (field == LogEntryField::TIMESTAMP && isRelationalOperator(op)) {
+        if (field == LogEntryField::TIMESTAMP && detail::isRelationalOperator(op)) {
             auto timestamp = Utils::parseTime(value);
             if (!timestamp) return std::unexpected(timestamp.error());
             cond.valueType = FilterValueType::DATETIME;
             cond.datetimeFormat = detail::timestampFormat;
             cond.value = *timestamp;
         } else {
-            if (field == LogEntryField::LEVEL && isRelationalOperator(op)) {
+            if (field == LogEntryField::LEVEL && detail::isRelationalOperator(op)) {
                 cond.valueType = FilterValueType::LOG_LEVEL;
-            } else if (isRelationalOperator(op)) {
+            } else if (detail::isRelationalOperator(op)) {
                 const bool literal = quoted && (op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS) &&
-                    (detail::parseFilterNumber(value) || Utils::caseInsensitiveEquals(value, "true") ||
-                     Utils::caseInsensitiveEquals(value, "false"));
+                    (detail::parseFilterNumber(value) || detail::parseFilterBool(value, false));
                 if (!literal) cond.valueType = FilterValueType::AUTO;
             }
             cond.value = std::move(value);
