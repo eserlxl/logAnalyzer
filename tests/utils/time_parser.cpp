@@ -89,6 +89,8 @@ TEST(TimeParserWithFormats, YearlessTimeCanBelongToTheNextYearOnNewYearsEve) {
     tzset();
     tm.tm_hour = 0;
     EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, newYear - 13h - 30min, 14h), newYear - 14h);
+    // One day ahead is still the old year in UTC and the new one in the text.
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, newYear - 35h, 14h), newYear - 14h);
 }
 
 TEST(TimeParserWithFormats, YearlessLeapDayUsesMostRecentValidYear) {

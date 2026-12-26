@@ -158,6 +158,13 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedFolderEndsInBackslash) {
         expectEntry(results, "user", "ann b");
         expectEntry(results, "home", R"(C:\Program Files\)");
 
+        // Without a closing quote the first folder ends the value.
+        results.clear();
+        Utils::parseLegacyStructuredData("from=" + q + R"(C:\in\)" + q + R"( to C:\out\)" + q + " size=5", results);
+        ASSERT_EQ(results.size(), 2u);
+        expectEntry(results, "from", R"(C:\in\)");
+        expectEntry(results, "size", "5");
+
         // A quote that ends a word closes the value, whatever stands after it.
         const std::string note = "say \\" + q + "hi\\" + q + " now";
         results.clear();
