@@ -422,8 +422,6 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     const bool statisticsEnabled = !statisticConfigs.empty();
     Exporter exporter;
     const auto outputFormat = exportSettings.format.value_or(ExportFormat::PLAINTEXT);
-    const auto sortBy = exportSettings.sortBy.value_or(SortBy::TIMESTAMP);
-    const auto sortOrder = exportSettings.sortOrder.value_or(SortOrder::ASCENDING);
     const auto jsonIndent = exportSettings.jsonIndent.value_or(-1);
 
     if (outputFormat != ExportFormat::PLAINTEXT && outputFormat != ExportFormat::CSV && outputFormat != ExportFormat::NDJSON) {
@@ -431,7 +429,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         return std::nullopt;
     }
 
-    if (sortBy != SortBy::TIMESTAMP || sortOrder != SortOrder::ASCENDING) {
+    if (exportSettings.sortBy || exportSettings.sortOrder) {
         std::cerr << "Warning: --sort-by/--order are ignored in --stream mode (sorting requires buffering all entries).\n";
     }
 

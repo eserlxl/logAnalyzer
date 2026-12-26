@@ -149,6 +149,24 @@ TEST(CliConfigFileTest, BuiltInPatternCanBeAnExplicitOverride) {
     EXPECT_EQ(result.out, line);
 }
 
+TEST(CliConfigFileTest, StreamingWarnsOnceForConfiguredDefaultSorts) {
+    TempDir dir;
+    const std::string lines =
+        "2026-01-01 10:00:01 INFO: first\n"
+        "2026-01-01 10:00:00 INFO: earlier\n";
+    const auto log = dir.write("app.log", lines);
+    for (const json& settings : {json{{"sortBy", "time"}}, json{{"sortOrder", "ascending"}},
+                                 json{{"sortBy", "TIMESTAMP"}, {"sortOrder", "ASC"}}}) {
+        SCOPED_TRACE(settings.dump());
+        const auto config = dir.write("app.json", json{{"exportSettings", settings}}.dump());
+        const auto result = runProgram({log, "--config", config, "--stream"});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, lines);
+        EXPECT_EQ(result.err, "Warning: --sort-by/--order are ignored in --stream mode "
+                              "(sorting requires buffering all entries).\n");
+    }
+}
+
 TEST(CliConfigFileTest, ConfiguredCsvFieldsSeparatorAndHeaderApplyInBothModes) {
     TempDir dir;
     const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");

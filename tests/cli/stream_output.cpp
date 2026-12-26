@@ -66,6 +66,27 @@ TEST(CliStreamOutputTest, TextMatchesBatchByteForByte) {
     EXPECT_EQ(noTsStream.out.find("N/A"), std::string::npos) << noTsStream.out;
 }
 
+TEST(CliStreamOutputTest, WarnsOnceForAnyExplicitSortAndKeepsInputOrder) {
+    const std::string first = "2026-01-01 10:00:01 INFO: first\n";
+    const ProgramOptions options{.input = first + "2026-01-01 10:00:00 INFO: earlier\n"};
+    const auto plain = runProgram({"-", "--stream"}, options);
+    ASSERT_EQ(plain.exitCode, 0) << plain.err;
+    EXPECT_TRUE(plain.err.empty()) << plain.err;
+    EXPECT_EQ(plain.out, options.input);
+
+    for (auto args : {std::vector<std::string>{"--sort-by", "time"}, {"--sort-by=TIMESTAMP"},
+                      {"--order", "asc"}, {"--order=ascending"}, {"--sort-by", "timestamp", "--order", "asc"},
+                      {"--sort-by", "message", "--order", "desc"}}) {
+        SCOPED_TRACE(::testing::PrintToString(args));
+        args.insert(args.end(), {"-", "--stream", "--limit", "1"});
+        const auto result = runProgram(args, options);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, first);
+        EXPECT_EQ(result.err, "Warning: --sort-by/--order are ignored in --stream mode "
+                              "(sorting requires buffering all entries).\n");
+    }
+}
+
 TEST(CliStreamOutputTest, CsvAndNdjsonMatchBatchByteForByte) {
     TempDir dir;
     const auto logPath = dir.write("app.log",
