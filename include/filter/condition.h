@@ -56,10 +56,6 @@ inline FilterNumber filterNumberFromFloat(long double value) {
 }
 
 inline std::optional<FilterNumber> parseFilterNumber(std::string_view text) {
-    if (text.starts_with('+')) {
-        text.remove_prefix(1);
-        if (text.starts_with('-')) return std::nullopt;
-    }
     if (text.empty()) return std::nullopt;
     if (auto integer = parseFilterInteger(text)) return integer;
 
@@ -279,13 +275,18 @@ inline void to_json(nlohmann::json& j, const FilterCondition& fc) {
 
 inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterCondition& fc, const std::string& path = "/") {
     using namespace FilterJsonUtils;
-    std::string current_path = path; 
+    std::string current_path = path;
+    // Reset before loading so reused conditions do not retain stale fields.
+    fc = FilterCondition{};
+
+    if (!j.is_object()) {
+        return std::unexpected(makeError(Code::InvalidArgument, "FilterCondition must be a JSON object.", current_path, ""));
+    }
 
     auto fieldStrRes = getRequired<std::string>(j, "field", current_path);
     if (!fieldStrRes) return std::unexpected(fieldStrRes.error());
     std::string fieldStr = *fieldStrRes;
 
-    fc.customField.reset();
     fc.field = Utils::stringToLogEntryField(fieldStr);
     if (j.contains("customField")) {
         auto custom = getRequired<std::string>(j, "customField", current_path);
@@ -321,13 +322,13 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
             }
             fc.valueType = *typeOpt;
         } else if (j.at("value_type").is_number_integer()) {
-            auto vtInt = j.at("value_type").get<int>();
-            auto vtCast = static_cast<FilterValueType>(vtInt);
-            auto vtName = toString(vtCast);
-            if (vtName.find("UNKNOWN") != std::string::npos && vtCast != FilterValueType::UNKNOWN) {
+            // An unsigned number above the signed range turns negative here, so one check covers both.
+            const auto vtInt = j.at("value_type").get<int64_t>();
+            if (vtInt < 0 || vtInt > static_cast<int64_t>(FilterValueType::LOG_LEVEL) ||
+                toString(static_cast<FilterValueType>(vtInt)) == "UNKNOWN_VALUE_TYPE") {
                 return std::unexpected(makeError(Code::InvalidArgument, "Invalid integer for 'value_type'.", current_path, "value_type"));
             }
-            fc.valueType = vtCast;
+            fc.valueType = static_cast<FilterValueType>(vtInt);
         } else {
             return std::unexpected(makeError(Code::InvalidArgument, "Invalid integer for 'value_type'.", current_path, "value_type"));
         }
@@ -335,8 +336,13 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
         fc.valueType = FilterValueType::AUTO;
     }
 
-    fc.caseSensitive = getOptional<bool>(j, "caseSensitive").value_or(false);
-    fc.datetimeFormat = getOptional<std::string>(j, "datetimeFormat");
+    auto caseSensitiveRes = getOptional<bool>(j, "caseSensitive", current_path);
+    if (!caseSensitiveRes) return std::unexpected(caseSensitiveRes.error());
+    fc.caseSensitive = caseSensitiveRes->value_or(false);
+
+    auto datetimeFormatRes = getOptional<std::string>(j, "datetimeFormat", current_path);
+    if (!datetimeFormatRes) return std::unexpected(datetimeFormatRes.error());
+    fc.datetimeFormat = std::move(*datetimeFormatRes);
 
     // If operator is presence/absence, no value is needed.
     if (fc.op == FilterOperator::IS_PRESENT || fc.op == FilterOperator::IS_ABSENT || fc.op == FilterOperator::IS_NULL || fc.op == FilterOperator::IS_NOT_NULL) {
@@ -435,6 +441,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
             case FilterValueType::LOG_LEVEL:
             case FilterValueType::VERSION:
             case FilterValueType::IP_ADDRESS:
+            case FilterValueType::REGEX:
                 if (!valJson.is_string()) return std::unexpected(makeError(Code::InvalidArgument, "Type mismatch: value for " + toString(targetType) + " must be a string.", current_path, "value"));
                 fc.value = valJson.get<std::string>();
                 break;
@@ -489,7 +496,8 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     }
 
     // --- Pre-compile Regex ---
-    if (fc.op == FilterOperator::REGEX) {
+    if (fc.op == FilterOperator::REGEX ||
+        (fc.valueType == FilterValueType::REGEX && fc.op != FilterOperator::IN && fc.op != FilterOperator::NOT_IN)) {
         if (auto result = fc.compileRegex(); !result) {
             return std::unexpected(makeError(result.error().code, result.error().message, current_path, "value"));
         }

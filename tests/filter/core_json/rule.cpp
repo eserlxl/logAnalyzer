@@ -181,3 +181,22 @@ TEST_F(FilterRuleJsonTest, FilterRuleFromJsonDefaultCaseSensitive) {
     ASSERT_TRUE(result.has_value()) << result.error().message;
     EXPECT_FALSE(result.value().caseSensitive);
 }
+
+TEST_F(FilterRuleJsonTest, FilterRuleDefaultOperatorInitialised) {
+    FilterRule fr;
+    EXPECT_EQ(fr.op, FilterOperator::EQUALS);
+}
+
+TEST_F(FilterRuleJsonTest, FilterRuleFromJsonInvalidCaseSensitiveType) {
+    nlohmann::json j = {
+        {"field", "message"},
+        {"op", "CONTAINS"},
+        {"value", "test"},
+        {"caseSensitive", "yes"}
+    };
+
+    auto result = from_json(j);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, Code::InvalidArgument);
+    EXPECT_EQ(result.error().jsonPath, "/caseSensitive");
+}

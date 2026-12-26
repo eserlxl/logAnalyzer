@@ -298,3 +298,120 @@ TEST_F(FilterJsonTest, FromJsonUsesExplicitCustomKey) {
     EXPECT_EQ(condition.field, LogEntryField::MESSAGE);
     EXPECT_FALSE(condition.customField.has_value());
 }
+
+TEST_F(FilterJsonTest, FromJsonFailureInvalidOptionalFieldTypes) {
+    FilterCondition fc;
+    auto badCase = from_json({
+        {"field", "message"},
+        {"op", "CONTAINS"},
+        {"value", "warning"},
+        {"value_type", "STRING"},
+        {"caseSensitive", "yes"}
+    }, fc);
+    ASSERT_FALSE(badCase.has_value());
+    EXPECT_EQ(badCase.error().code, Code::InvalidArgument);
+    EXPECT_EQ(badCase.error().jsonPath, "/caseSensitive");
+
+    auto badFormat = from_json({
+        {"field", "timestamp"},
+        {"op", "EQUALS"},
+        {"value", "2023-12-31 23:59:59"},
+        {"value_type", "DATETIME"},
+        {"datetimeFormat", 123}
+    }, fc);
+    ASSERT_FALSE(badFormat.has_value());
+    EXPECT_EQ(badFormat.error().code, Code::InvalidArgument);
+    EXPECT_EQ(badFormat.error().jsonPath, "/datetimeFormat");
+}
+
+TEST_F(FilterJsonTest, FromJsonFailureOutOfRangeValueTypeInt) {
+    // The last two are unsigned and would end up as INT in the enum's eight bits.
+    for (const nlohmann::json& badType : {nlohmann::json(-1), nlohmann::json(10), nlohmann::json(256), nlohmann::json(257),
+                                          nlohmann::json(uint64_t{258}), nlohmann::json(uint64_t{18446744073709551362U})}) {
+        SCOPED_TRACE(badType.dump());
+        FilterCondition fc;
+        auto result = from_json({
+            {"field", "message"},
+            {"op", "EQUALS"},
+            {"value", "abc"},
+            {"value_type", badType}
+        }, fc);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error().code, Code::InvalidArgument);
+        EXPECT_EQ(result.error().jsonPath, "/value_type");
+    }
+}
+
+TEST_F(FilterJsonTest, FromJsonFailureRejectedDoubleTexts) {
+    for (const char* text : {" 1.23", "+1.23", "0x1p2"}) {
+        SCOPED_TRACE(text);
+        FilterCondition fc;
+        auto result = from_json({
+            {"field", "latency"},
+            {"op", "EQUALS"},
+            {"value", text},
+            {"value_type", "DOUBLE"}
+        }, fc);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error().code, Code::InvalidArgument);
+        EXPECT_EQ(result.error().jsonPath, "/value");
+    }
+}
+
+TEST_F(FilterJsonTest, FromJsonRegexValueTypeAndInvalidPattern) {
+    FilterCondition original(LogEntryField::MESSAGE, FilterOperator::REGEX, std::string("code=[0-9]+"), FilterValueType::REGEX, true);
+    ASSERT_TRUE(original.compileRegex().has_value());
+
+    nlohmann::json j;
+    to_json(j, original);
+    EXPECT_EQ(j["value_type"], "REGEX");
+
+    FilterCondition loaded;
+    auto res = from_json(j, loaded);
+    ASSERT_TRUE(res.has_value()) << res.error().toString();
+    EXPECT_EQ(loaded.valueType, FilterValueType::REGEX);
+    EXPECT_EQ(loaded.op, FilterOperator::REGEX);
+    EXPECT_TRUE(loaded.caseSensitive);
+    EXPECT_EQ(std::get<std::string>(loaded.value), "code=[0-9]+");
+    ASSERT_TRUE(loaded.compiledRegex.has_value());
+
+    FilterCondition invalid;
+    auto badRes = from_json({
+        {"field", "message"},
+        {"op", "EQUALS"},
+        {"value", "[unclosed"},
+        {"value_type", "REGEX"}
+    }, invalid);
+    ASSERT_FALSE(badRes.has_value());
+    EXPECT_EQ(badRes.error().code, Code::InvalidRegex);
+    EXPECT_EQ(badRes.error().jsonPath, "/value");
+}
+
+TEST_F(FilterJsonTest, FromJsonReusedConditionClearsOldFields) {
+    FilterCondition fc;
+    ASSERT_TRUE(from_json({
+        {"field", "my_custom"},
+        {"op", "REGEX"},
+        {"value", "err-[0-9]+"},
+        {"value_type", "REGEX"},
+        {"caseSensitive", true},
+        {"datetimeFormat", "%Y-%m-%d"}
+    }, fc).has_value());
+    ASSERT_TRUE(fc.customField.has_value());
+    ASSERT_TRUE(fc.compiledRegex.has_value());
+    ASSERT_TRUE(fc.datetimeFormat.has_value());
+    ASSERT_TRUE(fc.caseSensitive);
+
+    ASSERT_TRUE(from_json({
+        {"field", "message"},
+        {"op", "IS_PRESENT"}
+    }, fc).has_value());
+    EXPECT_EQ(fc.field, LogEntryField::MESSAGE);
+    EXPECT_EQ(fc.op, FilterOperator::IS_PRESENT);
+    EXPECT_EQ(fc.valueType, FilterValueType::AUTO);
+    EXPECT_FALSE(fc.caseSensitive);
+    EXPECT_FALSE(fc.customField.has_value());
+    EXPECT_FALSE(fc.datetimeFormat.has_value());
+    EXPECT_FALSE(fc.compiledRegex.has_value());
+    EXPECT_TRUE(std::holds_alternative<std::monostate>(fc.value));
+}

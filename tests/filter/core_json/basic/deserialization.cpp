@@ -181,3 +181,28 @@ TEST_F(FilterJsonTest, FilterConditionDatetimeConstructorValidation) {
         EXPECT_TRUE(result_ok.has_value());
     });
 }
+
+TEST_F(FilterJsonTest, FilterConditionFromJsonRegexRoundTrip) {
+    nlohmann::json j = {
+        {"field", "message"},
+        {"op", "REGEX"},
+        {"value", "^ERROR: [0-9]+$"},
+        {"value_type", "REGEX"},
+        {"caseSensitive", true}
+    };
+
+    FilterCondition fc;
+    auto result = from_json(j, fc, "/");
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    EXPECT_EQ(fc.valueType, FilterValueType::REGEX);
+    EXPECT_TRUE(fc.compiledRegex.has_value());
+
+    nlohmann::json out;
+    to_json(out, fc);
+    FilterCondition roundTripped;
+    auto roundTripResult = from_json(out, roundTripped, "/");
+    ASSERT_TRUE(roundTripResult.has_value()) << roundTripResult.error().toString();
+    EXPECT_EQ(roundTripped.valueType, FilterValueType::REGEX);
+    EXPECT_EQ(std::get<std::string>(roundTripped.value), "^ERROR: [0-9]+$");
+    EXPECT_TRUE(roundTripped.compiledRegex.has_value());
+}

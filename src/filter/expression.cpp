@@ -84,7 +84,12 @@ ErrorCode::Result<void> FilterExpression::validate() const {
                 auto res = condition_->validate();
                 if (!res) return res;
                 
-                if (condition_->op == FilterOperator::REGEX) {
+                const bool isRegex = condition_->op == FilterOperator::REGEX ||
+                    (condition_->valueType == FilterValueType::REGEX &&
+                     condition_->op != FilterOperator::IS_PRESENT && condition_->op != FilterOperator::IS_ABSENT &&
+                     condition_->op != FilterOperator::IS_NULL && condition_->op != FilterOperator::IS_NOT_NULL &&
+                     condition_->op != FilterOperator::IN && condition_->op != FilterOperator::NOT_IN);
+                if (isRegex) {
                     if (!std::holds_alternative<std::string>(condition_->value)) {
                         return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for REGEX operator must be a string."));
                     }

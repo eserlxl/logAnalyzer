@@ -339,7 +339,8 @@ TEST_F(FilterExpressionJsonTest, EmptyExpressionRoundTrip) {
     nlohmann::json j;
     to_json(j, original);
     
-    EXPECT_TRUE(j.empty() || (j.contains("negated") && !j["negated"].get<bool>()));
+    EXPECT_TRUE(j.is_object());
+    EXPECT_TRUE(j.empty());
 
     FilterExpression deserialized;
     auto result = from_json(j, deserialized);
@@ -347,10 +348,18 @@ TEST_F(FilterExpressionJsonTest, EmptyExpressionRoundTrip) {
     EXPECT_EQ(deserialized.getType(), FilterExpression::ExpressionType::EMPTY);
     EXPECT_FALSE(deserialized.isNegated());
 
+    // Null JSON also deserializes as an empty expression
+    FilterExpression fromNull;
+    result = from_json(nlohmann::json(nullptr), fromNull);
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    EXPECT_EQ(fromNull.getType(), FilterExpression::ExpressionType::EMPTY);
+    EXPECT_FALSE(fromNull.isNegated());
+
     // Test negated empty
     FilterExpression originalNegated = FilterExpression::makeEmpty(true);
     j.clear();
     to_json(j, originalNegated);
+    EXPECT_TRUE(j.is_object());
     EXPECT_TRUE(j.contains("negated"));
     EXPECT_TRUE(j["negated"].get<bool>());
 
@@ -489,4 +498,111 @@ TEST_F(FilterExpressionJsonTest, VariousTypesRoundTrip) {
     ASSERT_TRUE(cond3.has_value());
     EXPECT_DOUBLE_EQ(std::get<double>(cond3->value), 3.14);
     EXPECT_TRUE(operands[2].isNegated());
+}
+
+TEST_F(FilterExpressionJsonTest, MalformedExpressionsReturnErrors) {
+    const nlohmann::json validCondition = {
+        {"field", "MESSAGE"},
+        {"op", "CONTAINS"},
+        {"value", "error"},
+        {"value_type", "STRING"}
+    };
+
+    // Condition that is not an object
+    {
+        FilterExpression expr;
+        auto res = from_json({{"condition", "not-an-object"}}, expr);
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, Code::InvalidArgument);
+        EXPECT_EQ(res.error().jsonPath, "/condition");
+        EXPECT_NE(res.error().message.find("condition"), std::string::npos);
+    }
+
+    // Numeric operator
+    {
+        FilterExpression expr;
+        auto res = from_json({{"operator", 42}, {"operands", nlohmann::json::array({{{"condition", validCondition}}})}}, expr);
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, Code::InvalidArgument);
+        EXPECT_EQ(res.error().jsonPath, "/operator");
+        EXPECT_NE(res.error().message.find("operator"), std::string::npos);
+    }
+
+    // Misspelt key at root and nested inside operands
+    {
+        FilterExpression expr;
+        auto res = from_json({{"operater", "AND"}, {"operands", nlohmann::json::array({{{"condition", validCondition}}})}}, expr);
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, Code::InvalidArgument);
+        EXPECT_EQ(res.error().jsonPath, "/operater");
+        EXPECT_NE(res.error().message.find("operater"), std::string::npos);
+    }
+    {
+        FilterExpression expr;
+        nlohmann::json nested = {
+            {"operator", "AND"},
+            {"operands", nlohmann::json::array({{{"operater", "OR"}}})}
+        };
+        auto res = from_json(nested, expr);
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, Code::InvalidArgument);
+        EXPECT_EQ(res.error().jsonPath, "/operands[0]/operater");
+        EXPECT_NE(res.error().message.find("operater"), std::string::npos);
+    }
+
+    // Object with both condition and operator
+    {
+        FilterExpression expr;
+        nlohmann::json both = {
+            {"condition", validCondition},
+            {"operator", "AND"},
+            {"operands", nlohmann::json::array({{{"condition", validCondition}}})}
+        };
+        auto res = from_json(both, expr);
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, Code::InvalidArgument);
+        EXPECT_EQ(res.error().jsonPath, "/operator");
+    }
+
+    // Object with operands but no operator
+    {
+        FilterExpression expr;
+        auto res = from_json({{"operands", nlohmann::json::array({{{"condition", validCondition}}})}}, expr);
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, Code::InvalidArgument);
+        EXPECT_EQ(res.error().jsonPath, "/operands");
+    }
+
+    // Non-object, non-null root value
+    for (const nlohmann::json& bad : {nlohmann::json("text"), nlohmann::json(123), nlohmann::json::array()}) {
+        FilterExpression expr;
+        auto res = from_json(bad, expr);
+        ASSERT_FALSE(res.has_value());
+        EXPECT_EQ(res.error().code, Code::InvalidArgument);
+        EXPECT_EQ(res.error().jsonPath, "/");
+    }
+}
+
+TEST_F(FilterExpressionJsonTest, RegexConditionExpressionRoundTrip) {
+    FilterCondition cond(LogEntryField::MESSAGE, FilterOperator::REGEX, std::string("err-[0-9]+"), FilterValueType::REGEX, false);
+    ASSERT_TRUE(cond.compileRegex().has_value());
+    FilterExpression original(cond);
+
+    nlohmann::json j;
+    to_json(j, original);
+    ASSERT_EQ(j["condition"]["value_type"], "REGEX");
+
+    FilterExpression deserialized;
+    auto res = from_json(j, deserialized);
+    ASSERT_TRUE(res.has_value()) << res.error().toString();
+    ASSERT_TRUE(deserialized.isCondition());
+    ASSERT_TRUE(deserialized.getCondition()->compiledRegex.has_value());
+    EXPECT_EQ(deserialized.getCondition()->valueType, FilterValueType::REGEX);
+
+    LogEntry matching;
+    matching.message = "Failure ERR-42 occurred";
+    LogEntry nonMatching;
+    nonMatching.message = "All good";
+    EXPECT_TRUE(deserialized.evaluate(matching).value_or(false));
+    EXPECT_FALSE(deserialized.evaluate(nonMatching).value_or(true));
 }

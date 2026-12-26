@@ -418,3 +418,47 @@ TEST_F(FilterTestFixture, NullExclusionMatchesEveryEntry) {
     ExclusionFilter filter(nullptr);
     EXPECT_TRUE(filter.matches(entry));
 }
+
+TEST_F(FilterTestFixture, SimplifyPreservesNegatedAndOrGroups) {
+    const FilterExpression a = FilterExpression::makeCondition(
+        createCondition(LogEntryField::CUSTOM, FilterOperator::EQUALS, "1", FilterValueType::STRING, true, "a"));
+    const FilterExpression b = FilterExpression::makeCondition(
+        createCondition(LogEntryField::CUSTOM, FilterOperator::EQUALS, "1", FilterValueType::STRING, true, "b"));
+
+    const std::vector<FilterLogicalOperator> ops = {FilterLogicalOperator::AND, FilterLogicalOperator::OR};
+
+    for (const auto op : ops) {
+        const FilterExpression negGroup(op, {a, b}, true);
+        const FilterExpression nestedNegInner(op, {a, FilterExpression(op, {a, b}, true)}, false);
+        const FilterExpression negOuterNestedPlain(op, {a, FilterExpression(op, {a, b}, false)}, true);
+        const FilterExpression negOuterNestedNeg(op, {a, FilterExpression(op, {a, b}, true)}, true);
+
+        const std::vector<FilterExpression> cases = {
+            negGroup,
+            nestedNegInner,
+            negOuterNestedPlain,
+            negOuterNestedNeg
+        };
+
+        for (size_t caseIdx = 0; caseIdx < cases.size(); ++caseIdx) {
+            const FilterExpression& original = cases[caseIdx];
+            const FilterExpression simplified = original.simplify();
+
+            for (const bool aVal : {false, true}) {
+                for (const bool bVal : {false, true}) {
+                    SCOPED_TRACE("op=" + toString(op) + " case=" + std::to_string(caseIdx) +
+                                 " a=" + std::to_string(aVal) + " b=" + std::to_string(bVal));
+                    LogEntry entry = createLogEntry(LogLevel::INFO, "msg", "test.log", {
+                        {"a", aVal ? "1" : "0"},
+                        {"b", bVal ? "1" : "0"}
+                    });
+                    auto origRes = original.evaluate(entry);
+                    auto simpRes = simplified.evaluate(entry);
+                    ASSERT_TRUE(origRes.has_value());
+                    ASSERT_TRUE(simpRes.has_value());
+                    EXPECT_EQ(*simpRes, *origRes);
+                }
+            }
+        }
+    }
+}

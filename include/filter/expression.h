@@ -168,6 +168,7 @@ private:
 
 // JSON conversion for FilterExpression (recursive)
 inline void to_json(nlohmann::json& j, const FilterExpression& fe) {
+    j = nlohmann::json::object();
     if (fe.getType() == FilterExpression::ExpressionType::CONDITION) {
         j["condition"] = *fe.getCondition();
     } else if (fe.getType() == FilterExpression::ExpressionType::LOGICAL) {
@@ -195,6 +196,22 @@ inline ErrorCode::Result<void> from_json_recursive(const nlohmann::json& j, Filt
         return std::unexpected(makeError(Code::InvalidArgument, "Maximum recursion depth exceeded.", currentPath, ""));
     }
 
+    if (j.is_null()) {
+        fe = FilterExpression::makeEmpty(false);
+        return {};
+    }
+
+    if (!j.is_object()) {
+        return std::unexpected(makeError(Code::InvalidArgument, "FilterExpression must be a JSON object or null.", currentPath, ""));
+    }
+
+    for (const auto& item : j.items()) {
+        const auto& key = item.key();
+        if (key != "condition" && key != "operator" && key != "operands" && key != "negated") {
+            return std::unexpected(makeError(Code::InvalidArgument, "Unknown key '" + key + "' in FilterExpression.", currentPath, key));
+        }
+    }
+
     bool currentNegated = false;
     if (j.contains("negated")) {
         const auto& negatedJson = j.at("negated");
@@ -204,14 +221,34 @@ inline ErrorCode::Result<void> from_json_recursive(const nlohmann::json& j, Filt
         currentNegated = negatedJson.get<bool>();
     }
 
-    if (j.contains("condition") && j.at("condition").is_object()) {
+    const bool hasCondition = j.contains("condition");
+    const bool hasOperator = j.contains("operator");
+    const bool hasOperands = j.contains("operands");
+
+    if (hasCondition && hasOperator) {
+        return std::unexpected(makeError(Code::InvalidArgument, "FilterExpression cannot contain both 'condition' and 'operator'.", currentPath, "operator"));
+    }
+    if (hasCondition && hasOperands) {
+        return std::unexpected(makeError(Code::InvalidArgument, "FilterExpression cannot contain both 'condition' and 'operands'.", currentPath, "operands"));
+    }
+    if (!hasOperator && hasOperands) {
+        return std::unexpected(makeError(Code::InvalidArgument, "Key 'operands' requires 'operator'.", currentPath, "operands"));
+    }
+
+    if (hasCondition) {
+        if (!j.at("condition").is_object()) {
+            return std::unexpected(makeError(Code::InvalidArgument, "Invalid type for 'condition', must be an object.", currentPath, "condition"));
+        }
         FilterCondition fc;
         std::string nextPath = (currentPath == "/" ? "" : currentPath) + "/condition";
         auto result = from_json(j.at("condition"), fc, nextPath);
         if (!result) return std::unexpected(result.error());
         
         fe = FilterExpression(std::move(fc), currentNegated);
-    } else if (j.contains("operator") && j.at("operator").is_string()) {
+    } else if (hasOperator) {
+        if (!j.at("operator").is_string()) {
+            return std::unexpected(makeError(Code::InvalidArgument, "Invalid type for 'operator', must be a string.", currentPath, "operator"));
+        }
         auto opStr = j.at("operator").get<std::string>();
         auto opOpt = fromStringToFilterLogicalOperator(opStr);
         if (!opOpt) {
@@ -220,7 +257,7 @@ inline ErrorCode::Result<void> from_json_recursive(const nlohmann::json& j, Filt
         
         FilterLogicalOperator op = *opOpt;
 
-        if (!j.contains("operands") || !j.at("operands").is_array()) {
+        if (!hasOperands || !j.at("operands").is_array()) {
              return std::unexpected(makeError(Code::InvalidArgument, "Operator " + opStr + " requires 'operands' array.", currentPath, "operands"));
         }
 
@@ -239,8 +276,7 @@ inline ErrorCode::Result<void> from_json_recursive(const nlohmann::json& j, Filt
         }
         fe = FilterExpression(op, std::move(operands), currentNegated);
     } else {
-        // If neither 'condition' nor 'operator' is present, treat as EMPTY expression.
-        // This allows correct round-trip serialization of default-constructed FilterExpression.
+        // Empty object or object with only 'negated' represents an EMPTY expression.
         fe = FilterExpression::makeEmpty(currentNegated);
     }
     

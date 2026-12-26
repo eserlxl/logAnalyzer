@@ -24,7 +24,7 @@ namespace filter {
 // Its role is to provide a temporary bridge for backward compatibility during migration.
 struct FilterRule {
     LogEntryField field = LogEntryField::UNKNOWN;
-    FilterOperator op;
+    FilterOperator op = FilterOperator::EQUALS;
     std::string value;
     bool caseSensitive = false;
 };
@@ -58,9 +58,12 @@ inline void to_json(nlohmann::json& j, const FilterRule& fr) {
     j["caseSensitive"] = fr.caseSensitive;
 }
 
-// The `current_path` parameter is kept for backward compatibility but is unused.
-inline ErrorCode::Result<FilterRule> from_json(const nlohmann::json& j, [[maybe_unused]] const std::string& current_path = "/") {
+inline ErrorCode::Result<FilterRule> from_json(const nlohmann::json& j, const std::string& current_path = "/") {
     using namespace FilterJsonUtils;
+
+    if (!j.is_object()) {
+        return std::unexpected(makeError(Code::InvalidArgument, "FilterRule must be a JSON object.", current_path, ""));
+    }
 
     FilterRule fr;
 
@@ -85,7 +88,9 @@ inline ErrorCode::Result<FilterRule> from_json(const nlohmann::json& j, [[maybe_
     if (!valRes) return std::unexpected(valRes.error());
     fr.value = *valRes;
 
-    fr.caseSensitive = getOptional<bool>(j, "caseSensitive").value_or(false);
+    auto caseSensitiveRes = getOptional<bool>(j, "caseSensitive", current_path);
+    if (!caseSensitiveRes) return std::unexpected(caseSensitiveRes.error());
+    fr.caseSensitive = caseSensitiveRes->value_or(false);
 
     return fr; // Success
 }

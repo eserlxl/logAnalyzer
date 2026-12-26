@@ -43,18 +43,18 @@ namespace FilterJsonUtils {
     }
 
     /**
-     * @brief Gets an optional value from JSON.
+     * @brief Gets an optional value from JSON, returning an error if present with the wrong type.
      */
     template <typename T>
-    inline std::optional<T> getOptional(const nlohmann::json& j, const std::string& key) {
-        if (j.contains(key) && !j.at(key).is_null()) {
-            try {
-                return j.at(key).get<T>();
-            } catch (...) {
-                return std::nullopt;
-            }
+    inline ErrorCode::Result<std::optional<T>> getOptional(const nlohmann::json& j, const std::string& key, const std::string& currentPath = "/") {
+        if (!j.contains(key) || j.at(key).is_null()) {
+            return std::optional<T>{std::nullopt};
         }
-        return std::nullopt;
+        try {
+            return std::optional<T>{j.at(key).get<T>()};
+        } catch (...) {
+            return std::unexpected(makeError(Code::InvalidArgument, "Invalid type for key: '" + key + "'", currentPath, key));
+        }
     }
 
     /**
