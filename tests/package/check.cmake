@@ -87,9 +87,13 @@ if(NOT _marker STREQUAL "existing executable" OR NOT EXISTS "${_installed_bin}"
     _fail_and_cleanup("Absolute destination was not staged")
 endif()
 
-_stage_install("${BUILD_DIR}" "${_stage}" "${BIN_DIR}")
+set(_destdir "${_tmp_root}/destdir")
+_stage_install("${BUILD_DIR}" "${_destdir}" "${BIN_DIR}")
+file(RENAME "${_destdir}" "${_stage}")
+cmake_path(RELATIVE_PATH _installed_bin BASE_DIRECTORY "${_destdir}")
 execute_process(
-    COMMAND "${_installed_bin}" --version
+    COMMAND "${CMAKE_COMMAND}" -E env --unset=LD_LIBRARY_PATH "${_stage}/${_installed_bin}" --version
+    WORKING_DIRECTORY "${_tmp_root}"
     RESULT_VARIABLE _rc
     OUTPUT_VARIABLE _ver_out
     OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -117,12 +121,27 @@ file(WRITE "${_host}/CMakeLists.txt" [=[
 cmake_minimum_required(VERSION 3.21)
 project(host LANGUAGES CXX)
 include(CTest)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(BUILD_SHARED_LIBS ON)
+    set(CMAKE_INSTALL_BINDIR tools/bin)
+    set(CMAKE_INSTALL_LIBDIR lib64)
+    if(METHOD STREQUAL "FetchContent")
+        set(CMAKE_INSTALL_RPATH "$ORIGIN/custom")
+    endif()
+endif()
 if(METHOD STREQUAL "FetchContent")
     include(FetchContent)
     FetchContent_Declare(logAnalyzer SOURCE_DIR "${PROJECT_DIR}")
     FetchContent_MakeAvailable(logAnalyzer)
 else()
     add_subdirectory("${PROJECT_DIR}" logAnalyzer)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    get_target_property(rpath logAnalyzer INSTALL_RPATH)
+    if((DEFINED CMAKE_INSTALL_RPATH AND NOT rpath STREQUAL CMAKE_INSTALL_RPATH)
+            OR (NOT DEFINED CMAKE_INSTALL_RPATH AND NOT rpath STREQUAL "$ORIGIN/../../lib64"))
+        message(FATAL_ERROR "Unexpected CLI install RPATH '${rpath}'")
+    endif()
 endif()
 if(DEFINED CLANG_FORMAT_BIN)
     message(FATAL_ERROR "Dependency searched for the host's formatter")

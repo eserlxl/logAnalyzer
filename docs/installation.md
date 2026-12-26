@@ -95,6 +95,12 @@ Once installed, you can run `logAnalyzer` from any location:
 logAnalyzer --version
 ```
 
+On Linux, shared builds (`-DBUILD_SHARED_LIBS=ON`) use an `$ORIGIN`-relative
+install RPATH so the CLI can find `LogAnalyzerLib` after moving the installation
+tree. Keep the relative layout of `CMAKE_INSTALL_BINDIR` and `CMAKE_INSTALL_LIBDIR`
+intact. Setting `CMAKE_INSTALL_RPATH` (even to an empty value), `CMAKE_SKIP_RPATH`
+or `CMAKE_SKIP_INSTALL_RPATH` lets packagers control library lookup.
+
 ## Updating `logAnalyzer`
 
 To update `logAnalyzer` to the latest version, navigate to your cloned repository and run the following commands:
