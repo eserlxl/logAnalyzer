@@ -27,6 +27,7 @@ public:
     struct CLIOptions { // Renamed from CLIAppOptions
         std::vector<std::string> filePaths;
         std::string lineParsePattern = std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL); // Added to match tests
+        bool parsePatternSpecified = false;
         std::vector<LogLevel> filterLevels;
         std::optional<LogLevel> minLogLevel;
         std::optional<LogLevel> maxLogLevel;

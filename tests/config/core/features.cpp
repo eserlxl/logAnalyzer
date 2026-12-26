@@ -245,3 +245,38 @@ TEST_F(ConfigCoreTest, MissingIncludeDetection) {
     ASSERT_FALSE(result.has_value());
     ASSERT_THAT(result.error(), testing::Contains(testing::HasSubstr("Failed to resolve include path")));
 }
+
+TEST_F(ConfigCoreTest, RejectsDirectoryAndEmptyIncludesWithoutThrowing) {
+    auto dirResult = LogAnalyzerSettings::fromFile(testDir);
+    ASSERT_FALSE(dirResult.has_value());
+    EXPECT_THAT(dirResult.error(), testing::Contains(testing::AllOf(
+        testing::HasSubstr(testDir.string()),
+        testing::HasSubstr("directory"))));
+
+    const auto dotConfig = testDir / "dot.json";
+    createTestFile(dotConfig, R"({ "includes": ["."] })");
+    auto dotResult = LogAnalyzerSettings::fromFile(dotConfig);
+    ASSERT_FALSE(dotResult.has_value());
+    EXPECT_THAT(dotResult.error(), testing::Contains(testing::AllOf(
+        testing::HasSubstr(fs::canonical(testDir).string()),
+        testing::HasSubstr("directory"))));
+
+    const auto emptyConfig = testDir / "empty.json";
+    createTestFile(emptyConfig, R"({ "includes": [""] })");
+    auto emptyResult = LogAnalyzerSettings::fromFile(emptyConfig);
+    ASSERT_FALSE(emptyResult.has_value());
+    EXPECT_THAT(emptyResult.error(), testing::Contains(testing::AllOf(
+        testing::HasSubstr(fs::canonical(emptyConfig).string()),
+        testing::HasSubstr("empty"))));
+
+#ifndef _WIN32
+    unsetenv("LA_TEST_UNSET_INCLUDE_UNIT");
+#endif
+    const auto unsetConfig = testDir / "unset.json";
+    createTestFile(unsetConfig, R"({ "includes": ["${LA_TEST_UNSET_INCLUDE_UNIT}"] })");
+    auto unsetResult = LogAnalyzerSettings::fromFile(unsetConfig);
+    ASSERT_FALSE(unsetResult.has_value());
+    EXPECT_THAT(unsetResult.error(), testing::Contains(testing::AllOf(
+        testing::HasSubstr(fs::canonical(unsetConfig).string()),
+        testing::HasSubstr("empty"))));
+}

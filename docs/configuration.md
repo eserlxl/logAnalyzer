@@ -10,30 +10,30 @@ Here is an example demonstrating a more advanced configuration:
 
 ```json
 {
-  "lineParsePattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.\\d{3}Z) \\s*\\[(\\w+)\\] \\(tid:(\\d+)\\) (.*) \\{\\"session\\": \\"([a-f0-9-]+)\\" \\}",
+  "lineParsePattern": "^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}) \\[(\\w+)\\] \\(tid:(\\d+)\\) (.*) session=([a-f0-9-]+)$",
   "fieldMappings": [
     { "field": "timestamp", "groupIndex": 1 },
     { "field": "level", "groupIndex": 2 },
     { "field": "threadId", "groupIndex": 3 },
     { "field": "message", "groupIndex": 4 },
-    { "field": "customFields", "groupIndex": 5, "customFieldKey": "session" }
+    { "field": "session", "groupIndex": 5 }
   ],
   "customLogLevelMappings": {
     "db_trace": "TRACE",
     "warn": "WARNING"
   },
   "filterRules": [
-    { "field": "level", "operator": "EQUALS", "value": "ERROR" },
-    { "field": "message", "operator": "REGEX_MATCH", "value": "database connection failed" }
+    { "field": "level", "op": "EQUALS", "value": "ERROR" },
+    { "field": "message", "op": "REGEX", "value": "database connection failed" }
   ],
   "exportSettings": {
     "format": "json",
-    "outputFile": "error_report.json",
+    "outputPath": "error_report.json",
     "fieldsToExport": [
       { "field": "timestamp" },
       { "field": "level" },
       { "field": "message" },
-      { "field": "customFields", "customFieldKey": "session" }
+      { "field": "session" }
     ]
   },
   "statisticConfigs": [
@@ -75,7 +75,7 @@ An array of objects that map regular expression capture groups from `lineParsePa
 
 **Example:**
 If `lineParsePattern` extracts a JSON string into `groupIndex 5`, and you want to parse a specific key `session` from that JSON, you would use:
-`{ "field": "customFields", "groupIndex": 5, "customFieldKey": "session" }`
+`{ "field": "session", "groupIndex": 5 }`
 This would make the `session` value accessible for filtering and export via `customFields.session`.
 
 #### `customLogLevelMappings`
@@ -89,16 +89,16 @@ Supported internal levels are: `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR`, `FA
 A regular expression pattern used to identify the beginning of a new log entry. This is essential for parsing multi-line log entries (e.g., stack traces). If not provided, each line is parsed independently with no buffering so an unparseable line never affects surrounding entries. When provided, lines are buffered until the next start line and truncated at `maxMultilineBufferSize` on a UTF-8 boundary without losing the entry (the start line itself is kept whole). In both batch and streaming modes, lines that cannot be parsed are never emitted as entries: `ignore`/`skip` drops them silently, `warn`/`log` drops them and writes up to 10 warnings per input (plus one summary line) to stderr, and `throw`/`fail` records the failure.
 
 #### `filterRules`
-An array of rule objects that define how to filter log entries. Each rule is an object with:
--   `field`: The log entry field to check (e.g., `level`, `message`, `customFields`).
--   `operator`: The comparison operator. Supported operators include:
+An array of rules that must all match for a log entry to pass. These rules also apply when a root filter expression or command-line filters are present. Each rule is an object with:
+-   `field`: The standard log entry field to check, such as `level` or `message`.
+-   `op`: The comparison operator. Supported operators include:
     -   **Relational**: `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `GREATER_THAN`, `LESS_THAN_OR_EQUAL`, `GREATER_THAN_OR_EQUAL`.
     -   **String**: `CONTAINS`, `NOT_CONTAINS`, `STARTS_WITH`, `ENDS_WITH`, `REGEX`.
     -   **Case-Insensitive String**: `EQUALS_I`, `NOT_EQUALS_I`, `CONTAINS_I`, `NOT_CONTAINS_I`, `STARTS_WITH_I`, `ENDS_WITH_I`.
     -   **Set-based**: `IN`, `NOT_IN`.
     -   **Presence**: `IS_PRESENT`, `IS_ABSENT`, `IS_NULL`, `IS_NOT_NULL`.
--   `value`: The value to compare against.
--   `customFieldKey` (optional): Required if `field` is `customFields`.
+-   `value`: A string containing the value to compare against. For `IN` and `NOT_IN`, use a string containing a JSON array.
+-   `caseSensitive` (optional): Whether string and regex comparisons are case-sensitive. Defaults to `false`.
 
 #### `exportSettings`
 An object that configures the output format and destination for the filtered logs.
@@ -106,13 +106,16 @@ An object that configures the output format and destination for the filtered log
 | Property           | Description                                                                                                                                                                                             | Default                         |
 | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------ |
 | `format`           | The output format. Can be `PLAINTEXT`, `JSON`, `NDJSON`, `CSV`, or `XML` (case-insensitive; `TEXT` is accepted as an alias for `PLAINTEXT`).                                                                  | `PLAINTEXT`                     |
-| `outputFile`       | Path to a file where output should be written. If not specified, output goes to `stdout`.                                                                                                               | `(stdout)`                      |
+| `outputPath`       | Path to a file where output should be written. If not specified, output goes to `stdout`.                                                                                                               | `(stdout)`                      |
 | `textFormatString` | A custom format string for `PLAINTEXT` output.                                                                                                                                                          | `{timestamp} {level}: {message}` |
-| `useAnsiColors`    | If `true`, enables ANSI color codes in `PLAINTEXT` output for log levels.                                                                                                                               | `false`                         |
-| `fieldsToExport`   | An array of field mapping objects for `JSON` and `CSV` export, specifying which fields to include.                                                                                                        | (All fields)                    |
+| `useAnsiColors`    | Enables or disables ANSI colors for log levels in text output.                                                                                                                               | Detect from terminal            |
+| `fieldsToExport`   | An array of field mapping objects for `JSON`, `NDJSON`, `CSV` and `XML` export, specifying which fields to include.                                                                                                        | (All fields)                    |
 | `includeHeader`    | If `true`, includes a header row in `CSV` output.                                                                                                                                                       | `true`                          |
-| `jsonIndent`       | The number of spaces to use for indentation in `JSON` output. A value of `-1` disables pretty-printing.                                                                                                 | `4`                             |
+| `jsonIndent`       | The non-negative number of spaces to use for indentation in `JSON` output.                                                                                                 | Compact output                  |
 | `separator`        | The character to use as a field separator in `CSV` output.                                                                                                                                              | `,`                             |
+| `sortBy`           | Sort field for batch output. Supports the same values as `--sort-by`. | `TIMESTAMP` |
+| `sortOrder`        | Sort order for batch output. Accepts `ASCENDING` or `DESCENDING`. | `ASCENDING` |
+| `includeSummary`   | Includes the entry count summary in `JSON` output. | `true` |
 
 **Placeholders for `textFormatString`:**
 -   `{timestamp}`: The timestamp of the log entry.
@@ -139,7 +142,7 @@ An array of objects to configure which statistics to generate. Each object has a
 | `UNIQUE_MESSAGES`    | Counts the number of unique log messages.         | None                                                                                                              |
 
 #### `rootFilterExpression`
-Allows defining a single, complex filter expression tree using nested `AND`, `OR`, and `NOT` logic. This serves as an alternative or addition to the simpler `filterRules` list.
+Allows defining a single, complex filter expression tree using nested `AND`, `OR`, and `NOT` logic. It must match in addition to any `filterRules`. Use `--expression` to override it.
 
 **Structure:**
 The expression object can represent a **Condition**, a **Logical Operation**, or be **Negated**.
@@ -191,20 +194,20 @@ The expression object can represent a **Condition**, a **Logical Operation**, or
 
 #### Environment Variable Expansion
 
-You can use environment variables in your configuration file using the syntax `${VAR}` or `$VAR`. They will be expanded when the file is loaded.
+Use `${VAR}` or `$VAR` in string values in the main configuration file or any included file. Unset variables expand to empty strings.
 
 **Example:**
 ```json
 {
   "exportSettings": {
-    "outputFile": "${HOME}/analysis_results.json"
+    "outputPath": "${HOME}/analysis_results.json"
   }
 }
 ```
 
 #### Configuration Includes
 
-You can split your configuration into multiple files using the `includes` key. This allows you to share common settings across different configurations. The paths can be relative to the main configuration file or absolute.
+Use an `includes` array of path strings to share settings across configurations. Each included file must contain a JSON object. Paths can be absolute or relative to the file that lists them. Environment variables in paths are expanded before opening the files.
 
 **Example `config.json`:**
 ```json
@@ -231,7 +234,7 @@ The specific merging behavior depends on the type of setting:
 
 *   **Scalar and Optional Values** (`lineParsePattern`, `caseSensitiveParsing`, `maxMultilineBufferSize`, `parserErrorAction`, `logEntryStartPattern`, `rootFilterExpression`): These settings are directly **overwritten** by the higher-priority source if a value is explicitly provided. If a higher-priority source does not specify a value, the lower-priority value (or the default) is retained.
 
-*   **Mapped Collections** (`fieldMappings`, `customLogLevelMappings`): For these collections, `logAnalyzer` performs an **upsert** operation. If an entry with the same identifier (e.g., the `field` and its specific type for `fieldMappings`, or the key for `customLogLevelMappings`) already exists from a lower-priority source, it will be updated with the values from the higher-priority source. New entries from the higher-priority source are simply added to the collection.
+*   **Mapped Collections** (`fieldMappings`, `customLogLevelMappings`): For these collections, `logAnalyzer` performs an **upsert** operation. If an entry with the same identifier (e.g., the `field` and its specific type for `fieldMappings`, or the key for `customLogLevelMappings`) already exists from a lower-priority source, it will be updated with the values from the higher-priority source. New entries are added to the collection. When no configuration file is supplied, `--field-map` replaces the built-in mappings.
 
 *   **List Collections** (`filterRules`, `statisticConfigs`): Entries from higher-priority sources are **appended** to the existing list of entries from lower-priority sources. This means rules and statistics configurations are additive.
 

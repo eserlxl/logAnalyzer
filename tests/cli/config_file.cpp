@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include "run_program.h"
+#include "config/settings.h"
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <iterator>
+
+namespace {
+
+using json = nlohmann::json;
+
+std::string readOutput(const std::string& path) {
+    std::ifstream file(path);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
+TEST(CliConfigFileTest, SettingsMatchEquivalentCommandLineOptions) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log",
+        "2026-01-01 10:00:00 [ERROR] api database zulu\n"
+        "2026-01-01 10:00:01 [WARNING] api database warning\n"
+        "2026-01-01 10:00:02 [ERROR] api network timeout\n"
+        "2026-01-01 10:00:03 [ERROR] web database ignored\n"
+        "2026-01-01 10:00:04 [ERROR] web database alpha\n");
+    const auto outPath = (dir.path() / "from-config.json").string();
+    const auto cliOutPath = (dir.path() / "from-cli.json").string();
+    const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(\w+)\] (\w+) (.*)$)";
+    const json config = {
+        {"lineParsePattern", pattern},
+        {"fieldMappings", {
+            {{"field", "timestamp"}, {"groupIndex", 1}},
+            {{"field", "level"}, {"groupIndex", 2}},
+            {{"field", "tag"}, {"groupIndex", 3}},
+            {{"field", "message"}, {"groupIndex", 4}},
+        }},
+        {"filterRules", {
+            {{"field", "level"}, {"op", "EQUALS"}, {"value", "ERROR"}},
+            {{"field", "message"}, {"op", "CONTAINS"}, {"value", "database"}},
+        }},
+        {"rootFilterExpression", {
+            {"condition", {{"field", "message"}, {"op", "NOT_CONTAINS"}, {"value", "ignored"}}},
+        }},
+        {"exportSettings", {
+            {"format", "json"}, {"outputPath", outPath}, {"jsonIndent", 4},
+            {"sortBy", "message"}, {"sortOrder", "desc"},
+            {"fieldsToExport", {
+                {{"field", "message"}, {"customHeader", "Body"}},
+                {{"field", "tag"}, {"customHeader", "Subsystem"}},
+            }},
+        }},
+        {"statisticConfigs", {{{"type", "UNIQUE_MESSAGES"}}}},
+    };
+
+    const auto loaded = runProgram({logPath, "--config", dir.write("app.json", config.dump())});
+    ASSERT_FALSE(loaded.timedOut);
+    ASSERT_EQ(loaded.exitCode, 0) << loaded.err;
+    EXPECT_TRUE(loaded.out.empty());
+
+    const auto cli = runProgram({logPath, "--pattern", pattern,
+        "--field-map", "1=timestamp", "--field-map", "2=level", "--field-map", "3=tag", "--field-map", "4=message",
+        "--level", "ERROR", "--keyword", "database", "--expression", R"(message not contains "ignored")",
+        "--format", "json", "--output", cliOutPath, "--json-fields", "message as Body,tag as Subsystem",
+        "--sort-by", "message", "--order", "desc", "--pretty", "--stats", "unique_messages"});
+    ASSERT_FALSE(cli.timedOut);
+    ASSERT_EQ(cli.exitCode, 0) << cli.err;
+    const auto output = readOutput(outPath);
+    EXPECT_EQ(output, readOutput(cliOutPath));
+    EXPECT_EQ(loaded.err, cli.err);
+    EXPECT_NE(loaded.err.find("\"total_unique_messages\": 2"), std::string::npos) << loaded.err;
+    const auto report = json::parse(output);
+    EXPECT_EQ(report.at("summary").at("count"), 2);
+    EXPECT_EQ(report.at("entries"), (json{
+        {{"Body", "database zulu"}, {"Subsystem", "api"}},
+        {{"Body", "database alpha"}, {"Subsystem", "web"}},
+    }));
+}
+
+TEST(CliConfigFileTest, CommandLineOverridesOutputAndExpressionSettings) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log",
+        "2026-01-01 10:00:00 INFO: Alpha\n"
+        "2026-01-01 10:00:01 ERROR: Zulu\n");
+    const auto configuredOut = dir.write("unused.json", "preserve me\n");
+    const auto outPath = (dir.path() / "actual.json").string();
+    const json config = {
+        {"rootFilterExpression", {
+            {"condition", {{"field", "message"}, {"op", "EQUALS"}, {"value", "unmatched"}}},
+        }},
+        {"exportSettings", {
+            {"format", "csv"}, {"outputPath", configuredOut}, {"jsonIndent", 2},
+            {"sortBy", "message"}, {"sortOrder", "desc"}, {"includeSummary", false},
+            {"fieldsToExport", {{{"field", "message"}}}},
+        }},
+    };
+    const auto configPath = dir.write("app.json", config.dump());
+    const auto result = runProgram({logPath, "--config", configPath, "--format", "json",
+        "--output", outPath, "--pretty", "--include-summary", "--order", "asc",
+        "--json-fields", "level", "--expression", "message is present"});
+    ASSERT_FALSE(result.timedOut);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_TRUE(result.out.empty());
+    EXPECT_EQ(readOutput(configuredOut), "preserve me\n");
+    const auto output = readOutput(outPath);
+    EXPECT_NE(output.find("\n    \"entries\""), std::string::npos);
+    const auto report = json::parse(output);
+    EXPECT_EQ(report.at("entries"), (json{{{"LEVEL", "INFO"}}, {{"LEVEL", "ERROR"}}}));
+    EXPECT_EQ(report.at("summary").at("count"), 2);
+
+    const auto noSummary = runProgram({logPath, "--config", configPath, "--format", "json",
+        "--output", outPath, "--expression", "message is present"});
+    ASSERT_EQ(noSummary.exitCode, 0) << noSummary.err;
+    const auto configuredReport = json::parse(readOutput(outPath));
+    EXPECT_FALSE(configuredReport.contains("summary"));
+    EXPECT_EQ(configuredReport.at("entries").at(0).at("MESSAGE"), "Zulu");
+}
+
+TEST(CliConfigFileTest, FieldMapsReplaceBuiltInMappingsAndUpdateFileMappings) {
+    TempDir dir;
+    const auto singleField = dir.write("single.log", "message\n");
+    const auto standalone = runProgram({singleField, "--pattern", R"(^(\w+)$)", "--field-map", "1=message",
+        "--on-parse-error", "fail", "--text-format", "{message}"});
+    ASSERT_EQ(standalone.exitCode, 0) << standalone.err;
+    EXPECT_EQ(standalone.out, "message\n");
+
+    const auto logPath = dir.write("app.log", "ERROR old new\n");
+    const auto configPath = dir.write("app.json", R"json({
+        "lineParsePattern": "^([A-Z]+) ([a-z]+) ([a-z]+)$",
+        "fieldMappings": [{"field": "level", "groupIndex": 1}, {"field": "message", "groupIndex": 2}],
+        "exportSettings": {"textFormatString": "{level} {message}"}
+    })json");
+    const auto updated = runProgram({logPath, "--config", configPath, "--field-map", "3=message",
+        "--on-parse-error", "fail"});
+    ASSERT_EQ(updated.exitCode, 0) << updated.err;
+    EXPECT_EQ(updated.out, "ERROR new\n");
+}
+
+TEST(CliConfigFileTest, BuiltInPatternCanBeAnExplicitOverride) {
+    TempDir dir;
+    const std::string line = "2026-01-01 10:00:00 INFO: Message\n";
+    const auto path = dir.write("app.log", line);
+    const auto config = dir.write("app.json", R"({"lineParsePattern": "^invalid$"})");
+    const auto result = runProgram({path, "--config", config, "--pattern",
+        std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL), "--on-parse-error", "fail"});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, line);
+}
+
+TEST(CliConfigFileTest, ConfiguredCsvFieldsSeparatorAndHeaderApplyInBothModes) {
+    TempDir dir;
+    const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");
+    const auto configPath = dir.write("csv.json", R"({
+        "exportSettings": {
+            "format": "csv", "includeHeader": false, "separator": "|",
+            "fieldsToExport": [{"field": "timestamp", "datetimeFormat": "%Y"}, {"field": "message"}]
+        }
+    })");
+    for (const bool stream : {false, true}) {
+        std::vector<std::string> args{path, "--config", configPath};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "2026|Message\n");
+        args.insert(args.end(), {"--csv-sep", "/"});
+        const auto override = runProgram(args);
+        ASSERT_EQ(override.exitCode, 0) << override.err;
+        EXPECT_EQ(override.out, "2026/Message\n");
+    }
+}
+
+TEST(CliConfigFileTest, ParserErrorActionIsAppliedAndCanBeOverridden) {
+    TempDir dir;
+    const auto path = dir.write("bad.log", "invalid line\n2026-01-01 10:00:00 INFO: Valid entry\n");
+    const auto configPath = dir.write("parse.json", R"({"parserErrorAction": "fail"})");
+    for (const bool stream : {false, true}) {
+        std::vector<std::string> args{path, "--config", configPath};
+        if (stream) args.emplace_back("--stream");
+        const auto failed = runProgram(args);
+        ASSERT_FALSE(failed.timedOut);
+        EXPECT_EQ(failed.exitCode, 1);
+        EXPECT_NE(failed.err.find(path), std::string::npos) << failed.err;
+        EXPECT_NE(failed.err.find("Line does not match log pattern"), std::string::npos) << failed.err;
+
+        args.insert(args.end(), {"--on-parse-error", "skip"});
+        const auto skipped = runProgram(args);
+        ASSERT_EQ(skipped.exitCode, 0) << skipped.err;
+        EXPECT_TRUE(skipped.err.empty());
+        EXPECT_EQ(skipped.out, "2026-01-01 10:00:00 INFO: Valid entry\n");
+    }
+}
+
+TEST(CliConfigFileTest, ExpandsStringsInMainAndIncludedFiles) {
+    TempDir dir;
+    const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");
+    const auto configPath = dir.write("main.json", R"({
+        "includes": ["${LA_TEST_INCLUDE}"],
+        "exportSettings": {"outputPath": "${LA_TEST_OUTPUT}"}
+    })");
+    dir.write("nested/output.json", R"({
+        "includes": ["$LA_TEST_NESTED"],
+        "exportSettings": {"useAnsiColors": true}
+    })");
+    dir.write("nested/text.json", R"({
+        "exportSettings": {"textFormatString": "${LA_TEST_LABEL}$LA_TEST_MISSING [{level}] {message}"}
+    })");
+    const auto outPath = (dir.path() / "a\"b\\c.txt").string();
+    const ProgramOptions options{.env = {"LA_TEST_INCLUDE=nested/output.json", "LA_TEST_NESTED=text.json",
+        R"(LA_TEST_LABEL=Quote " and backslash \)", "LA_TEST_MISSING", "LA_TEST_OUTPUT=" + outPath}};
+    const auto result = runProgram({path, "--config", configPath}, options);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_TRUE(result.out.empty());
+    const auto output = readOutput(outPath);
+    EXPECT_TRUE(output.starts_with("Quote \" and backslash \\ [\033[")) << output;
+    EXPECT_TRUE(output.ends_with("INFO\033[0m] Message\n")) << output;
+
+    const auto override = runProgram({path, "--config", configPath, "--color", "auto",
+        "--text-format", "{message}"}, options);
+    ASSERT_EQ(override.exitCode, 0) << override.err;
+    EXPECT_EQ(readOutput(outPath), "Message\n");
+}
+
+TEST(CliConfigFileTest, OutputPathFromConfigCannotOverwriteInput) {
+    TempDir dir;
+    constexpr const char* line = "2026-01-01 10:00:00 INFO: Keep this line\n";
+    const auto path = dir.write("app.log", line);
+    const json config = {{"exportSettings", {{"outputPath", path}}}};
+    const auto result = runProgram({path, "--config", dir.write("config.json", config.dump())});
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_NE(result.err.find("--output cannot overwrite input file"), std::string::npos) << result.err;
+    EXPECT_EQ(readOutput(path), line);
+}
+
+TEST(CliConfigFileTest, InvalidConfigurationDiagnosticsNameTheFailingFile) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");
+    const auto expectError = [&](const std::string& config, const std::string& file, const std::string& detail) {
+        const auto result = runProgram({logPath, "--config", config});
+        ASSERT_FALSE(result.timedOut);
+        EXPECT_EQ(result.exitCode, 1);
+        EXPECT_NE(result.err.find(file), std::string::npos) << result.err;
+        EXPECT_NE(result.err.find(detail), std::string::npos) << result.err;
+    };
+
+    const auto missing = (dir.path() / "missing.json").string();
+    expectError(missing, missing, "does not exist");
+    const auto invalid = dir.write("invalid.json", "{");
+    expectError(invalid, invalid, "JSON parsing error");
+    const auto badIncludes = dir.write("bad-includes.json", R"({"includes": "invalid.json"})");
+    expectError(badIncludes, badIncludes, "array of strings");
+    const auto badPath = dir.write("bad-path.json", R"({"includes": [42]})");
+    expectError(badPath, badPath, "Include path must be a string");
+
+    const auto array = dir.write("array.json", "[42]");
+    expectError(dir.write("include-array.json", R"({"includes": ["array.json"]})"), array, "JSON object");
+    expectError(dir.write("include-invalid.json", R"({"includes": ["invalid.json"]})"), invalid, "JSON parsing error");
+    expectError(dir.write("include-missing.json", R"({"includes": ["missing.json"]})"), missing, "Failed to resolve include path");
+    expectError(dir.path().string(), dir.path().string(), "directory");
+    const auto incDot = dir.write("include-dot.json", R"({"includes": ["."]})");
+    expectError(incDot, std::filesystem::canonical(dir.path()).string(), "directory");
+    const auto incEmpty = dir.write("include-empty.json", R"({"includes": [""]})");
+    expectError(incEmpty, incEmpty, "empty");
+
+    const auto incUnset = dir.write("include-unset.json", R"({"includes": ["${LA_TEST_UNSET_INCLUDE}"]})");
+    const auto unsetRes = runProgram({logPath, "--config", incUnset}, {.env = {"LA_TEST_UNSET_INCLUDE"}});
+    ASSERT_FALSE(unsetRes.timedOut);
+    EXPECT_EQ(unsetRes.exitCode, 1);
+    EXPECT_NE(unsetRes.err.find(incUnset), std::string::npos) << unsetRes.err;
+    EXPECT_NE(unsetRes.err.find("empty"), std::string::npos) << unsetRes.err;
+}
+
+TEST(CliConfigFileTest, FilterRulesSupportTypedRelationalComparisons) {
+    TempDir dir;
+    std::string logContent;
+    for (int i = 1; i <= 10; ++i) {
+        const char* level = (i == 1) ? "INFO" : (i <= 5 ? "WARNING" : "ERROR");
+        logContent += "2026-01-01 10:00:" + (i < 10 ? std::string("0") : std::string()) + std::to_string(i)
+            + " " + level + ": msg " + std::to_string(i) + "\n";
+    }
+    const auto logPath = dir.write("app.log", logContent);
+
+    const json orderingConfig = {
+        {"filterRules", {
+            {{"field", "line_number"}, {"op", "GREATER_THAN"}, {"value", "2"}},
+            {{"field", "level"}, {"op", "GREATER_THAN"}, {"value", "INFO"}},
+            {{"field", "level"}, {"op", "NOT_CONTAINS"}, {"value", "DEBUG"}},
+            {{"field", "timestamp"}, {"op", "GREATER_THAN_OR_EQUAL"}, {"value", "2026-01-01 10:00:09"}},
+        }},
+        {"exportSettings", {{"textFormatString", "{lineNumber} {level} {message}"}}},
+    };
+    const auto res = runProgram({logPath, "--config", dir.write("order.json", orderingConfig.dump())},
+        {.env = {"TZ=UTC"}});
+    ASSERT_FALSE(res.timedOut);
+    ASSERT_EQ(res.exitCode, 0) << res.err;
+    EXPECT_TRUE(res.err.empty()) << res.err;
+    EXPECT_EQ(res.out, "9 ERROR msg 9\n10 ERROR msg 10\n");
+
+    const json idAndAutoConfig = {
+        {"lineParsePattern", R"(^(\d+) (\d+) (.*)$)"},
+        {"fieldMappings", {
+            {{"field", "id"}, {"groupIndex", 1}},
+            {{"field", "thread_id"}, {"groupIndex", 2}},
+            {{"field", "message"}, {"groupIndex", 3}},
+        }},
+        {"filterRules", {
+            {{"field", "id"}, {"op", "GREATER_THAN"}, {"value", "2"}},
+            {{"field", "thread_id"}, {"op", "GREATER_THAN"}, {"value", "2"}},
+            {{"field", "message"}, {"op", "CONTAINS"}, {"value", "keep"}},
+        }},
+        {"exportSettings", {{"textFormatString", "{id} {threadId} {message}"}}},
+    };
+    const auto typedLog = dir.write("typed.log",
+        "2 10 keep low-id\n"
+        "10 2 keep low-thread\n"
+        "10 10 skip text\n"
+        "10 10 keep match\n");
+    const auto typedRes = runProgram({typedLog, "--config", dir.write("typed.json", idAndAutoConfig.dump())});
+    ASSERT_FALSE(typedRes.timedOut);
+    ASSERT_EQ(typedRes.exitCode, 0) << typedRes.err;
+    EXPECT_TRUE(typedRes.err.empty()) << typedRes.err;
+    EXPECT_EQ(typedRes.out, "10 10 keep match\n");
+}
+
+} // namespace

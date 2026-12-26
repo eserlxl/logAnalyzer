@@ -32,7 +32,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.set_version_flag("--version", PROJECT_VERSION);
     app.footer(CLIConfigHelpers::usageExamples());
 
-    app.set_config("--config", appOptions.configPath, "Read options from a configuration file", false);
+    app.add_option("--config", appOptions.configPath, "Read settings from a JSON configuration file");
 
     // Positional Arguments
     app.add_option("log_files", appOptions.filePaths, "Path to log files or '-' for stdin");
@@ -386,7 +386,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     }
 
     // Sync appOptions to settings
-    if (app.count("--pattern")) {
+    appOptions.parsePatternSpecified = app.count("--pattern") != 0;
+    if (appOptions.parsePatternSpecified) {
         settings.lineParsePattern = appOptions.lineParsePattern;
     }
 
@@ -406,9 +407,6 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         } else if (appOptions.outputFormat == "text") {
             settings.exportSettings.format = ExportFormat::PLAINTEXT;
         }
-    } else {
-        // Default to PLAINTEXT if no format is specified
-        settings.exportSettings.format = ExportFormat::PLAINTEXT;
     }
     
     if (app.count("--sort-by")) {

@@ -122,6 +122,7 @@ set(TEST_SOURCES
     "cli/parse_failures.cpp"
     "cli/parse_failure_exit.cpp"
     "cli/unsupported_options.cpp"
+    "cli/config_file.cpp"
 )
 
 # Loop through each test source file

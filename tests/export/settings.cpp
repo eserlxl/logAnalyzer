@@ -3,6 +3,7 @@
 
 #include "helper.h"
 #include "export/core.h"
+#include "filter/types.h"
 
 using json = nlohmann::json;
 
@@ -30,6 +31,9 @@ TEST(ExportSettingsTest, ToJson) {
     es.separator = ';';
     es.textFormatString = "[{level}] {message}";
     es.useAnsiColors = true;
+    es.sortBy = filter::SortBy::MESSAGE;
+    es.sortOrder = filter::SortOrder::DESCENDING;
+    es.includeSummary = false;
     es.fieldsToExport.emplace_back(LogEntryField::MESSAGE, "LogMessage");
 
     json j = es;
@@ -40,6 +44,9 @@ TEST(ExportSettingsTest, ToJson) {
     ASSERT_EQ(j["separator"], ";");
     ASSERT_EQ(j["textFormatString"], "[{level}] {message}");
     ASSERT_EQ(j["useAnsiColors"], true);
+    ASSERT_EQ(j["sortBy"], "MESSAGE");
+    ASSERT_EQ(j["sortOrder"], "DESCENDING");
+    ASSERT_EQ(j["includeSummary"], false);
     ASSERT_EQ(j["fieldsToExport"].size(), 1);
     ASSERT_EQ(j["fieldsToExport"][0]["field"], "MESSAGE");
 }
@@ -53,6 +60,9 @@ TEST(ExportSettingsTest, FromJsonValid) {
         {"separator", "|"},
         {"textFormatString", "{message}"},
         {"useAnsiColors", true},
+        {"sortBy", "source_file"},
+        {"sortOrder", "asc"},
+        {"includeSummary", false},
         {"fieldsToExport", {
             {{"field", "ID"}, {"customHeader", "EntryID"}},
             {{"field", "MESSAGE"}}
@@ -67,6 +77,9 @@ TEST(ExportSettingsTest, FromJsonValid) {
     ASSERT_EQ(es.separator, '|');
     ASSERT_EQ(es.textFormatString, "{message}");
     ASSERT_TRUE(es.useAnsiColors);
+    EXPECT_EQ(es.sortBy, filter::SortBy::SOURCE);
+    EXPECT_EQ(es.sortOrder, filter::SortOrder::ASCENDING);
+    EXPECT_EQ(es.includeSummary, false);
     ASSERT_EQ(es.fieldsToExport.size(), 2);
     ASSERT_TRUE(std::holds_alternative<LogEntryField>(es.fieldsToExport[0].field));
     ASSERT_EQ(std::get<LogEntryField>(es.fieldsToExport[0].field), LogEntryField::ID);

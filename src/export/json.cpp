@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "export/core.h"
+#include "config/common_types.h"
 #include "utils/string.h"
 #include <iostream>
 #include <vector>
@@ -95,9 +96,9 @@ json buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>
         std::visit([&](auto&& arg) {
             using T = std::decay_t<decltype(arg)>;
             if constexpr (std::is_same_v<T, std::string>) {
-                key = arg;
-                if (entry.customFields.count(key)) {
-                    value_json = entry.customFields.at(key);
+                key = fieldMapping.customHeader.empty() ? arg : fieldMapping.customHeader;
+                if (auto it = entry.customFields.find(arg); it != entry.customFields.end()) {
+                    value_json = it->second;
                 } else {
                     value_json = nullptr;
                 }
@@ -223,6 +224,9 @@ void to_json(nlohmann::json& j, const ExportSettings& es) {
     if (es.separator) j["separator"] = std::string(1, *es.separator);
     if (es.textFormatString) j["textFormatString"] = *es.textFormatString;
     if (es.useAnsiColors) j["useAnsiColors"] = *es.useAnsiColors;
+    if (es.sortBy) j["sortBy"] = Utils::sortByToString(*es.sortBy);
+    if (es.sortOrder) j["sortOrder"] = Utils::sortOrderToString(*es.sortOrder);
+    if (es.includeSummary) j["includeSummary"] = *es.includeSummary;
     if (!es.fieldsToExport.empty()) j["fieldsToExport"] = es.fieldsToExport;
     if (es.jsonIndent) {
         j["jsonIndent"] = *es.jsonIndent;
@@ -315,5 +319,31 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         } else {
             throw ExportException("'useAnsiColors' must be a boolean or null.");
         }
+    }
+    if (const auto it = j.find("sortBy"); it != j.end() && !it->is_null()) {
+        if (!it->is_string()) {
+            throw ExportException("'sortBy' must be a string or null.");
+        }
+        const auto sort = Config::SortByMap.find(Utils::trim(it->get<std::string>()));
+        if (sort == Config::SortByMap.end()) {
+            throw ExportException("Invalid 'sortBy' value.");
+        }
+        es.sortBy = sort->second;
+    }
+    if (const auto it = j.find("sortOrder"); it != j.end() && !it->is_null()) {
+        if (!it->is_string()) {
+            throw ExportException("'sortOrder' must be a string or null.");
+        }
+        const auto order = Config::SortOrderMap.find(Utils::trim(it->get<std::string>()));
+        if (order == Config::SortOrderMap.end()) {
+            throw ExportException("Invalid 'sortOrder' value.");
+        }
+        es.sortOrder = order->second;
+    }
+    if (const auto it = j.find("includeSummary"); it != j.end() && !it->is_null()) {
+        if (!it->is_boolean()) {
+            throw ExportException("'includeSummary' must be a boolean or null.");
+        }
+        es.includeSummary = it->get<bool>();
     }
 }

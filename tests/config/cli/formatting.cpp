@@ -350,11 +350,8 @@ TEST_F(CLIConfigTest, DefaultOutputFormat) {
     auto result = parse({"log_analyzer", "dummy_log_file.log"});
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
-    // Assuming the default format is PLAINTEXT if not specified.
-    // This should be verified against the actual implementation of CLIConfig.
-    ASSERT_EQ(settings.exportSettings.format, ExportFormat::PLAINTEXT);
-    // `options.outputFormat` might be empty or reflect the default string if not explicitly set.
-    // Asserting the `settings` is more robust for default behavior.
+    ASSERT_FALSE(settings.exportSettings.format.has_value());
+    ASSERT_EQ(options.outputFormat, "text");
 }
 
 TEST_F(CLIConfigTest, DefaultColorOption) {

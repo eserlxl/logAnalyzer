@@ -14,7 +14,6 @@
 #include <cstdlib> // for getenv
 #include <set>
 #include <filesystem>
-#include <iostream>
 
 namespace {
 
@@ -68,27 +67,38 @@ std::string expandEnvironmentVariables(std::string_view content) {
     return result;
 }
 
-/**
- * Recursively resolves "includes" in a JSON configuration file.
- * @param currentFile The path of the file being processed.
- * @param rootJson The JSON object to process.
- * @param visitedFiles A set to track visited files and prevent circular includes.
- * @param errors A vector to accumulate errors.
- * @return A merged JSON object.
- */
+void expandStringValues(nlohmann::json& value) {
+    if (value.is_string()) {
+        value = expandEnvironmentVariables(value.get_ref<const std::string&>());
+    } else if (value.is_object() || value.is_array()) {
+        for (auto& child : value) {
+            expandStringValues(child);
+        }
+    }
+}
+
 nlohmann::json resolveIncludes(
-    const std::filesystem::path& currentFile, 
-    nlohmann::json rootJson, 
+    const std::filesystem::path& currentFile,
+    nlohmann::json rootJson,
     std::set<std::filesystem::path>& visitedFiles,
-    std::vector<std::string>& errors) 
+    std::vector<std::string>& errors,
+    bool expandEnv)
 {
+    if (!rootJson.is_object()) {
+        errors.push_back("Configuration must be a JSON object in file: " + currentFile.string());
+        return rootJson;
+    }
+    if (rootJson.contains("includes") && !rootJson.at("includes").is_array()) {
+        errors.push_back("'includes' must be an array of strings in file: " + currentFile.string());
+        return rootJson;
+    }
     if (visitedFiles.count(currentFile)) {
         errors.push_back("Circular include detected: " + currentFile.string());
         return rootJson;
     }
     visitedFiles.insert(currentFile);
 
-    if (rootJson.contains("includes") && rootJson["includes"].is_array()) {
+    if (rootJson.contains("includes")) {
         nlohmann::json mergedIncludes = nlohmann::json::object();
         auto parentDir = currentFile.parent_path();
 
@@ -98,11 +108,17 @@ nlohmann::json resolveIncludes(
                 continue;
             }
 
-            std::filesystem::path includePath = parentDir / includeNode.get<std::string>();
+            const auto& path = includeNode.get_ref<const std::string&>();
+            const auto expandedPath = expandEnv ? expandEnvironmentVariables(path) : path;
+            if (expandedPath.empty()) {
+                errors.push_back("Include path is empty in file: " + currentFile.string());
+                continue;
+            }
+            const auto requestedPath = parentDir / expandedPath;
             std::error_code ec;
-            includePath = std::filesystem::canonical(includePath, ec); // Resolve to absolute path
+            const auto includePath = std::filesystem::canonical(requestedPath, ec);
             if (ec) {
-                errors.push_back("Failed to resolve include path: " + includeNode.get<std::string>() + " (Error: " + ec.message() + ")");
+                errors.push_back("Failed to resolve include path: " + requestedPath.string() + " (Error: " + ec.message() + ")");
                 continue;
             }
 
@@ -112,17 +128,17 @@ nlohmann::json resolveIncludes(
                 continue;
             }
 
-            std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-            
             try {
-                nlohmann::json includedJson = nlohmann::json::parse(content);
-                // Recursively resolve includes in the included file first.
-                nlohmann::json resolvedSubJson = resolveIncludes(includePath, std::move(includedJson), visitedFiles, errors);
-                // Merge the resolved sub-JSON into our merged result.
-                // Later includes will overwrite earlier ones.
-                mergedIncludes.merge_patch(resolvedSubJson);
-            } catch (const nlohmann::json::parse_error& e) {
+                auto includedJson = nlohmann::json::parse(ifs);
+                const auto errorCount = errors.size();
+                auto resolved = resolveIncludes(includePath, std::move(includedJson), visitedFiles, errors, expandEnv);
+                if (errors.size() == errorCount) {
+                    mergedIncludes.merge_patch(resolved);
+                }
+            } catch (const nlohmann::json::exception& e) {
                 errors.push_back("JSON parsing error in include file " + includePath.string() + ": " + e.what());
+            } catch (const std::exception& e) {
+                errors.push_back("Failed to read include file " + includePath.string() + ": " + e.what());
             }
         }
         
@@ -131,7 +147,7 @@ nlohmann::json resolveIncludes(
         // Merge the root object on top of the merged includes.
         // This ensures that values in the root file have precedence.
         mergedIncludes.merge_patch(rootJson);
-        rootJson = mergedIncludes;
+        rootJson = std::move(mergedIncludes);
     }
 
     visitedFiles.erase(currentFile);
@@ -147,62 +163,11 @@ std::string parserErrorActionToString(ParserErrorAction action) {
     }
 }
 
-} // anonymous namespace
-
-// --- Static Method Implementations for LogAnalyzerSettings ---
-
-std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromFile(
-    const std::filesystem::path& filePath, 
-    bool expandEnv) 
-{
-    if (!std::filesystem::exists(filePath)) {
-        return std::unexpected<std::vector<std::string>>({"Configuration file does not exist: " + filePath.string()});
-    }
-
-    std::ifstream ifs(filePath);
-    if (!ifs.is_open()) {
-        return std::unexpected<std::vector<std::string>>({"Failed to open configuration file: " + filePath.string()});
-    }
-
-    std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    
-    if (expandEnv) {
-        content = expandEnvironmentVariables(content);
-    }
-
-    std::vector<std::string> errors;
-    try {
-        nlohmann::json rootJson = nlohmann::json::parse(content);
-        
-        // Resolve includes
-        std::set<std::filesystem::path> visitedFiles;
-        std::error_code ec;
-        auto absolutePath = std::filesystem::canonical(filePath, ec);
-        if (ec) {
-            return std::unexpected<std::vector<std::string>>({"Failed to resolve configuration file path: " + filePath.string() + " (Error: " + ec.message() + ")"});
-        }
-        nlohmann::json finalJson = resolveIncludes(absolutePath, std::move(rootJson), visitedFiles, errors);
-        
-        if (!errors.empty()) {
-            return std::unexpected(errors);
-        }
-
-        // Now, parse the fully resolved JSON into settings
-        return fromJson(finalJson.dump());
-
-    } catch (const nlohmann::json::parse_error& e) {
-        errors.push_back("JSON parsing error in " + filePath.string() + ": " + e.what());
-        return std::unexpected(errors);
-    }
-}
-
-
-std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromJson(const std::string& jsonContent) {
+std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(const nlohmann::json& j) {
     std::vector<std::string> errors;
     LogAnalyzerSettings settings = LogAnalyzerSettings::createDefault();
 
     try {
-        nlohmann::json j = nlohmann::json::parse(jsonContent);
         if (!j.is_object()) {
             errors.push_back("Invalid top-level JSON type. Expected object.");
             return std::unexpected(errors);
@@ -358,8 +323,6 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
             errors.push_back("Invalid type for 'rootFilterExpression'. Expected object.");
         }
 
-    } catch (const nlohmann::json::parse_error& e) {
-        errors.push_back("JSON parsing error: " + std::string(e.what()));
     } catch (const nlohmann::json::exception& e) {
         errors.push_back("JSON data error: " + std::string(e.what()));
     } catch (const std::exception& e) {
@@ -375,6 +338,63 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         return settings;
     } else {
         return std::unexpected(errors);
+    }
+}
+
+} // namespace
+
+std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromFile(
+    const std::filesystem::path& filePath,
+    bool expandEnv)
+{
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(filePath, ec);
+    if (ec) {
+        return std::unexpected<std::vector<std::string>>({"Failed to access configuration file: " + filePath.string() + " (" + ec.message() + ")"});
+    }
+    if (!exists) {
+        return std::unexpected<std::vector<std::string>>({"Configuration file does not exist: " + filePath.string()});
+    }
+
+    std::ifstream ifs(filePath);
+    if (!ifs.is_open()) {
+        return std::unexpected<std::vector<std::string>>({"Failed to open configuration file: " + filePath.string()});
+    }
+
+    std::vector<std::string> errors;
+    try {
+        auto rootJson = nlohmann::json::parse(ifs);
+
+        std::set<std::filesystem::path> visitedFiles;
+        auto absolutePath = std::filesystem::canonical(filePath, ec);
+        if (ec) {
+            return std::unexpected<std::vector<std::string>>({"Failed to resolve configuration file path: " + filePath.string() + " (Error: " + ec.message() + ")"});
+        }
+        auto finalJson = resolveIncludes(absolutePath, std::move(rootJson), visitedFiles, errors, expandEnv);
+
+        if (!errors.empty()) {
+            return std::unexpected(errors);
+        }
+
+        if (expandEnv) {
+            expandStringValues(finalJson);
+        }
+        return settingsFromJson(finalJson);
+
+    } catch (const nlohmann::json::exception& e) {
+        return std::unexpected<std::vector<std::string>>({"JSON parsing error in " + filePath.string() + ": " + e.what()});
+    } catch (const std::exception& e) {
+        return std::unexpected<std::vector<std::string>>({"Failed to read configuration file " + filePath.string() + ": " + e.what()});
+    }
+}
+
+std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromJson(const std::string& jsonContent) {
+    try {
+        return settingsFromJson(nlohmann::json::parse(jsonContent));
+    } catch (const nlohmann::json::parse_error& e) {
+        return std::unexpected<std::vector<std::string>>({"JSON parsing error: " + std::string(e.what())});
+    } catch (const nlohmann::json::exception& e) {
+        return std::unexpected<std::vector<std::string>>({"JSON data error: " + std::string(e.what())});
     }
 }
 

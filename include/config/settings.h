@@ -52,7 +52,7 @@ struct LogAnalyzerSettings {
     // Filter rules
     std::vector<filter::FilterRule> filterRules;
     
-    // Advanced filtering expression (optional replacement for filterRules)
+    // Advanced filtering expression applied alongside filterRules.
     std::optional<filter::FilterExpression> rootFilterExpression;
 
     // Export settings

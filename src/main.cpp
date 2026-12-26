@@ -38,6 +38,24 @@ CompositeFilter::Logic toCompositeLogic(filter::FilterLogicalOperator op) {
         : CompositeFilter::Logic::AND;
 }
 
+// Relational operators need a value type so ordering works; string/set/presence operators stay text.
+ErrorCode::Result<FilterCondition> createFilterRuleCondition(const FilterRule& rule) {
+    if (!filter::detail::isRelationalOperator(rule.op)) {
+        return FilterCondition::createString(rule.field, rule.op, rule.value, rule.caseSensitive);
+    }
+    switch (rule.field) {
+        case LogEntryField::ID:
+        case LogEntryField::LINE_NUMBER:
+            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::INT, rule.caseSensitive);
+        case LogEntryField::LEVEL:
+            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::LOG_LEVEL, rule.caseSensitive);
+        case LogEntryField::TIMESTAMP:
+            return FilterCondition::createDatetime(rule.field, rule.op, rule.value, filter::detail::timestampFormat);
+        default:
+            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::AUTO, rule.caseSensitive);
+    }
+}
+
 // Whether writing to outputPath would write to the file otherPath. Devices and pipes hold no content that could be lost.
 bool pathsReferToSameFile(const std::filesystem::path& otherPath, const std::filesystem::path& outputPath) {
     std::error_code ec;
@@ -101,7 +119,13 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    if (cliOptions.configPath.empty() && !cliOptions.fieldMaps.empty()) {
+        analyzerSettings.fieldMappings.clear();
+    }
     analyzerSettings.merge(cliSettings);
+    if (cliOptions.parsePatternSpecified) {
+        analyzerSettings.lineParsePattern = cliSettings.lineParsePattern;
+    }
 
     {
         auto validationErrors = analyzerSettings.validate();
@@ -114,17 +138,47 @@ int main(int argc, char *argv[]) {
     }
 
     const bool statisticsEnabled = !analyzerSettings.statisticConfigs.empty();
+    const auto parserErrorAction = analyzerSettings.parserErrorAction.value_or(ParserErrorAction::Warn);
+    auto& exportSettings = analyzerSettings.exportSettings;
+    const auto outputPath = exportSettings.outputPath.value_or("");
+    const auto outputFormat = exportSettings.format.value_or(ExportFormat::PLAINTEXT);
+    const auto sortBy = exportSettings.sortBy.value_or(SortBy::TIMESTAMP);
+    const auto sortOrder = exportSettings.sortOrder.value_or(SortOrder::ASCENDING);
+    exportSettings.textFormatString = exportSettings.textOutputFormat.value_or(
+        exportSettings.textFormatString.value_or(cliOptions.textOutputFormat));
+    if (exportSettings.csvSeparator) {
+        exportSettings.separator = exportSettings.csvSeparator;
+    }
+    if (exportSettings.prettyPrint) {
+        exportSettings.jsonIndent = *exportSettings.prettyPrint ? 4 : -1;
+    }
+    const auto jsonIndent = exportSettings.jsonIndent.value_or(-1);
+
+    const auto& cliFields = outputFormat == ExportFormat::CSV ? exportSettings.csvFields : exportSettings.jsonFields;
+    if (!cliFields.empty() && (outputFormat == ExportFormat::CSV ||
+                              outputFormat == ExportFormat::JSON || outputFormat == ExportFormat::NDJSON)) {
+        exportSettings.fieldsToExport.clear();
+        for (const auto& [field, alias] : cliFields) {
+            const auto standardField = Utils::stringToLogEntryField(field);
+            const auto header = field == alias ? "" : alias;
+            if (standardField == LogEntryField::UNKNOWN) {
+                exportSettings.fieldsToExport.emplace_back(field, header);
+            } else {
+                exportSettings.fieldsToExport.emplace_back(standardField, header);
+            }
+        }
+    }
 
     // Refuse conflicting output paths before opening or truncating any file.
-    if (!cliOptions.outputPath.empty() && !cliOptions.statsOutputPath.empty() &&
-        pathsReferToSameFile(cliOptions.outputPath, cliOptions.statsOutputPath)) {
+    if (!outputPath.empty() && !cliOptions.statsOutputPath.empty() &&
+        pathsReferToSameFile(outputPath, cliOptions.statsOutputPath)) {
         std::cerr << "Error: --output and --stats-output cannot refer to the same file: "
-                  << cliOptions.outputPath << '\n';
+                  << outputPath << '\n';
         return 1;
     }
     for (const auto& inputPath : cliOptions.filePaths) {
-        if (!cliOptions.outputPath.empty() && pathsReferToSameFile(inputPath, cliOptions.outputPath)) {
-            std::cerr << "Error: --output cannot overwrite input file: " << cliOptions.outputPath << '\n';
+        if (!outputPath.empty() && pathsReferToSameFile(inputPath, outputPath)) {
+            std::cerr << "Error: --output cannot overwrite input file: " << outputPath << '\n';
             return 1;
         }
         if (!cliOptions.statsOutputPath.empty() && pathsReferToSameFile(inputPath, cliOptions.statsOutputPath)) {
@@ -133,8 +187,8 @@ int main(int argc, char *argv[]) {
         }
     }
     if (cliOptions.readFromStdin) {
-        if (stdinMatchesOutputFile(cliOptions.outputPath)) {
-            std::cerr << "Error: --output cannot overwrite standard input file: " << cliOptions.outputPath << '\n';
+        if (stdinMatchesOutputFile(outputPath)) {
+            std::cerr << "Error: --output cannot overwrite standard input file: " << outputPath << '\n';
             return 1;
         }
         if (stdinMatchesOutputFile(cliOptions.statsOutputPath)) {
@@ -145,21 +199,19 @@ int main(int argc, char *argv[]) {
     }
 
     LogAnalyzer analyzer(analyzerSettings); // Construct with settings
-    LogWriter logWriter(analyzer); // New: Create LogWriter instance
-
-    const ParserErrorAction effectiveErrorAction =
-        analyzerSettings.parserErrorAction.value_or(cliOptions.parserErrorAction);
+    LogWriter logWriter(analyzer);
+    Exporter exporter;
 
     std::ofstream outFile;
     std::ostream *outputStream = &std::cout;
-    bool outputOpened = cliOptions.outputPath.empty();
+    bool outputOpened = outputPath.empty();
     auto ensureOutputOpen = [&]() -> bool {
         if (outputOpened) {
             return true;
         }
-        outFile.open(cliOptions.outputPath);
+        outFile.open(outputPath);
         if (!outFile.is_open()) {
-            std::cerr << "Error: Could not open output file: " << cliOptions.outputPath << '\n';
+            std::cerr << "Error: Could not open output file: " << outputPath << '\n';
             return false;
         }
         outputStream = &outFile;
@@ -176,7 +228,7 @@ int main(int argc, char *argv[]) {
             return true;
         }
         std::cerr << "Error: failed to write output"
-                  << (cliOptions.outputPath.empty() ? "" : " to " + cliOptions.outputPath)
+                  << (outputPath.empty() ? "" : " to " + outputPath)
                   << '\n';
         return false;
     };
@@ -192,11 +244,21 @@ int main(int argc, char *argv[]) {
     // color in auto mode (an explicit --color always/never still wins).
     const char* noColorEnv = std::getenv("NO_COLOR");
     const bool noColor = (noColorEnv != nullptr && noColorEnv[0] != '\0');
-    const bool useColors = CLIConfigHelpers::shouldUseColor(
-        cliOptions.colorOption, isTerminalOutput, !cliOptions.outputPath.empty(), noColor);
+    if (cliSettings.exportSettings.outputNoColor || !exportSettings.useAnsiColors) {
+        exportSettings.useAnsiColors = CLIConfigHelpers::shouldUseColor(
+            cliOptions.colorOption, isTerminalOutput, !outputPath.empty(), noColor);
+    }
 
     auto rootFilter = std::make_shared<CompositeFilter>(CompositeFilter::Logic::AND);
-    std::optional<filter::FilterExpression> parsedExpression;
+    std::vector<FilterExpression> expressions;
+    for (const auto& rule : analyzerSettings.filterRules) {
+        auto condition = createFilterRuleCondition(rule);
+        if (!condition) {
+            std::cerr << "Error: Invalid configuration filter rule: " << condition.error().toString() << '\n';
+            return 1;
+        }
+        expressions.emplace_back(std::move(*condition));
+    }
 
     // Inclusion filters
     const CompositeFilter::Logic inclusionLogic =
@@ -260,16 +322,16 @@ int main(int argc, char *argv[]) {
             std::cerr << "Error: Invalid --expression filter: " << expressionResult.error().toString() << '\n';
             return 1;
         }
-        parsedExpression = std::move(*expressionResult);
+        expressions.push_back(std::move(*expressionResult));
+    } else if (analyzerSettings.rootFilterExpression) {
+        expressions.push_back(*analyzerSettings.rootFilterExpression);
     }
 
+    const FilterExpression expression(FilterLogicalOperator::AND, std::move(expressions));
     auto expressionMatches = [&](const LogEntry& entry) {
-        if (!parsedExpression) {
-            return true;
-        }
-        auto evalResult = parsedExpression->evaluate(entry);
+        auto evalResult = expression.evaluate(entry);
         if (!evalResult) {
-            std::cerr << "Warning: Failed to evaluate --expression for entry: " << evalResult.error().toString() << '\n';
+            std::cerr << "Warning: Failed to evaluate filter for entry: " << evalResult.error().toString() << '\n';
             return false;
         }
         return *evalResult;
@@ -303,14 +365,12 @@ int main(int argc, char *argv[]) {
     std::size_t matchCount = 0;
 
     if (cliOptions.streamMode) {
-        if (cliOptions.outputFormat != "text" && cliOptions.outputFormat != "csv" && cliOptions.outputFormat != "ndjson") {
+        if (outputFormat != ExportFormat::PLAINTEXT && outputFormat != ExportFormat::CSV && outputFormat != ExportFormat::NDJSON) {
             std::cerr << "Error: Streaming mode only supports 'text', 'csv', or 'ndjson' output format." << '\n';
             return 1;
         }
 
-        const bool nonDefaultSortBy = cliOptions.sortBy.has_value() && *cliOptions.sortBy != filter::SortBy::TIMESTAMP;
-        const bool nonDefaultSortOrder = cliOptions.sortOrder.has_value() && *cliOptions.sortOrder != filter::SortOrder::ASCENDING;
-        if (nonDefaultSortBy || nonDefaultSortOrder) {
+        if (sortBy != SortBy::TIMESTAMP || sortOrder != SortOrder::ASCENDING) {
             std::cerr << "Warning: --sort-by/--order are ignored in --stream mode (sorting requires buffering all entries).\n";
         }
 
@@ -318,56 +378,27 @@ int main(int argc, char *argv[]) {
             std::cerr << "Warning: --dedup-keep-last is ignored in --stream mode (keeping first; last requires buffering all entries).\n";
         }
 
-        // Prepare CSV fields if needed
-        std::vector<ExportFieldMapping> csvFieldsToExport;
-        if (cliOptions.outputFormat == "csv") {
-             if (!analyzerSettings.exportSettings.csvFields.empty()) {
-                for (const auto& fieldPair : analyzerSettings.exportSettings.csvFields) {
-                    ExportFieldMapping mapping;
-                    LogEntryField fieldEnum = Utils::stringToLogEntryField(fieldPair.first);
-                    if (fieldEnum != LogEntryField::UNKNOWN) {
-                        mapping.field = fieldEnum;
-                    } else {
-                        mapping.field = fieldPair.first; // It's a custom field
-                    }
-                    
-                    if (fieldPair.first != fieldPair.second) {
-                        mapping.customHeader = fieldPair.second;
-                    }
-                    csvFieldsToExport.push_back(mapping);
+        if (outputFormat == ExportFormat::CSV) {
+            if (exportSettings.fieldsToExport.empty()) {
+                exportSettings.fieldsToExport = {
+                    {LogEntryField::TIMESTAMP, "Timestamp"},
+                    {LogEntryField::LEVEL, "Level"},
+                    {LogEntryField::MESSAGE, "Message"},
+                    {LogEntryField::SOURCE_FILE, "File"},
+                };
+            }
+            if (exportSettings.includeHeader.value_or(true)) {
+                if (!ensureOutputOpen()) {
+                    return 1;
                 }
-            } else {
-                // Default CSV fields
-                csvFieldsToExport.emplace_back(LogEntryField::TIMESTAMP, "Timestamp");
-                csvFieldsToExport.emplace_back(LogEntryField::LEVEL, "Level");
-                csvFieldsToExport.emplace_back(LogEntryField::MESSAGE, "Message");
-                csvFieldsToExport.emplace_back(LogEntryField::SOURCE_FILE, "File");
+                exporter.exportLogEntries(*outputStream, {}, exportSettings);
+                exportSettings.includeHeader = false;
             }
-            
-            // Print Header
-            if (!ensureOutputOpen()) {
-                return 1;
-            }
-            for (size_t i = 0; i < csvFieldsToExport.size(); ++i) {
-                std::string header = csvFieldsToExport[i].customHeader;
-                if (header.empty()) {
-                    std::visit([&header](auto&& arg) {
-                        using T = std::decay_t<decltype(arg)>;
-                        if constexpr (std::is_same_v<T, LogEntryField>) {
-                            header = Utils::logEntryFieldToString(arg);
-                        } else if constexpr (std::is_same_v<T, std::string>) {
-                            header = arg;
-                        }
-                    }, csvFieldsToExport[i].field);
-                }
-                
-                // Escape header
-                 *outputStream << Exporter::formatCsvField(header, cliOptions.csvSeparator);
-                 
-                 if (i < csvFieldsToExport.size() - 1) *outputStream << cliOptions.csvSeparator;
-            }
-            *outputStream << '\n';
         }
+
+        FormattingOptions textOptions;
+        textOptions.overallFormat = *exportSettings.textFormatString;
+        textOptions.useColor = *exportSettings.useAnsiColors;
 
         size_t streamMatchCount = 0;
         size_t streamSkipCount = 0;
@@ -393,7 +424,7 @@ int main(int argc, char *argv[]) {
                     if (cliOptions.statsInterval && streamMatchCount % *cliOptions.statsInterval == 0) {
                         auto reports = analyzer.getAllStatisticReports();
                         for (const auto& reportPair : reports) {
-                            std::cerr << reportPair.second.dump(cliOptions.prettyPrint ? 4 : -1) << '\n';
+                            std::cerr << reportPair.second.dump(jsonIndent) << '\n';
                         }
                     }
                 }
@@ -402,56 +433,10 @@ int main(int argc, char *argv[]) {
                         outputOpenFailed = true;
                         return false;
                     }
-                    if (cliOptions.outputFormat == "text") {
-                        FormattingOptions fmtOptions;
-                        fmtOptions.useColor = useColors;
-                        fmtOptions.dateTimeFormat = "%Y-%m-%d %H:%M:%S";
-                        *outputStream << logWriter.formatEntry(entry, fmtOptions) << '\n';
-                    } else if (cliOptions.outputFormat == "ndjson") {
-                        using json = nlohmann::json;
-                        json entryJson;
-                        entryJson["ID"] = entry.id ? json(*entry.id) : json(nullptr);
-                        entryJson["TIMESTAMP"] = entry.timestamp ? json(Utils::formatTimestamp(*entry.timestamp)) : json(nullptr);
-                        entryJson["LEVEL"] = Utils::logLevelToString(entry.level);
-                        entryJson["MESSAGE"] = entry.message;
-                        entryJson["SOURCE_FILE"] = entry.sourceFile;
-                        entryJson["LINE_NUMBER"] = entry.sourceLineNumber ? json(*entry.sourceLineNumber) : json(nullptr);
-                        entryJson["THREAD_ID"] = entry.threadId ? json(*entry.threadId) : json(nullptr);
-                        entryJson["MODULE"] = entry.module ? json(*entry.module) : json(nullptr);
-                        entryJson["HOST"] = entry.host ? json(*entry.host) : json(nullptr);
-                        for (const auto& [k, v] : entry.customFields) entryJson[k] = v;
-                        *outputStream << entryJson.dump() << '\n';
-                    } else { // CSV
-                        for (size_t i = 0; i < csvFieldsToExport.size(); ++i) {
-                            const auto& fieldMapping = csvFieldsToExport[i];
-                            std::string value;
-
-                            std::visit([&](auto&& arg) {
-                                using T = std::decay_t<decltype(arg)>;
-                                if constexpr (std::is_same_v<T, LogEntryField>) {
-                                    switch (arg) {
-                                        case LogEntryField::ID: if (entry.id) value = std::to_string(*entry.id); break;
-                                        case LogEntryField::TIMESTAMP: if (entry.timestamp) value = Utils::formatTimestamp(*entry.timestamp); break;
-                                        case LogEntryField::LEVEL: value = Utils::logLevelToString(entry.level); break;
-                                        case LogEntryField::MESSAGE: value = entry.message; break;
-                                        case LogEntryField::SOURCE_FILE: value = entry.sourceFile; break;
-                                        case LogEntryField::LINE_NUMBER: if (entry.sourceLineNumber) value = std::to_string(*entry.sourceLineNumber); break;
-                                        case LogEntryField::THREAD_ID: if (entry.threadId) value = *entry.threadId; break;
-                                        case LogEntryField::MODULE: if (entry.module) value = *entry.module; break;
-                                        case LogEntryField::HOST: if (entry.host) value = *entry.host; break;
-                                        default: break;
-                                    }
-                                } else if constexpr (std::is_same_v<T, std::string>) {
-                                    if (entry.customFields.count(arg)) {
-                                        value = entry.customFields.at(arg);
-                                    }
-                                }
-                            }, fieldMapping.field);
-
-                            *outputStream << Exporter::formatCsvField(value, cliOptions.csvSeparator);
-                            if (i < csvFieldsToExport.size() - 1) *outputStream << cliOptions.csvSeparator;
-                        }
-                        *outputStream << '\n';
+                    if (outputFormat == ExportFormat::PLAINTEXT) {
+                        *outputStream << logWriter.formatEntry(entry, textOptions) << '\n';
+                    } else {
+                        exporter.exportLogEntries(*outputStream, {entry}, exportSettings);
                     }
                     if (cliOptions.readFromStdin) {
                         outputStream->flush();
@@ -461,7 +446,7 @@ int main(int argc, char *argv[]) {
             return true;
         };
 
-        if (auto res = analyzer.analyzeStream(inputPaths, streamEntryCallback, effectiveErrorAction); !res) {
+        if (auto res = analyzer.analyzeStream(inputPaths, streamEntryCallback, parserErrorAction); !res) {
             std::cerr << "Error: " << res.error().message << '\n';
             return 1;
         }
@@ -488,7 +473,7 @@ int main(int argc, char *argv[]) {
                     return 1;
                 }
                 for (const auto& reportPair : reports) {
-                    statsFile << reportPair.second.dump(cliOptions.prettyPrint ? 4 : -1) << '\n';
+                    statsFile << reportPair.second.dump(jsonIndent) << '\n';
                 }
                 statsFile.flush();
                 if (!statsFile.good()) {
@@ -498,19 +483,19 @@ int main(int argc, char *argv[]) {
             } else {
                 std::cerr << "\n--- Statistics ---\n";
                 for (const auto& reportPair : reports) {
-                    std::cerr << reportPair.second.dump(cliOptions.prettyPrint ? 4 : -1) << '\n';
+                    std::cerr << reportPair.second.dump(jsonIndent) << '\n';
                 }
             }
         }
 
     } else {
         for (const auto& path : inputPaths) {
-            auto res = analyzer.append(path, effectiveErrorAction);
+            auto res = analyzer.append(path, parserErrorAction);
             if (!res) {
                  std::cerr << "Error analyzing file " << path << ": " << res.error().toString() << '\n';
                  return 1;
             }
-            if (effectiveErrorAction == ParserErrorAction::Throw && !res->parseErrors.empty()) {
+            if (parserErrorAction == ParserErrorAction::Throw && !res->parseErrors.empty()) {
                 const auto& firstErr = res->parseErrors.front();
                 const std::string displayPath = (path == Utils::STDIN_FILE_PATH ? "stdin" : path);
                 std::cerr << "Error: " << displayPath << " line " << firstErr.lineNumber
@@ -526,9 +511,6 @@ int main(int argc, char *argv[]) {
             }
         }
 
-        // Sorting: treat unspecified options as defaults.
-        const SortBy sortBy = cliOptions.sortBy.value_or(SortBy::TIMESTAMP);
-        const SortOrder sortOrder = cliOptions.sortOrder.value_or(SortOrder::ASCENDING);
         if (sortBy != SortBy::TIMESTAMP || sortOrder != SortOrder::ASCENDING) {
             std::sort(filteredEntries.begin(), filteredEntries.end(), [&](const LogEntry& a, const LogEntry& b) {
                 // Single source of truth: delegate to the library comparator, reversing
@@ -571,7 +553,7 @@ int main(int argc, char *argv[]) {
                     return 1;
                 }
                 for (const auto& reportPair : reports) {
-                    statsFile << reportPair.second.dump(cliOptions.prettyPrint ? 4 : -1) << '\n';
+                    statsFile << reportPair.second.dump(jsonIndent) << '\n';
                 }
                 statsFile.flush();
                 if (!statsFile.good()) {
@@ -581,7 +563,7 @@ int main(int argc, char *argv[]) {
             } else {
                 std::cerr << "\n--- Statistics ---\n";
                 for (const auto& reportPair : reports) {
-                    std::cerr << reportPair.second.dump(cliOptions.prettyPrint ? 4 : -1) << '\n';
+                    std::cerr << reportPair.second.dump(jsonIndent) << '\n';
                 }
             }
         }
@@ -600,58 +582,10 @@ int main(int argc, char *argv[]) {
             return CLIConfigHelpers::resolveExitCode(cliOptions.exitCodeMode, matchCount);
         }
 
-        ExportSettings exportSettings;
-        exportSettings.useAnsiColors = useColors;
-        exportSettings.separator = cliOptions.csvSeparator;
-        if (cliOptions.prettyPrint) {
-            exportSettings.jsonIndent = 4;
-        }
-
-        auto convertCliFieldsToExportMappings = [&](const std::vector<std::pair<std::string, std::string>>& cliFields) {
-            std::vector<ExportFieldMapping> mappings;
-            for (const auto& fieldPair : cliFields) {
-                ExportFieldMapping mapping;
-                LogEntryField fieldEnum = Utils::stringToLogEntryField(fieldPair.first);
-                if (fieldEnum != LogEntryField::UNKNOWN) {
-                    mapping.field = fieldEnum;
-                } else {
-                    mapping.field = fieldPair.first;
-                }
-
-                if (fieldPair.first != fieldPair.second) {
-                    mapping.customHeader = fieldPair.second;
-                }
-                mappings.push_back(mapping);
-            }
-            return mappings;
-        };
-
-        if (cliOptions.outputFormat == "text") {
-            exportSettings.format = ExportFormat::PLAINTEXT;
-            exportSettings.textFormatString = cliOptions.textOutputFormat;
-            exportSettings.useAnsiColors = useColors;
-        } else if (cliOptions.outputFormat == "csv") {
-            exportSettings.format = ExportFormat::CSV;
-            exportSettings.fieldsToExport = convertCliFieldsToExportMappings(analyzerSettings.exportSettings.csvFields);
-            exportSettings.includeHeader = true; // Always include header for CSV
-        } else if (cliOptions.outputFormat == "json") {
-            exportSettings.format = ExportFormat::JSON;
-            exportSettings.fieldsToExport = convertCliFieldsToExportMappings(analyzerSettings.exportSettings.jsonFields);
-        } else if (cliOptions.outputFormat == "ndjson") {
-            exportSettings.format = ExportFormat::NDJSON;
-        } else if (cliOptions.outputFormat == "xml") {
-            exportSettings.format = ExportFormat::XML;
-        } else {
-             std::cerr << "Error: Unknown output format: " << cliOptions.outputFormat << '\n';
-             return 1;
-        }
-
         if (!ensureOutputOpen()) {
             return 1;
         }
 
-        // Use the Exporter class for all non-text outputs
-        Exporter exporter;
         try {
             exporter.exportLogEntries(*outputStream, filteredEntries, exportSettings);
         } catch (const ExportException& e) {
