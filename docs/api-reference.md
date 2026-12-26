@@ -310,19 +310,43 @@ ErrorCode::Result<void> exportAllAsJson(const LogAnalyzer& analyzer, std::ostrea
 
 ### Statistics
 
-Configure collectors, process entries, and retrieve JSON reports.
+Register collectors before calling `load`, `append` or `streamIn`. These operations
+update the collectors as part of ingestion. Read the reports afterwards.
+
+```cpp
+#include "analyzer/core.h"
+#include "stats/core.h"
+#include <memory>
+#include <string>
+
+ErrorCode::Result<nlohmann::json> countLevels(const std::string& path) {
+    LogAnalyzer analyzer;
+    analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
+    auto loaded = analyzer.load(path, ParserErrorAction::Warn);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
+    }
+    return analyzer.getAllStatisticReports().at("log_level_count");
+}
+```
+
+For a new statistic on entries already loaded, use a local collector on a snapshot.
+`processEntriesForStatistics` feeds **every** registered collector, so replaying
+the entries would double the level counts. Each call below reports up to five
+messages and leaves the analyzer's reports unchanged.
 
 ```cpp
 #include "analyzer/core.h"
 #include "stats/core.h"
 #include <map>
-#include <memory>
 #include <string>
 
-std::map<std::string, nlohmann::json> collectTopMessages(LogAnalyzer& analyzer) {
-    analyzer.addStatisticCollector(std::make_shared<TopMessagesCollector>(5));
-    analyzer.processEntriesForStatistics(analyzer.getEntriesView());
-    return analyzer.getAllStatisticReports();
+std::map<std::string, nlohmann::json> collectTopMessages(const LogAnalyzer& analyzer) {
+    TopMessagesCollector top(5);
+    for (const auto& entry : analyzer.getEntriesSnapshot()) {
+        top.collect(entry);
+    }
+    return {{top.getName(), top.generateReport()}};
 }
 ```
 
