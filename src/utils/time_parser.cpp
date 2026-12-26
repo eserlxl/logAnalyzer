@@ -190,18 +190,15 @@ bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time, 
         time = std::mktime(&tm);
         if (tm.tm_wday == -1) return false;
 
-        // Forcing DST in a zone without it can make mktime search years of transitions.
-        // Only an offset change since yesterday can hide an earlier DST occurrence.
+        // When the clocks went back since yesterday, this time of day occurs twice. Not every such
+        // change touches the DST flag, so the offsets to UTC tell the earlier occurrence.
         const std::time_t dayBefore = time - 24 * 60 * 60;
         const auto* previous = std::localtime(&dayBefore);
-        if (previous && previous->tm_isdst != tm.tm_isdst) {
-            std::tm other = original;
-            other.tm_isdst = previous->tm_isdst;
-            other.tm_wday = -1;
-            const auto candidate = std::mktime(&other);
-            if (other.tm_wday != -1 && candidate < time && isTmValid(original, other)) {
-                time = candidate;
-            }
+        if (previous && (previous->tm_hour != tm.tm_hour || previous->tm_min != tm.tm_min || previous->tm_sec != tm.tm_sec)) {
+            std::tm before = *previous, after = tm;
+            const std::time_t earlier = time - ((portable_timegm(&before) - dayBefore) - (portable_timegm(&after) - time));
+            auto* local = earlier < time ? std::localtime(&earlier) : nullptr;
+            if (local && isTmValid(original, *local)) time = earlier;
         }
     }
     if (time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) return false;

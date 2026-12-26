@@ -294,6 +294,22 @@ TEST(TimeParserWithFormats, RepeatedHalfHourUsesEarlierInstant) {
     EXPECT_EQ(Utils::parseTime("2026-04-05 01:45:00"), day + 14h + 45min);
 }
 
+TEST(TimeParserWithFormats, RepeatedHourWithoutDaylightSavingUsesEarlierInstant) {
+    using namespace std::chrono;
+    // Almaty went from +06 to +05 on 1 March 2024, both of them standard time.
+    setenv("TZ", "Asia/Almaty", 1);
+    tzset();
+    const sys_seconds noon = sys_days{2024y/February/29} + 12h;
+    // mktime starts from the offset of its last answer, so ask after a time on either side.
+    for (const auto& [last, instant] : {std::pair{"2024-02-29 22:59:59", noon + 4h + 59min + 59s},
+                                        std::pair{"2024-03-01 00:00:00", noon + 7h}}) {
+        EXPECT_EQ(Utils::parseTime(last), instant);
+        EXPECT_EQ(Utils::parseTime("2024-02-29 23:30:00"), noon + 5h + 30min) << last;
+        EXPECT_EQ(Utils::parseTime(last), instant);
+        EXPECT_EQ(Utils::parseTimeWithFormats("29/Feb/2024 23:30", {"%d/%b/%Y %H:%M"}), noon + 5h + 30min) << last;
+    }
+}
+
 TEST(TimeParserWithFormats, SkippedMidnightIsValidOnlyForADate) {
     using namespace std::chrono;
     setenv("TZ", "Africa/Cairo", 1);
