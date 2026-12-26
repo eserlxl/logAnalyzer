@@ -153,20 +153,16 @@ bool loadAndValidateSettings(
 
 void prepareExportSettings(ExportSettings& exportSettings, const CLIConfig::CLIOptions& cliOptions) {
     const auto outputFormat = exportSettings.format.value_or(ExportFormat::PLAINTEXT);
-    exportSettings.textFormatString = exportSettings.textOutputFormat.value_or(
-        exportSettings.textFormatString.value_or(cliOptions.textOutputFormat));
-    if (exportSettings.csvSeparator) {
-        exportSettings.separator = exportSettings.csvSeparator;
-    }
-    if (exportSettings.prettyPrint) {
-        exportSettings.jsonIndent = *exportSettings.prettyPrint ? 4 : -1;
+    if (!exportSettings.textFormatString) {
+        exportSettings.textFormatString = cliOptions.textOutputFormat;
     }
 
-    const auto& cliFields = outputFormat == ExportFormat::CSV ? exportSettings.csvFields : exportSettings.jsonFields;
+    const auto& cliFields = outputFormat == ExportFormat::CSV ? cliOptions.csvFields : cliOptions.jsonFields;
     if (!cliFields.empty() && (outputFormat == ExportFormat::CSV ||
                               outputFormat == ExportFormat::JSON || outputFormat == ExportFormat::NDJSON)) {
         exportSettings.fieldsToExport.clear();
-        for (const auto& [field, alias] : cliFields) {
+        for (const auto& raw : cliFields) {
+            const auto [field, alias] = CLIConfigHelpers::parseFieldAlias(raw);
             // The command line parser has refused names that are not valid.
             if (auto mapping = ExportFieldMapping::fromName(field, alias)) {
                 exportSettings.fieldsToExport.push_back(std::move(*mapping));
@@ -594,11 +590,11 @@ int main(int argc, char *argv[]) {
         isatty(fileno(stdout)) != 0;
 #endif
 
-    // Honor the NO_COLOR convention (no-color.org): a non-empty NO_COLOR suppresses
-    // color in auto mode (an explicit --color always/never still wins).
+    // An explicit --color auto overrides the file setting once the destination is known.
     const char* noColorEnv = std::getenv("NO_COLOR");
     const bool noColor = (noColorEnv != nullptr && noColorEnv[0] != '\0');
-    if (cliSettings.exportSettings.outputNoColor || !exportSettings.useAnsiColors) {
+    if (cliOptions.colorOption == CLIConfig::ColorOption::AUTO &&
+        (cliSettings.exportSettings.useAnsiColors.has_value() || !exportSettings.useAnsiColors)) {
         exportSettings.useAnsiColors = CLIConfigHelpers::shouldUseColor(
             cliOptions.colorOption, isTerminalOutput, !outputPath.empty(), noColor);
     }

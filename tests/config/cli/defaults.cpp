@@ -48,17 +48,12 @@ TEST_F(CLIConfigTest, DefaultValues) {
     ASSERT_FALSE(settings.rootFilterExpression.has_value());
     ASSERT_FALSE(settings.exportSettings.outputPath.has_value());
     ASSERT_FALSE(settings.exportSettings.format.has_value());
-    ASSERT_FALSE(settings.exportSettings.textOutputFormat.has_value());
+    ASSERT_FALSE(settings.exportSettings.textFormatString.has_value());
     ASSERT_FALSE(settings.exportSettings.includeSummary.has_value());
-    ASSERT_FALSE(settings.exportSettings.prettyPrint.has_value());
-    ASSERT_FALSE(settings.exportSettings.outputNoColor.has_value()); // AUTO implies not explicitly no-color
-    ASSERT_FALSE(settings.exportSettings.csvSeparator.has_value());
-    ASSERT_TRUE(settings.exportSettings.csvFields.empty());
-    ASSERT_TRUE(settings.exportSettings.jsonFields.empty());
-    ASSERT_FALSE(settings.exportSettings.topMessagesCount.has_value()); // Default for ExportSettings
-    ASSERT_FALSE(settings.exportSettings.streamMode.has_value());
-    ASSERT_FALSE(settings.exportSettings.tailMode.has_value());
-    ASSERT_FALSE(settings.exportSettings.tailInterval.has_value());
+    ASSERT_FALSE(settings.exportSettings.jsonIndent.has_value());
+    ASSERT_FALSE(settings.exportSettings.useAnsiColors.has_value());
+    ASSERT_FALSE(settings.exportSettings.separator.has_value());
+    ASSERT_TRUE(settings.exportSettings.fieldsToExport.empty());
     ASSERT_FALSE(settings.parserErrorAction.has_value());
     ASSERT_TRUE(settings.customLogLevelMappings.empty());
     ASSERT_TRUE(settings.statisticConfigs.empty());

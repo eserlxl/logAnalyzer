@@ -204,55 +204,30 @@ Result<void> syncOptionsToSettings(const CLI::App& app, CLIConfig::CLIOptions& a
         settings.exportSettings.sortOrder = appOptions.sortOrder;
     }
     if (app.count("--color")) {
-        settings.exportSettings.outputNoColor = (appOptions.colorOption == CLIConfig::ColorOption::NEVER);
+        settings.exportSettings.useAnsiColors = appOptions.colorOption == CLIConfig::ColorOption::ALWAYS;
     }
     if (app.count("--text-format")) {
-        settings.exportSettings.textOutputFormat = appOptions.textOutputFormat;
+        settings.exportSettings.textFormatString = appOptions.textOutputFormat;
     }
     if (app.count("--include-summary")) {
         settings.exportSettings.includeSummary = appOptions.includeSummary;
     }
     if (app.count("--pretty")) {
-        settings.exportSettings.prettyPrint = appOptions.prettyPrint;
+        settings.exportSettings.jsonIndent = appOptions.prettyPrint ? 4 : -1;
     }
     if (app.count("--csv-sep")) {
-        settings.exportSettings.csvSeparator = appOptions.csvSeparator;
-    }
-    
-    // Convert CSV/JSON fields to aliases
-    if (app.count("--csv-fields")) {
-        settings.exportSettings.csvFields.clear();
-        for (const auto& f : appOptions.csvFields) {
-            auto parsed = CLIConfigHelpers::parseFieldAlias(f);
-            if (!ExportFieldMapping::fromName(parsed.first)) {
-                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --csv-fields entry '" + f + "': field name cannot be empty."));
-            }
-            settings.exportSettings.csvFields.push_back(std::move(parsed));
-        }
-    }
-    
-    if (app.count("--json-fields")) {
-        settings.exportSettings.jsonFields.clear();
-        for (const auto& f : appOptions.jsonFields) {
-            auto parsed = CLIConfigHelpers::parseFieldAlias(f);
-            if (!ExportFieldMapping::fromName(parsed.first)) {
-                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid --json-fields entry '" + f + "': field name cannot be empty."));
-            }
-            settings.exportSettings.jsonFields.push_back(std::move(parsed));
-        }
+        settings.exportSettings.separator = appOptions.csvSeparator;
     }
 
-    if (app.count("--top-n")) {
-        settings.exportSettings.topMessagesCount = appOptions.topMessagesCount;
-    }
-    if (app.count("--stream")) {
-        settings.exportSettings.streamMode = appOptions.streamMode;
-    }
-    if (app.count("--tail")) {
-        settings.exportSettings.tailMode = appOptions.tailMode;
-    }
-    if (app.count("--tail-interval")) {
-        settings.exportSettings.tailInterval = appOptions.tailInterval;
+    // The configuration file may select the format, so validate both lists before choosing one.
+    for (const auto& [name, fields] : {std::pair{"--csv-fields", &appOptions.csvFields},
+                                       std::pair{"--json-fields", &appOptions.jsonFields}}) {
+        for (const auto& field : *fields) {
+            if (!ExportFieldMapping::fromName(CLIConfigHelpers::parseFieldAlias(field).first)) {
+                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption,
+                    std::string("Invalid ") + name + " entry '" + field + "': field name cannot be empty."));
+            }
+        }
     }
 
     if (app.count("--on-parse-error")) {

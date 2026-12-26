@@ -2,8 +2,11 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "config/cli.h"
 #include "export/core.h"
 #include "filter/types.h"
+#include <iterator>
+#include <sstream>
 
 using json = nlohmann::json;
 
@@ -20,6 +23,35 @@ TEST(ExportSettingsTest, DefaultConstructor) {
     ASSERT_FALSE(settings.separator.has_value());
     ASSERT_FALSE(settings.textFormatString.has_value());
     ASSERT_FALSE(settings.useAnsiColors.has_value());
+}
+
+TEST(ExportSettingsTest, MergedCliOptionsControlExporterOutput) {
+    const char* args[] = {"logAnalyzer", "-", "--csv-sep", ";", "--text-format", "{level}/{message}",
+                          "--color", "never", "--pretty=false"};
+    const auto parsed = CLIConfig::parseCLI(std::size(args), args);
+    ASSERT_TRUE(parsed.has_value()) << parsed.error().message;
+
+    ExportSettings settings;
+    settings.fieldsToExport = {{LogEntryField::LEVEL}, {LogEntryField::MESSAGE}};
+    settings.separator = '|';
+    settings.textFormatString = "{message}";
+    settings.useAnsiColors = true;
+    settings.jsonIndent = 2;
+    settings.includeSummary = false;
+    settings.merge(parsed->first.exportSettings);
+
+    Exporter exporter;
+    const std::vector entries{createLogEntry(1, LogLevel::INFO, "hello")};
+    std::ostringstream text, csv, jsonOutput;
+    settings.format = ExportFormat::PLAINTEXT;
+    exporter.exportLogEntries(text, entries, settings);
+    EXPECT_EQ(text.str(), "INFO/hello\n");
+    settings.format = ExportFormat::CSV;
+    exporter.exportLogEntries(csv, entries, settings);
+    EXPECT_EQ(csv.str(), "LEVEL;MESSAGE\nINFO;hello\n");
+    settings.format = ExportFormat::JSON;
+    exporter.exportLogEntries(jsonOutput, entries, settings);
+    EXPECT_EQ(jsonOutput.str(), "{\"entries\":[{\"LEVEL\":\"INFO\",\"MESSAGE\":\"hello\"}]}\n");
 }
 
 TEST(ExportSettingsTest, ToJson) {

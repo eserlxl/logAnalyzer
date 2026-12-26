@@ -86,25 +86,19 @@ TEST_F(CLIConfigTest, NonExistentFilePath) {
 TEST_F(CLIConfigTest, StreamMode) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--stream"});
     ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
-    ASSERT_TRUE(options.streamMode);
-    ASSERT_TRUE(settings.exportSettings.streamMode);
+    ASSERT_TRUE(result->second.streamMode);
 }
 
 TEST_F(CLIConfigTest, TailMode) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--tail"});
     ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
-    ASSERT_TRUE(options.tailMode);
-    ASSERT_TRUE(settings.exportSettings.tailMode);
+    ASSERT_TRUE(result->second.tailMode);
 }
 
 TEST_F(CLIConfigTest, TailInterval) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--tail", "--tail-interval", "500"});
     ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
-    ASSERT_EQ(options.tailInterval, std::chrono::milliseconds(500));
-    ASSERT_EQ(settings.exportSettings.tailInterval, std::chrono::milliseconds(500));
+    ASSERT_EQ(result->second.tailInterval, std::chrono::milliseconds(500));
 }
 
 TEST_F(CLIConfigTest, MaxMultilineBufferHumanReadable) {

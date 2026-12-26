@@ -90,11 +90,12 @@ TEST_F(CLIConfigTest, StatisticConfigRejectsInvalidLegacyTopMessagesValue) {
 }
 
 TEST_F(CLIConfigTest, TopMessagesCount) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--top-n", "20"});
+    auto result = parse({"log_analyzer", "dummy_log_file.log", "--stats", "top_messages", "--top-n", "20"});
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
     ASSERT_EQ(options.topMessagesCount, 20);
-    ASSERT_EQ(settings.exportSettings.topMessagesCount, 20);
+    ASSERT_EQ(settings.statisticConfigs.size(), 1u);
+    ASSERT_EQ(settings.statisticConfigs[0].params.at("top_n"), "20");
 }
 
 TEST_F(CLIConfigTest, StatsWindow) {

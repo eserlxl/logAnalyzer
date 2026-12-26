@@ -66,21 +66,9 @@ struct ExportSettings {
     std::optional<char> separator; 
     std::optional<std::string> textFormatString; 
     std::optional<bool> useAnsiColors; 
-    
-    // Missing fields identified from tests
     std::optional<filter::SortBy> sortBy;
     std::optional<filter::SortOrder> sortOrder;
-    std::optional<bool> outputNoColor;
-    std::optional<std::string> textOutputFormat;
     std::optional<bool> includeSummary;
-    std::optional<bool> prettyPrint;
-    std::optional<char> csvSeparator;
-    std::vector<std::pair<std::string, std::string>> csvFields;
-    std::vector<std::pair<std::string, std::string>> jsonFields;
-    std::optional<int> topMessagesCount;
-    std::optional<bool> streamMode;
-    std::optional<bool> tailMode;
-    std::optional<std::chrono::milliseconds> tailInterval;
 
     // Constructor to provide sane defaults for common use cases.
     ExportSettings() = default; 

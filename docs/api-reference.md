@@ -204,6 +204,19 @@ ErrorCode::Result<std::vector<LogEntry>> filterErrors(const LogAnalyzer& analyze
 
 Export filtered logs directly from `LogAnalyzer` as JSON or CSV. For `PLAINTEXT`, `NDJSON`, `XML`, custom delimiters, or field selection, use `Exporter` from `include/export/core.h`.
 
+`Exporter::exportLogEntries(out, entries, settings)` writes entries to the supplied stream in their original order.
+The CLI opens `outputPath` in either mode and applies `sortBy` and `sortOrder` before batch export.
+
+| Output | `ExportSettings` members |
+| :--- | :--- |
+| Format and field selection | `format` selects the output format. Use `fieldsToExport` for CSV, JSON, NDJSON and XML. Each `ExportFieldMapping` can supply a `customHeader` and a timestamp format. |
+| Text | `textFormatString` sets the template and `useAnsiColors` controls level colors. |
+| CSV | `separator` sets the delimiter and `includeHeader` controls the header row. |
+| JSON | `jsonIndent` sets the indentation width. Leave it unset or use `-1` in C++ for compact output. `includeSummary` controls the entry count summary. |
+
+`ExportSettings::merge` applies each supplied value, including `false`, and replaces the field list when the incoming list is nonempty.
+The CLI keeps its separate CSV and JSON lists in `CLIConfig::CLIOptions` until it knows the output format.
+
 Both `exportAsJson` and `exportAsCsv` return a `Code::Unexpected` error if the
 output stream rejects a write or throws a write exception.
 

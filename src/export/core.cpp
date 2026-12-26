@@ -47,19 +47,7 @@ void ExportSettings::merge(const ExportSettings& other) {
     if (other.useAnsiColors) useAnsiColors = other.useAnsiColors;
     if (other.sortBy) sortBy = other.sortBy;
     if (other.sortOrder) sortOrder = other.sortOrder;
-    if (other.outputNoColor) outputNoColor = other.outputNoColor;
-    if (other.textOutputFormat) textOutputFormat = other.textOutputFormat;
     if (other.includeSummary) includeSummary = other.includeSummary;
-    if (other.prettyPrint) prettyPrint = other.prettyPrint;
-    if (other.csvSeparator) csvSeparator = other.csvSeparator;
-    
-    if (!other.csvFields.empty()) csvFields = other.csvFields;
-    if (!other.jsonFields.empty()) jsonFields = other.jsonFields;
-    
-    if (other.topMessagesCount) topMessagesCount = other.topMessagesCount;
-    if (other.streamMode) streamMode = other.streamMode;
-    if (other.tailMode) tailMode = other.tailMode;
-    if (other.tailInterval) tailInterval = other.tailInterval;
 }
 
 void Exporter::exportLogEntries(

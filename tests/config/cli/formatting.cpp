@@ -43,7 +43,7 @@ TEST_F(CLIConfigTest, NoColorOption) {
     auto& [settings, options] = result.value();
 
     ASSERT_EQ(options.colorOption, CLIConfig::ColorOption::NEVER);
-    ASSERT_TRUE(settings.exportSettings.outputNoColor);
+    ASSERT_EQ(settings.exportSettings.useAnsiColors, false);
 }
 
 TEST_F(CLIConfigTest, SortByTimestampAsc) {
@@ -146,7 +146,7 @@ TEST_F(CLIConfigTest, CustomTextOutputFormat) {
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
     ASSERT_EQ(options.textOutputFormat, "{level}: {message}");
-    ASSERT_EQ(settings.exportSettings.textOutputFormat, "{level}: {message}");
+    ASSERT_EQ(settings.exportSettings.textFormatString, "{level}: {message}");
 }
 
 TEST_F(CLIConfigTest, IncludeSummary) {
@@ -162,7 +162,7 @@ TEST_F(CLIConfigTest, PrettyPrint) {
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
     ASSERT_TRUE(options.prettyPrint);
-    ASSERT_TRUE(settings.exportSettings.prettyPrint);
+    ASSERT_EQ(settings.exportSettings.jsonIndent, 4);
 }
 
 TEST_F(CLIConfigTest, ColorOptionAuto) {
@@ -170,7 +170,7 @@ TEST_F(CLIConfigTest, ColorOptionAuto) {
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
     ASSERT_EQ(options.colorOption, CLIConfig::ColorOption::AUTO);
-    ASSERT_FALSE(settings.exportSettings.outputNoColor.value_or(false)); // For AUTO, outputNoColor is false if TTY is detected and color is supported.
+    ASSERT_TRUE(settings.exportSettings.useAnsiColors.has_value());
 }
 
 TEST_F(CLIConfigTest, CsvSeparatorAndFields) {
@@ -181,42 +181,35 @@ TEST_F(CLIConfigTest, CsvSeparatorAndFields) {
     ASSERT_EQ(options.csvFields.size(), 2);
     ASSERT_EQ(options.csvFields[0], "level");
     ASSERT_EQ(options.csvFields[1], "message");
-    ASSERT_EQ(settings.exportSettings.csvSeparator, ';');
-    ASSERT_EQ(settings.exportSettings.csvFields.size(), 2);
-    ASSERT_EQ(settings.exportSettings.csvFields[0].first, "level");
-    ASSERT_EQ(settings.exportSettings.csvFields[1].first, "message");
+    ASSERT_EQ(settings.exportSettings.separator, ';');
 }
 
 TEST_F(CLIConfigTest, CsvFieldsWithAliases) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--csv-fields", "timestamp as Time, level as Severity"});
     ASSERT_TRUE(result.has_value());
-    auto& settings = result.value().first;
-    ASSERT_EQ(settings.exportSettings.csvFields.size(), 2);
-    ASSERT_EQ(settings.exportSettings.csvFields[0].first, "timestamp");
-    ASSERT_EQ(settings.exportSettings.csvFields[0].second, "Time");
-    ASSERT_EQ(settings.exportSettings.csvFields[1].first, "level");
-    ASSERT_EQ(settings.exportSettings.csvFields[1].second, "Severity");
+    const auto& fields = result->second.csvFields;
+    ASSERT_EQ(fields.size(), 2);
+    ASSERT_EQ(CLIConfigHelpers::parseFieldAlias(fields[0]), (std::pair<std::string, std::string>{"timestamp", "Time"}));
+    ASSERT_EQ(CLIConfigHelpers::parseFieldAlias(fields[1]), (std::pair<std::string, std::string>{"level", "Severity"}));
 }
 
 TEST_F(CLIConfigTest, CsvFieldsWithAliasFlexibleWhitespaceAndCase) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--csv-fields", "timestamp\tAS   Time"});
     ASSERT_TRUE(result.has_value());
-    auto& settings = result.value().first;
-    ASSERT_EQ(settings.exportSettings.csvFields.size(), 1);
-    ASSERT_EQ(settings.exportSettings.csvFields[0].first, "timestamp");
-    ASSERT_EQ(settings.exportSettings.csvFields[0].second, "Time");
+    const auto& fields = result->second.csvFields;
+    ASSERT_EQ(fields.size(), 1);
+    const auto [field, alias] = CLIConfigHelpers::parseFieldAlias(fields[0]);
+    ASSERT_EQ(field, "timestamp");
+    ASSERT_EQ(alias, "Time");
 }
 
 TEST_F(CLIConfigTest, JsonFields) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--json-fields", "timestamp,level"});
     ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
+    auto& options = result.value().second;
     ASSERT_EQ(options.jsonFields.size(), 2);
     ASSERT_EQ(options.jsonFields[0], "timestamp");
     ASSERT_EQ(options.jsonFields[1], "level");
-    ASSERT_EQ(settings.exportSettings.jsonFields.size(), 2);
-    ASSERT_EQ(settings.exportSettings.jsonFields[0].first, "timestamp");
-    ASSERT_EQ(settings.exportSettings.jsonFields[1].first, "level");
 }
 
 TEST_F(CLIConfigTest, OutputFormatCaseInsensitivity) {
@@ -232,7 +225,7 @@ TEST_F(CLIConfigTest, ColorOptionCaseInsensitivity) {
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
     ASSERT_EQ(options.colorOption, CLIConfig::ColorOption::ALWAYS);
-    ASSERT_FALSE(settings.exportSettings.outputNoColor.value_or(false)); // For ALWAYS, color is explicitly enabled.
+    ASSERT_EQ(settings.exportSettings.useAnsiColors, true);
 }
 
 // --- New Tests based on Audit Report ---
@@ -273,10 +266,10 @@ TEST_F(CLIConfigTest, MalformedCsvFields) {
     // rather than causing a failure. This test verifies that parsing succeeds.
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--csv-fields", "level, message,"});
     ASSERT_TRUE(result.has_value());
-    auto& settings = result.value().first;
-    ASSERT_EQ(settings.exportSettings.csvFields.size(), 2);
-    ASSERT_EQ(settings.exportSettings.csvFields[0].first, "level");
-    ASSERT_EQ(settings.exportSettings.csvFields[1].first, "message");
+    const auto& fields = result->second.csvFields;
+    ASSERT_EQ(fields.size(), 2);
+    ASSERT_EQ(fields[0], "level");
+    ASSERT_EQ(CLIConfigHelpers::parseFieldAlias(fields[1]).first, "message");
 }
 
 TEST_F(CLIConfigTest, MissingCsvSeparator) {
@@ -332,23 +325,6 @@ TEST_F(CLIConfigTest, EmptyJsonFieldsOptionIsInvalid) {
     ASSERT_FALSE(result.has_value());
 }
 
-/*
-TEST_F(CLIConfigTest, CsvFieldsWithQuotedSpecialChars) {
-    // Test fields that require quoting due to containing separators or spaces.
-    // Note: The exact behavior of quoting/escaping depends on the CLI11 configuration.
-    // This test assumes standard behavior where quoted strings are parsed correctly.
-    // DISABLED: The current ->delimiter(',') logic is too simple for this. It does not
-    // respect quotes. This would require a more complex CSV parser for the option.
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--csv-sep", ",", "--csv-fields", "\"Field 1 with space\", \"Field, with, commas\", \"Field\\\"with\\\"quotes\""});
-    ASSERT_TRUE(result.has_value());
-    auto& settings = result.value().first;
-    ASSERT_EQ(settings.exportSettings.csvFields.size(), 3);
-    ASSERT_EQ(settings.exportSettings.csvFields[0].first, "Field 1 with space");
-    ASSERT_EQ(settings.exportSettings.csvFields[1].first, "Field, with, commas");
-    ASSERT_EQ(settings.exportSettings.csvFields[2].first, "Field\"with\"quotes");
-}
-*/
-
 TEST_F(CLIConfigTest, FieldListsRejectIncompleteAliases) {
     for (const std::string option : {"--csv-fields", "--json-fields"}) {
         for (const auto* fields : {"as Alias", " as Alias", "level,AS\tAlias", "level as"}) {
@@ -373,11 +349,8 @@ TEST_F(CLIConfigTest, DefaultColorOption) {
     auto result = parse({"log_analyzer", "dummy_log_file.log"});
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
-    // Assuming the default color option is AUTO.
     ASSERT_EQ(options.colorOption, CLIConfig::ColorOption::AUTO);
-    // For AUTO, outputNoColor should be false if TTY is detected.
-    // This unit test cannot verify TTY detection; it only checks the default parsed value.
-    ASSERT_FALSE(settings.exportSettings.outputNoColor.value_or(false));
+    ASSERT_FALSE(settings.exportSettings.useAnsiColors.has_value());
 }
 
 TEST_F(CLIConfigTest, DefaultSortOptions) {
@@ -394,33 +367,28 @@ TEST_F(CLIConfigTest, DefaultSortOptions) {
 TEST_F(CLIConfigTest, OmittedCsvJsonFieldsIsEmpty) {
     auto result = parse({"log_analyzer", "dummy_log_file.log"});
     ASSERT_TRUE(result.has_value());
-    auto& settings = result.value().first;
-    ASSERT_TRUE(settings.exportSettings.csvFields.empty());
-    ASSERT_TRUE(settings.exportSettings.jsonFields.empty());
+    ASSERT_TRUE(result->second.csvFields.empty());
+    ASSERT_TRUE(result->second.jsonFields.empty());
 }
 
 // --- Interaction Between Options ---
 
 TEST_F(CLIConfigTest, JsonFormatWithPrettyPrint) {
-    // When format is JSON, the --pretty option might be ignored by the export logic,
-    // but it should still be parsed into the options struct.
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--format", "json", "--pretty"});
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
     ASSERT_EQ(settings.exportSettings.format, ExportFormat::JSON);
-    ASSERT_TRUE(options.prettyPrint); // It's parsed into options
-    // The audit asks "Does --format json disable --pretty?". This implies the option is parsed,
-    // but its effect might be nullified later. This test verifies parsing.
+    ASSERT_TRUE(options.prettyPrint);
+    ASSERT_EQ(settings.exportSettings.jsonIndent, 4);
 }
 
 TEST_F(CLIConfigTest, TextFormatWithPrettyPrint) {
-    // When format is text, --pretty should be active and affect output.
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--format", "text", "--pretty"});
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
     ASSERT_EQ(settings.exportSettings.format, ExportFormat::PLAINTEXT);
     ASSERT_TRUE(options.prettyPrint);
-    ASSERT_TRUE(settings.exportSettings.prettyPrint);
+    ASSERT_EQ(settings.exportSettings.jsonIndent, 4);
 }
 
 TEST_F(CLIConfigTest, TextFormatWithIncludeSummary) {
