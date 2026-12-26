@@ -126,6 +126,7 @@ client_ip = "10.0.0.1"
 
 ### Sorting
 
+Sort field names and directions are case-insensitive.
 Streaming keeps input order. It warns once if you explicitly request a sort field or direction on the
 command line or in `exportSettings`, even for the defaults `timestamp` and `ascending`.
 

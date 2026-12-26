@@ -3,6 +3,7 @@
 
 #include "utils/core.h" // Includes all necessary declarations for Utils namespace
 #include "utils/string.h"
+#include "config/common_types.h"
 #include "export/core.h"
 #include "filter/types.h" // Include FilterTypes.h for SortBy, SortOrder
 #include "stats/core.h"
@@ -247,19 +248,9 @@ std::string sortByToString(filter::SortBy sort) {
 }
 
 std::optional<filter::SortBy> stringToSortBy(const std::string& sortStr) {
-    std::string upperSortStr = sortStr;
-    toUpperInPlaceAsciiSafe(upperSortStr);
-
-    if (upperSortStr == "TIMESTAMP" || upperSortStr == "TIME") return filter::SortBy::TIMESTAMP;
-    if (upperSortStr == "LEVEL") return filter::SortBy::LEVEL;
-    if (upperSortStr == "MESSAGE" || upperSortStr == "MSG") return filter::SortBy::MESSAGE;
-    if (upperSortStr == "SOURCE") return filter::SortBy::SOURCE;
-    if (upperSortStr == "THREAD_ID" || upperSortStr == "THREAD") return filter::SortBy::THREAD_ID;
-    if (upperSortStr == "MODULE") return filter::SortBy::MODULE;
-    if (upperSortStr == "HOST") return filter::SortBy::HOST;
-    if (upperSortStr == "ID") return filter::SortBy::ID;
-    if (upperSortStr == "LINE_NUMBER" || upperSortStr == "LINENUMBER" || upperSortStr == "LINE") return filter::SortBy::LINE_NUMBER;
-    return std::nullopt;
+    const auto it = Config::SortByMap.find(sortStr);
+    if (it == Config::SortByMap.end()) return std::nullopt;
+    return it->second;
 }
 
 // SortOrder
@@ -272,12 +263,9 @@ std::string sortOrderToString(filter::SortOrder order) {
 }
 
 std::optional<filter::SortOrder> stringToSortOrder(const std::string& orderStr) {
-    std::string upperOrderStr = orderStr;
-    toUpperInPlaceAsciiSafe(upperOrderStr);
-
-    if (upperOrderStr == "ASCENDING" || upperOrderStr == "ASC") return filter::SortOrder::ASCENDING;
-    if (upperOrderStr == "DESCENDING" || upperOrderStr == "DESC") return filter::SortOrder::DESCENDING;
-    return std::nullopt;
+    const auto it = Config::SortOrderMap.find(orderStr);
+    if (it == Config::SortOrderMap.end()) return std::nullopt;
+    return it->second;
 }
 
 std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view sizeStr) {

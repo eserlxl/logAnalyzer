@@ -173,6 +173,7 @@ TEST(UtilsEnumConversionTest, StringToSortBy) {
     EXPECT_EQ(Utils::stringToSortBy("MESSAGE").value(), SortBy::MESSAGE);
     EXPECT_EQ(Utils::stringToSortBy("msg").value(), SortBy::MESSAGE); // Alias
     EXPECT_EQ(Utils::stringToSortBy("SOURCE").value(), SortBy::SOURCE);
+    EXPECT_EQ(Utils::stringToSortBy("SoUrCe_FiLe"), SortBy::SOURCE);
     EXPECT_EQ(Utils::stringToSortBy("THREAD_ID").value(), SortBy::THREAD_ID);
     EXPECT_EQ(Utils::stringToSortBy("thread").value(), SortBy::THREAD_ID); // Alias
     EXPECT_EQ(Utils::stringToSortBy("MODULE").value(), SortBy::MODULE);
@@ -180,6 +181,8 @@ TEST(UtilsEnumConversionTest, StringToSortBy) {
     EXPECT_EQ(Utils::stringToSortBy("ID").value(), SortBy::ID);
     EXPECT_EQ(Utils::stringToSortBy("LINE_NUMBER").value(), SortBy::LINE_NUMBER);
     EXPECT_EQ(Utils::stringToSortBy("line").value(), SortBy::LINE_NUMBER); // Alias
+    EXPECT_EQ(Utils::stringToSortBy("linenumber"), SortBy::LINE_NUMBER);
+    EXPECT_FALSE(Utils::stringToSortBy(" source_file ").has_value());
     EXPECT_FALSE(Utils::stringToSortBy("SIZE").has_value());
 }
 
@@ -194,6 +197,7 @@ TEST(UtilsEnumConversionTest, StringToSortOrder) {
     EXPECT_EQ(Utils::stringToSortOrder("asc").value(), SortOrder::ASCENDING); // Alias
     EXPECT_EQ(Utils::stringToSortOrder("DESCENDING").value(), SortOrder::DESCENDING);
     EXPECT_EQ(Utils::stringToSortOrder("desc").value(), SortOrder::DESCENDING); // Alias
+    EXPECT_FALSE(Utils::stringToSortOrder(" asc ").has_value());
     EXPECT_FALSE(Utils::stringToSortOrder("RANDOM").has_value());
 }
 

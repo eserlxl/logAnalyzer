@@ -5,6 +5,8 @@
 #include <pty.h>
 #include <unistd.h>
 #include "config/cli_helpers.h"
+#include "config/common_types.h"
+#include "utils/core.h"
 #include "export/core.h"
 #include "filter/types.h" // For SortBy, SortOrder
 
@@ -59,6 +61,31 @@ TEST_F(CLIConfigTest, SortByTimestampAsc) {
     ASSERT_EQ(settings.exportSettings.sortBy.value(), SortBy::TIMESTAMP);
     ASSERT_TRUE(settings.exportSettings.sortOrder.has_value());
     ASSERT_EQ(settings.exportSettings.sortOrder.value(), SortOrder::ASCENDING);
+}
+
+TEST_F(CLIConfigTest, SortAliasesMatchLibraryAndConfiguration) {
+    for (const auto& [name, field] : Config::SortByMap) {
+        SCOPED_TRACE(name);
+        const auto cli = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", name});
+        ASSERT_TRUE(cli);
+        EXPECT_EQ(cli->second.sortBy, field);
+        EXPECT_EQ(Utils::stringToSortBy(name), field);
+        const nlohmann::json config = {{"sortBy", " " + name + " "}};
+        EXPECT_EQ(config.get<ExportSettings>().sortBy, field);
+    }
+    for (const auto& [name, order] : Config::SortOrderMap) {
+        SCOPED_TRACE(name);
+        const auto cli = parse({"log_analyzer", "dummy_log_file.log", "--order", name});
+        ASSERT_TRUE(cli);
+        EXPECT_EQ(cli->second.sortOrder, order);
+        EXPECT_EQ(Utils::stringToSortOrder(name), order);
+        const nlohmann::json config = {{"sortOrder", " " + name + " "}};
+        EXPECT_EQ(config.get<ExportSettings>().sortOrder, order);
+    }
+    const nlohmann::json badField = {{"sortBy", "priority"}};
+    const nlohmann::json badOrder = {{"sortOrder", "random"}};
+    EXPECT_THROW(badField.get<ExportSettings>(), ExportException);
+    EXPECT_THROW(badOrder.get<ExportSettings>(), ExportException);
 }
 
 TEST_F(CLIConfigTest, SortByCaseInsensitivity) {
