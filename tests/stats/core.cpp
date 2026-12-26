@@ -13,6 +13,7 @@
 #include <clocale>
 #include <cstdlib>
 #include <ctime>
+#include <format>
 #include <limits>
 #include <locale>
 #include <new>
@@ -204,8 +205,6 @@ TEST_F(StatisticsTest, TopNFieldValuesCollectorForMessage) {
     json values = report["values"];
     ASSERT_EQ(values.size(), 2);
 
-    // The top 2 messages are "Application starting" and "Connection failed" (both with count 2)
-    // The order between them is not strictly guaranteed by the implementation, so we check for presence.
     bool foundAppStarting = false;
     bool foundConnFailed = false;
     for (const auto& item : values) {
@@ -219,6 +218,47 @@ TEST_F(StatisticsTest, TopNFieldValuesCollectorForMessage) {
     }
     EXPECT_TRUE(foundAppStarting);
     EXPECT_TRUE(foundConnFailed);
+}
+
+TEST_F(StatisticsTest, TopFieldValuesAndMessagesBreakTiesByText) {
+    for (const int limit : {5, 25, 30}) {
+        SCOPED_TRACE(limit);
+        TopNFieldValuesCollector fields(limit, "message");
+        TopMessagesCollector messages(limit);
+        LogEntry entry;
+        for (int i = 24; i >= 0; --i) {
+            entry.message = std::format("v{:02}", i);
+            fields.collect(entry);
+            messages.collect(entry);
+        }
+
+        const auto values = fields.generateReport().at("values");
+        const auto rows = messages.generateReport().at("messages");
+        ASSERT_EQ(values.size(), std::min(limit, 25));
+        ASSERT_EQ(rows.size(), values.size());
+        for (size_t i = 0; i < values.size(); ++i) {
+            const auto text = std::format("v{:02}", i);
+            EXPECT_EQ(values[i], (json{{"value", text}, {"count", 1}}));
+            EXPECT_EQ(rows[i], (json{{"message", text}, {"count", 1}}));
+        }
+    }
+}
+
+TEST_F(StatisticsTest, TopFieldValuesAvoidCopyingExcludedValues) {
+    TopNFieldValuesCollector collector(1, "customFields", "user");
+    constexpr size_t longValueSize = 256 * 1024;
+    LogEntry entry;
+    entry.customFields["user"].assign(longValueSize, 'a');
+    collector.collect(entry);
+    entry.customFields["user"] = "zoe";
+    collector.collect(entry);
+    collector.collect(entry);
+
+    largestAllocation = 0;
+    const auto report = collector.generateReport();
+    const auto largest = largestAllocation;
+    EXPECT_LT(largest, longValueSize);
+    EXPECT_EQ(report.at("values"), (json{{{"value", "zoe"}, {"count", 2}}}));
 }
 
 TEST_F(StatisticsTest, NonPositiveTopCountsDefaultToTen) {

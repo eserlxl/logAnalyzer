@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <vector>
 
@@ -29,6 +30,27 @@ std::string statisticLabel(std::string value) {
     if (Utils::isValidUtf8(value)) return value;
     // Group by the exact text a JSON reader sees, including replacement characters.
     return json::parse(dumpLogJson(value)).get<std::string>();
+}
+
+using Counts = std::map<std::string, int>;
+
+json topCounts(const Counts& counts, int topN, const char* key) {
+    std::vector<const Counts::value_type*> ranked;
+    ranked.reserve(counts.size());
+    for (const auto& item : counts) ranked.push_back(&item);
+
+    const auto count = std::min(ranked.size(), static_cast<size_t>(topN));
+    std::partial_sort(ranked.begin(), ranked.begin() + count, ranked.end(), [](const auto* a, const auto* b) {
+        if (a->second != b->second) return a->second > b->second;
+        return a->first < b->first;
+    });
+    ranked.resize(count);
+
+    json result = json::array();
+    for (const auto* item : ranked) {
+        result.push_back({{key, item->first}, {"count", item->second}});
+    }
+    return result;
 }
 
 auto elapsed(std::chrono::system_clock::time_point start, std::chrono::system_clock::time_point end) {
@@ -65,28 +87,10 @@ void TopMessagesCollector::collect(const LogEntry& entry) {
 }
 
 json TopMessagesCollector::generateReport() const {
-    using MessageCount = decltype(_counts)::value_type;
-    std::vector<const MessageCount*> ranked;
-    ranked.reserve(_counts.size());
-    for (const auto& item : _counts) ranked.push_back(&item);
-
-    const auto count = std::min(ranked.size(), static_cast<size_t>(_topN));
-    std::partial_sort(ranked.begin(), ranked.begin() + count, ranked.end(), [](const auto* a, const auto* b) {
-        if (a->second != b->second) return a->second > b->second;
-        return a->first < b->first;
-    });
-    ranked.resize(count);
-
     json report;
     report["name"] = getName();
     report["top_n"] = _topN;
-    report["messages"] = json::array();
-    for (const auto* item : ranked) {
-        report["messages"].push_back({
-            {"message", item->first},
-            {"count", item->second}
-        });
-    }
+    report["messages"] = topCounts(_counts, _topN, "message");
     return report;
 }
 
@@ -185,15 +189,6 @@ void TopNFieldValuesCollector::collect(const LogEntry& entry) {
 }
 
 json TopNFieldValuesCollector::generateReport() const {
-    std::vector<std::pair<std::string, int>> sortedCounts(_counts.begin(), _counts.end());
-    std::sort(sortedCounts.begin(), sortedCounts.end(), [](const auto& a, const auto& b) {
-        return a.second > b.second;
-    });
-
-    if (sortedCounts.size() > static_cast<size_t>(_topN)) {
-        sortedCounts.resize(_topN);
-    }
-
     json report;
     report["name"] = getName();
     report["top_n"] = _topN;
@@ -201,13 +196,7 @@ json TopNFieldValuesCollector::generateReport() const {
     if (!_customFieldKey.empty()) {
         report["custom_field_key"] = _customFieldKey;
     }
-    report["values"] = json::array();
-    for(const auto& p : sortedCounts) {
-        report["values"].push_back({
-            {"value", p.first},
-            {"count", p.second}
-        });
-    }
+    report["values"] = topCounts(_counts, _topN, "value");
     return report;
 }
 
