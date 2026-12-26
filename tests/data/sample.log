@@ -1,0 +1,7 @@
+[2023-10-27 10:00:00] INFO: Application started
+[2023-10-27 10:01:00] DEBUG: Initializing components
+[2023-10-27 10:02:30] WARNING: High memory usage detected
+[2023-10-27 10:05:00] ERROR: Failed to connect to database
+[2023-10-27 10:06:00] INFO: Retrying connection...
+[2023-10-27 10:07:00] ERROR: Failed to connect to database again
+[2023-10-27 10:10:00] INFO: Application shutdown
