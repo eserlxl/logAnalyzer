@@ -62,6 +62,43 @@ TEST(AutoTyping, VersionAndTextUseTheirOwnOrder) {
     expectQuery("latency > '192.168.1.1'", entry, false);
 }
 
+TEST(AutoTyping, NumericQueriesAndConfiguredConditionsAgree) {
+    LogEntry entry;
+    entry.customFields = {{"ts", "1700000001.5"}, {"dt", "0.0000000005"}, {"price", "12345.67"},
+                          {"status", "abc"}, {"sum", "0.30000000000000004"}, {"rate", "0.1"},
+                          {"large", "1234567890.123456"}, {"count", "18446744073709551615"}};
+    const auto check = [&](const char* query, const char* field, const char* op, const nlohmann::json& value, bool expected) {
+        SCOPED_TRACE(query);
+        expectQuery(query, entry, expected);
+        const nlohmann::json config = {{"rootFilterExpression", {{"condition", {
+            {"field", field}, {"op", op}, {"value", value}
+        }}}}};
+        const auto settings = LogAnalyzerSettings::fromJson(config.dump());
+        ASSERT_TRUE(settings.has_value()) << settings.error().front();
+        ASSERT_TRUE(settings->rootFilterExpression.has_value());
+        EXPECT_EQ(settings->rootFilterExpression->evaluate(entry), expected);
+    };
+
+    check("ts > 1700000000", "ts", "GREATER_THAN", 1700000000, true);
+    check("ts = 1700000000", "ts", "EQUALS", 1700000000, false);
+    check("dt = 0", "dt", "EQUALS", 0, false);
+    check("dt > 0", "dt", "GREATER_THAN", 0, true);
+    check("sum = 0.3", "sum", "EQUALS", 0.3, true);
+    check("rate = 0.1", "rate", "EQUALS", 0.1, true);
+    check("large = 1234567890.123457", "large", "EQUALS", 1234567890.123457, true);
+    check("large < 1234567890.1234572", "large", "LESS_THAN", 1234567890.1234572, true);
+    check("count > 18446744073709551614", "count", "GREATER_THAN", 18446744073709551614ULL, true);
+    check("status != 200", "status", "NOT_EQUALS", 200, true);
+    check("status != 200", "status", "NOT_EQUALS", "200", true);
+    check("status != 200.5", "status", "NOT_EQUALS", 200.5, true);
+    check("status = 200", "status", "EQUALS", 200, false);
+    check("status > 200", "status", "GREATER_THAN", 200, false);
+    check("missing != 200", "missing", "NOT_EQUALS", 200, false);
+    check("price in (12345.67)", "price", "IN", {12345.67}, true);
+    entry.customFields["price"] = "12345.7";
+    check("price in (12345.67)", "price", "IN", {12345.67}, false);
+}
+
 TEST(AutoTyping, OnlyTrueAndFalseAreInferredAsBooleans) {
     LogEntry entry;
     entry.customFields = {{"country", "NO"}};

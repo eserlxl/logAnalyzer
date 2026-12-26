@@ -111,28 +111,59 @@ TEST_F(FilterTestFixture, EvaluateFloatPrecisionEdgeCases) {
     // Test with very small numbers
     auto entrySmall = createLogEntry(LogLevel::INFO, "message", "test.log", {{"value", "0.000000001"}});
     auto exprSmall = createExprFromJson({{"field", "value"}, {"op", "EQUALS"}, {"value", 0.0000000011}, {"value_type", "DOUBLE"}});
-    EXPECT_TRUE(exprSmall.evaluate(entrySmall).value_or(false)); // Should be almost equal
+    EXPECT_FALSE(exprSmall.evaluate(entrySmall).value_or(true));
 
-    // Test NOT_EQUALS for almost-equal numbers
     auto exprNotEqSmall = createExprFromJson({{"field", "value"}, {"op", "NOT_EQUALS"}, {"value", 0.0000000011}, {"value_type", "DOUBLE"}});
-    EXPECT_FALSE(exprNotEqSmall.evaluate(entrySmall).value_or(true));
+    EXPECT_TRUE(exprNotEqSmall.evaluate(entrySmall).value_or(false));
 
     // Test with very large numbers
     auto entryLarge = createLogEntry(LogLevel::INFO, "message", "test.log", {{"value", "1234567890.123456"}});
     auto exprLarge = createExprFromJson({{"field", "value"}, {"op", "EQUALS"}, {"value", 1234567890.123457}, {"value_type", "DOUBLE"}});
     EXPECT_TRUE(exprLarge.evaluate(entryLarge).value_or(false)); // Should be almost equal
 
-    // Test relational operators for almost-equal numbers
     auto entryAlmost = createLogEntry(LogLevel::INFO, "message", "test.log", {{"value", "1.0000000001"}});
     
     auto exprGtAlmost = createExprFromJson({{"field", "value"}, {"op", "GREATER_THAN"}, {"value", 1.0}, {"value_type", "DOUBLE"}});
-    EXPECT_FALSE(exprGtAlmost.evaluate(entryAlmost).value_or(true)); // 1.000...1 is not strictly > 1.0 if they are almost equal
+    EXPECT_TRUE(exprGtAlmost.evaluate(entryAlmost).value_or(false));
     
     auto exprLtAlmost = createExprFromJson({{"field", "value"}, {"op", "LESS_THAN"}, {"value", 1.0000000002}, {"value_type", "DOUBLE"}});
-    EXPECT_FALSE(exprLtAlmost.evaluate(entryAlmost).value_or(true)); // not strictly < if almost equal
+    EXPECT_TRUE(exprLtAlmost.evaluate(entryAlmost).value_or(false));
     
     auto exprGteAlmost = createExprFromJson({{"field", "value"}, {"op", "GREATER_THAN_OR_EQUAL"}, {"value", 1.0}, {"value_type", "DOUBLE"}});
     EXPECT_TRUE(exprGteAlmost.evaluate(entryAlmost).value_or(false));
+}
+
+TEST_F(FilterTestFixture, ExplicitNumbersAndNumericStringsReportTheSameConversionError) {
+    LogEntry entry;
+    entry.customFields["status"] = "abc";
+    const std::pair<const char*, nlohmann::json> cases[] = {{"INT", 200}, {"DOUBLE", 200.5}};
+    for (const auto& [type, number] : cases) {
+        SCOPED_TRACE(type);
+        for (const auto& value : {number, nlohmann::json(number.dump())}) {
+            auto expression = createExprFromJson({
+                {"field", "status"}, {"op", "NOT_EQUALS"}, {"value", value}, {"value_type", type}
+            });
+            auto result = expression.evaluate(entry);
+            ASSERT_FALSE(result.has_value());
+            EXPECT_EQ(result.error().code, Code::ConversionError);
+            EXPECT_THAT(result.error().message, ::testing::HasSubstr(type));
+            EXPECT_THAT(result.error().message, ::testing::HasSubstr("abc"));
+        }
+    }
+}
+
+TEST_F(FilterTestFixture, IntegerConstantsRemainExactAcrossNumericTypes) {
+    LogEntry entry;
+    for (const char* type : {"AUTO", "INT", "DOUBLE"}) {
+        SCOPED_TRACE(type);
+        const auto expression = createExprFromJson({
+            {"field", "count"}, {"op", "EQUALS"}, {"value", 9007199254740993LL}, {"value_type", type}
+        });
+        entry.customFields["count"] = "9007199254740993";
+        EXPECT_EQ(expression.evaluate(entry), true);
+        entry.customFields["count"] = "9007199254740992";
+        EXPECT_EQ(expression.evaluate(entry), false);
+    }
 }
 
 TEST_F(FilterTestFixture, EvaluateExplicitCaseInsensitiveOperators) {

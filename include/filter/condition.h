@@ -8,7 +8,6 @@
 #include <variant>
 #include <vector>
 #include <regex>
-#include <sstream>
 #include <charconv>
 #include <cmath>
 #include <chrono>
@@ -98,16 +97,18 @@ inline ErrorCode::Result<std::vector<std::string>> parseInValues(const nlohmann:
     values.reserve(array.size());
     for (const auto& element : array) {
         if (element.is_string()) values.push_back(element.get<std::string>());
-        else if (element.is_number_integer()) values.push_back(element.dump());
-        else if (element.is_number()) {
-            std::ostringstream oss;
-            oss << std::defaultfloat << element.get<double>();
-            values.push_back(oss.str());
-        }
-        else if (element.is_boolean()) values.push_back(element.get<bool>() ? "true" : "false");
+        else if (element.is_number() || element.is_boolean()) values.push_back(element.dump());
         else return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid type in 'value' array for IN/NOT_IN."));
     }
     return values;
+}
+
+inline ErrorCode::Result<std::vector<std::string>> parseInValues(const std::string& text) {
+    auto result = parseInValues(nlohmann::json::parse(text, nullptr, false));
+    if (!result) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, result.error().message + " Got " + text));
+    }
+    return result;
 }
 
 inline std::partial_ordering compareLogLevel(LogLevel entryLevel, LogLevel reference) {
@@ -251,10 +252,8 @@ struct FilterCondition {
             auto* values = std::get_if<std::vector<std::string>>(&value);
             std::vector<std::string> parsed;
             if (text) {
-                auto result = detail::parseInValues(nlohmann::json::parse(*text, nullptr, false));
-                if (!result) {
-                    return std::unexpected(ErrorCode::Error(Code::InvalidArgument, result.error().message + " Got " + *text));
-                }
+                auto result = detail::parseInValues(*text);
+                if (!result) return std::unexpected(result.error());
                 parsed = std::move(*result);
                 values = &parsed;
             }
@@ -455,6 +454,8 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
             case FilterValueType::DOUBLE:
                 if (wideInteger) {
                     fc.value = valJson.dump();
+                } else if (valJson.is_number_integer()) {
+                    fc.value = valJson.get<int64_t>();
                 } else if (valJson.is_number()) {
                     double d = valJson.get<double>();
                     if (!std::isfinite(d)) {
@@ -513,13 +514,10 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 } else if (wideInteger) {
                     fc.value = valJson.dump(); // No alternative of the variant holds it; AUTO compares the digits as a number.
                 } else if (valJson.is_number_integer()) {
-                    fc.valueType = FilterValueType::INT;
                     fc.value = valJson.get<int64_t>();
                 } else if (valJson.is_number()) {
-                    fc.valueType = FilterValueType::DOUBLE;
                     fc.value = valJson.get<double>();
                 } else if (valJson.is_string()) {
-                    fc.valueType = FilterValueType::AUTO; 
                     fc.value = valJson.get<std::string>();
                 } else {
                     return std::unexpected(makeError(Code::InvalidArgument, "Unsupported value type for AUTO deduction", current_path, "value"));

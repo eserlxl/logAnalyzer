@@ -87,6 +87,24 @@ TEST_F(FilterJsonTest, FromJsonDefaultsToAutoWhenValueTypeMissing) {
     EXPECT_EQ(fc.valueType, FilterValueType::AUTO);
 }
 
+TEST_F(FilterJsonTest, NumericConstantsKeepAutomaticTypingOnRoundTrip) {
+    for (const auto& value : {nlohmann::json(200), nlohmann::json(200.5)}) {
+        FilterCondition condition;
+        ASSERT_TRUE(from_json({{"field", "status"}, {"op", "NOT_EQUALS"}, {"value", value}}, condition));
+        EXPECT_EQ(condition.valueType, FilterValueType::AUTO);
+        const nlohmann::json serialized = condition;
+        EXPECT_EQ(serialized.at("value_type"), "AUTO");
+        EXPECT_EQ(serialized.at("value"), value);
+    }
+}
+
+TEST_F(FilterJsonTest, NumericSetMembersKeepTheirPrecision) {
+    FilterCondition condition;
+    ASSERT_TRUE(from_json({{"field", "price"}, {"op", "IN"}, {"value", {12345.67, 18446744073709551615ULL}}}, condition));
+    const std::vector<std::string> expected{"12345.67", "18446744073709551615"};
+    EXPECT_EQ(std::get<std::vector<std::string>>(condition.value), expected);
+}
+
 TEST_F(FilterJsonTest, FromJsonFailureInvalidValueTypeString) {
     nlohmann::json j = {
         {"field", "message"},

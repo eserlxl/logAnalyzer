@@ -7,10 +7,15 @@
 #include "filter/condition.h"
 #include "core/log/types.h"
 #include "core/error.h"
+#include <compare>
 #include <optional>
 #include <string>
 
 namespace filter {
+
+namespace detail {
+std::partial_ordering compareNumbers(const FilterNumber& field, const FilterNumber& value);
+} // namespace detail
 
 // Internal helper to evaluate a single condition
 // Exposed for splitting implementation from Expression.cpp

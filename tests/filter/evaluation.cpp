@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "filter/concrete_filters.h"
 #include "filter/condition_evaluation.h"
 #include "utils/version.h"
 #include <cstdlib>
@@ -154,6 +155,25 @@ TEST_F(FilterTestFixture, EvaluateDoubleComparison) {
 }
 
 
+TEST_F(FilterTestFixture, NumericComparisonFilterUsesTheSameOrderForAllOperators) {
+    using Op = NumericComparisonFilter::Operator;
+    LogEntry entry;
+    entry.customFields = {{"ts", "1700000001.5"}, {"dt", "0.0000000005"}, {"sum", "0.30000000000000004"},
+                          {"count", "9007199254740993"}};
+    EXPECT_FALSE(NumericComparisonFilter("ts", 1700000000, Op::EQ).matches(entry));
+    EXPECT_TRUE(NumericComparisonFilter("ts", 1700000000, Op::NEQ).matches(entry));
+    EXPECT_FALSE(NumericComparisonFilter("ts", 1700000000, Op::LTE).matches(entry));
+    EXPECT_FALSE(NumericComparisonFilter("dt", 0, Op::EQ).matches(entry));
+    EXPECT_TRUE(NumericComparisonFilter("dt", 0, Op::GT).matches(entry));
+    EXPECT_TRUE(NumericComparisonFilter("sum", 0.3, Op::EQ).matches(entry));
+    EXPECT_FALSE(NumericComparisonFilter("sum", 0.3, Op::GT).matches(entry));
+    EXPECT_TRUE(NumericComparisonFilter("sum", 0.3, Op::LTE).matches(entry));
+    EXPECT_TRUE(NumericComparisonFilter("count", 9007199254740992.0, Op::GT).matches(entry));
+    entry.customFields["sum"] = "0.3";
+    EXPECT_FALSE(NumericComparisonFilter("sum", 0.30000000000000004, Op::LT).matches(entry));
+    EXPECT_TRUE(NumericComparisonFilter("sum", 0.30000000000000004, Op::GTE).matches(entry));
+}
+
 TEST_F(FilterTestFixture, EvaluateBoolComparison) {
     auto entry_true = createLogEntry(LogLevel::INFO, "Status is true", "status.log", {{"is_active", "true"}});
     auto entry_false = createLogEntry(LogLevel::INFO, "Status is false", "status.log", {{"is_active", "false"}});
@@ -250,6 +270,20 @@ TEST_F(FilterTestFixture, EvaluateInOperator) {
     auto expr_not_in_no_match = createVectorExpr(LogEntryField::CUSTOM, FilterOperator::NOT_IN, {"Apple", "Banana"}, FilterValueType::STRING, true, "item");
     EXPECT_TRUE(expr_not_in_no_match.evaluate(entry_cherry).value_or(false));
     EXPECT_TRUE(expr_not_in_no_match.evaluate(entry_date).value_or(false));
+}
+
+TEST_F(FilterTestFixture, TextArrayPreservesPricesInBareAndPreparedConditions) {
+    for (auto op : {FilterOperator::IN, FilterOperator::NOT_IN}) {
+        const auto condition = createCondition(LogEntryField::CUSTOM, op, "[12345.67]", FilterValueType::STRING, true, "price");
+        const FilterExpression expression(condition);
+        LogEntry entry;
+        entry.customFields["price"] = "12345.67";
+        EXPECT_EQ(evaluateCondition(condition, entry), op == FilterOperator::IN);
+        EXPECT_EQ(expression.evaluate(entry), op == FilterOperator::IN);
+        entry.customFields["price"] = "12345.7";
+        EXPECT_EQ(evaluateCondition(condition, entry), op == FilterOperator::NOT_IN);
+        EXPECT_EQ(expression.evaluate(entry), op == FilterOperator::NOT_IN);
+    }
 }
 
 TEST_F(FilterTestFixture, EvaluateRegexMatch) {

@@ -15,8 +15,7 @@
 #include <regex>
 #include <chrono>
 #include <cmath>
-#include <nlohmann/json.hpp>
-#include <sstream>
+#include <limits>
 
 namespace filter {
 
@@ -48,24 +47,29 @@ struct PreparedCondition {
     std::optional<PreparedAutoValue> autoValue;
 };
 
+std::partial_ordering compareNumbers(const FilterNumber& field, const FilterNumber& value) {
+    return std::visit([](auto a, auto b) -> std::partial_ordering {
+        if constexpr (std::is_integral_v<decltype(a)> && std::is_integral_v<decltype(b)>) {
+            if (std::cmp_less(a, b)) return std::partial_ordering::less;
+            if (std::cmp_greater(a, b)) return std::partial_ordering::greater;
+            return std::partial_ordering::equivalent;
+        } else {
+            if (!std::isfinite(a) || !std::isfinite(b)) return std::partial_ordering::unordered;
+            const long double left = a;
+            const long double right = b;
+            // JSON decimals have double precision even when field text is parsed as long double.
+            constexpr long double tolerance = 4 * std::numeric_limits<double>::epsilon();
+            if (std::abs(left - right) <= tolerance * std::max(std::abs(left), std::abs(right))) {
+                return std::partial_ordering::equivalent;
+            }
+            return left <=> right;
+        }
+    }, field, value);
+}
+
 } // namespace detail
 
 namespace {
-// Robust floating-point comparison
-bool areAlmostEqual(long double a, long double b) {
-    if (!std::isfinite(a) || !std::isfinite(b)) return false;
-    if (a == b) return true;
-
-    long double diff = std::fabsl(a - b);
-    
-    // For numbers close to zero, rely on an absolute epsilon.
-    // DBL_EPSILON is too small for many cases. A value like 1e-9 is a common choice.
-    constexpr long double absoluteEpsilon = 1e-9L;
-    if (diff < absoluteEpsilon) return true;
-
-    // For larger numbers, use a relative epsilon.
-    return diff <= absoluteEpsilon * std::max(std::fabsl(a), std::fabsl(b));
-}
 
 ErrorCode::Result<bool> compareOrder(std::partial_ordering order, FilterOperator op) {
     switch (op) {
@@ -79,21 +83,6 @@ ErrorCode::Result<bool> compareOrder(std::partial_ordering order, FilterOperator
     }
 }
 
-ErrorCode::Result<bool> compareNumbers(const detail::FilterNumber& field, const detail::FilterNumber& value,
-                                       FilterOperator op) {
-    return std::visit([op](auto a, auto b) -> ErrorCode::Result<bool> {
-        if constexpr (std::is_integral_v<decltype(a)> && std::is_integral_v<decltype(b)>) {
-            if (std::cmp_less(a, b)) return compareOrder(std::partial_ordering::less, op);
-            if (std::cmp_greater(a, b)) return compareOrder(std::partial_ordering::greater, op);
-            return compareOrder(std::partial_ordering::equivalent, op);
-        } else {
-            if (!std::isfinite(a) || !std::isfinite(b)) return false;
-            if (areAlmostEqual(a, b)) return compareOrder(std::partial_ordering::equivalent, op);
-            return compareOrder(static_cast<long double>(a) <=> static_cast<long double>(b), op);
-        }
-    }, field, value);
-}
-
 template <typename T>
 ErrorCode::Result<bool> compareValues(const T& field, const T& value, FilterOperator op) {
     switch (op) {
@@ -104,31 +93,6 @@ ErrorCode::Result<bool> compareValues(const T& field, const T& value, FilterOper
         case FilterOperator::GREATER_THAN_OR_EQUAL: return field >= value;
         case FilterOperator::LESS_THAN_OR_EQUAL: return field <= value;
         default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid relational operator."));
-    }
-}
-
-ErrorCode::Result<std::vector<std::string>> parseInValuesFromJson(const std::string& valStr) {
-    try {
-        auto j = nlohmann::json::parse(valStr);
-        if (!j.is_array()) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for IN/NOT_IN must be an array."));
-        }
-        std::vector<std::string> parsedValues;
-        parsedValues.reserve(j.size());
-        for (const auto& element : j) {
-            if (element.is_string()) parsedValues.push_back(element.get<std::string>());
-            else if (element.is_number_integer()) parsedValues.push_back(element.dump());
-            else if (element.is_number()) {
-                std::ostringstream oss;
-                oss << std::defaultfloat << element.get<double>();
-                parsedValues.push_back(oss.str());
-            }
-            else if (element.is_boolean()) parsedValues.push_back(element.get<bool>() ? "true" : "false");
-            else return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid type in 'value' array for IN/NOT_IN."));
-        }
-        return parsedValues;
-    } catch (...) {
-        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for IN/NOT_IN must be a valid JSON array string or a vector of strings."));
     }
 }
 
@@ -249,7 +213,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
 
         if (!valueSet) {
             if (const std::string* valStr = std::get_if<std::string>(&cond.value)) {
-                auto parsed = parseInValuesFromJson(*valStr);
+                auto parsed = detail::parseInValues(*valStr);
                 if (!parsed) return std::unexpected(parsed.error());
                 parsedValues = std::move(*parsed);
                 valueSet = &parsedValues;
@@ -268,21 +232,26 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
         return (cond.op == FilterOperator::IN) ? found : !found;
     }
 
+    const auto compareNumber = [&](const detail::FilterNumber& number) -> ErrorCode::Result<bool> {
+        auto field = detail::parseFilterNumber(fieldValue);
+        if (!field) {
+            if (cond.valueType == FilterValueType::AUTO) return cond.op == FilterOperator::NOT_EQUALS;
+            return std::unexpected(ErrorCode::Error(Code::ConversionError,
+                "Field value is not a valid " + toString(cond.valueType) + ": " + fieldValue));
+        }
+        const auto order = detail::compareNumbers(*field, number);
+        if (order == std::partial_ordering::unordered) return false;
+        return compareOrder(order, cond.op);
+    };
 
-    // --- Typed Evaluations ---
-    // The visitor pattern allows us to handle the typed `cond.value` from the variant.
     return std::visit([&](auto&& condValue) -> ErrorCode::Result<bool> {
         using T = std::decay_t<decltype(condValue)>;
 
-        // These types compare against the pre-parsed cond.value
-        if constexpr (std::is_same_v<T, int64_t> || std::is_same_v<T, double>) {
-            auto fieldNum = detail::parseFilterNumber(fieldValue);
-            if (!fieldNum) return false;
-            if constexpr (std::is_same_v<T, int64_t>) {
-                return compareNumbers(*fieldNum, condValue, cond.op);
-            } else {
-                return compareNumbers(*fieldNum, detail::filterNumberFromFloat(condValue), cond.op);
-            }
+        if constexpr (std::is_same_v<T, int64_t>) {
+            return compareNumber(condValue);
+        }
+        else if constexpr (std::is_same_v<T, double>) {
+            return compareNumber(detail::filterNumberFromFloat(condValue));
         }
         else if constexpr (std::is_same_v<T, bool>) {
             auto fieldBool = detail::parseFilterBool(fieldValue, cond.valueType != FilterValueType::AUTO);
@@ -307,19 +276,15 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
 
                 case FilterValueType::INT:
                 case FilterValueType::DOUBLE: {
-                    auto fieldNum = detail::parseFilterNumber(fieldValue);
                     const auto condNum = prepared ? prepared->number
                         : (cond.valueType == FilterValueType::INT
                                ? detail::parseFilterInteger(condValue)
                                : detail::parseFilterNumber(condValue));
-                    const auto type = toString(cond.valueType);
-                    if (!fieldNum) {
-                        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Field value is not a valid " + type + ": " + fieldValue));
-                    }
                     if (!condNum) {
-                        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Condition value is not a valid " + type + ": " + condValue));
+                        return std::unexpected(ErrorCode::Error(Code::ConversionError,
+                            "Condition value is not a valid " + toString(cond.valueType) + ": " + condValue));
                     }
-                    return compareNumbers(*fieldNum, *condNum, cond.op);
+                    return compareNumber(*condNum);
                 }
 
                 case FilterValueType::BOOL: {
@@ -408,8 +373,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                         return field ? compareValues(*field, *address, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
                     if (const auto* number = std::get_if<detail::FilterNumber>(autoVal)) {
-                        auto field = detail::parseFilterNumber(fieldValue);
-                        return field ? compareNumbers(*field, *number, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
+                        return compareNumber(*number);
                     }
                     if (const auto* boolean = std::get_if<bool>(autoVal)) {
                         auto field = detail::parseFilterBool(fieldValue, false);
@@ -453,7 +417,7 @@ std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition&
         if (const auto* vec = std::get_if<std::vector<std::string>>(&cond.value)) {
             values = *vec;
         } else if (const auto* valStr = std::get_if<std::string>(&cond.value)) {
-            auto parsed = parseInValuesFromJson(*valStr);
+            auto parsed = detail::parseInValues(*valStr);
             if (!parsed) {
                 prepared->inSet = std::unexpected(parsed.error());
                 return prepared;

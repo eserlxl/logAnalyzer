@@ -90,6 +90,8 @@ Any other name looks up a custom field key (exact case). Use `custom.KEY` when a
 - `=` and `in` respect letter case on text fields (use `equals_i` for case-insensitive equality). For `level`, level names and aliases such as `warn` match case-insensitively.
 - There are no cast functions. For relational operators (`=`, `!=`, `<`, `>`, `<=`, `>=`) on non-`timestamp`/non-`level` fields, the value type is inferred automatically in this order: semantic version (`X.Y.Z`), IPv4/IPv6 address, decimal number, boolean (`true`/`false`), then plain text.
 - Quoting a number or boolean with `=` or `!=` (for example, `code = "007"` or `flag = "true"`) forces an exact case-sensitive text comparison.
+- Integers compare exactly across the signed and unsigned 64-bit ranges. Floating-point comparisons allow a relative difference of four times double precision epsilon (about `8.9e-16`). Only zero compares equal to zero.
+- With automatic typing, `status != 200` matches `status=abc` and skips entries without a `status` field. An explicit `INT` or `DOUBLE` in a JSON condition reports a conversion error for a nonnumeric field.
 - For `timestamp`, relational operators parse the right-hand value as a timestamp (`YYYY-MM-DD HH:MM:SS`, ISO 8601, Unix timestamp, or relative time).
 
 **Logic and precedence:** `not` / `!` > `and` / `&&` > `or` / `||`. Parentheses override precedence: `(A or B) and C`.

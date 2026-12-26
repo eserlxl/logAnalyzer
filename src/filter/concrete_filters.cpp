@@ -2,37 +2,19 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "filter/concrete_filters.h"
+#include "filter/condition_evaluation.h"
 #include "utils/string.h"
 #include "utils/core.h"
-#include <charconv>
 #include <regex>
-#include <cmath>
-#include <limits>
 #include <nlohmann/json.hpp> // For ExpressionFilter::create
 #include <iostream> // For std::cerr in ExpressionFilter::matches
 
 namespace filter {
 
 namespace {
-    // A more robust floating-point comparison
-    bool areAlmostEqual(double a, double b) {
-        if (!std::isfinite(a) || !std::isfinite(b)) return false;
-        constexpr double relative_epsilon = 1e-9;
-        return std::abs(a - b) <= relative_epsilon * std::max(1.0, std::max(std::abs(a), std::abs(b)));
-    }
-
     std::optional<std::string> getFieldValue(const LogEntry& entry, const std::string& fieldKey) {
         if (auto it = entry.customFields.find(fieldKey); it != entry.customFields.end()) {
             return it->second;
-        }
-        return std::nullopt;
-    }
-
-    std::optional<double> tryParseDouble(std::string_view str) {
-        double value;
-        auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), value);
-        if (ec == std::errc() && ptr == str.data() + str.size() && std::isfinite(value)) {
-            return value;
         }
         return std::nullopt;
     }
@@ -73,20 +55,19 @@ NumericComparisonFilter::NumericComparisonFilter(std::string fieldKey, double va
 
 bool NumericComparisonFilter::matches(const LogEntry &entry) const {
     auto valueStrOpt = getFieldValue(entry, fieldKey_);
-    if (!valueStrOpt || !std::isfinite(value_)) {
-        return false;
-    }
+    if (!valueStrOpt) return false;
+    const auto actualValue = detail::parseFilterNumber(*valueStrOpt);
+    if (!actualValue) return false;
 
-    if (auto actualValueOpt = tryParseDouble(*valueStrOpt)) {
-        double actualValue = *actualValueOpt;
-        switch (op_) {
-            case Operator::EQ:  return areAlmostEqual(actualValue, value_);
-            case Operator::NEQ: return !areAlmostEqual(actualValue, value_);
-            case Operator::GT:  return actualValue > value_;
-            case Operator::LT:  return actualValue < value_;
-            case Operator::GTE: return actualValue >= value_ || areAlmostEqual(actualValue, value_);
-            case Operator::LTE: return actualValue <= value_ || areAlmostEqual(actualValue, value_);
-        }
+    const auto order = detail::compareNumbers(*actualValue, detail::filterNumberFromFloat(value_));
+    if (order == std::partial_ordering::unordered) return false;
+    switch (op_) {
+        case Operator::EQ:  return order == 0;
+        case Operator::NEQ: return order != 0;
+        case Operator::GT:  return order > 0;
+        case Operator::LT:  return order < 0;
+        case Operator::GTE: return order >= 0;
+        case Operator::LTE: return order <= 0;
     }
     return false;
 }

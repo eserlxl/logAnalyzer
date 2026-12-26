@@ -180,28 +180,32 @@ TEST_F(FilterTest, DottedKeyNumericComparisonFilter) {
 TEST_F(FilterTest, NumericComparisonFilterFloatingPointPrecision) {
     // Test EQ with values very close
     NumericComparisonFilter eq_filter("value", 100.0, NumericComparisonFilter::Operator::EQ);
-    EXPECT_TRUE(eq_filter.matches(createLogEntry(1, LogLevel::INFO, "msg", now, {{"value", "100.0000000001"}}, "log")));
-    EXPECT_TRUE(eq_filter.matches(createLogEntry(2, LogLevel::INFO, "msg", now, {{"value", "99.9999999999"}}, "log")));
+    EXPECT_TRUE(eq_filter.matches(createLogEntry(1, LogLevel::INFO, "msg", now, {{"value", "100.00000000000001"}}, "log")));
+    EXPECT_FALSE(eq_filter.matches(createLogEntry(1, LogLevel::INFO, "msg", now, {{"value", "100.0000000001"}}, "log")));
+    EXPECT_FALSE(eq_filter.matches(createLogEntry(2, LogLevel::INFO, "msg", now, {{"value", "99.9999999999"}}, "log")));
     EXPECT_FALSE(eq_filter.matches(createLogEntry(3, LogLevel::INFO, "msg", now, {{"value", "100.000001"}}, "log")));
 
     // Test NEQ with values very close
     NumericComparisonFilter neq_filter("value", 100.0, NumericComparisonFilter::Operator::NEQ);
-    EXPECT_FALSE(neq_filter.matches(createLogEntry(4, LogLevel::INFO, "msg", now, {{"value", "100.0000000001"}}, "log")));
-    EXPECT_FALSE(neq_filter.matches(createLogEntry(5, LogLevel::INFO, "msg", now, {{"value", "99.9999999999"}}, "log")));
+    EXPECT_FALSE(neq_filter.matches(createLogEntry(4, LogLevel::INFO, "msg", now, {{"value", "100.00000000000001"}}, "log")));
+    EXPECT_TRUE(neq_filter.matches(createLogEntry(4, LogLevel::INFO, "msg", now, {{"value", "100.0000000001"}}, "log")));
+    EXPECT_TRUE(neq_filter.matches(createLogEntry(5, LogLevel::INFO, "msg", now, {{"value", "99.9999999999"}}, "log")));
     EXPECT_TRUE(neq_filter.matches(createLogEntry(6, LogLevel::INFO, "msg", now, {{"value", "100.000001"}}, "log")));
 }
 
 TEST_F(FilterTest, DottedKeyNumericComparisonFilterFloatingPointPrecision) {
     // Test EQ with values very close
     DottedKeyNumericComparisonFilter eq_filter("metric.value", 100.0, NumericComparisonFilter::Operator::EQ);
-    EXPECT_TRUE(eq_filter.matches(createLogEntry(1, LogLevel::INFO, "msg", now, {{"metric.value", "100.0000000001"}}, "log")));
-    EXPECT_TRUE(eq_filter.matches(createLogEntry(2, LogLevel::INFO, "msg", now, {{"metric.value", "99.9999999999"}}, "log")));
+    EXPECT_TRUE(eq_filter.matches(createLogEntry(1, LogLevel::INFO, "msg", now, {{"metric.value", "100.00000000000001"}}, "log")));
+    EXPECT_FALSE(eq_filter.matches(createLogEntry(1, LogLevel::INFO, "msg", now, {{"metric.value", "100.0000000001"}}, "log")));
+    EXPECT_FALSE(eq_filter.matches(createLogEntry(2, LogLevel::INFO, "msg", now, {{"metric.value", "99.9999999999"}}, "log")));
     EXPECT_FALSE(eq_filter.matches(createLogEntry(3, LogLevel::INFO, "msg", now, {{"metric.value", "100.000001"}}, "log")));
 
     // Test NEQ with values very close
     DottedKeyNumericComparisonFilter neq_filter("metric.value", 100.0, NumericComparisonFilter::Operator::NEQ);
-    EXPECT_FALSE(neq_filter.matches(createLogEntry(4, LogLevel::INFO, "msg", now, {{"metric.value", "100.0000000001"}}, "log")));
-    EXPECT_FALSE(neq_filter.matches(createLogEntry(5, LogLevel::INFO, "msg", now, {{"metric.value", "99.9999999999"}}, "log")));
+    EXPECT_FALSE(neq_filter.matches(createLogEntry(4, LogLevel::INFO, "msg", now, {{"metric.value", "100.00000000000001"}}, "log")));
+    EXPECT_TRUE(neq_filter.matches(createLogEntry(4, LogLevel::INFO, "msg", now, {{"metric.value", "100.0000000001"}}, "log")));
+    EXPECT_TRUE(neq_filter.matches(createLogEntry(5, LogLevel::INFO, "msg", now, {{"metric.value", "99.9999999999"}}, "log")));
     EXPECT_TRUE(neq_filter.matches(createLogEntry(6, LogLevel::INFO, "msg", now, {{"metric.value", "100.000001"}}, "log")));
 }
 
