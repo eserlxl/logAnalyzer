@@ -41,6 +41,11 @@ CMake automatically locates or fetches these third-party libraries:
 - [**nlohmann/json**](https://github.com/nlohmann/json): Header-only JSON library.
 - [**GoogleTest**](https://github.com/google/googletest): Unit testing framework (used when `BUILD_TESTING=ON`).
 
+Tests use `GTest::gtest`, `GTest::gtest_main` and `GTest::gmock` directly.
+An installed GoogleTest 1.14 or newer can supply imported targets. A local
+source tree selected with `LOGANALYZER_GTEST_SOURCE_DIR` can supply aliases
+with the same names when no installed package is selected.
+
 ### Clone the Repository
 
 ```bash
