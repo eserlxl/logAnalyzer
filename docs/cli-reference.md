@@ -22,6 +22,12 @@ Use `--keyword '[app]'` to match the literal text including the brackets.
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
 | `--exit-code` | | Exits with status `0` if at least one entry matched, `1` if none (errors still exit non-zero). Works in batch and `--stream` mode. | `false` |
 
+On POSIX systems, when writing to standard output, `logAnalyzer` checks whether the shell redirected it
+to the same regular file as an input (including active stdin), the main configuration file or the active
+statistics report. It rejects conflicts before processing entries, including append redirection such as
+`logAnalyzer - --stream <app.log >>app.log`. The shell opens files before the program starts, so a
+truncating `>` may already have erased the file. Pipes, devices and unused standard streams are exempt.
+
 ### Parsing
 
 | Option | Description | Default |

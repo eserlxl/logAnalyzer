@@ -36,6 +36,26 @@ protected:
         return args;
     }
 
+    void expectAppend(std::vector<std::string> args, const std::string& input, const std::string& output,
+                      int exitCode) const {
+        args = withMode(std::move(args));
+        SCOPED_TRACE(::testing::PrintToString(args));
+        args.insert(args.begin(), LOGANALYZER_PROGRAM);
+        std::vector<char*> argv;
+        for (auto& arg : args) argv.push_back(arg.data());
+        argv.push_back(nullptr);
+        EXPECT_EXIT({
+            const int in = ::open(input.c_str(), O_RDONLY | O_CLOEXEC);
+            const int out = ::open(output.c_str(), O_WRONLY | O_APPEND | O_CLOEXEC);
+            if (in < 0 || out < 0) ::_exit(126);
+            run_program_detail::redirectStdFd(in, STDIN_FILENO);
+            run_program_detail::redirectStdFd(out, STDOUT_FILENO);
+            ::setenv("TZ", "UTC0", 1);
+            ::execv(argv[0], argv.data());
+            ::_exit(127);
+        }, ::testing::ExitedWithCode(exitCode), exitCode == 0 ? "" : "standard output");
+    }
+
     static constexpr const char* kSampleLog =
         "2026-01-01 10:00:01 INFO: First line\n"
         "2026-01-01 10:00:02 ERROR: Second line\n";
@@ -145,6 +165,52 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToStdinRedirectedFile) {
     EXPECT_NE(res.exitCode, 0);
     EXPECT_NE(res.err.find("--output cannot overwrite standard input"), std::string::npos) << res.err;
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, RefusesStdoutAppendedToActiveStdin) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    expectAppend({"-", "--limit", "3"}, log, log, 1);
+    EXPECT_EQ(readFileBytes(log), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, RefusesStdoutAppendedToAnyInputOrConfig) {
+    TempDir dir;
+    const auto first = dir.write("first.log", kSampleLog);
+    const auto second = dir.write("second.log", kSampleLog);
+    const auto alias = (dir.path() / "alias").string();
+    std::filesystem::create_hard_link(second, alias);
+    const auto config = dir.write("config.json", "{}");
+    const std::vector<std::string> args{first, second, "--config", config, "--count"};
+    expectAppend(args, "/dev/null", alias, 1);
+    EXPECT_EQ(readFileBytes(second), kSampleLog);
+    expectAppend(args, "/dev/null", config, 1);
+    EXPECT_EQ(readFileBytes(config), "{}");
+}
+
+TEST_P(CliOutputFileTest, RefusesStdoutAppendedToActiveStatisticsFile) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto stats = dir.write("stats.json", kExistingContent);
+    const auto config = dir.write("config.json", R"({"statisticConfigs":[{"type":"UNIQUE_MESSAGES"}]})");
+    expectAppend({log, "--config", config, "--stats-output", stats, "--count"}, "/dev/null", stats, 1);
+    EXPECT_EQ(readFileBytes(stats), kExistingContent);
+
+    expectAppend({log, "--stats-output", stats, "--count"}, "/dev/null", stats, 0);
+    EXPECT_EQ(readFileBytes(stats), std::string(kExistingContent) + "2\n");
+}
+
+TEST_P(CliOutputFileTest, AllowsSharedDevicesAndUnusedStandardStreams) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto output = dir.write("out.txt", "");
+    expectAppend({"-", "--output", output}, log, log, 0);
+    EXPECT_EQ(readFileBytes(log), kSampleLog);
+    EXPECT_EQ(readFileBytes(output), kSampleLog);
+    expectAppend({log, "--count"}, output, output, 0);
+    EXPECT_EQ(readFileBytes(output), std::string(kSampleLog) + "2\n");
+    expectAppend({"-", "--count", "--stats", "unique_messages", "--stats-output", "/dev/null"},
+                 "/dev/null", "/dev/null", 0);
 }
 
 TEST_P(CliOutputFileTest, BadRegexPreservesExistingOutputFile) {

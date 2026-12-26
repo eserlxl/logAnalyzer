@@ -16,12 +16,14 @@
 #include "stats/core.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <unordered_set>
 #include <vector>
 #if defined(_WIN32)
@@ -54,20 +56,23 @@ bool pathsReferToSameFile(const std::filesystem::path& otherPath, const std::fil
     return fullPath(otherPath) == fullPath(outputPath) && !ec;
 }
 
-bool stdinMatchesOutputFile(const std::string& outputPath) {
+template <typename T>
+bool sameRegularFile(std::FILE* stream, const T& other) {
 #if defined(_WIN32)
-    (void)outputPath;
+    (void)stream;
+    (void)other;
     return false;
 #else
-    if (outputPath.empty()) {
+    struct stat first {}, second {};
+    if (::fstat(::fileno(stream), &first) != 0 || !S_ISREG(first.st_mode)) {
         return false;
     }
-    struct stat stdinStat {};
-    struct stat outStat {};
-    if (::fstat(STDIN_FILENO, &stdinStat) != 0 || ::stat(outputPath.c_str(), &outStat) != 0) {
+    if constexpr (std::is_same_v<T, std::string>) {
+        if (other.empty() || ::stat(other.c_str(), &second) != 0) return false;
+    } else if (::fstat(::fileno(other), &second) != 0) {
         return false;
     }
-    return S_ISREG(outStat.st_mode) && stdinStat.st_dev == outStat.st_dev && stdinStat.st_ino == outStat.st_ino;
+    return S_ISREG(second.st_mode) && first.st_dev == second.st_dev && first.st_ino == second.st_ino;
 #endif
 }
 
@@ -171,8 +176,19 @@ void prepareExportSettings(ExportSettings& exportSettings, const CLIConfig::CLIO
     }
 }
 
-bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOptions& cliOptions) {
+bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOptions& cliOptions, bool statisticsEnabled) {
     // Refuse conflicting output paths before opening or truncating any file.
+    if (outputPath.empty()) {
+        if (cliOptions.readFromStdin && sameRegularFile(stdout, stdin)) {
+            std::cerr << "Error: standard output and standard input cannot refer to the same file\n";
+            return false;
+        }
+        if (statisticsEnabled && sameRegularFile(stdout, cliOptions.statsOutputPath)) {
+            std::cerr << "Error: standard output and --stats-output cannot refer to the same file: "
+                      << cliOptions.statsOutputPath << '\n';
+            return false;
+        }
+    }
     if (!outputPath.empty() && !cliOptions.statsOutputPath.empty() &&
         pathsReferToSameFile(outputPath, cliOptions.statsOutputPath)) {
         std::cerr << "Error: --output and --stats-output cannot refer to the same file: "
@@ -184,6 +200,10 @@ bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOpti
         pathsToKeep.push_back(cliOptions.configPath);
     }
     for (const auto& inputPath : pathsToKeep) {
+        if (outputPath.empty() && sameRegularFile(stdout, inputPath)) {
+            std::cerr << "Error: standard output cannot overwrite input file: " << inputPath << '\n';
+            return false;
+        }
         if (!outputPath.empty() && pathsReferToSameFile(inputPath, outputPath)) {
             std::cerr << "Error: --output cannot overwrite input file: " << outputPath << '\n';
             return false;
@@ -194,11 +214,11 @@ bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOpti
         }
     }
     if (cliOptions.readFromStdin) {
-        if (stdinMatchesOutputFile(outputPath)) {
+        if (sameRegularFile(stdin, outputPath)) {
             std::cerr << "Error: --output cannot overwrite standard input file: " << outputPath << '\n';
             return false;
         }
-        if (stdinMatchesOutputFile(cliOptions.statsOutputPath)) {
+        if (sameRegularFile(stdin, cliOptions.statsOutputPath)) {
             std::cerr << "Error: --stats-output cannot overwrite standard input file: "
                       << cliOptions.statsOutputPath << '\n';
             return false;
@@ -570,7 +590,7 @@ int main(int argc, char *argv[]) {
     const auto outputPath = exportSettings.outputPath.value_or("");
     prepareExportSettings(exportSettings, cliOptions);
 
-    if (!validateOutputPaths(outputPath, cliOptions)) {
+    if (!validateOutputPaths(outputPath, cliOptions, !analyzerSettings.statisticConfigs.empty())) {
         return 1;
     }
 
