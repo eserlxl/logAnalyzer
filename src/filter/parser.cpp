@@ -8,7 +8,6 @@
 #include <cctype>
 #include <string_view>
 #include <vector>
-#include <charconv>
 
 namespace filter {
 
@@ -23,34 +22,6 @@ enum class TokenKind {
     Comma,
     End
 };
-
-bool tryParseStrictInt64(std::string_view value, int64_t& out) {
-    if (value.empty()) return false;
-    // Disallow leading whitespace or '+' (std::from_chars handles '-', but is strict otherwise)
-    if (std::isspace(static_cast<unsigned char>(value.front())) || value.front() == '+') return false;
-
-    auto [p, ec] = std::from_chars(value.data(), value.data() + value.size(), out);
-    // Must consume the *entire* string and not overflow
-    return ec == std::errc() && p == value.data() + value.size();
-}
-
-bool tryParseStrictLongDouble(std::string_view value, long double& out) {
-    if (value.empty()) return false;
-    // Check for "NaN" or "Infinity" ignoring case (std::from_chars handles this in C++20, but let's be safe if using std::stold fallback)
-    std::string s(value); // Need null-terminated for strtold
-    char* end;
-    errno = 0;
-    out = std::strtold(s.c_str(), &end);
-    
-    // Check for conversion errors:
-    // 1. No characters consumed
-    // 2. Not all characters consumed (trailing garbage)
-    // 3. Overflow/Underflow (ERANGE)
-    if (end == s.c_str() || *end != '\0' || errno == ERANGE) {
-        return false;
-    }
-    return true;
-}
 
 struct Token {
     TokenKind kind{};
@@ -255,10 +226,11 @@ private:
             return FilterExpression::makeCondition(*setCondRes);
         }
 
+        const bool quoted = current().kind == TokenKind::StringLiteral;
         auto valueRes = consumeValue("Expected value in condition.");
         if (!valueRes) return std::unexpected(valueRes.error());
 
-        auto condRes = buildCondition(field, customField, op, *valueRes);
+        auto condRes = buildCondition(field, customField, op, std::move(*valueRes), quoted);
         if (!condRes) return std::unexpected(condRes.error());
         return FilterExpression::makeCondition(*condRes);
     }
@@ -408,54 +380,38 @@ private:
         LogEntryField field,
         const std::optional<std::string>& customField,
         FilterOperator op,
-        std::string value) {
-        
-        nlohmann::json json_cond;
-        if (field == LogEntryField::CUSTOM && customField) {
-            json_cond["field"] = *customField;
-        } else {
-            json_cond["field"] = Utils::logEntryFieldToString(field);
-        }
-        json_cond["op"] = toString(op);
+        std::string value,
+        bool quoted = false) {
 
-        int64_t iVal;
-        long double dVal;
-        
-        if (value == "true") {
-            json_cond["value"] = true;
-        } else if (value == "false") {
-            json_cond["value"] = false;
-        } else if (tryParseStrictInt64(value, iVal)) {
-            json_cond["value"] = iVal;
-        } else if (tryParseStrictLongDouble(value, dVal)) {
-            json_cond["value"] = static_cast<double>(dVal);
-        } else {
-            json_cond["value"] = value;
-        }
+        FilterCondition cond(field, op, std::monostate{}, FilterValueType::STRING,
+                             true, std::nullopt, customField);
+        if (isUnaryOperator(op)) return cond;
 
-        // Determine case-sensitivity from operator
-        if (op == FilterOperator::EQUALS_I || op == FilterOperator::NOT_EQUALS_I ||
-            op == FilterOperator::CONTAINS_I || op == FilterOperator::NOT_CONTAINS_I ||
-            op == FilterOperator::STARTS_WITH_I || op == FilterOperator::ENDS_WITH_I) {
-            json_cond["caseSensitive"] = false;
+        cond.caseSensitive = op != FilterOperator::EQUALS_I && op != FilterOperator::NOT_EQUALS_I &&
+                             op != FilterOperator::CONTAINS_I && op != FilterOperator::NOT_CONTAINS_I &&
+                             op != FilterOperator::STARTS_WITH_I && op != FilterOperator::ENDS_WITH_I;
+        if (field == LogEntryField::TIMESTAMP && isRelationalOperator(op)) {
+            auto timestamp = Utils::parseTime(value);
+            if (!timestamp) return std::unexpected(timestamp.error());
+            cond.valueType = FilterValueType::DATETIME;
+            cond.datetimeFormat = detail::timestampFormat;
+            cond.value = *timestamp;
         } else {
-            json_cond["caseSensitive"] = true; // Default to case-sensitive unless explicit _I operator
+            if (field == LogEntryField::LEVEL && isRelationalOperator(op)) {
+                cond.valueType = FilterValueType::LOG_LEVEL;
+            } else if (isRelationalOperator(op)) {
+                const bool literal = quoted && (op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS) &&
+                    (detail::parseFilterNumber(value) || Utils::caseInsensitiveEquals(value, "true") ||
+                     Utils::caseInsensitiveEquals(value, "false"));
+                if (!literal) cond.valueType = FilterValueType::AUTO;
+            }
+            cond.value = std::move(value);
         }
 
-        // Infer value_type for specific fields or default to AUTO
-        if (field == LogEntryField::LEVEL && isRelationalOperator(op)) {
-            json_cond["value_type"] = "LOG_LEVEL";
-        } else if (field == LogEntryField::TIMESTAMP && isRelationalOperator(op)) {
-            json_cond["value_type"] = "DATETIME";
-        } else if (op == FilterOperator::REGEX) {
-            json_cond["value_type"] = "STRING"; // Regex pattern is always a string
-        } else {
-            json_cond["value_type"] = "AUTO"; // Let FilterCondition::from_json infer the type
+        if (op == FilterOperator::REGEX) {
+            if (auto result = cond.compileRegex(); !result) return std::unexpected(result.error());
         }
-
-        FilterCondition cond;
-        auto result = from_json(json_cond, cond);
-        if (!result) return std::unexpected(result.error());
+        if (auto result = cond.validate(); !result) return std::unexpected(result.error());
         return cond;
     }
 

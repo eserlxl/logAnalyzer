@@ -70,7 +70,7 @@ TEST_F(FilterJsonTest, FilterConditionFromJsonDatetimeSuccess) {
 
     EXPECT_EQ(fc.field, LogEntryField::TIMESTAMP);
     EXPECT_EQ(fc.op, FilterOperator::LESS_THAN);
-    EXPECT_EQ(std::get<std::string>(fc.value), "2023-12-31 23:59:59");
+    EXPECT_EQ(Utils::formatTimestamp(std::get<std::chrono::system_clock::time_point>(fc.value)), "2023-12-31 23:59:59");
     EXPECT_EQ(fc.valueType, FilterValueType::DATETIME);
     EXPECT_TRUE(fc.datetimeFormat.has_value());
     EXPECT_EQ(*fc.datetimeFormat, "%Y-%m-%d %H:%M:%S");

@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include <gtest/gtest.h>
+#include "filter/concrete_filters.h"
+#include "filter/parser.h"
+#include "utils/time.h"
+#include <cstdlib>
+#include <ctime>
+#include <limits>
+
+using namespace filter;
+
+namespace {
+
+void expectQuery(const std::string& query, const LogEntry& entry, bool expected) {
+    SCOPED_TRACE(query);
+    auto expression = parseQuery(query);
+    ASSERT_TRUE(expression.has_value()) << expression.error().toString();
+    auto result = expression->evaluate(entry);
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    EXPECT_EQ(*result, expected);
+}
+
+} // namespace
+
+TEST(QueryValues, TimestampRelations) {
+    setenv("TZ", "EST5", 1);
+    tzset();
+    LogEntry entry;
+    entry.timestamp = Utils::parseTime("2023-10-27T15:00:00Z").value();
+
+    expectQuery("timestamp = '2023-10-27 10:00:00'", entry, true);
+    expectQuery("timestamp != '2023-10-27 10:00:00'", entry, false);
+    expectQuery("timestamp > '2023-10-27 09:59:59'", entry, true);
+    expectQuery("timestamp < '2023-10-27 10:00:01'", entry, true);
+    expectQuery("timestamp >= '2023-10-27 10:00:00'", entry, true);
+    expectQuery("timestamp <= '2023-10-27 10:00:00'", entry, true);
+    expectQuery("timestamp = '2023-10-27T17:00:00+02:00'", entry, true);
+
+    auto wrongDate = parseQuery("timestamp > '2023-02-30 10:00:00'");
+    ASSERT_FALSE(wrongDate.has_value());
+    EXPECT_NE(wrongDate.error().message.find("2023-02-30"), std::string::npos);
+
+    *entry.timestamp += std::chrono::milliseconds(500);
+    expectQuery("timestamp > '2023-10-27 10:00:00'", entry, true);
+    expectQuery("timestamp = '2023-10-27 10:00:00'", entry, false);
+}
+
+TEST(QueryValues, TimestampFromJsonUsesItsFormatForTheConstant) {
+    setenv("TZ", "EST5", 1);
+    tzset();
+    const nlohmann::json json = {
+        {"field", "timestamp"}, {"op", "EQUALS"}, {"value", "2023-10-27T15:00:00Z"},
+        {"value_type", "DATETIME"}, {"datetimeFormat", "%Y-%m-%dT%H:%M:%SZ"}
+    };
+    FilterCondition condition;
+    auto parsed = from_json(json, condition);
+    ASSERT_TRUE(parsed.has_value()) << parsed.error().toString();
+    ASSERT_TRUE(std::holds_alternative<std::chrono::system_clock::time_point>(condition.value));
+
+    LogEntry entry;
+    entry.timestamp = Utils::parseTime("2023-10-27T15:00:00Z").value();
+    EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
+
+    const nlohmann::json serialized = condition;
+    EXPECT_EQ(serialized.at("datetimeFormat"), "%Y-%m-%d %H:%M:%S");
+    EXPECT_EQ(serialized.at("value"), "2023-10-27 10:00:00");
+    ASSERT_TRUE(from_json(serialized, condition).has_value());
+    EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
+}
+
+TEST(QueryValues, QuotedDigitsStayText) {
+    LogEntry entry;
+    entry.customFields = {{"code", "007"}, {"flag", "true"}};
+    expectQuery("code contains '007'", entry, true);
+    expectQuery("code regex '007'", entry, true);
+    expectQuery("code = '007'", entry, true);
+    expectQuery("code != '007'", entry, false);
+    expectQuery("code = 7", entry, true);
+    entry.customFields["code"] = "7";
+    expectQuery("code contains '007'", entry, false);
+    expectQuery("code = '007'", entry, false);
+    expectQuery("code != '007'", entry, true);
+    entry.customFields["flag"] = "TRUE";
+    expectQuery("flag = 'true'", entry, false);
+}
+
+TEST(QueryValues, DecimalsAndWholeNumbersCompareByValue) {
+    LogEntry entry;
+    entry.customFields = {{"latency", "150.5"}};
+    expectQuery("latency > 100", entry, true);
+    expectQuery("latency >= 150.5", entry, true);
+    expectQuery("latency = 150", entry, false);
+
+    FilterCondition condition;
+    ASSERT_TRUE(from_json({{"field", "latency"}, {"op", "GREATER_THAN"}, {"value", 100}}, condition));
+    EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
+}
+
+TEST(QueryValues, UnsignedWholeNumbersCompareExactly) {
+    LogEntry entry;
+    entry.id = std::numeric_limits<uint64_t>::max();
+    expectQuery("id = 18446744073709551615", entry, true);
+    expectQuery("id = 18446744073709551614", entry, false);
+    expectQuery("id > -1", entry, true);
+
+    FilterCondition condition;
+    ASSERT_TRUE(from_json({{"field", "id"}, {"op", "EQUALS"},
+                           {"value", std::numeric_limits<uint64_t>::max()}}, condition));
+    EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
+    ASSERT_TRUE(std::holds_alternative<std::string>(condition.value));
+    EXPECT_EQ(std::get<std::string>(condition.value), "18446744073709551615");
+}
+
+TEST(QueryValues, NonDecimalAndNonFiniteValuesRemainText) {
+    LogEntry entry;
+    for (const std::string value : {"inf", "nan", "0x10"}) {
+        entry.customFields["value"] = value;
+        expectQuery("value contains '" + value + "'", entry, true);
+        expectQuery("value = " + value, entry, true);
+        expectQuery("value = 16", entry, false);
+        entry.customFields["value"] = "16";
+        expectQuery("value = " + value, entry, false);
+    }
+
+    NumericComparisonFilter numeric("value", 16, NumericComparisonFilter::Operator::EQ);
+    for (const auto* value : {"16ms", "inf", "nan", "0x10"}) {
+        entry.customFields["value"] = value;
+        EXPECT_FALSE(numeric.matches(entry)) << value;
+    }
+    entry.customFields["value"] = "16";
+    NumericComparisonFilter infinite("value", std::numeric_limits<double>::infinity(),
+                                     NumericComparisonFilter::Operator::EQ);
+    EXPECT_FALSE(infinite.matches(entry));
+}

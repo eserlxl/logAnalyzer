@@ -79,6 +79,7 @@ set(TEST_SOURCES
     "analyzer/filter_logic/criteria.cpp"
     "filter/legacy.cpp"
     "filter/fluent_api.cpp"
+    "filter/query_values.cpp"
     "filter/evaluation.cpp"
     "filter/evaluation_extended.cpp"
     "filter/logical_negation.cpp"

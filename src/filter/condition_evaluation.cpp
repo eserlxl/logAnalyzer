@@ -8,13 +8,11 @@
 #include "utils/string.h"
 #include "utils/version.h"
 #include "utils/ip_address.h"
-#include <charconv>
+#include <compare>
+#include <utility>
 #include <regex>
 #include <chrono>
-#include <limits>
 #include <cmath>
-#include <cctype>
-#include <numeric>
 #include <nlohmann/json.hpp>
 #include <sstream>
 
@@ -29,33 +27,9 @@ std::optional<bool> stringToBool(std::string_view s) {
     return std::nullopt;
 }
 
-// Helper to parse a strict int64 from a string_view
-bool tryParseStrictInt64(std::string_view value, int64_t& out) {
-    if (value.empty()) {
-        return false;
-    }
-    auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), out);
-    return ec == std::errc{} && ptr == value.data() + value.size();
-}
-
-// Helper to parse a strict long double from a string_view
-bool tryParseStrictLongDouble(std::string_view value, long double& out) {
-    if (value.empty()) {
-        return false;
-    }
-    // std::from_chars for double is available in C++17, but might not be fully implemented in all toolchains (e.g., GCC < 11).
-    // Using it is still preferable to std::stold for performance and correctness.
-    auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), out);
-    if (ec != std::errc{}) {
-        return false;
-    }
-    // Ensure the entire string was parsed.
-    return ptr == value.data() + value.size();
-}
-
 // Robust floating-point comparison
 bool areAlmostEqual(long double a, long double b) {
-    // Check for exact equality first, which handles infinities.
+    if (!std::isfinite(a) || !std::isfinite(b)) return false;
     if (a == b) return true;
 
     long double diff = std::fabsl(a - b);
@@ -67,6 +41,33 @@ bool areAlmostEqual(long double a, long double b) {
 
     // For larger numbers, use a relative epsilon.
     return diff <= absoluteEpsilon * std::max(std::fabsl(a), std::fabsl(b));
+}
+
+ErrorCode::Result<bool> compareOrder(std::partial_ordering order, FilterOperator op) {
+    switch (op) {
+        case FilterOperator::EQUALS: return order == 0;
+        case FilterOperator::NOT_EQUALS: return order != 0;
+        case FilterOperator::GREATER_THAN: return order > 0;
+        case FilterOperator::LESS_THAN: return order < 0;
+        case FilterOperator::GREATER_THAN_OR_EQUAL: return order >= 0;
+        case FilterOperator::LESS_THAN_OR_EQUAL: return order <= 0;
+        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid relational operator."));
+    }
+}
+
+ErrorCode::Result<bool> compareNumbers(const detail::FilterNumber& field, const detail::FilterNumber& value,
+                                       FilterOperator op) {
+    return std::visit([op](auto a, auto b) -> ErrorCode::Result<bool> {
+        if constexpr (std::is_integral_v<decltype(a)> && std::is_integral_v<decltype(b)>) {
+            if (std::cmp_less(a, b)) return compareOrder(std::partial_ordering::less, op);
+            if (std::cmp_greater(a, b)) return compareOrder(std::partial_ordering::greater, op);
+            return compareOrder(std::partial_ordering::equivalent, op);
+        } else {
+            if (!std::isfinite(a) || !std::isfinite(b)) return false;
+            if (areAlmostEqual(a, b)) return compareOrder(std::partial_ordering::equivalent, op);
+            return compareOrder(static_cast<long double>(a) <=> static_cast<long double>(b), op);
+        }
+    }, field, value);
 }
 
 } // namespace
@@ -93,6 +94,11 @@ std::optional<std::string> getFieldValue(const LogEntry& entry, const FilterCond
 }
 
 ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const LogEntry& entry) {
+    if (const auto* timestamp = std::get_if<std::chrono::system_clock::time_point>(&cond.value)) {
+        if (!entry.timestamp) return false;
+        return compareOrder(*entry.timestamp <=> *timestamp, cond.op);
+    }
+
     auto fieldValueOpt = getFieldValue(entry, cond);
 
     // --- Presence Checks ---
@@ -122,7 +128,7 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                     if (j.is_array()) {
                         for (const auto& element : j) {
                             if (element.is_string()) parsedValues.push_back(element.get<std::string>());
-                            else if (element.is_number_integer()) parsedValues.push_back(std::to_string(element.get<int64_t>()));
+                            else if (element.is_number_integer()) parsedValues.push_back(element.dump());
                             else if (element.is_number()) {
                                 std::ostringstream oss;
                                 oss << std::defaultfloat << element.get<double>();
@@ -161,34 +167,13 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
         using T = std::decay_t<decltype(condValue)>;
 
         // These types compare against the pre-parsed cond.value
-        if constexpr (std::is_same_v<T, int64_t>) {
-            int64_t fieldNum;
-            if (!tryParseStrictInt64(fieldValue, fieldNum)) return false; // Not an error, just a type mismatch
-            
-            switch (cond.op) {
-                case FilterOperator::EQUALS: return fieldNum == condValue;
-                case FilterOperator::NOT_EQUALS: return fieldNum != condValue;
-                case FilterOperator::GREATER_THAN: return fieldNum > condValue;
-                case FilterOperator::LESS_THAN: return fieldNum < condValue;
-                case FilterOperator::GREATER_THAN_OR_EQUAL: return fieldNum >= condValue;
-                case FilterOperator::LESS_THAN_OR_EQUAL: return fieldNum <= condValue;
-                default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for INT type."));
-            }
-        } 
-        else if constexpr (std::is_same_v<T, double>) {
-            long double fieldNum;
-            // Use our improved parser. Note: `condValue` is double, we cast to long double for consistency.
-            if (!tryParseStrictLongDouble(fieldValue, fieldNum)) return false;
-            long double condNum = condValue;
-
-            switch (cond.op) {
-                case FilterOperator::EQUALS: return areAlmostEqual(fieldNum, condNum);
-                case FilterOperator::NOT_EQUALS: return !areAlmostEqual(fieldNum, condNum);
-                case FilterOperator::GREATER_THAN: return fieldNum > condNum && !areAlmostEqual(fieldNum, condNum);
-                case FilterOperator::LESS_THAN: return fieldNum < condNum && !areAlmostEqual(fieldNum, condNum);
-                case FilterOperator::GREATER_THAN_OR_EQUAL: return fieldNum >= condNum || areAlmostEqual(fieldNum, condNum);
-                case FilterOperator::LESS_THAN_OR_EQUAL: return fieldNum < condNum || areAlmostEqual(fieldNum, condNum);
-                default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for DOUBLE type."));
+        if constexpr (std::is_same_v<T, int64_t> || std::is_same_v<T, double>) {
+            auto fieldNum = detail::parseFilterNumber(fieldValue);
+            if (!fieldNum) return false;
+            if constexpr (std::is_same_v<T, int64_t>) {
+                return compareNumbers(*fieldNum, condValue, cond.op);
+            } else {
+                return compareNumbers(*fieldNum, detail::filterNumberFromFloat(condValue), cond.op);
             }
         }
         else if constexpr (std::is_same_v<T, bool>) {
@@ -235,46 +220,20 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                         default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for STRING type."));
                     }
                 
-                case FilterValueType::INT: {
-                    int64_t fieldNum;
-                    int64_t condNum;
-                    if (!tryParseStrictInt64(fieldValue, fieldNum)) {
-                        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Field value is not a valid INT: " + fieldValue));
-                    }
-                    if (!tryParseStrictInt64(condValue, condNum)) {
-                        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Condition value is not a valid INT: " + condValue));
-                    }
-                    
-                    switch (cond.op) {
-                        case FilterOperator::EQUALS: return fieldNum == condNum;
-                        case FilterOperator::NOT_EQUALS: return fieldNum != condNum;
-                        case FilterOperator::GREATER_THAN: return fieldNum > condNum;
-                        case FilterOperator::LESS_THAN: return fieldNum < condNum;
-                        case FilterOperator::GREATER_THAN_OR_EQUAL: return fieldNum >= condNum;
-                        case FilterOperator::LESS_THAN_OR_EQUAL: return fieldNum <= condNum;
-                        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for INT type."));
-                    }
-                }
-
+                case FilterValueType::INT:
                 case FilterValueType::DOUBLE: {
-                    long double fieldNum;
-                    long double condNum;
-                    if (!tryParseStrictLongDouble(fieldValue, fieldNum) || !std::isfinite(fieldNum)) {
-                        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Field value is not a valid finite DOUBLE: " + fieldValue));
+                    auto fieldNum = detail::parseFilterNumber(fieldValue);
+                    auto condNum = cond.valueType == FilterValueType::INT
+                        ? detail::parseFilterInteger(condValue)
+                        : detail::parseFilterNumber(condValue);
+                    const auto type = toString(cond.valueType);
+                    if (!fieldNum) {
+                        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Field value is not a valid " + type + ": " + fieldValue));
                     }
-                    if (!tryParseStrictLongDouble(condValue, condNum) || !std::isfinite(condNum)) {
-                        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Condition value is not a valid finite DOUBLE: " + condValue));
+                    if (!condNum) {
+                        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Condition value is not a valid " + type + ": " + condValue));
                     }
-
-                    switch (cond.op) {
-                        case FilterOperator::EQUALS: return areAlmostEqual(fieldNum, condNum);
-                        case FilterOperator::NOT_EQUALS: return !areAlmostEqual(fieldNum, condNum);
-                        case FilterOperator::GREATER_THAN: return fieldNum > condNum && !areAlmostEqual(fieldNum, condNum);
-                        case FilterOperator::LESS_THAN: return fieldNum < condNum && !areAlmostEqual(fieldNum, condNum);
-                        case FilterOperator::GREATER_THAN_OR_EQUAL: return fieldNum >= condNum || areAlmostEqual(fieldNum, condNum);
-                        case FilterOperator::LESS_THAN_OR_EQUAL: return fieldNum < condNum || areAlmostEqual(fieldNum, condNum);
-                        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for DOUBLE type."));
-                    }
+                    return compareNumbers(*fieldNum, *condNum, cond.op);
                 }
 
                 case FilterValueType::BOOL: {
@@ -295,27 +254,17 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                 }
 
                 case FilterValueType::DATETIME: {
-                    std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> fieldTime;
-                    std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> condTime;
                     auto formats = cond.datetimeFormat.has_value() ? std::vector<std::string>{*cond.datetimeFormat} : std::vector<std::string>{};
-                    
-                    fieldTime = Utils::parseTimeWithFormats(fieldValue, formats);
-                    condTime = Utils::parseTimeWithFormats(condValue, formats);
-
-                    if (!fieldTime) return std::unexpected(fieldTime.error());
+                    auto condTime = Utils::parseTimeWithFormats(condValue, formats);
                     if (!condTime) return std::unexpected(condTime.error());
-
-                    switch (cond.op) {
-                        case FilterOperator::EQUALS: return *fieldTime == *condTime;
-                        case FilterOperator::NOT_EQUALS: return *fieldTime != *condTime;
-                        case FilterOperator::GREATER_THAN: return *fieldTime > *condTime;
-                        case FilterOperator::LESS_THAN: return *fieldTime < *condTime;
-                        case FilterOperator::GREATER_THAN_OR_EQUAL: return *fieldTime >= *condTime;
-                        case FilterOperator::LESS_THAN_OR_EQUAL: return *fieldTime <= *condTime;
-                        default: return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for DATETIME type."));
+                    if (cond.field == LogEntryField::TIMESTAMP) {
+                        return compareOrder(*entry.timestamp <=> *condTime, cond.op);
                     }
+                    auto fieldTime = Utils::parseTimeWithFormats(fieldValue, formats);
+                    if (!fieldTime) return std::unexpected(fieldTime.error());
+                    return compareOrder(*fieldTime <=> *condTime, cond.op);
                 }
-                
+
                 case FilterValueType::IP_ADDRESS: {
                     auto fieldIp = Utils::parseIpAddress(fieldValue);
                     if (!fieldIp) return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field value is not a valid IP address: " + fieldValue));
@@ -407,36 +356,9 @@ ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const Log
                             default: break;
                         }
                     }
-                    // Try INT inference
-                    int64_t iVal;
-                    if (tryParseStrictInt64(condValue, iVal)) {
-                        int64_t fVal;
-                        if (tryParseStrictInt64(fieldValue, fVal)) {
-                            switch (cond.op) {
-                                case FilterOperator::EQUALS: return fVal == iVal;
-                                case FilterOperator::NOT_EQUALS: return fVal != iVal;
-                                case FilterOperator::GREATER_THAN: return fVal > iVal;
-                                case FilterOperator::LESS_THAN: return fVal < iVal;
-                                case FilterOperator::GREATER_THAN_OR_EQUAL: return fVal >= iVal;
-                                case FilterOperator::LESS_THAN_OR_EQUAL: return fVal <= iVal;
-                                default: break;
-                            }
-                        }
-                    }
-                    // Try DOUBLE inference
-                    long double dVal;
-                    if (tryParseStrictLongDouble(condValue, dVal)) {
-                        long double fVal;
-                        if (tryParseStrictLongDouble(fieldValue, fVal)) {
-                            switch (cond.op) {
-                                case FilterOperator::EQUALS: return areAlmostEqual(fVal, dVal);
-                                case FilterOperator::NOT_EQUALS: return !areAlmostEqual(fVal, dVal);
-                                case FilterOperator::GREATER_THAN: return fVal > dVal && !areAlmostEqual(fVal, dVal);
-                                case FilterOperator::LESS_THAN: return fVal < dVal && !areAlmostEqual(fVal, dVal);
-                                case FilterOperator::GREATER_THAN_OR_EQUAL: return fVal >= dVal || areAlmostEqual(fVal, dVal);
-                                case FilterOperator::LESS_THAN_OR_EQUAL: return fVal <= dVal || areAlmostEqual(fVal, dVal);
-                                default: break;
-                            }
+                    if (auto condNum = detail::parseFilterNumber(condValue)) {
+                        if (auto fieldNum = detail::parseFilterNumber(fieldValue)) {
+                            if (auto result = compareNumbers(*fieldNum, *condNum, cond.op)) return result;
                         }
                     }
                     // Try BOOL inference

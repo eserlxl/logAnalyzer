@@ -207,6 +207,8 @@ std::string FilterExpression::conditionToString(const FilterCondition& cond) {
                 if (i < arg.size() - 1) valStr += ", ";
             }
             valStr += "]";
+        } else if constexpr (std::is_same_v<T, std::chrono::system_clock::time_point>) {
+            valStr = "\"" + Utils::formatTimestamp(arg, detail::timestampFormat) + "\"";
         } else if constexpr (std::is_same_v<T, std::monostate>) {
             valStr = "NULL"; // Or some other representation for monostate
         }

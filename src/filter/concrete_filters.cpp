@@ -16,6 +16,7 @@ namespace filter {
 namespace {
     // A more robust floating-point comparison
     bool areAlmostEqual(double a, double b) {
+        if (!std::isfinite(a) || !std::isfinite(b)) return false;
         constexpr double relative_epsilon = 1e-9;
         return std::abs(a - b) <= relative_epsilon * std::max(1.0, std::max(std::abs(a), std::abs(b)));
     }
@@ -30,7 +31,7 @@ namespace {
     std::optional<double> tryParseDouble(std::string_view str) {
         double value;
         auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), value);
-        if (ec == std::errc()) {
+        if (ec == std::errc() && ptr == str.data() + str.size() && std::isfinite(value)) {
             return value;
         }
         return std::nullopt;
@@ -72,7 +73,7 @@ NumericComparisonFilter::NumericComparisonFilter(std::string fieldKey, double va
 
 bool NumericComparisonFilter::matches(const LogEntry &entry) const {
     auto valueStrOpt = getFieldValue(entry, fieldKey_);
-    if (!valueStrOpt) {
+    if (!valueStrOpt || !std::isfinite(value_)) {
         return false;
     }
 

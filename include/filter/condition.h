@@ -9,6 +9,10 @@
 #include <vector>
 #include <regex>
 #include <sstream>
+#include <charconv>
+#include <cmath>
+#include <chrono>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include "core/error.h"
 #include "core/log/types.h"
@@ -19,11 +23,59 @@
 #include "utils/string.h"
 #include "utils/ip_address.h"
 #include "utils/version.h"
+#include "utils/time.h"
 
 namespace filter {
 
+namespace detail {
+
+using FilterNumber = std::variant<int64_t, uint64_t, long double>;
+
+inline std::optional<FilterNumber> parseFilterInteger(std::string_view text) {
+    if (text.empty()) return std::nullopt;
+    const auto end = text.data() + text.size();
+    if (text.front() == '-') {
+        int64_t value;
+        const auto [ptr, ec] = std::from_chars(text.data(), end, value);
+        if (ec == std::errc{} && ptr == end) return value;
+    } else {
+        uint64_t value;
+        const auto [ptr, ec] = std::from_chars(text.data(), end, value);
+        if (ec == std::errc{} && ptr == end) return value;
+    }
+    return std::nullopt;
+}
+
+inline FilterNumber filterNumberFromFloat(long double value) {
+    if (std::trunc(value) == value) {
+        if (value >= 0 && value < 0x1p64L) return static_cast<uint64_t>(value);
+        if (value < 0 && value >= -0x1p63L) return static_cast<int64_t>(value);
+    }
+    return value;
+}
+
+inline std::optional<FilterNumber> parseFilterNumber(std::string_view text) {
+    if (text.starts_with('+')) {
+        text.remove_prefix(1);
+        if (text.starts_with('-')) return std::nullopt;
+    }
+    if (text.empty()) return std::nullopt;
+    if (auto integer = parseFilterInteger(text)) return integer;
+
+    long double value;
+    const auto end = text.data() + text.size();
+    const auto [ptr, ec] = std::from_chars(text.data(), end, value);
+    if (ec != std::errc{} || ptr != end || !std::isfinite(value)) return std::nullopt;
+    return filterNumberFromFloat(value);
+}
+
+inline constexpr auto timestampFormat = "%Y-%m-%d %H:%M:%S";
+
+} // namespace detail
+
 struct FilterCondition {
-    using ValueVariant = std::variant<std::monostate, std::string, int64_t, double, bool, std::vector<std::string>>;
+    using ValueVariant = std::variant<std::monostate, std::string, int64_t, double, bool, std::vector<std::string>,
+                                      std::chrono::system_clock::time_point>;
 
     LogEntryField field = LogEntryField::UNKNOWN;
     FilterOperator op = FilterOperator::EQUALS;
@@ -116,6 +168,20 @@ struct FilterCondition {
         return fc;
     }
 
+    ErrorCode::Result<void> compileRegex() {
+        const auto* pattern = std::get_if<std::string>(&value);
+        if (!pattern) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for REGEX operator must be a string pattern."));
+        }
+        try {
+            auto flags = caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
+            compiledRegex.emplace(*pattern, flags);
+        } catch (const std::regex_error& e) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern '" + *pattern + "': " + e.what()));
+        }
+        return {};
+    }
+
     ErrorCode::Result<void> validate() const {
         if (field == LogEntryField::CUSTOM && (!customField || customField->empty())) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Custom field name cannot be empty."));
@@ -145,6 +211,9 @@ inline void to_json(nlohmann::json& j, const FilterCondition& fc) {
             using T = std::decay_t<decltype(arg)>;
             if constexpr (std::is_same_v<T, std::monostate>) {
                 j["value"] = nullptr;
+            } else if constexpr (std::is_same_v<T, std::chrono::system_clock::time_point>) {
+                j["value"] = Utils::formatTimestamp(arg, detail::timestampFormat);
+                j["datetimeFormat"] = detail::timestampFormat;
             } else {
                 j["value"] = arg;
             }
@@ -153,7 +222,7 @@ inline void to_json(nlohmann::json& j, const FilterCondition& fc) {
 
     j["value_type"] = toString(fc.valueType);
     j["caseSensitive"] = fc.caseSensitive;
-    if (fc.datetimeFormat) {
+    if (fc.datetimeFormat && !std::holds_alternative<std::chrono::system_clock::time_point>(fc.value)) {
         j["datetimeFormat"] = *fc.datetimeFormat;
     }
 }
@@ -221,6 +290,8 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
         return std::unexpected(makeError(Code::InvalidArgument, "Missing required key: 'value'", current_path, "value"));
     }
     const auto& valJson = j.at("value");
+    const bool wideInteger = valJson.is_number_unsigned() &&
+                             valJson.get<uint64_t>() > static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 
     // --- Pre-computation and Type-safe Value Parsing ---
     FilterValueType targetType = fc.valueType;
@@ -236,13 +307,13 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 }
                 break;
             case FilterValueType::INT:
-                if (valJson.is_number_integer()) {
+                if (wideInteger) {
+                    fc.value = valJson.dump();
+                } else if (valJson.is_number_integer()) {
                     fc.value = valJson.get<int64_t>();
                 } else if (valJson.is_string()) {
                     std::string s = valJson.get<std::string>();
-                    int64_t val;
-                    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val);
-                    if (ec != std::errc{} || ptr != s.data() + s.size()) {
+                    if (!detail::parseFilterInteger(s)) {
                         return std::unexpected(makeError(Code::InvalidArgument, "Type mismatch: value '" + s + "' is not a valid integer.", current_path, "value"));
                     }
                     fc.value = s; // Store as string — evaluation will parse at runtime
@@ -251,7 +322,9 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 }
                 break;
             case FilterValueType::DOUBLE:
-                if (valJson.is_number()) {
+                if (wideInteger) {
+                    fc.value = valJson.dump();
+                } else if (valJson.is_number()) {
                     double d = valJson.get<double>();
                     if (!std::isfinite(d)) {
                          return std::unexpected(makeError(Code::InvalidArgument, "Invalid float value: " + std::to_string(d), current_path, "value"));
@@ -259,19 +332,10 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                     fc.value = d;
                 } else if (valJson.is_string()) {
                     std::string s = valJson.get<std::string>();
-                    if (s == "nan" || s == "inf" || s == "-inf") {
-                         return std::unexpected(makeError(Code::InvalidArgument, "Invalid float value: " + s, current_path, "value"));
+                    if (!detail::parseFilterNumber(s)) {
+                        return std::unexpected(makeError(Code::InvalidArgument, "Invalid float value: " + s, current_path, "value"));
                     }
-                    try {
-                        size_t processed = 0;
-                        double d = std::stod(s, &processed);
-                        if (processed != s.size() || !std::isfinite(d)) {
-                             return std::unexpected(makeError(Code::InvalidArgument, "Invalid float value: " + s, current_path, "value"));
-                        }
-                        fc.value = s; // Store as string — evaluation will parse at runtime
-                    } catch (...) {
-                         return std::unexpected(makeError(Code::InvalidArgument, "Invalid float value: " + s, current_path, "value"));
-                    }
+                    fc.value = std::move(s);
                 } else {
                     return std::unexpected(makeError(Code::InvalidArgument, "Type mismatch: value for DOUBLE must be a number or string.", current_path, "value"));
                 }
@@ -293,9 +357,15 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 if (!fc.datetimeFormat || fc.datetimeFormat->empty()) {
                     return std::unexpected(makeError(Code::InvalidArgument, "DATETIME value_type requires a non-empty 'datetimeFormat'.", current_path, "datetimeFormat"));
                 }
-                fc.value = valJson.get<std::string>();
-                auto validationResult = FilterJsonUtils::validateTimestamp(std::get<std::string>(fc.value), {*fc.datetimeFormat}, current_path, "value");
-                if (!validationResult) return std::unexpected(validationResult.error());
+                auto text = valJson.get<std::string>();
+                const bool utcTimestamp = fc.field == LogEntryField::TIMESTAMP && *fc.datetimeFormat == "%Y-%m-%dT%H:%M:%SZ";
+                auto timestamp = utcTimestamp ? Utils::parseISO8601(text)
+                                              : Utils::parseTimeWithFormats(text, {*fc.datetimeFormat});
+                if (!timestamp || (utcTimestamp && !text.ends_with('Z'))) {
+                    return std::unexpected(makeError(Code::InvalidArgument, "Failed to parse datetime value: " + text, current_path, "value"));
+                }
+                if (fc.field == LogEntryField::TIMESTAMP) fc.value = *timestamp;
+                else fc.value = std::move(text);
                 break;
             }
             case FilterValueType::LOG_LEVEL:
@@ -310,7 +380,11 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                     fc.value = valJson.get<bool>();
                 } else if (valJson.is_number_integer()) {
                     fc.valueType = FilterValueType::INT;
-                    fc.value = valJson.get<int64_t>();
+                    if (wideInteger) {
+                        fc.value = valJson.dump();
+                    } else {
+                        fc.value = valJson.get<int64_t>();
+                    }
                 } else if (valJson.is_number()) {
                     fc.valueType = FilterValueType::DOUBLE;
                     fc.value = valJson.get<double>();
@@ -335,7 +409,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
         std::vector<std::string> values;
         for (const auto& element : valJson) {
             if (element.is_string()) values.push_back(element.get<std::string>());
-            else if (element.is_number_integer()) values.push_back(std::to_string(element.get<int64_t>()));
+            else if (element.is_number_integer()) values.push_back(element.dump());
             else if (element.is_number()) {
                 std::ostringstream oss;
                 oss << std::defaultfloat << element.get<double>();
@@ -349,15 +423,8 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
 
     // --- Pre-compile Regex ---
     if (fc.op == FilterOperator::REGEX) {
-        if (!std::holds_alternative<std::string>(fc.value)) {
-            return std::unexpected(makeError(Code::InvalidArgument, "Value for REGEX operator must be a string pattern.", current_path, "value"));
-        }
-        const auto& pattern = std::get<std::string>(fc.value);
-        try {
-            auto flags = fc.caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
-            fc.compiledRegex = std::regex(pattern, flags);
-        } catch (const std::regex_error& e) {
-            return std::unexpected(makeError(Code::InvalidRegex, "Invalid regex pattern '" + pattern + "': " + e.what(), current_path, "value"));
+        if (auto result = fc.compileRegex(); !result) {
+            return std::unexpected(makeError(result.error().code, result.error().message, current_path, "value"));
         }
     }
 

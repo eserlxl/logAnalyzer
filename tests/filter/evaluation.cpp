@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include <cstdlib>
+#include <ctime>
 
 using namespace filter;
 
@@ -179,11 +181,13 @@ TEST_F(FilterTestFixture, EvaluateBoolComparison) {
 }
 
 TEST_F(FilterTestFixture, EvaluateDateTimeComparison) {
-    auto entry_past = createLogEntry(LogLevel::INFO, "Event in the past", "time.log", {}, std::nullopt, std::chrono::system_clock::now() - std::chrono::hours(1));
-    auto entry_future = createLogEntry(LogLevel::INFO, "Event in the future", "time.log", {}, std::nullopt, std::chrono::system_clock::now() + std::chrono::hours(1));
-    auto entry_now = createLogEntry(LogLevel::INFO, "Event now", "time.log", {}, std::nullopt, std::chrono::system_clock::now());
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    const auto now = Utils::parseTime("2023-10-27T10:00:00Z").value();
+    auto entry_past = createLogEntry(LogLevel::INFO, "Event in the past", "time.log", {}, std::nullopt, now - std::chrono::hours(1));
+    auto entry_future = createLogEntry(LogLevel::INFO, "Event in the future", "time.log", {}, std::nullopt, now + std::chrono::hours(1));
+    auto entry_now = createLogEntry(LogLevel::INFO, "Event now", "time.log", {}, std::nullopt, now);
 
-    // Use a precise format that Utils::parseTime should handle
     const std::string format = "%Y-%m-%d %H:%M:%S";
     std::string ts_past_str = Utils::formatTimestamp(entry_past.timestamp.value());
     std::string ts_future_str = Utils::formatTimestamp(entry_future.timestamp.value());
