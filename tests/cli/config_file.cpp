@@ -238,6 +238,38 @@ TEST(CliConfigFileTest, StreamAcceptsConfiguredJsonAndXmlOnlyForCounts) {
     }
 }
 
+TEST(CliConfigFileTest, JsonIndentBoundaryForEntriesAndStatistics) {
+    TempDir dir;
+    const auto config = dir.write("export.json", R"({"exportSettings":{"jsonIndent":1024}})");
+    const auto stats = (dir.path() / "stats.json").string();
+    const ProgramOptions input{.input = "2026-01-01 10:00:00 INFO: first\n2026-01-01 10:00:01 INFO: second\n"};
+    const auto result = runProgram({"-", "--config", config, "--format", "json",
+                                    "--stats", "unique_messages", "--stats-output", stats}, input);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    const auto document = json::parse(result.out);
+    EXPECT_EQ(document.at("entries").at(1).at("MESSAGE"), "second");
+    EXPECT_EQ(result.out, document.dump(1024) + '\n');
+    const auto output = readOutput(stats);
+    const auto report = json::parse(output);
+    EXPECT_EQ(report.at("counts").at("first"), 1);
+    EXPECT_EQ(output, report.dump(1024) + '\n');
+
+    for (const bool stream : {false, true}) {
+        std::vector<std::string> args{"-", "--config", config, "--format", "ndjson", "--json-fields", "message"};
+        if (stream) args.emplace_back("--stream");
+        const auto lines = runProgram(args, input);
+        ASSERT_EQ(lines.exitCode, 0) << lines.err;
+        EXPECT_EQ(lines.out, R"({"MESSAGE":"first"})" "\n" R"({"MESSAGE":"second"})" "\n");
+    }
+
+    const auto tooWide = dir.write("invalid.json", R"({"exportSettings":{"jsonIndent":1025}})");
+    const auto rejected = runProgram({"-", "--config", tooWide, "--format", "json"});
+    EXPECT_EQ(rejected.exitCode, 1);
+    EXPECT_TRUE(rejected.out.empty());
+    EXPECT_TRUE(rejected.err.contains("jsonIndent")) << rejected.err;
+    EXPECT_TRUE(rejected.err.contains("0 to 1024")) << rejected.err;
+}
+
 TEST(CliConfigFileTest, ConfiguredCsvFieldsSeparatorAndHeaderApplyInBothModes) {
     TempDir dir;
     const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");
@@ -384,10 +416,10 @@ TEST(CliConfigFileTest, InvalidConfigurationDiagnosticsNameTheFailingFile) {
     const auto badPath = dir.write("bad-path.json", R"({"includes": [42]})");
     expectError(badPath, badPath, "Include path must be a string");
 
-    for (const auto indent : {-4294967294LL, 4294967296LL}) {
+    for (const auto indent : {-4294967294LL, -1LL, 4294967296LL}) {
         const json config = {{"exportSettings", {{"jsonIndent", indent}}}};
         const auto path = dir.write("export.json", config.dump());
-        expectError(path, path, "jsonIndent");
+        expectError(path, path, "'jsonIndent' must be an integer from 0 to 1024");
     }
     for (const char sep : {'"', '\r', '\n', '\0'}) {
         const json config = {{"exportSettings", {{"format", "csv"}, {"separator", std::string(1, sep)}}}};

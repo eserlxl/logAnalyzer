@@ -310,7 +310,7 @@ CSV header before reading input. Streaming entries requires `text`, `csv` or `nd
 | `outputPath` | string or `null` | `stdout` | Output file path. |
 | `fieldsToExport` | array of objects or `null` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus custom fields | Ordered list of fields to emit for `JSON`, `NDJSON`, `CSV`, and `XML`. Default `NDJSON` also includes `SOURCE_FILE`, `LINE_NUMBER`, `THREAD_ID`, `MODULE`, and `HOST`. Default `CSV` with `--stream` has the columns `Timestamp`, `Level`, `Message`, and `File` only. |
 | `includeHeader` | boolean or `null` | `true` | Writes a header row in `CSV` output. |
-| `jsonIndent` | integer from `0` to `2147483647` or `null` | `null` (compact) | Spaces per indentation level for JSON exports and statistics. Even `0` inserts line breaks. NDJSON entries stay on one line. |
+| `jsonIndent` | integer from `0` to `1024` or `null` | `null` (compact) | Spaces per indentation level for JSON exports and statistics. Even `0` inserts line breaks. NDJSON entries stay on one line. |
 | `separator` | 1-byte string or `null` | `,` | Field delimiter for `CSV` output. Double quote (`"`), carriage return (`\r`), line feed (`\n`), and NUL (`\u0000`) are forbidden. |
 | `textFormatString` | string or `null` | `{timestamp} {level}: {message}` (CLI) | Format template for `PLAINTEXT` output. |
 | `useAnsiColors` | boolean or `null` | auto (terminal and `NO_COLOR`) | Enables or disables ANSI colors on `{level}` in `PLAINTEXT` output. |

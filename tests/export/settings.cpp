@@ -214,18 +214,26 @@ TEST(ExportSettingsTest, FromJsonJsonIndentRejectsNegativeValue) {
 }
 
 TEST(ExportSettingsTest, FromJsonChecksIndentBeforeNarrowing) {
-    constexpr int maxIndent = std::numeric_limits<int>::max();
     json j;
-    for (const int indent : {0, maxIndent}) {
+    for (const int indent : {0, 1024}) {
         j["jsonIndent"] = indent;
         EXPECT_EQ(j.get<ExportSettings>().jsonIndent, indent);
         EXPECT_EQ(json::parse(j.dump()).get<ExportSettings>().jsonIndent, indent);
     }
-    for (const auto& indent : {json(-4294967294LL), json(4294967296LL), json(4294967296ULL),
-                               json(maxIndent + 1LL), json(std::numeric_limits<unsigned long long>::max())}) {
+    constexpr int maxInt = std::numeric_limits<int>::max();
+    for (const auto& indent : {json(1025), json(1025u), json(maxInt), json(maxInt + 1LL),
+                               json(-4294967294LL), json(4294967296LL), json(4294967296ULL),
+                               json(std::numeric_limits<unsigned long long>::max())}) {
         j["jsonIndent"] = indent;
         EXPECT_THROW(j.get<ExportSettings>(), ExportException) << indent;
     }
+}
+
+TEST(ExportSettingsTest, OversizedIndentRoundTripsAtTheExportLimit) {
+    ExportSettings settings;
+    settings.jsonIndent = 5000;
+    const json saved = settings;
+    EXPECT_EQ(saved.get<ExportSettings>().jsonIndent, 1024);
 }
 
 TEST(ExportSettingsTest, FromJsonRejectsReservedCsvSeparators) {

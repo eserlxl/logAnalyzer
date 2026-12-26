@@ -6,14 +6,21 @@
 #include "utils/dedup.h"
 #include "utils/string.h"
 #include "../utils/log_json.h"
+#include <algorithm>
 #include <cstdint>
 #include <iostream>
-#include <limits>
 #include <vector>
 #include <map>
 #include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
+
+// The serializer doubles its initial 512 spaces only once before the first write.
+constexpr int maxJsonIndent = 1024;
+
+std::string dumpLogJson(const json& value, int indent) {
+    return value.dump(std::min(indent, maxJsonIndent), ' ', false, json::error_handler_t::replace);
+}
 
 // JSON conversion for ExportFieldMapping
 void to_json(nlohmann::json& j, const ExportFieldMapping& efm) {
@@ -199,7 +206,7 @@ void Exporter::exportAsJson(
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
     
-    const int indent = settings.jsonIndent.value_or(-1);
+    const int indent = std::min(settings.jsonIndent.value_or(-1), maxJsonIndent);
     const bool pretty = indent >= 0;
     const std::string fieldIndent(pretty ? indent : 0, ' ');
     const std::string entryIndent = fieldIndent + fieldIndent;
@@ -283,7 +290,7 @@ void to_json(nlohmann::json& j, const ExportSettings& es) {
     if (es.includeSummary) j["includeSummary"] = *es.includeSummary;
     if (!es.fieldsToExport.empty()) j["fieldsToExport"] = es.fieldsToExport;
     if (es.jsonIndent && *es.jsonIndent >= 0) {
-        j["jsonIndent"] = *es.jsonIndent;
+        j["jsonIndent"] = std::min(*es.jsonIndent, maxJsonIndent);
     }
 }
 
@@ -335,18 +342,12 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         }
     }
     if (const auto it = j.find("jsonIndent"); it != j.end() && !it->is_null()) {
-        if (!it->is_number_integer()) {
-            throw ExportException("'jsonIndent' must be an integer or null.");
+        if (!it->is_number_integer() ||
+            (!it->is_number_unsigned() && it->get<std::int64_t>() < 0) ||
+            it->get<std::uint64_t>() > maxJsonIndent) {
+            throw ExportException("'jsonIndent' must be an integer from 0 to " + std::to_string(maxJsonIndent) + " or null.");
         }
-        if (!it->is_number_unsigned() && it->get<std::int64_t>() < 0) {
-            throw ExportException("'jsonIndent' must be non-negative.");
-        }
-        const auto indent = it->get<std::uint64_t>();
-        constexpr int maxIndent = std::numeric_limits<int>::max();
-        if (indent > maxIndent) {
-            throw ExportException("'jsonIndent' exceeds the maximum of " + std::to_string(maxIndent) + ".");
-        }
-        es.jsonIndent = static_cast<int>(indent);
+        es.jsonIndent = it->get<int>();
     }
     if (const auto it = j.find("separator"); it != j.end() && !it->is_null()) {
         const auto* value = it->get_ptr<const std::string*>();

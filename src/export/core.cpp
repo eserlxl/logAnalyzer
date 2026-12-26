@@ -8,13 +8,10 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
 #include <set>
-
-using json = nlohmann::json;
 
 ErrorCode::Result<ExportFieldMapping> ExportFieldMapping::fromName(
     const std::string& name, const std::string& header) {
@@ -32,10 +29,6 @@ ErrorCode::Result<ExportFieldMapping> ExportFieldMapping::fromName(
         return ExportFieldMapping(field, header);
     }
     return ExportFieldMapping(name, header);
-}
-
-std::string dumpLogJson(const json& value, int indent) {
-    return value.dump(indent, ' ', false, json::error_handler_t::replace);
 }
 
 // Merge implementation for ExportSettings

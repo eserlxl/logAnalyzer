@@ -134,6 +134,25 @@ TEST(ExporterJsonTest, JsonIndentBehavior) {
     ASSERT_EQ(ssNeg.str(), expected_compact_json);
 }
 
+TEST(ExporterJsonTest, CapsIndentForTheWholeDocumentAndNestedValues) {
+    LogEntry entry;
+    entry.structuredData = R"({"nested":[1,{"ok":true}]})";
+    const auto nested = json::parse(*entry.structuredData);
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    settings.fieldsToExport = {{LogEntryField::STRUCTURED_FIELD}};
+    for (const int indent : {1024, 5000}) {
+        SCOPED_TRACE(indent);
+        settings.jsonIndent = indent;
+        std::stringstream output;
+        Exporter{}.exportLogEntries(output, {entry}, settings);
+        const auto document = json::parse(output);
+        EXPECT_EQ(document.at("entries").at(0).at("STRUCTURED_FIELD"), nested);
+        EXPECT_EQ(output.str(), document.dump(1024) + '\n');
+        EXPECT_EQ(dumpLogJson(nested, indent), nested.dump(1024));
+    }
+}
+
 TEST(ExporterJsonTest, DefaultFieldDiscoveryLogic) {
     Exporter exporter;
     std::vector<LogEntry> entries;
