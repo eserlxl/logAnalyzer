@@ -299,7 +299,11 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         if (j.at("outputPath").is_null()) {
             es.outputPath.reset();
         } else if (j.at("outputPath").is_string()) {
-            es.outputPath = j.at("outputPath").get<std::string>();
+            const auto& path = j.at("outputPath").get_ref<const std::string&>();
+            if (path.contains('\0')) {
+                throw ExportException("'outputPath' cannot contain a NUL byte.");
+            }
+            es.outputPath = path;
         } else {
             throw ExportException("'outputPath' must be a string or null.");
         }

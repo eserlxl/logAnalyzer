@@ -154,6 +154,23 @@ TEST_F(ConfigCoreTest, FileIncludes) {
     ASSERT_EQ(settings.version, "1.0");
 }
 
+TEST_F(ConfigCoreTest, RejectsNulInIncludeBeforeLoadingTheShorterPath) {
+    const auto root = testDir / "root.json";
+    createTestFile(testDir / "base.json", "{}");
+    createTestFile(root, R"({"includes": ["base.json\u0000.new"]})");
+    std::vector<std::string> loaded;
+    const auto result = LogAnalyzerSettings::fromFile(root, false, &loaded);
+    EXPECT_THAT(loaded, testing::ElementsAre(fs::canonical(root).string()));
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), testing::ElementsAre(testing::HasSubstr("includes")));
+}
+
+TEST_F(ConfigCoreTest, RejectsNulInOutputPathFromJson) {
+    const auto result = LogAnalyzerSettings::fromJson(R"({"exportSettings": {"outputPath": "\u0000file"}})");
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), testing::ElementsAre(testing::HasSubstr("outputPath")));
+}
+
 TEST_F(ConfigCoreTest, NestedIncludeRemovesEarlierValues) {
     createTestFile(testDir / "base.json", R"({
         "exportSettings": {"format": "csv", "outputPath": "report.csv"},

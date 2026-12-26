@@ -327,6 +327,32 @@ TEST(CliConfigFileTest, ExpandsStringsInMainAndIncludedFiles) {
     EXPECT_EQ(readOutput(outPath), "Message\n");
 }
 
+TEST(CliConfigFileTest, ConfigPathsRejectNulButAllowLiteralBackslashU0000) {
+    TempDir dir;
+    const auto keep = dir.write("keep", "original\n");
+    const ProgramOptions options{.env = {"LA_TEST_OUTPUT=" + keep, "LA_TEST_INCLUDE=base"}};
+    const auto run = [&](const char* config) {
+        return runProgram({"-", "--config", dir.write("config.json", config), "--count"}, options);
+    };
+
+    const auto output = run(R"({"exportSettings": {"outputPath": "${LA_TEST_OUTPUT}\u0000.new"}})");
+    EXPECT_EQ(output.exitCode, 1);
+    EXPECT_TRUE(output.err.contains("outputPath")) << output.err;
+    EXPECT_EQ(readOutput(keep), "original\n");
+
+    dir.write("base", "{}");
+    const auto include = run(R"({"includes": ["${LA_TEST_INCLUDE}\u0000.json"]})");
+    EXPECT_EQ(include.exitCode, 1);
+    EXPECT_TRUE(include.err.contains("includes")) << include.err;
+    EXPECT_TRUE(include.out.empty());
+
+    dir.write(R"(base\u0000.json)", R"({"exportSettings": {"outputPath": "${LA_TEST_OUTPUT}\\u0000.new"}})");
+    const auto literal = run(R"({"includes": ["${LA_TEST_INCLUDE}\\u0000.json"]})");
+    ASSERT_EQ(literal.exitCode, 0) << literal.err;
+    EXPECT_EQ(readOutput(keep + R"(\u0000.new)"), "0\n");
+    EXPECT_EQ(readOutput(keep), "original\n");
+}
+
 TEST(CliConfigFileTest, OutputPathFromConfigCannotOverwriteInput) {
     TempDir dir;
     constexpr const char* line = "2026-01-01 10:00:00 INFO: Keep this line\n";

@@ -158,6 +158,10 @@ void resolveIncludes(
                 errors.push_back("Include path is empty in file: " + currentFile.string());
                 continue;
             }
+            if (expandedPath.contains('\0')) {
+                errors.push_back("Path in 'includes' contains a NUL byte in file: " + currentFile.string());
+                continue;
+            }
             const auto requestedPath = parentDir / expandedPath;
             std::error_code ec;
             const auto includePath = std::filesystem::canonical(requestedPath, ec);
