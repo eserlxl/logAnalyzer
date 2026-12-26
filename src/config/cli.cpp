@@ -315,9 +315,9 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     addTimeBound(app, "--end", appOptions.endTime, "End");
 
     std::string durationStr;
-    app.add_option("--duration", durationStr, "Duration for time filtering (e.g., '30m', '1h')");
+    app.add_option("--duration", durationStr, "Window length (us, ms, s, m, h, d) from --start or --since, or back from --end");
     std::string sinceStr;
-    app.add_option("--since", sinceStr, "Show entries from the last DURATION ago (e.g. 1h, 30m, 2d); shorthand for --start 'N ago'");
+    app.add_option("--since", sinceStr, "Set the start time to DURATION ago (us, ms, s, m, h, d)");
 
     // Sorting
     app.add_option("--sort-by", appOptions.sortBy, "Sort entries by field")

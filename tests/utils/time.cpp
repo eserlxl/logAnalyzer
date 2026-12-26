@@ -106,8 +106,8 @@ TEST(UtilsTime, ParseDuration) {
     EXPECT_EQ(parseDuration("2h", false).value(), std::chrono::hours(2));
     EXPECT_EQ(parseDuration("1d", false).value(), std::chrono::days(1));
 
-    // Test extended units (ms, us, w, M, y)
-    EXPECT_FALSE(parseDuration("500ms"));
+    EXPECT_EQ(parseDuration("500ms"), std::chrono::milliseconds(500));
+    EXPECT_EQ(parseDuration("500ms", false), std::chrono::milliseconds(500));
     EXPECT_EQ(parseDuration("500ms", true).value(), std::chrono::milliseconds(500));
     EXPECT_EQ(parseDuration("999ms", true).value(), std::chrono::milliseconds(999));
     EXPECT_EQ(parseDuration("1000ms", true).value(), std::chrono::seconds(1));
@@ -136,7 +136,6 @@ TEST(UtilsTime, ParseDuration) {
     EXPECT_FALSE(parseDuration(std::to_string(overflowingWeeks) + "w", true).has_value());
     
     // Test extended units disabled
-    EXPECT_FALSE(parseDuration("500ms", false).has_value());
     EXPECT_FALSE(parseDuration("1w", false).has_value());
 }
 

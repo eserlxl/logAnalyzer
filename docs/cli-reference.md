@@ -143,8 +143,8 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--map-level KEY=LEVEL` | | Maps a custom level string (`KEY`) in log lines to a built-in `LEVEL` (e.g., `WRN=WARNING`). Repeat as needed. Surrounding whitespace is trimmed; `LEVEL` is case-insensitive. | |
 | `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, optionally followed by `Z` or an offset), Unix timestamps (seconds or 13-digit milliseconds), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
 | `--end TIME` | | Includes entries before `TIME`; an entry at exactly `TIME` is not included. Accepts the same formats as `--start`. | |
-| `--since DURATION` | | Shorthand for `--start "DURATION ago"`. Accepts `s`, `m`, `h`, or `d` (e.g., `30m`, `1h`, `2d`). Cannot be combined with `--start`. | |
-| `--duration DURATION` | | Sets the window length (`s`, `m`, `h`, `d`). Pair with exactly one of `--start`, `--since` or `--end`. With `--end`, the window runs backwards from that time. | |
+| `--since DURATION` | | Shorthand for `--start "DURATION ago"`. Accepts `us`, `ms`, `s`, `m`, `h` or `d` (e.g., `350ms`, `30m`, `1h`). Cannot be combined with `--start`. | |
+| `--duration DURATION` | | Sets the window length (`us`, `ms`, `s`, `m`, `h`, `d`). Pair with exactly one of `--start`, `--since` or `--end`. With `--end`, the window runs backwards from that time. | |
 | `--expression "EXPR"` | | Filters entries with a boolean expression. Example: `(level = ERROR and msg contains_i "database") or status not in ("200", "304")`. See [Expression Filter Reference](#expression-filter-reference). | |
 
 Omitted local time fields default to zero. For example, `--start '2026-01-01 10' --end '2026-01-01 10:30'`
@@ -161,6 +161,10 @@ all use these rules.
 `--start` or `--since` alone sets only a lower bound, so future entries also match.
 For the last hour, use `--since 1h --duration 1h`. The start (one hour ago) is
 inclusive and the end (now) is exclusive. Both bounds stay fixed while streaming.
+
+Use `ms` for milliseconds and `us` for microseconds. For example,
+`--start 2026-01-01T00:00:00.999999Z --duration 1us` selects the last microsecond
+before `2026-01-01T00:00:01Z`.
 
 When clocks move back and a local time occurs twice, log entries and `--start` and `--end` bounds
 use the earlier occurrence. In Berlin, `2026-10-25 02:00:00` means `2026-10-25T02:00:00+02:00`.

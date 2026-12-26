@@ -439,6 +439,22 @@ TEST(ParseTimeEdgeCases, WhitespaceOnlyReportsEmptyValue) {
     EXPECT_EQ(result.error().message, "Empty time value.");
 }
 
+TEST(ParseDurationEdgeCases, SubsecondUnitsUseCheckedMicrosecondsWithoutExtendedUnits) {
+    using namespace std::chrono;
+    EXPECT_EQ(Utils::parseDuration("1us"), 1us);
+    EXPECT_EQ(Utils::parseDuration("250ms", false), 250000us);
+    EXPECT_EQ(Utils::parseDuration("9223372036854775807us"), microseconds::max());
+    for (const char* text : {"9223372036854775808us", "9223372036854776ms"}) {
+        SCOPED_TRACE(text);
+        const auto overflow = Utils::parseDuration(text);
+        ASSERT_FALSE(overflow);
+        EXPECT_EQ(overflow.error().code, Code::ConversionError);
+        EXPECT_TRUE(overflow.error().message.contains(text));
+    }
+    EXPECT_FALSE(Utils::parseDuration("1M"));
+    EXPECT_FALSE(Utils::parseDuration("1y"));
+}
+
 TEST(ParseDurationEdgeCases, EmptyStringReportsEmptyDuration) {
     auto result = Utils::parseDuration("", false);
     ASSERT_FALSE(result.has_value());

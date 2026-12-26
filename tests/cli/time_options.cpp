@@ -198,6 +198,65 @@ TEST(CliTimeOptionsTest, PatternCapturesLocalTimesWithoutMinutesOrSeconds) {
     }
 }
 
+TEST(CliTimeOptionsTest, SubsecondDurationsGiveTheSameWindowFromEitherBound) {
+    TempDir tmp;
+    const ProgramOptions options{
+        .input = "2026-01-01T00:00:00.749999999Z early\n"
+                 "2026-01-01T00:00:00.750Z quarter\n"
+                 "2026-01-01T00:00:00.999998999Z before\n"
+                 "2026-01-01T00:00:00.999999Z last\n"
+                 "2026-01-01T00:00:00.999999999Z inside\n"
+                 "2026-01-01T00:00:01Z end\n",
+        .env = {"TZ=UTC", "HOME=" + tmp.path().string()}};
+    const auto check = [&](const char* bound, const char* time, const char* duration, const char* expected) {
+        const auto result = runProgram({
+            "-", "--pattern", R"(^(\S+) (.*)$)", "--field-map", "1=timestamp", "--field-map", "2=message",
+            bound, time, "--duration", duration, "--text-format", "{message}", "--on-parse-error", "fail"
+        }, options);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, expected) << bound << " " << time << " " << duration;
+    };
+    check("--start", "2026-01-01T00:00:00.999999Z", "1us", "last\ninside\n");
+    check("--end", "2026-01-01T00:00:01Z", "1us", "last\ninside\n");
+    check("--start", "2026-01-01T00:00:00.750Z", "250ms", "quarter\nbefore\nlast\ninside\n");
+    check("--end", "2026-01-01T00:00:01Z", "250ms", "quarter\nbefore\nlast\ninside\n");
+}
+
+TEST(CliTimeOptionsTest, SubsecondSinceSetsTheLowerBoundWithAnExplicitEnd) {
+    using namespace std::chrono;
+    TempDir tmp;
+    const auto now = floor<seconds>(system_clock::now()).time_since_epoch().count();
+    const auto end = std::to_string(now + 120);
+    const ProgramOptions options{
+        .input = std::to_string(now - 1) + " old\n" + std::to_string(now + 60) + " match\n" + end + " end\n",
+        .env = {"TZ=UTC", "HOME=" + tmp.path().string()}};
+    for (const char* duration : {"350ms", "1us"}) {
+        SCOPED_TRACE(duration);
+        const auto result = runProgram({
+            "-", "--pattern", R"(^(\S+) (.*)$)", "--field-map", "1=timestamp", "--field-map", "2=message",
+            "--since", duration, "--end", end, "--text-format", "{message}", "--on-parse-error", "fail"
+        }, options);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "match\n");
+    }
+}
+
+TEST(CliTimeOptionsTest, SubsecondOverflowAndCalendarUnitErrorsKeepTheirDiagnostics) {
+    TempDir tmp;
+    const ProgramOptions options{.env = {"TZ=UTC", "HOME=" + tmp.path().string()}};
+    const auto check = [&](const char* duration, const char* message) {
+        const auto result = runProgram({"-", "--start", "2262-04-11T23:47:16.854775807Z", "--duration", duration}, options);
+        EXPECT_EQ(result.exitCode, 1);
+        EXPECT_EQ(result.err, message);
+    };
+    check("1mo", "--duration: Invalid duration format: 1mo (expected a duration like 30m, 2h, 1d)\n");
+    check("1y", "--duration: Unsupported duration unit 'y' in 1y (expected a duration like 30m, 2h, 1d)\n");
+    check("1us", "--duration: Time out of range: shifted timestamp exceeds representable range.\n");
+    const auto since = runProgram({"-", "--since", "9223372036854776ms"}, options);
+    EXPECT_EQ(since.exitCode, 1);
+    EXPECT_EQ(since.err, "--since: Duration value out of range: 9223372036854776ms\n");
+}
+
 TEST(CliTimeOptionsTest, SinceOverflowFailsWithClearMessage) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

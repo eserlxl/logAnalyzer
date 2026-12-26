@@ -458,16 +458,14 @@ std::expected<std::chrono::microseconds, ErrorCode::Error> parseDuration(const s
 
     std::string unit = matches[2].str();
 
-    // Basic units: always accepted
+    if (unit == "us") return toMicroseconds(microsPerMicrosecond);
+    if (unit == "ms") return toMicroseconds(microsPerMillisecond);
     if (unit == "s" || unit == "second" || unit == "seconds") return toMicroseconds(microsPerSecond);
     if (unit == "m" || unit == "minute" || unit == "minutes") return toMicroseconds(microsPerMinute);
     if (unit == "h" || unit == "hour" || unit == "hours") return toMicroseconds(microsPerHour);
     if (unit == "d" || unit == "day" || unit == "days") return toMicroseconds(microsPerDay);
 
-    // Extended units: gated behind allowExtendedUnits
     if (allowExtendedUnits) {
-        if (unit == "ms") return toMicroseconds(microsPerMillisecond);
-        if (unit == "us") return toMicroseconds(microsPerMicrosecond);
         if (unit == "w" || unit == "week" || unit == "weeks") return toMicroseconds(microsPerWeek);
         if (unit == "M" || unit == "month" || unit == "months") return toMicroseconds(microsPerMonthApprox);
         if (unit == "y" || unit == "year" || unit == "years") return toMicroseconds(microsPerYearApprox);
