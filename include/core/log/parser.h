@@ -114,7 +114,7 @@ public:
         bool retainRaw = false
         );
 
-    // Removed deprecated constructor
+    void setMessageKvParsing(bool enabled) { _enableMessageKvParsing = enabled; }
 
     // New API for multi-line log processing
     std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) override; // Changed to ErrorCode::Result<LogEntry>

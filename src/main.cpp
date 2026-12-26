@@ -3,6 +3,7 @@
 
 #include "analyzer/core.h"
 #include "core/log/json_parser_factory.h"
+#include "core/log/parser.h"
 #include "export/core.h"
 #include "utils/core.h"
 #include "utils/dedup.h"
@@ -15,6 +16,7 @@
 #include "filter/parser.h"
 #include "filter/types.h"
 #include "stats/core.h"
+#include "stats/helpers.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -29,6 +31,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 #if defined(_WIN32)
 #include <io.h>
@@ -204,6 +207,14 @@ void prepareExportSettings(ExportSettings& exportSettings, const CLIConfig::CLIO
                 exportSettings.fieldsToExport.push_back(std::move(*mapping));
             }
         }
+    }
+    if (cliOptions.streamMode && outputFormat == ExportFormat::CSV && exportSettings.fieldsToExport.empty()) {
+        exportSettings.fieldsToExport = {
+            {LogEntryField::TIMESTAMP, "Timestamp"},
+            {LogEntryField::LEVEL, "Level"},
+            {LogEntryField::MESSAGE, "Message"},
+            {LogEntryField::SOURCE_FILE, "File"},
+        };
     }
 }
 
@@ -418,7 +429,7 @@ bool writeStatistics(
 // The checked options and the objects that both modes work with.
 struct RunContext {
     LogAnalyzer& analyzer;
-    ExportSettings& exportSettings;
+    const ExportSettings& exportSettings;
     const CLIConfig::CLIOptions& cliOptions;
     const std::vector<std::string>& inputPaths;
     const CompositeFilter& rootFilter;
@@ -427,6 +438,46 @@ struct RunContext {
     const std::vector<StatisticConfig>& statisticConfigs;
     OutputTarget& output;
 };
+
+bool needsMessagePairs(const RunContext& run) {
+    const auto& options = run.cliOptions;
+    const auto& settings = run.exportSettings;
+    bool customFilter = false;
+    run.expression.visit([&](const FilterCondition& condition) {
+        if (condition.field == LogEntryField::CUSTOM) customFilter = true;
+    });
+    if (customFilter) return true;
+
+    // Dedup uses the standard names accepted by statistics. Export aliases like "msg" are custom keys here.
+    const auto customKey = [](const std::string& field) {
+        const auto name = stats::detail::normalizeTargetFieldName(field);
+        return !name || *name == "customFields";
+    };
+    if (!options.dedupField.empty() &&
+        (customKey(options.dedupField) || std::ranges::any_of(options.additionalDedupFields, customKey))) {
+        return true;
+    }
+
+    for (const auto& config : run.statisticConfigs) {
+        if (config.params.contains(std::string(config_keys::CUSTOM_FIELD_KEY))) return true;
+        if (config.type == StatisticType::PERCENTILE_STATS) {
+            const auto field = stats::detail::normalizeTargetFieldName(config.params.at("field"));
+            if (field != "id" && field != "lineNumber") return true;
+        }
+    }
+
+    // Sorting can change which entries contribute to statistics even with --count.
+    if (!options.streamMode && !settings.customSortField.empty() &&
+        (!options.countOnly || !run.statisticConfigs.empty())) return true;
+    if (options.countOnly) return false;
+    if (settings.format.value_or(ExportFormat::PLAINTEXT) == ExportFormat::PLAINTEXT) {
+        const auto& text = *settings.textFormatString;
+        return text.contains("{customFields}") || text.contains("{custom.");
+    }
+    return settings.fieldsToExport.empty() || std::ranges::any_of(settings.fieldsToExport, [](const auto& column) {
+        return std::holds_alternative<std::string>(column.field);
+    });
+}
 
 // Both modes return the number of entries that matched, or nothing after an error that they have reported.
 std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInput) {
@@ -454,20 +505,10 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     if (!output.ensureOpen()) {
         return std::nullopt;
     }
-    if (!cliOptions.countOnly && outputFormat == ExportFormat::CSV) {
-        if (exportSettings.fieldsToExport.empty()) {
-            exportSettings.fieldsToExport = {
-                {LogEntryField::TIMESTAMP, "Timestamp"},
-                {LogEntryField::LEVEL, "Level"},
-                {LogEntryField::MESSAGE, "Message"},
-                {LogEntryField::SOURCE_FILE, "File"},
-            };
-        }
-        if (exportSettings.includeHeader.value_or(true)) {
-            exporter.exportCsvHeader(*output.outputStream, exportSettings.fieldsToExport,
-                                     exportSettings.separator.value_or(','));
-            if (!output.writeOk()) return std::nullopt;
-        }
+    if (!cliOptions.countOnly && outputFormat == ExportFormat::CSV && exportSettings.includeHeader.value_or(true)) {
+        exporter.exportCsvHeader(*output.outputStream, exportSettings.fieldsToExport,
+                                 exportSettings.separator.value_or(','));
+        if (!output.writeOk()) return std::nullopt;
     }
 
     size_t streamMatchCount = 0;
@@ -708,6 +749,9 @@ int main(int argc, char *argv[]) {
 
     const RunContext run{analyzer, exportSettings, cliOptions, inputPaths, rootFilter, expression,
                          parserErrorAction, statisticConfigs, output};
+    if (auto* parser = dynamic_cast<DefaultLogParser*>(analyzer.getCurrentParser())) {
+        parser->setMessageKvParsing(needsMessagePairs(run));
+    }
     // A reader like head can close stdout before the batch finishes printing.
     const bool writeStatsFirst = !cliOptions.streamMode && outputPath.empty() && !cliOptions.statsOutputPath.empty();
     const auto matchCount = cliOptions.streamMode ? runStreamMode(run, hasLiveInput) : runBatchMode(run, writeStatsFirst);

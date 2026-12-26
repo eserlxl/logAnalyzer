@@ -8,8 +8,10 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -18,14 +20,18 @@ namespace {
 
 using json = nlohmann::json;
 
-void expectBatchMatchesStream(const std::vector<std::string>& baseArgs) {
-    const auto batch = runProgram(baseArgs, {.env = {"TZ=UTC"}});
+void expectBatchMatchesStream(const std::vector<std::string>& baseArgs,
+                              const ProgramOptions& input = {.env = {"TZ=UTC"}},
+                              std::optional<std::string_view> expected = std::nullopt) {
+    SCOPED_TRACE(::testing::PrintToString(baseArgs));
+    const auto batch = runProgram(baseArgs, input);
     ASSERT_FALSE(batch.timedOut);
     ASSERT_EQ(batch.exitCode, 0) << batch.err;
+    if (expected) EXPECT_EQ(batch.out, *expected);
 
     auto streamArgs = baseArgs;
     streamArgs.emplace_back("--stream");
-    const auto stream = runProgram(streamArgs, {.env = {"TZ=UTC"}});
+    const auto stream = runProgram(streamArgs, input);
     ASSERT_FALSE(stream.timedOut);
     ASSERT_EQ(stream.exitCode, 0) << stream.err;
 
@@ -202,6 +208,79 @@ TEST(CliStreamOutputTest, CountPrintsOnlyTheNumberInAllStreamFormats) {
         ASSERT_FALSE(res.timedOut);
         ASSERT_EQ(res.exitCode, 0) << res.err;
         EXPECT_EQ(res.out, "2\n") << "format=" << fmt;
+    }
+}
+
+TEST(CliStreamOutputTest, StandardFieldsAndCountFitWithoutBuildingAMapForAWideMessage) {
+#ifdef __has_feature
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    GTEST_SKIP() << "Sanitizer shadow memory exceeds the data limit";
+#endif
+#endif
+    TempDir dir;
+    std::string message;
+    for (int i = 0; i < 250000; ++i) message += std::to_string(i) + "=x ";
+    const std::string line = "2026-01-01 10:00:00 INFO: " + message + "\n";
+    const ProgramOptions input{.stdinFile = dir.write("wide.log", line), .env = {"TZ=UTC0"},
+                               .dataLimit = 20 * 1024 * 1024};
+    expectBatchMatchesStream({"-"}, input, line);
+    expectBatchMatchesStream({"-", "--format", "ndjson", "--count"}, input, "1\n");
+    expectBatchMatchesStream({"-", "--count", "--stats", "percentile_stats:line"}, input, "1\n");
+    expectBatchMatchesStream({"-", "--expression", "level = INFO", "--dedup-field", "level",
+                              "--text-format", "{level}"}, input, "INFO\n");
+    expectBatchMatchesStream({"-", "--format", "ndjson", "--json-fields", "level"}, input, "{\"LEVEL\":\"INFO\"}\n");
+    const auto csv = runProgram({"-", "--stream", "--format", "csv"}, input);
+    ASSERT_EQ(csv.exitCode, 0) << csv.err;
+    ASSERT_TRUE(csv.err.empty()) << csv.err;
+    EXPECT_EQ(csv.out, "Timestamp,Level,Message,File\n2026-01-01 10:00:00,INFO," + message + ",stdin\n");
+    const auto summary = runProgram({"-", "--format", "json", "--json-fields", "level", "--include-summary"}, input);
+    ASSERT_EQ(summary.exitCode, 0) << summary.err;
+    EXPECT_EQ(summary.out, R"({"entries":[{"LEVEL":"INFO"}],"summary":{"count":1}})" "\n");
+}
+
+TEST(CliStreamOutputTest, MessagePairsInTemplatesColumnsExpressionsAndDedupKeys) {
+    TempDir dir;
+    const auto config = dir.write("filter.json", R"({
+        "filterRules":[{"field":"level","op":"EQUALS","value":"INFO"}],
+        "rootFilterExpression":{"condition":{"field":"user","op":"EQUALS","value":"ann"}}
+    })");
+    const ProgramOptions input{
+        .input = "2026-01-01 10:00:00 INFO: user=sam msg=a\n"
+                 "2026-01-01 10:00:01 INFO: user=ann msg=a\n",
+        .env = {"TZ=UTC0"}};
+    expectBatchMatchesStream({"-", "--text-format", "{custom.user}"}, input, "sam\nann\n");
+    expectBatchMatchesStream({"-", "--text-format", "{customFields}"}, input, "msg:a;user:sam\nmsg:a;user:ann\n");
+    expectBatchMatchesStream({"-", "--format", "csv", "--csv-fields", "level,user"}, input, "LEVEL,user\nINFO,sam\nINFO,ann\n");
+    expectBatchMatchesStream({"-", "--format", "ndjson", "--json-fields", "custom.user as who"},
+                             input, "{\"who\":\"sam\"}\n{\"who\":\"ann\"}\n");
+    expectBatchMatchesStream({"-", "--count", "--config", config}, input, "1\n");
+    expectBatchMatchesStream({"-", "--count", "--expression", "level = INFO and (user = sam or level = ERROR)"}, input, "1\n");
+    expectBatchMatchesStream({"-", "--count", "--dedup-field", "msg"}, input, "1\n");
+    expectBatchMatchesStream({"-", "--count", "--dedup-field", "level", "--dedup-field", "custom.msg"}, input, "1\n");
+}
+
+TEST(CliStreamOutputTest, CountKeepsMessagePairsForPercentilesAndFieldCollectors) {
+    TempDir dir;
+    const auto output = dir.write("stats.json", "");
+    const ProgramOptions input{.input = "2026-01-01 10:00:00 INFO: user=sam host=42\n"
+                                        "2026-01-01 10:00:01 INFO: user=ann host=4\n", .env = {"TZ=UTC0"}};
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        const auto report = [&](std::vector<std::string> args) {
+            args.insert(args.end(), {"-", "--count", "--limit", "1", "--stats-output", output});
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args, input);
+            EXPECT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, "1\n");
+            return json::parse(std::ifstream(output));
+        };
+        EXPECT_EQ(report({"--stats", "percentile_stats:host"}).at("p50"), 42);
+        EXPECT_EQ(report({"--stats", "type=field_value_count,target_field=custom,custom_field_key=user"}).at("counts"),
+                  (json{{"sam", 1}}));
+        EXPECT_EQ(report({"--stats", "type=top_n_field_values,target_field=custom,custom_field_key=user,top_n=1"}).at("values"),
+                  (json{{{"value", "sam"}, {"count", 1}}}));
+        EXPECT_EQ(report({"--stats", "type=field_value_count,target_field=line", "--sort-by", "custom.host"}).at("counts"),
+                  (json{{stream ? "1" : "2", 1}}));
     }
 }
 
