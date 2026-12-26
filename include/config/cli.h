@@ -74,6 +74,7 @@ public:
         std::string configPath; // New: Path to the configuration file
         std::optional<size_t> limit;  // --limit N: cap output at N matching entries
         std::optional<size_t> offset; // --offset N: skip first N matching entries
+        std::optional<size_t> last;
         bool countOnly = false;       // --count: print only the match count
         std::string statsOutputPath;  // --stats-output PATH: write stats JSON here instead of stdout
         std::string dedupField;       // --dedup-field FIELD: keep only first entry per unique FIELD value

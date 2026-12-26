@@ -571,7 +571,8 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
         matchCount = filteredEntries.size();
     }
 
-    const auto skip = std::min(matchCount, cliOptions.offset.value_or(0));
+    const auto skip = cliOptions.last ? matchCount - std::min(matchCount, *cliOptions.last)
+                                      : std::min(matchCount, cliOptions.offset.value_or(0));
     const auto pageSize = std::min(matchCount - skip, cliOptions.limit.value_or(matchCount));
     if (!countDirectly) {
         filteredEntries.resize(skip + pageSize);

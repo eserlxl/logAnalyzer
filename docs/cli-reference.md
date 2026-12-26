@@ -9,7 +9,7 @@ Quote filenames and filters that contain brackets so the shell leaves them intac
 For example, `logAnalyzer '[app]' --regex '[0-9]'` reads the file named `[app]` and selects messages containing a digit.
 Use `--keyword '[app]'` to match the literal text including the brackets.
 
-`--limit`, `--offset`, `--stats-interval`, `--top-n`, `--stats-window`, `--find-gaps` and `--tail-interval`
+`--limit`, `--offset`, `--last`, `--stats-interval`, `--top-n`, `--stats-window`, `--find-gaps` and `--tail-interval`
 accept decimal digits with an optional leading `+`. The sign must touch the first digit.
 Leading zeros are allowed, so `08` means eight and both `010` and `+010` mean ten.
 Only `--offset` accepts zero, including `+0`.
@@ -224,6 +224,7 @@ client_ip = "10.0.0.1"
    `--dedup-keep-last` keeps the last instead. Descending timestamp order makes the newest match first.
 3. `--offset` skips entries after deduplication. `--limit` caps the remaining page.
    Only `--stream` stops reading as soon as the page is full. See the [pipe example](usage-examples.md#example-5-process-logs-from-standard-input).
+   In batch mode, `--last N` selects up to the final `N` whole entries after deduplication, preserving their order.
 4. `--count`, `--exit-code`, the JSON summary and statistics use that page.
    With one match, `--offset 1 --count --exit-code` prints `0` and exits with status `1`.
 
@@ -257,6 +258,7 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 | `--include-summary` | | Includes `"summary": {"count": N}` in `json` output. Pass `--include-summary=false` to omit it. | `true` |
 | `--limit N` | | Returns at most `N` entries after the offset (`N > 0`). Only `--stream` stops reading at that point. | `(unlimited)` |
 | `--offset N` | | Skips the first `N` matches after deduplication (`N >= 0`). | `0` |
+| `--last N` | | Returns the last `N` matches (`N > 0`), or all matches if fewer remain. Cannot be combined with `--limit`, `--offset` or `--stream`. | `(disabled)` |
 | `--count` | | Prints only the size of the [result page](#processing-order) in every format, without a CSV header. Requested statistics still run. | `false` |
 | `--dedup-field FIELD` | | Keeps only the first entry per unique value of `FIELD`. Standard names (case-insensitive): `level`, `message`, `sourceFile` (`source`, `source_file`), `id`, `lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host`, `timestamp` (`time`). Custom keys are case-sensitive; prefix with `custom.` if a custom key shares a standard name. Entries missing `FIELD` are always kept. Applied before `--offset` and `--limit`. | `(disabled)` |
 | `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per value in batch sort order. Streaming warns and keeps the first. | `false` |

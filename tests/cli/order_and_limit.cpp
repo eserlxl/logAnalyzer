@@ -50,6 +50,7 @@ TEST_F(CliOrderAndLimitTest, CountAndSelectiveOutputFitWithoutStoringAllEntries)
         return runProgram(args, {.dataLimit = 32 * 1024 * 1024});
     };
     EXPECT_EQ(run({"--count"}).out, "70001\n");
+    EXPECT_EQ(run({"--count", "--last", "2"}).out, "2\n");
     EXPECT_EQ(run({"--keyword", "y", "--text-format", "{message}"}).out, "y\n");
 }
 
@@ -106,11 +107,59 @@ TEST_F(CliOrderAndLimitTest, LevelSortKeepsTimeOrderWithinEachLevel) {
 
 TEST_F(CliOrderAndLimitTest, ZeroPaddedPagesUseDecimalOffsetsAndLimits) {
     const auto path = dir.write("page.log", equalTimeLines(0, 20));
+    expectOutput({path, "--last", "010"}, equalTimeLines(10, 20));
     for (const bool stream : {false, true}) {
         std::vector<std::string> args{path, "--offset", "08", "--limit", "010"};
         if (stream) args.emplace_back("--stream");
         expectOutput(args, equalTimeLines(8, 18));
     }
+}
+
+TEST_F(CliOrderAndLimitTest, LastPreservesTiesAfterFilteringSortingAndDeduplication) {
+    const auto path = dir.write("errors.log",
+        "2026-01-01 10:00:00 ERROR: first\n"
+        "2026-01-01 10:00:00 ERROR: second\n"
+        "2026-01-01 10:00:00 ERROR: third\n"
+        "2026-01-01 10:00:00 ERROR: first\n"
+        "2026-01-01 10:00:00 INFO: skipped\n"
+        "2026-01-01 10:00:01 ERROR: newest\n");
+    expectOutput({path, "--level", "ERROR", "--order", "desc", "--dedup-field", "message",
+                  "--last", "2", "--text-format", "{message}"}, "second\nthird\n");
+    expectOutput({path, "--sort-by", "message", "--order", "desc", "--dedup-field", "message",
+                  "--last", "2", "--text-format", "{message}"}, "newest\nfirst\n");
+}
+
+TEST_F(CliOrderAndLimitTest, LastKeepsWholeMultilineEntriesAndShortResults) {
+    const std::string error = "2026-01-01 10:00:01 ERROR: failed\n  at main\n  at start\n";
+    const std::string next = "2026-01-01 10:00:02 WARNING: retry\n  details\n";
+    const auto path = dir.write("trace.log", "2026-01-01 10:00:00 INFO: start\n" + error + next);
+    std::vector<std::string> args{path, "--multiline-start-pattern", R"(^\d+)",
+                                  "--text-format", "{raw}", "--last", "02"};
+    expectOutput(args, error + next);
+    args.insert(args.end(), {"--level", "ERROR"});
+    expectOutput(args, error);
+    args.insert(args.end(), {"--keyword", "absent"});
+    expectOutput(args, "");
+}
+
+TEST_F(CliOrderAndLimitTest, LastSelectsTheSamePageForEveryFormatCountAndStatistics) {
+    const auto path = dir.write("page.log",
+        "2026-01-01 10:00:00 INFO: first\n"
+        "2026-01-01 10:00:01 WARNING: second\n"
+        "2026-01-01 10:00:02 ERROR: third\n");
+    const ProgramOptions options{.env = {"TZ=UTC", "HOME=" + dir.path().string()}};
+    for (const auto* format : {"text", "json", "csv", "ndjson", "xml"}) {
+        SCOPED_TRACE(format);
+        const auto page = runProgram({path, "--format", format, "--offset", "1"}, options);
+        ASSERT_EQ(page.exitCode, 0) << page.err;
+        expectOutput({path, "--format", format, "--last", "+2"}, page.out);
+    }
+    expectOutput({path, "--last", "2", "--count"}, "2\n");
+    const auto counted = runProgram({path, "--last", "2", "--count", "--stats", "count_by_level"}, options);
+    ASSERT_EQ(counted.exitCode, 0) << counted.err;
+    EXPECT_EQ(counted.out, "2\n");
+    EXPECT_EQ(counted.err, "\n--- Statistics ---\n"
+                           R"({"counts":{"ERROR":1,"WARNING":1},"name":"log_level_count","total_entries":2})" "\n");
 }
 
 TEST_F(CliOrderAndLimitTest, StreamExitsOnThirdMatchWhilePipeStaysOpen) {

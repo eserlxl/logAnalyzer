@@ -46,6 +46,9 @@ The examples below assume `logAnalyzer` is in your `PATH`. Unless shown otherwis
 # Find all errors containing "database"
 logAnalyzer app.log --level ERROR --keyword "database"
 
+# Show the five most recent errors in chronological order
+logAnalyzer app.log --level ERROR --last 5
+
 # Read two log files and exclude entries whose message contains "DEBUG"
 logAnalyzer app.log kern.log --exclude-keyword "DEBUG"
 ```

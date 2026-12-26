@@ -460,6 +460,9 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
        ->transform(positiveSize);
     app.add_option("--offset", appOptions.offset, "Skip first N matching entries")
        ->transform(decimalInteger(std::size_t{0}));
+    app.add_option("--last", appOptions.last, "Keep the last N matching entries in order (batch only)")
+       ->transform(positiveSize)
+       ->excludes("--limit", "--offset", "--stream");
     app.add_flag("--count", appOptions.countOnly, "Print only the count of matching entries, then exit");
 
     static constexpr auto emptyValue = "Value cannot be empty.";

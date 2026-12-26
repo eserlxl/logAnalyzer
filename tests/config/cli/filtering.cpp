@@ -203,6 +203,19 @@ TEST_F(CLIConfigTest, OffsetZeroIsValid) {
     ASSERT_EQ(*options.offset, 0u);
 }
 
+TEST_F(CLIConfigTest, LastConflictsWithOtherPagingOptionsAndStreaming) {
+    for (const std::string option : {"--limit", "--offset", "--stream"}) {
+        SCOPED_TRACE(option);
+        std::vector<std::string> args{"log_analyzer", "-", "--last", "2", option};
+        if (option != "--stream") args.push_back(option == "--offset" ? "0" : "1");
+        const auto result = parse(args);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, Code::InvalidCLIOption);
+        EXPECT_TRUE(result.error().message.contains("--last")) << result.error().message;
+        EXPECT_TRUE(result.error().message.contains(option)) << result.error().message;
+    }
+}
+
 TEST_F(CLIConfigTest, PageSizesUseWholeDecimalTokens) {
     const auto padded = parse({"log_analyzer", "-", "--limit=08", "--offset", "010"});
     ASSERT_TRUE(padded) << padded.error().message;
@@ -215,7 +228,8 @@ TEST_F(CLIConfigTest, PageSizesUseWholeDecimalTokens) {
     EXPECT_EQ(bounds->second.limit, std::numeric_limits<std::size_t>::max());
     EXPECT_EQ(bounds->second.offset, 0u);
     EXPECT_FALSE(parse({"log_analyzer", "-", "--limit", "000"}));
-    for (const auto* option : {"--limit", "--offset"}) {
+    EXPECT_FALSE(parse({"log_analyzer", "-", "--last", "0"}));
+    for (const auto* option : {"--limit", "--offset", "--last"}) {
         SCOPED_TRACE(option);
         for (const auto* value : {"-1", " -1", "+1 ", "1 ", "2x", "0x10", "1.5"}) {
             EXPECT_FALSE(parse({"log_analyzer", "-", option, value})) << value;
@@ -246,7 +260,7 @@ TEST_F(CLIConfigTest, WholeNumberOptionsAcceptOneLeadingPlus) {
 }
 
 TEST_F(CLIConfigTest, LeadingPlusPreservesIntegerRangesAndErrorText) {
-    for (const std::string option : {"--offset", "--limit", "--stats-interval", "--top-n"}) {
+    for (const std::string option : {"--offset", "--limit", "--last", "--stats-interval", "--top-n"}) {
         SCOPED_TRACE(option);
         const auto maximum = option == "--top-n" ? std::to_string(std::numeric_limits<int>::max())
                                                  : std::to_string(std::numeric_limits<std::size_t>::max());
