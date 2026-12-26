@@ -508,6 +508,26 @@ TEST(LogParserTest, BufferLimitExceeded) {
     EXPECT_TRUE(parser->flushRemaining().empty());
 }
 
+TEST(LogParserTest, StrayContinuationByteBeyondLimitKeepsLastDigit) {
+    auto parser = DefaultLogParser::create("(.*)", {{LogEntryField::MESSAGE, std::make_optional(1)}},
+                                           {}, "^X", true, ParserErrorAction::Warn, 10, true);
+    ASSERT_TRUE(parser);
+    for (int byte = 0x80; byte <= 0xBF; ++byte) {
+        SCOPED_TRACE(byte);
+        const auto line = std::string("code=500") + static_cast<char>(byte);
+        ASSERT_FALSE((*parser)->processLine("X", 1, "app.log"));
+        ASSERT_FALSE((*parser)->processLine(line, 2, "app.log"));
+        const auto entries = (*parser)->flushRemaining();
+        ASSERT_EQ(entries.size(), 1u);
+        ASSERT_TRUE(entries.front());
+        const auto& entry = *entries.front();
+        EXPECT_EQ(entry.message, "X\ncode=500");
+        EXPECT_EQ(entry.customFields.at("code"), "500");
+        ASSERT_EQ(entry.parsingErrors.size(), 1u);
+        EXPECT_EQ(entry.parsingErrors.front().code, Code::BufferLimitExceeded);
+    }
+}
+
 // Test 6: Stream Processing
 TEST(LogParserTest, StreamProcessing) {
     std::string pattern = R"(^(\d{4}-\d{2}-\d{2}) ([\s\S]*)$)";

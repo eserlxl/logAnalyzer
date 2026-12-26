@@ -143,6 +143,23 @@ TEST(CliParseFailuresTest, BufferLimitKeepsSurroundingEntriesAndLongStartLineWho
     EXPECT_NE(res.out.find("2023-10-27 10:00:03 WARNING: " + longStartPayload + "\n"), std::string::npos);
 }
 
+TEST(CliParseFailuresTest, MultilineLimitKeepsDigitsAndWarnsForStrayBytesAndSplitCharacters) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto file = tmp.write("limit.log", "X\ncode=500\x80\nX\ncode=500Z\nX\ncode=50é\n");
+    for (bool stream : {false, true}) {
+        std::vector<std::string> args{file, "--pattern", "(.*)", "--field-map", "1=msg",
+            "--multiline-start-pattern", "^X", "--max-multiline-buffer", "10", "--on-parse-error", "warn",
+            "--format", "ndjson", "--json-fields", "code"};
+        if (stream) args.push_back("--stream");
+        const auto res = runProgram(args);
+        ASSERT_EQ(res.exitCode, 0) << res.err;
+        EXPECT_EQ(res.out, "{\"code\":\"500\"}\n{\"code\":\"500\"}\n{\"code\":\"50\"}\n");
+        EXPECT_EQ(countLines(res.err), 3u);
+        EXPECT_TRUE(res.err.contains("line 1 in " + file + ": Multi-line log entry truncated"));
+    }
+}
+
 TEST(CliParseFailuresTest, FailedMultilineEntryWarningNamesItsFirstLine) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

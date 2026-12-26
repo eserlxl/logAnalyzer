@@ -132,7 +132,12 @@ Supported internal levels: `TRACE`, `DEBUG`, `INFO`, `WARNING` (alias `WARN`), `
 
 #### Multi-line Parsing and Parse Errors
 
-When `logEntryStartPattern` is unset, each line is parsed on its own with no buffering. When set, lines are buffered until the next start line and truncated at `maxMultilineBufferSize` on a UTF-8 boundary (the start line itself is kept whole).
+When `logEntryStartPattern` is unset, each line is parsed on its own with no buffering. When set, lines are buffered until the next start line. The start line is always kept whole.
+
+If a continuation exceeds `maxMultilineBufferSize`, the parser keeps the bytes that fit.
+It backs up only if the limit splits a valid UTF-8 character, omitting that character.
+A stray continuation byte beyond the limit leaves the retained text intact. Diagnostic
+previews use the same rule. In `warn` mode, truncation reports the entry's start line.
 
 In both batch and streaming modes, lines that fail to parse are never emitted as entries:
 - `ignore` / `skip`: drops unparseable lines silently.

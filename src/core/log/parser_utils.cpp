@@ -78,12 +78,14 @@ std::string_view truncateUtf8(std::string_view text, size_t maxBytes) {
     if (text.size() <= maxBytes) {
         return text;
     }
-    size_t len = maxBytes;
-    // Back up past UTF-8 continuation bytes so we never split a multi-byte character.
-    while (len > 0 && (static_cast<unsigned char>(text[len]) & 0xC0) == 0x80) {
-        --len;
+    size_t start = maxBytes;
+    while (start > 0 && maxBytes - start < 3 && isUtf8Continuation(text[start])) {
+        --start;
     }
-    return text.substr(0, len);
+    if (start < maxBytes && utf8MultibyteLength(text.substr(start)) > maxBytes - start) {
+        return text.substr(0, start);
+    }
+    return text.substr(0, maxBytes);
 }
 
 std::string formatErrorPreview(std::string_view text, size_t maxBytes) {

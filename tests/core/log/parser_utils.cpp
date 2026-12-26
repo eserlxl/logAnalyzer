@@ -19,6 +19,25 @@ void expectEntry(const std::map<std::string, std::string>& results,
 
 } // namespace
 
+TEST(ParserUtilsTest, TruncationOnlyBacksUpAcrossValidUtf8Characters) {
+    EXPECT_TRUE(Utils::truncateUtf8("é", 0).empty());
+    for (const std::string character : {"é", "€", "🌍"}) {
+        const std::string complete = "a" + character;
+        const std::string text = complete + '\x80';
+        EXPECT_EQ(Utils::truncateUtf8(text, complete.size()), complete);
+        EXPECT_EQ(Utils::formatErrorPreview(text, complete.size()), complete + "...");
+        for (size_t cut = 2; cut < complete.size(); ++cut) {
+            EXPECT_EQ(Utils::truncateUtf8(text, cut), "a");
+            EXPECT_EQ(Utils::formatErrorPreview(text, cut), "a...");
+        }
+    }
+    for (const std::string invalid : {"\x80\x80", "\xc0\x80", "\xe2\x82", "\xed\xa0\x80",
+                                      "\xf0\x80\x80\x80", "\xf4\x90\x80\x80", "\xf0\x90\x80!"}) {
+        EXPECT_EQ(Utils::truncateUtf8(invalid, 1), invalid.substr(0, 1));
+    }
+    EXPECT_EQ(Utils::formatErrorPreview("code=500\xbf", 8), "code=500...");
+}
+
 TEST(ParserUtilsTest, ParseStructuredData_LegacyPattern) {
     std::string log = "key1=\"value1\" key2='value2' key3=value3";
     std::map<std::string, std::string> results;
