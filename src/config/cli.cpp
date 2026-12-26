@@ -11,6 +11,7 @@
 #include "stats/core.h"
 #include "utils/version.h"
 #include <CLI/CLI.hpp>
+#include <charconv>
 #include <cctype>
 #include <algorithm>
 #include <iostream>
@@ -31,6 +32,22 @@
 using namespace ErrorCode;
 
 namespace {
+
+template <typename T>
+CLI::Validator decimalInteger(T minimum) {
+    return CLI::Validator([minimum](std::string& value) -> std::string {
+        T number{};
+        const auto end = value.data() + value.size();
+        const auto [ptr, ec] = std::from_chars(value.data(), end, number);
+        if (ec != std::errc{} || ptr != end || number < minimum) {
+            return "Value " + value + " not in range [" + std::to_string(minimum) + " - " +
+                   std::to_string(std::numeric_limits<T>::max()) + "]";
+        }
+        // CLI11 would otherwise interpret a leading zero as octal when storing the value.
+        value = std::to_string(number);
+        return {};
+    }, minimum == 0 ? "NONNEGATIVE" : "POSITIVE");
+}
 
 Result<void> applyStatisticsOptions(const CLI::App& app, CLIConfig::CLIOptions& appOptions,
                                     LogAnalyzerSettings& settings, int statsWindowSec, int gapDurationMs) {
@@ -393,15 +410,14 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_flag("--dedup-keep-last", appOptions.dedupKeepLast, "With --dedup-field, keep the last entry per unique value instead of the first (batch mode only; ignored with --stream).");
     app.add_flag("--exit-code", appOptions.exitCodeMode, "Exit with status 0 if at least one entry matched, 1 if none (grep-style, for scripting). Errors still exit non-zero.");
 
-    // CLI::PositiveNumber names the smallest double as the lower limit.
-    const CLI::Range positiveInteger(std::size_t{1}, std::numeric_limits<std::size_t>::max(), "POSITIVE");
-    const CLI::Range positiveInt(1, std::numeric_limits<int>::max(), "POSITIVE"); // For the options stored in an int.
+    const auto positiveSize = decimalInteger(std::size_t{1});
+    const auto positiveInt = decimalInteger(1);
 
     app.add_option("--stats-interval", appOptions.statsInterval, "In stream mode: emit a partial stats report every N matching entries (N must be > 0)")
-       ->check(positiveInteger);
+       ->transform(positiveSize);
 
     app.add_option("--top-n", appOptions.topMessagesCount, "Number of top messages to show for top_messages statistic (Deprecated: use --stats \"type=TOP_MESSAGES,top_n=X\")")
-       ->check(positiveInt);
+       ->transform(positiveInt);
 
     app.add_flag("--stream", appOptions.streamMode, "Enable streaming mode for large files");
 
@@ -433,11 +449,11 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     // Stats (Legacy options)
     int statsWindowSec = 0;
     app.add_option("--stats-window", statsWindowSec, "Count log entries in time buckets of the given size in seconds (Deprecated)")
-       ->check(positiveInt);
+       ->transform(positiveInt);
     
     int gapDurationMs = 0;
     app.add_option("--find-gaps", gapDurationMs, "Find time gaps longer than X ms (Deprecated)")
-       ->check(positiveInt);
+       ->transform(positiveInt);
 
     // New options from Iteration 7 Design
     app.add_option("--on-parse-error", appOptions.parserErrorAction, "Action on parse error: skip/ignore, warn/log (default), or fail/throw")
@@ -446,14 +462,14 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_flag("--tail", appOptions.tailMode, "Not implemented; use 'tail -F FILE | logAnalyzer - --stream'");
     int tailIntervalMs = 1000;
     app.add_option("--tail-interval", tailIntervalMs, "Reserved for tail mode (not implemented)")
-       ->check(positiveInt);
+       ->transform(positiveInt);
 
     app.add_option("--expression", appOptions.complexFilterExpression, "Complex filter expression");
 
     app.add_option("--limit", appOptions.limit, "Stop after N matching entries")
-       ->check(positiveInteger);
+       ->transform(positiveSize);
     app.add_option("--offset", appOptions.offset, "Skip first N matching entries")
-       ->check(CLI::NonNegativeNumber);
+       ->transform(decimalInteger(std::size_t{0}));
     app.add_flag("--count", appOptions.countOnly, "Print only the count of matching entries, then exit");
 
     static constexpr auto emptyValue = "Value cannot be empty.";

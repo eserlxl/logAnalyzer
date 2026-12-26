@@ -5,6 +5,7 @@
 #include "filter/types.h"
 #include "core/log/types.h" // For LogLevel
 #include "utils/time.h" // For Utils::parseTime
+#include <limits>
 
 using namespace filter;
 
@@ -200,6 +201,27 @@ TEST_F(CLIConfigTest, OffsetZeroIsValid) {
     auto& options = result.value().second;
     ASSERT_TRUE(options.offset.has_value());
     ASSERT_EQ(*options.offset, 0u);
+}
+
+TEST_F(CLIConfigTest, PageSizesUseWholeDecimalTokens) {
+    const auto padded = parse({"log_analyzer", "-", "--limit=08", "--offset", "010"});
+    ASSERT_TRUE(padded) << padded.error().message;
+    EXPECT_EQ(padded->second.limit, 8u);
+    EXPECT_EQ(padded->second.offset, 10u);
+
+    const auto maximum = std::to_string(std::numeric_limits<std::size_t>::max());
+    const auto bounds = parse({"log_analyzer", "-", "--limit", maximum, "--offset", "000"});
+    ASSERT_TRUE(bounds) << bounds.error().message;
+    EXPECT_EQ(bounds->second.limit, std::numeric_limits<std::size_t>::max());
+    EXPECT_EQ(bounds->second.offset, 0u);
+    EXPECT_FALSE(parse({"log_analyzer", "-", "--limit", "000"}));
+    for (const auto* option : {"--limit", "--offset"}) {
+        SCOPED_TRACE(option);
+        for (const auto* value : {"-1", " -1", "+1", "1 ", "2x", "0x10", "1.5"}) {
+            EXPECT_FALSE(parse({"log_analyzer", "-", option, value})) << value;
+        }
+        EXPECT_FALSE(parse({"log_analyzer", "-", option, maximum + "0"}));
+    }
 }
 
 TEST_F(CLIConfigTest, OffsetLargeValueAccepted) {

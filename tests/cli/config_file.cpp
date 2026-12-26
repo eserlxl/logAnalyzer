@@ -406,6 +406,44 @@ TEST(CliConfigFileTest, FilterRuleMatchesOnlyTheMaximumUnsignedId) {
     EXPECT_EQ(result.out, "18446744073709551615\n");
 }
 
+TEST(CliConfigFileTest, PaddedStatisticsFlagsAgreeWithInlineParameters) {
+    TempDir dir;
+    const auto path = dir.write("app.log",
+        "1970-01-01 00:00:00 INFO: first\n"
+        "1970-01-01 00:00:09 INFO: first\n"
+        "1970-01-01 00:00:10 INFO: second\n");
+    const auto output = (dir.path() / "stats.json").string();
+    const auto shorthand = runProgram({path, "--stats", "time_bucket_histogram:010",
+        "--stats", "find_gaps:010", "--stats", "top_messages:010", "--stats-output", output});
+    ASSERT_EQ(shorthand.exitCode, 0) << shorthand.err;
+    const auto reports = readOutput(output);
+    std::istringstream lines(reports);
+    json histogram;
+    for (std::string line; std::getline(lines, line);) {
+        const auto report = json::parse(line);
+        if (report.at("name") == "time_bucket_histogram") histogram = report;
+    }
+    EXPECT_EQ(histogram.at("bucket_seconds"), 10);
+    EXPECT_EQ(histogram.at("buckets"), (json{
+        {{"start_time", 0}, {"count", 2}}, {{"start_time", 10}, {"count", 1}}}));
+
+    const auto legacy = runProgram({path, "--stats-window", "010", "--find-gaps", "010",
+        "--stats", "top_messages", "--top-n", "010", "--stats-output", output});
+    ASSERT_EQ(legacy.exitCode, 0) << legacy.err;
+    EXPECT_EQ(readOutput(output), reports);
+}
+
+TEST(CliConfigFileTest, InvalidNumbersFailBeforeReadingAnOpenPipe) {
+    for (const auto& args : {std::vector<std::string>{"-", "--stream", "--limit", " -1"},
+                             {"-", "--stream", "--stats-interval", "18446744073709551616"}}) {
+        const auto result = runProgram(args, {.limit = std::chrono::seconds(2), .keepStdinOpen = true});
+        EXPECT_FALSE(result.timedOut);
+        EXPECT_EQ(result.exitCode, 1);
+        EXPECT_TRUE(result.out.empty());
+        EXPECT_NE(result.err.find(args[2]), std::string::npos) << result.err;
+    }
+}
+
 TEST(CliConfigFileTest, FilterRulesSupportTypedRelationalComparisons) {
     TempDir dir;
     std::string logContent;

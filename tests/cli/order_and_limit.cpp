@@ -141,6 +141,16 @@ TEST_F(CliOrderAndLimitTest, LevelSortKeepsTimeOrderWithinEachLevel) {
     expectOutput({path, "--sort-by", "level"}, first + last + warning);
 }
 
+TEST_F(CliOrderAndLimitTest, ZeroPaddedPagesUseDecimalOffsetsAndLimits) {
+    const auto path = (dir / "page.log").string();
+    std::ofstream(path) << equalTimeLines(0, 20);
+    for (const bool stream : {false, true}) {
+        std::vector<std::string> args{path, "--offset", "08", "--limit", "010"};
+        if (stream) args.emplace_back("--stream");
+        expectOutput(args, equalTimeLines(8, 18));
+    }
+}
+
 TEST_F(CliOrderAndLimitTest, StreamExitsOnThirdMatchWhilePipeStaysOpen) {
     const auto lines = equalTimeLines(0, 3);
     expectOutput({"--stdin", "--stream", "--limit", "3"}, lines, lines);

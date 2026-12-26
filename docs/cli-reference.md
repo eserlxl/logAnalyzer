@@ -9,6 +9,10 @@ Quote filenames and filters that contain brackets so the shell leaves them intac
 For example, `logAnalyzer '[app]' --regex '[0-9]'` reads the file named `[app]` and selects messages containing a digit.
 Use `--keyword '[app]'` to match the literal text including the brackets.
 
+`--limit`, `--offset`, `--stats-interval`, `--top-n`, `--stats-window`, `--find-gaps` and `--tail-interval`
+accept decimal digits only. Leading zeros are allowed, so `08` means eight and `010` means ten.
+Only `--offset` accepts zero.
+
 ### General Options
 
 | Option | Shorthand | Description | Default |

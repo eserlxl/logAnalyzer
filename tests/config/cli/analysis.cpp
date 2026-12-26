@@ -5,6 +5,7 @@
 #include "analyzer/core.h"
 #include "filter/types.h"
 #include "utils/time.h"
+#include <limits>
 
 using filter::SortOrder;
 
@@ -367,6 +368,33 @@ TEST_F(CLIConfigTest, StatsIntervalOption) {
     auto& options = result.value().second;
     ASSERT_TRUE(options.statsInterval.has_value());
     ASSERT_EQ(options.statsInterval.value(), 100u);
+}
+
+TEST_F(CLIConfigTest, StatisticsAndTailIntervalsUseDecimalIntegers) {
+    const auto padded = parse({"log_analyzer", "dummy_log_file.log", "--stream", "--stats-interval", "010",
+                               "--top-n", "08", "--stats-window=010", "--find-gaps", "08"});
+    ASSERT_TRUE(padded) << padded.error().message;
+    EXPECT_EQ(padded->second.statsInterval, 10u);
+    EXPECT_EQ(padded->second.topMessagesCount, 8);
+    EXPECT_EQ(padded->second.statsWindow, std::chrono::seconds(10));
+    EXPECT_EQ(padded->second.findGapsDuration, std::chrono::milliseconds(8));
+
+    const auto tail = parse({"log_analyzer", "dummy_log_file.log", "--tail", "--tail-interval", "010"});
+    ASSERT_TRUE(tail) << tail.error().message;
+    EXPECT_EQ(tail->second.tailInterval, std::chrono::milliseconds(10));
+}
+
+TEST_F(CLIConfigTest, StatisticsAndTailIntervalsRejectInvalidOrOutOfRangeValues) {
+    for (const std::string option : {"--stats-interval", "--top-n", "--stats-window", "--find-gaps", "--tail-interval"}) {
+        SCOPED_TRACE(option);
+        const auto maximum = option == "--stats-interval" ? std::to_string(std::numeric_limits<std::size_t>::max())
+                                                          : std::to_string(std::numeric_limits<int>::max());
+        EXPECT_TRUE(parse({"log_analyzer", "-", option, maximum}));
+        EXPECT_FALSE(parse({"log_analyzer", "-", option, maximum + "0"}));
+        for (const auto* value : {"000", " -1", "-2", "0x10", "8 ", "1.5"}) {
+            EXPECT_FALSE(parse({"log_analyzer", "-", option, value})) << value;
+        }
+    }
 }
 
 TEST_F(CLIConfigTest, StatsIntervalZeroRejected) {
