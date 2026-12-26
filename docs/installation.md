@@ -29,7 +29,7 @@ Using [Homebrew](https://brew.sh/):
 ```bash
 brew install gcc cmake git
 ```
-*Note: The standard library of Xcode's Clang may lack parts of C++23 that `logAnalyzer` uses, such as `<generator>`. Use the GCC of Homebrew and name it in the configure step, as described [below](#2-configure-the-build).*
+*Note: The standard library of Xcode's Clang may lack parts of C++23 that `logAnalyzer` uses, such as `<generator>`. Use the GCC of Homebrew and name it in the configure step, as described [below](#2-configure-build-and-test).*
 
 #### On Windows
 
@@ -46,54 +46,41 @@ git clone https://github.com/eserlxl/logAnalyzer.git
 cd logAnalyzer
 ```
 
-### 2. Configure the Build
+### 2. Configure, Build and Test
 
-Next, use CMake to generate the build files. It's best practice to create a separate build directory.
-
-```bash
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-```
-
--   `-B build`: Specifies that the build files should be generated in a directory named `build`.
--   `-S .`: Specifies that the source directory is the current directory.
--   `-DCMAKE_BUILD_TYPE=Release`: Configures the build for release, which enables optimizations for the best performance.
-
-If the default compiler of your system is older than the versions above, name the newer one, for example `-DCMAKE_CXX_COMPILER=g++-14`.
-
-### 3. Compile the Project
-
-Now, compile the project using the `cmake --build` command:
+Run the remaining commands from the repository root. To select a newer compiler,
+add an option such as `-DCMAKE_CXX_COMPILER=g++-14` on the first configuration.
 
 ```bash
-cmake --build build --parallel
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build -j4
+ctest --test-dir build -j4 --no-tests=error --output-on-failure
 ```
 
--   `--build build`: Tells CMake to build the project in the `build` directory.
--   `--parallel`: (Optional) Uses all available CPU cores to speed up the compilation process.
+This builds the program, library and tests. CTest fails if no tests are found.
+For a [build without tests](build.md#build-without-tests), use a separate directory.
 
-The compiled `logAnalyzer` executable will be located in the `build/bin` directory.
+### 3. Run the Executable
 
-### 4. Run the Executable
-
-You can run `logAnalyzer` directly from the build directory:
+With Make or Ninja, check the version from the repository root.
 
 ```bash
 ./build/bin/logAnalyzer --version
 ```
 
-### 5. Install the Executable (Optional)
+### 4. Install the Program and Library (Optional)
 
-If you wish to install `logAnalyzer` system-wide, you can use the `cmake --install` command. This will typically copy the executable to `/usr/local/bin`.
-
-```bash
-sudo cmake --install build
-```
-
-Once installed, you can run `logAnalyzer` from any location:
+For a personal installation, install under your home directory and add the
+executable directory to your shell's search path.
 
 ```bash
+cmake --install build --prefix "$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
 logAnalyzer --version
 ```
+
+For a system-wide installation, use `sudo cmake --install build` instead.
+The default executable directory on Linux is usually `/usr/local/bin`.
 
 On Linux, shared builds (`-DBUILD_SHARED_LIBS=ON`) use an `$ORIGIN`-relative
 install RPATH so the CLI can find `LogAnalyzerLib` after moving the installation
@@ -109,11 +96,12 @@ to include `<analyzer/core.h>` without adding include paths.
 
 ## Updating `logAnalyzer`
 
-To update `logAnalyzer` to the latest version, navigate to your cloned repository and run the following commands:
+From the repository root, update the sources, rebuild and test. If you installed
+the program, repeat the install step with the same prefix.
 
 ```bash
 git pull
-cmake --build build --parallel
-# If you installed it system-wide:
-sudo cmake --install build
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build -j4
+ctest --test-dir build -j4 --no-tests=error --output-on-failure
 ```

@@ -61,14 +61,18 @@ cd logAnalyzer
 
 ### Build
 
-Configure and build out-of-source:
+Run all three commands from the repository root. CMake remembers `BUILD_TESTING`
+in each build directory. Setting it to `ON` registers the tests even if a previous
+configuration disabled them. `--no-tests=error` makes an empty run fail.
 
 ```bash
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build -j4
+ctest --test-dir build -j4 --no-tests=error --output-on-failure
 ```
 
-The compiled executable is at `build/bin/logAnalyzer`.
+With Make or Ninja, the executable is at `build/bin/logAnalyzer`.
+Add `-DCMAKE_BUILD_TYPE=Release` to the configure command for an optimized build.
 
 With `-DCMAKE_UNITY_BUILD=ON`, GCC compiles `src/analyzer/streaming.cpp`
 separately to avoid linkage diagnostics for coroutine frames. The library's
@@ -81,20 +85,24 @@ with CTest to exercise the resulting library.
 | :--- | :--- | :--- |
 | `-DBUILD_TESTING=ON/OFF` | Enable or disable building the test suite. | `ON` |
 
-Example:
+#### Build without tests
+
+For just the program and library, use a separate directory and skip CTest.
 
 ```bash
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake -S . -B build-no-tests -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build-no-tests -j4
 ```
 
 ---
 
 ## Running Tests
 
-Run the test suite after building:
+After the [build with tests enabled](#build), use `-R` to select tests by name.
+With `--no-tests=error`, a pattern that matches no tests returns a nonzero status.
 
 ```bash
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -j4 -R '^cli_' --no-tests=error --output-on-failure
 ```
 
 For a multi-configuration generator such as Ninja Multi-Config, use the
@@ -102,9 +110,9 @@ same configuration for the build and CTest. The package check uses that
 configuration to install the program, build the consumer and run its tests.
 
 ```bash
-cmake -S . -B build-multi -G "Ninja Multi-Config"
-cmake --build build-multi --config Debug
-ctest --test-dir build-multi -C Debug --output-on-failure
+cmake -S . -B build-multi -G "Ninja Multi-Config" -DBUILD_TESTING=ON
+cmake --build build-multi --config Debug -j4
+ctest --test-dir build-multi -C Debug -j4 --no-tests=error --output-on-failure
 ```
 
 The `package_consumer` test installs into a private `DESTDIR`, including when

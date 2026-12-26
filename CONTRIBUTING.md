@@ -18,12 +18,17 @@ git checkout -b 123-add-a-new-feature
 
 ### Running the Test Suite
 
-To run the test suite, first ensure you have built the project with tests enabled (which is the default). Then, navigate to the `build` directory and execute `ctest`:
+Run these commands from the repository root. Explicitly enable testing to
+override a cached `BUILD_TESTING=OFF`. An empty test selection fails the run.
 
 ```bash
-cd build
-ctest --verbose
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build -j4
+ctest --test-dir build -j4 --no-tests=error --output-on-failure
 ```
+
+Add `--verbose` to see output from passing tests. See the [build guide](docs/build.md#running-tests)
+for running a subset or using a multi-configuration generator.
 
 #### Test Data and Advanced Configuration
 
@@ -32,19 +37,19 @@ project uses `add_subdirectory` or `FetchContent`. To use a different fixture
 directory, set `LOGANALYZER_TEST_DATA_DIR` during configuration.
 
 ```bash
-cmake -B build -S . -DLOGANALYZER_TEST_DATA_DIR=/path/to/your/test/data
+cmake -S . -B build -DBUILD_TESTING=ON -DLOGANALYZER_TEST_DATA_DIR=/path/to/your/test/data
 ```
 
-Additionally, tests are configured to support various build options. For instance, if you've configured your build with sanitizers (like AddressSanitizer or UndefinedBehaviorSanitizer) or coverage enabled, these will automatically apply to the test executables, helping to ensure code quality and correctness. Refer to the main `CMakeLists.txt` and `cmake/compiler_settings.cmake` for details on enabling these features.
-
-
+Rebuild the tests after changing the directory. The sanitizer and coverage
+options in `CMakeLists.txt` and `cmake/compiler_settings.cmake` also apply to tests.
 
 ### Code Formatting and Quality
 
 Standalone builds look for `clang-format` and provide a `format` target when
 it is available. Embedded builds leave formatting to the parent project.
 
-After configuring the project, you can run the formatter with:
+From the repository root, the target formats `src/*.cpp` and `include/*.h`
+recursively in place. It skips the tests.
 
 ```bash
 cmake --build build --target format
