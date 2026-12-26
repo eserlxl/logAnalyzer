@@ -12,6 +12,11 @@ YYYY-MM-DD HH:MM:SS LEVEL: message
 
 Recognized levels are `TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, `CRITICAL`, and `FATAL`. Any `key=value` pairs inside `message` (for example `status=500` or `latency_ms=42`) are extracted as custom fields automatically.
 
+Use single or double quotes around values with spaces. A matching quote closes the
+value after zero or an even number of consecutive backslashes. An odd number escapes
+the quote. The parser keeps the backslashes and inner quotes, so in
+`user=a note="say \"hi\" user=b now" next=yes`, the user stays `a` and `next` is `yes`.
+
 Try it directly by piping two lines into `logAnalyzer`:
 
 ```bash

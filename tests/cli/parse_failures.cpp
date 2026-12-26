@@ -75,6 +75,23 @@ TEST(CliParseFailuresTest, SkipPrintsNoWarningInBatchAndStream) {
     }
 }
 
+TEST(CliParseFailuresTest, EscapedQuotesKeepAssignmentsInsideNotesInBothModes) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto logFile = tmp.write("notes.log",
+        R"(user=a note="say \"hi\" user=b now" next=yes)" "\n"
+        R"(user=a note='say \'hi\' user=b now\\' next=ok)" "\n");
+    for (bool stream : {false, true}) {
+        std::vector<std::string> args{logFile, "--pattern", "(.*)", "--field-map", "1=msg",
+            "--expression", "user = 'a'", "--text-format", "{custom.user}|{custom.note}|{custom.next}"};
+        if (stream) args.push_back("--stream");
+        const auto res = runProgram(args);
+        ASSERT_EQ(res.exitCode, 0) << res.err;
+        EXPECT_EQ(res.out, R"(a|say \"hi\" user=b now|yes)" "\n"
+                                 R"(a|say \'hi\' user=b now\\|ok)" "\n");
+    }
+}
+
 TEST(CliParseFailuresTest, StackTraceDefaultKeepsErrorAndMultilineStartKeepsTrace) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

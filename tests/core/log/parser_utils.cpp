@@ -92,6 +92,27 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_MalformedMissingClosingQuotes) {
     expectEntry(singleResults, "key2", "value2");
 }
 
+TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotesRespectBackslashParity) {
+    for (char quote : {'"', '\''}) {
+        for (size_t count : {1u, 3u}) {
+            const std::string note = R"(C:\logs\file )" + std::string(count, '\\') + quote + R"( user=b now\\)";
+            std::map<std::string, std::string> results;
+            Utils::parseLegacyStructuredData("user=a note=" + std::string(1, quote) + note + quote + " next=yes", results);
+            ASSERT_EQ(results.size(), 3u);
+            expectEntry(results, "user", "a");
+            expectEntry(results, "note", note);
+            expectEntry(results, "next", "yes");
+        }
+    }
+}
+
+TEST(ParserUtilsTest, ParseLegacyStructuredData_EscapedQuoteWithoutClosingQuote) {
+    std::map<std::string, std::string> results;
+    Utils::parseLegacyStructuredData(R"(note="open \" user=a)", results);
+    expectEntry(results, "note", R"("open)");
+    expectEntry(results, "user", "a");
+}
+
 TEST(ParserUtilsTest, ParseLegacyStructuredData_MalformedUnmatchedQuotes) {
     std::string log = "key1=value1\"";
     std::map<std::string, std::string> results;

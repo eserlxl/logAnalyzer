@@ -174,8 +174,14 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
 
         if (sv[valStart] == '"' || sv[valStart] == '\'') {
             const char quote = sv[valStart];
-            const size_t closeQuote = sv.find(quote, valStart + 1);
-            if (closeQuote != std::string_view::npos) {
+            size_t closeQuote = valStart + 1;
+            while (closeQuote < n && sv[closeQuote] != quote) {
+                if (sv[closeQuote] == '\\' && closeQuote + 1 < n) {
+                    ++closeQuote;
+                }
+                ++closeQuote;
+            }
+            if (closeQuote < n) {
                 targetMap.insert_or_assign(
                     std::string(key),
                     std::string(sv.substr(valStart + 1, closeQuote - valStart - 1)));
