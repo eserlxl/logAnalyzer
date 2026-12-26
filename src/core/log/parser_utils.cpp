@@ -13,7 +13,31 @@ namespace Utils {
 
 namespace {
 
-bool isKeyChar(unsigned char c) noexcept {
+bool isUtf8Continuation(unsigned char c) noexcept {
+    return (c & 0xC0) == 0x80;
+}
+
+size_t utf8MultibyteLength(std::string_view text) noexcept {
+    const auto lead = static_cast<unsigned char>(text.front());
+    if (lead < 0xC2 || lead > 0xF4) return 0;
+    const size_t length = lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+    if (text.size() < length) return 0;
+    for (size_t i = 1; i < length; ++i) {
+        if (!isUtf8Continuation(text[i])) return 0;
+    }
+    // Exclude overlong encodings, surrogates and values above U+10FFFF.
+    const auto second = static_cast<unsigned char>(text[1]);
+    if ((lead == 0xE0 && second < 0xA0) || (lead == 0xED && second >= 0xA0) ||
+        (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second >= 0x90)) {
+        return 0;
+    }
+    return length;
+}
+
+size_t keyCharLength(std::string_view text) noexcept {
+    if (text.empty()) return 0;
+    const auto c = static_cast<unsigned char>(text.front());
+    if (c >= 0x80) return utf8MultibyteLength(text);
     return (c >= 'A' && c <= 'Z') ||
            (c >= 'a' && c <= 'z') ||
            (c >= '0' && c <= '9') ||
@@ -148,8 +172,14 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
             --keyEnd;
         }
         size_t keyStart = keyEnd;
-        while (keyStart > i && isKeyChar(static_cast<unsigned char>(sv[keyStart - 1]))) {
-            --keyStart;
+        while (keyStart > i) {
+            size_t prev = keyStart - 1;
+            while (prev > i && keyStart - prev < 4 && isUtf8Continuation(sv[prev])) {
+                --prev;
+            }
+            const auto character = sv.substr(prev, keyStart - prev);
+            if (keyCharLength(character) != character.size()) break;
+            keyStart = prev;
         }
 
         if (keyStart == keyEnd) {
@@ -191,8 +221,8 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
             // No closing quote: read as an unquoted word keeping the opening quote.
         } else if (hadWhitespaceAfterEq) {
             size_t probe = valStart;
-            while (probe < n && isKeyChar(static_cast<unsigned char>(sv[probe]))) {
-                ++probe;
+            while (const size_t length = keyCharLength(sv.substr(probe))) {
+                probe += length;
             }
             if (probe > valStart) {
                 size_t afterWord = probe;

@@ -174,6 +174,31 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_KeyWithSpecialChars) {
     expectEntry(results, "k_e.y-1", "value");
 }
 
+TEST(ParserUtilsTest, ParseLegacyStructuredData_Utf8KeysKeepTheirSpelling) {
+    std::map<std::string, std::string> results;
+    Utils::parseLegacyStructuredData(
+        "id=1,用户id=2 用户Id=3 用户id=4 empty= Δ.用户-𐐀_5 = yes [café=ok e\u0301=accent", results);
+    ASSERT_EQ(results.size(), 7u);
+    expectEntry(results, "id", "1");
+    expectEntry(results, "用户id", "4");
+    expectEntry(results, "用户Id", "3");
+    expectEntry(results, "empty", "");
+    expectEntry(results, "Δ.用户-𐐀_5", "yes");
+    expectEntry(results, "café", "ok");
+    expectEntry(results, "e\u0301", "accent");
+}
+
+TEST(ParserUtilsTest, ParseLegacyStructuredData_InvalidBytesDelimitKeys) {
+    for (const std::string invalid : {"\x80", "\xc0\xaf", "\xe2\x82", "\xe0\x80\x80",
+                                      "\xed\xa0\x80", "\xf0\x80\x80\x80", "\xf4\x90\x80\x80", "\xff"}) {
+        SCOPED_TRACE(::testing::PrintToString(invalid));
+        std::map<std::string, std::string> results;
+        Utils::parseLegacyStructuredData("prefix" + invalid + "名id=1 bad" + invalid + "=2", results);
+        ASSERT_EQ(results.size(), 1u);
+        expectEntry(results, "名id", "1");
+    }
+}
+
 TEST(ParserUtilsTest, ParseLegacyStructuredData_OverlappingKeys) {
     std::string log = "key1=v1 key1=v2";
     std::map<std::string, std::string> results;

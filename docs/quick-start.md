@@ -12,6 +12,11 @@ YYYY-MM-DD HH:MM:SS LEVEL: message
 
 Recognized levels are `TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, `CRITICAL`, and `FATAL`. Any `key=value` pairs inside `message` (for example `status=500` or `latency_ms=42`) are extracted as custom fields automatically.
 
+Message keys can contain ASCII letters, digits, `_`, `.`, `-` and any well-formed
+non-ASCII UTF-8 character. Other ASCII characters and invalid bytes delimit keys.
+Keys retain their original spelling and case. In `id=1 用户id=2 用户id=3`, the last
+value for each exact key wins, so `custom.id` is `1` and `custom.用户id` is `3`.
+
 Use single or double quotes around values with spaces. A matching quote closes the
 value after zero or an even number of consecutive backslashes. An odd number escapes
 the quote. The parser keeps the backslashes and inner quotes, so in

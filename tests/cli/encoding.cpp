@@ -70,6 +70,20 @@ TEST(CliEncodingTest, NdjsonRepairsUtf8AndCsvAndTextPreserveBytesInBothModes) {
     }
 }
 
+TEST(CliEncodingTest, Utf8KeysDoNotOverwriteAsciiSuffixesInEitherMode) {
+    const std::string input = "id=1 用户id=2\nid=9 用户id=1\nid=1 用户id=3 用户id=4\n";
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{"-", "--pattern", "(.*)", "--field-map", "1=msg",
+            "--expression", "custom.id = 1", "--format", "ndjson", "--json-fields", "custom.id,custom.用户id"};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, {.input = input});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, R"({"custom.id":"1","custom.用户id":"2"})" "\n"
+                              R"({"custom.id":"1","custom.用户id":"4"})" "\n");
+    }
+}
+
 TEST(CliEncodingTest, StructuredFieldsWithRawNulRoundTripInJsonAndNdjson) {
     const std::string number("0\0x", 3);
     const std::string object = std::string("{}") + '\0' + "suffix";
