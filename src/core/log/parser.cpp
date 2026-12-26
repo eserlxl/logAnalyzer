@@ -7,9 +7,10 @@
 
 #include "utils/time.h"
 #include "utils/string.h"
+#include <array>
 #include <charconv>
 #include <iostream>
-#include <stdexcept>
+#include <locale>
 #include <utility>
 
 namespace {
@@ -23,6 +24,38 @@ void warnParseError(const std::optional<std::function<void(const std::string&)>>
     } else {
         std::cerr << warning << '\n';
     }
+}
+
+// A future change to the configured default must fall back to its own regex.
+constexpr std::string_view defaultLayoutPattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)";
+using DefaultCaptures = std::array<std::string_view, 3>;
+
+bool matchDefaultLayout(std::string_view line, bool caseSensitive, DefaultCaptures& captures) {
+    constexpr std::string_view timestamp = "dddd-dd-dd dd:dd:dd";
+    constexpr size_t levelStart = timestamp.size() + 1;
+    if (line.size() < levelStart + 3 || line[timestamp.size()] != ' ') return false;
+    for (size_t i = 0; i < timestamp.size(); ++i) {
+        if (timestamp[i] == 'd') {
+            if (line[i] < '0' || line[i] > '9') return false;
+        } else if (line[i] != timestamp[i]) {
+            return false;
+        }
+    }
+
+    size_t end = levelStart;
+    while (end < line.size()) {
+        const char c = line[end];
+        const bool upper = c >= 'A' && c <= 'Z';
+        const bool lower = c >= 'a' && c <= 'z';
+        if (!upper && (caseSensitive || !lower)) break;
+        ++end;
+    }
+    if (end == levelStart || !line.substr(end).starts_with(": ")) return false;
+    const auto message = line.substr(end + 2);
+    if (message.contains('\r') || message.contains('\n')) return false;
+
+    captures = {line.substr(0, timestamp.size()), line.substr(levelStart, end - levelStart), message};
+    return true;
 }
 
 } // namespace
@@ -75,7 +108,7 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
         }
     }
 
-    return std::make_unique<DefaultLogParser>(
+    auto parser = std::make_unique<DefaultLogParser>(
         std::move(pattern),
         std::move(compiledLogPattern),
         std::move(fieldMappings),
@@ -88,6 +121,10 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
         enableMessageKvParsing,
         std::move(warningLogger)
     );
+    // A caller of the public constructor can supply a different compiled regex.
+    parser->useDefaultLayout = parser->patternString == defaultLayoutPattern &&
+                               parser->logPattern.getloc() == std::locale::classic();
+    return parser;
 }
 
 // Constructor implementation
@@ -146,6 +183,7 @@ std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
         _enableMessageKvParsing,
         _warningLogger
     );
+    newParser->useDefaultLayout = useDefaultLayout;
     newParser->currentLogEntryBuffer = currentLogEntryBuffer;
     newParser->currentLogEntrySourceFile = currentLogEntrySourceFile;
     newParser->currentLogEntryStartLineNumber = currentLogEntryStartLineNumber;
@@ -159,9 +197,11 @@ std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
 // Internal parsing logic
 ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
     std::match_results<std::string_view::const_iterator> matches;
+    DefaultCaptures captures;
+    const bool fixed = useDefaultLayout && matchDefaultLayout(line, caseSensitive.value_or(true), captures);
     std::string_view continuation;
 
-    if (!std::regex_match(line.begin(), line.end(), matches, logPattern)) {
+    if (!fixed && !std::regex_match(line.begin(), line.end(), matches, logPattern)) {
         // A single-line pattern can still match the first line of a buffered entry.
         const auto newline = line.find('\n');
         if (!logEntryStartRegex || newline == std::string_view::npos ||
@@ -178,22 +218,18 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
     std::vector<std::pair<const std::string&, std::string>> namedCaptures;
+    const size_t groupCount = fixed ? captures.size() : matches.size() - 1;
 
     for (const auto& mapping : fieldMappings) {
         size_t groupIndex = 0;
         if (mapping.groupIndex.has_value()) {
             groupIndex = mapping.groupIndex.value();
-            if (groupIndex == 0 || groupIndex >= matches.size()) {
-                // Ignore if groupIndex is 0 (full match) or out of bounds for the current line's matches
-                // For a LogEntryField::CUSTOM, this will mean it won't be mapped from a regex group,
-                // which is acceptable for custom fields if they're derived otherwise.
-                if (std::holds_alternative<std::string>(mapping.field)) {
-                    // Custom fields don't strictly require a groupIndex if they are to be derived or set differently
-                    continue;
-                } else if (std::get<LogEntryField>(mapping.field) != LogEntryField::CUSTOM) {
-                     entry.parsingErrors.emplace_back(ErrorCode::Error(Code::FieldNotFound, "Regex group index " + std::to_string(groupIndex) + " out of bounds for " + Utils::logEntryFieldToString(std::get<LogEntryField>(mapping.field)) + " (Line: " + std::to_string(lineNumber) + ")"));
-                     continue; // Skip this mapping if group index is invalid
+            if (groupIndex == 0 || groupIndex > groupCount) {
+                const auto* field = std::get_if<LogEntryField>(&mapping.field);
+                if (field && *field != LogEntryField::CUSTOM) {
+                    entry.parsingErrors.emplace_back(Code::FieldNotFound, "Regex group index " + std::to_string(groupIndex) + " out of bounds for " + Utils::logEntryFieldToString(*field) + " (Line: " + std::to_string(lineNumber) + ")");
                 }
+                continue;
             }
         } else {
             // No group index specified, cannot extract from regex for standard fields
@@ -205,14 +241,18 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         
         std::string extractedValue;
         if (mapping.groupIndex.has_value()) {
-            if (!matches[groupIndex].matched) {
+            if (!fixed && !matches[groupIndex].matched) {
                 const auto* field = std::get_if<LogEntryField>(&mapping.field);
                 // Missing timestamps and levels still need their usual diagnostics.
                 if (!field || (*field != LogEntryField::TIMESTAMP && *field != LogEntryField::LEVEL)) {
                     continue;
                 }
             }
-            extractedValue = matches[groupIndex].str();
+            if (fixed) {
+                extractedValue = captures[groupIndex - 1];
+            } else {
+                extractedValue = matches[groupIndex].str();
+            }
         }
 
         if (std::holds_alternative<LogEntryField>(mapping.field)) {

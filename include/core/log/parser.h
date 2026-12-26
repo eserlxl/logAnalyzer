@@ -144,6 +144,7 @@ private:
     std::optional<std::regex> logEntryStartRegex; // Optional regex to identify the start of a log entry
     std::optional<std::string> logEntryStartPatternString; // For cloning
     std::optional<bool> caseSensitive; // NEW
+    bool useDefaultLayout = false;
 
     std::string currentLogEntryBuffer;
     std::string currentLogEntrySourceFile; // New: To store the source file of the first line of a multi-line entry

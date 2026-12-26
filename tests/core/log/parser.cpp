@@ -2,13 +2,18 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include <gtest/gtest.h>
+#include "config/settings.h"
 #include "core/log/json_parser.h"
 #include "core/log/parser.h"
 #include "core/log/types.h"
 #include "core/error.h"
 #include "utils/time.h"
+#include <algorithm>
+#include <array>
 #include <cstdlib>
+#include <locale>
 #include <new>
+#include <random>
 #include <sstream>
 #include <memory>
 #include <iostream> // Already present.
@@ -17,10 +22,12 @@ using namespace ErrorCode;
 
 namespace {
 constexpr std::size_t rejectedLineSize = 256 * 1024;
+thread_local std::size_t allocations = 0;
 thread_local std::size_t largeAllocations = 0;
 }
 
 void* operator new(std::size_t size) {
+    ++allocations;
     if (size >= rejectedLineSize) ++largeAllocations;
     if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
     throw std::bad_alloc();
@@ -72,6 +79,107 @@ TEST(LogParserErrorHandling, RejectedLineAllocatesOnlyTheFinalMessage) {
         check(json, warn ? "WARNING (parse error): " : "IGNORED LINE (parse error): ", malformed,
               "Error parsing line 37 in app.log: " + malformed.message + " Line content: " + preview);
     }
+}
+
+TEST(LogParserTest, DefaultLayoutMatchesCompiledRegexOnGeneratedBytes) {
+    ::setenv("TZ", "UTC0", 1);
+    LogAnalyzerSettings settings;
+    settings.customLogLevelMappings.emplace("NOTICE", LogLevel::INFO);
+    settings.fieldMappings.insert(settings.fieldMappings.end(), {
+        {"clock", 1}, {"tag", 2}, {"raw", 3}, {"missing", 4},
+        {LogEntryField::HOST, std::make_optional(3)},
+        {LogEntryField::ID, std::make_optional(3)},
+        {LogEntryField::MODULE, std::make_optional(4)}
+    });
+    const auto& pattern = settings.lineParsePattern;
+    const auto& mappings = settings.fieldMappings;
+    const auto& levels = settings.customLogLevelMappings;
+    for (bool sensitive : {true, false}) {
+        SCOPED_TRACE(sensitive);
+        auto parser = DefaultLogParser::create(pattern, mappings, levels, std::nullopt, sensitive,
+                                               ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+        ASSERT_TRUE(parser);
+        auto clone = (*parser)->clone();
+        auto flags = std::regex::optimize;
+        if (!sensitive) flags |= std::regex::icase;
+        DefaultLogParser reference(pattern, std::regex(pattern, flags), mappings, levels, std::nullopt,
+                                   std::nullopt, sensitive, ParserErrorAction::Throw,
+                                   DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+        size_t number = 0;
+        auto compare = [&](std::string_view line) {
+            ++number;
+            const auto expected = reference.processLine(line, number, "bytes.log");
+            EXPECT_EQ((*parser)->processLine(line, number, "bytes.log"), expected) << number;
+            EXPECT_EQ(clone->processLine(line, number, "bytes.log"), expected) << number;
+        };
+        using namespace std::string_view_literals;
+        compare("2024-02-29 01:02:03 INFO: ");
+        compare("2024-02-29 01:02:03 NOTICE: tag=other x=\0\xff\tend"sv);
+        compare("2023-02-29 01:02:03 BOGUS: 42");
+        compare("2024-02-29 01:02:03 nOtIcE: 1");
+        compare("2024-02-29 01:02:03 INFO: x\ry");
+        compare("2024-02-29 01:02:03 INFO: x\ny");
+        compare("2024-02-29 01:02:03 : empty level");
+        compare("2024-02-29 01:02:03 INFO:missing space");
+
+        std::mt19937 random(112);
+        constexpr std::string_view tags[] = {"INFO", "warn", "NoTiCe", "Z", "NOTICE", "BAD1"};
+        for (size_t i = 0; i < 3000; ++i) {
+            std::string line = "2024-02-29 01:02:03 ";
+            line += tags[random() % std::size(tags)];
+            line += ": ";
+            for (auto n = random() % 64; n > 0; --n) line += static_cast<char>(random());
+            if (i % 3 == 0) line[random() % line.size()] = static_cast<char>(random());
+            if (i % 5 == 0) line.resize(random() % line.size());
+            compare(line);
+        }
+    }
+}
+
+TEST(LogParserTest, DefaultLayoutAndCloneSkipRegexAllocations) {
+    const std::string pattern(DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
+    const std::vector<FieldMapping> mappings{{LogEntryField::MESSAGE, std::make_optional(3)}};
+    for (bool sensitive : {true, false}) {
+        auto parser = DefaultLogParser::create(pattern, mappings, {}, std::nullopt, sensitive,
+                                               ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+        ASSERT_TRUE(parser);
+        std::unique_ptr<ILogParser> original = std::move(*parser);
+        auto clone = original->clone();
+        const auto line = sensitive ? "2026-01-01 00:00:00 INFO: ok" : "2026-01-01 00:00:00 iNfO: ok";
+        for (const auto* candidate : {original.get(), clone.get()}) {
+            const auto before = allocations;
+            const auto entry = candidate->parseLine(line, 1, "stdin");
+            const auto used = allocations - before;
+            ASSERT_TRUE(entry);
+            EXPECT_EQ(entry->message, "ok");
+            EXPECT_EQ(used, 0u);
+        }
+    }
+}
+
+TEST(LogParserTest, DefaultLayoutRespectsDigitClassAtCompilation) {
+    using CType = std::ctype<char>;
+    std::array<CType::mask, CType::table_size> table;
+    std::copy_n(CType::classic_table(), table.size(), table.begin());
+    table['0'] &= ~CType::digit;
+    const auto previous = std::locale::global(std::locale(std::locale::classic(), new CType(table.data())));
+    auto parser = DefaultLogParser::create(std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL), {}, {}, std::nullopt,
+                                           true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+    std::locale::global(previous);
+    ASSERT_TRUE(parser);
+    const auto entry = (*parser)->parseLine("2026-01-01 00:00:00 INFO: hello", 1, "stdin");
+    ASSERT_FALSE(entry);
+    EXPECT_EQ(entry.error().code, Code::MalformedLogEntry);
+}
+
+TEST(LogParserTest, SuppliedRegexTakesPrecedenceOverDefaultPatternText) {
+    DefaultLogParser parser(std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL), std::regex("(.*)"),
+                            {{LogEntryField::MESSAGE, std::make_optional(1)}}, {}, std::nullopt, std::nullopt,
+                            true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+    const std::string line = "2026-01-01 00:00:00 INFO: hello";
+    const auto entry = parser.clone()->parseLine(line, 1, "stdin");
+    ASSERT_TRUE(entry);
+    EXPECT_EQ(entry->message, line);
 }
 
 TEST(LogParserErrorHandling, VariousActions) {
@@ -899,7 +1007,8 @@ TEST(LogParserTest, MultiLineDefaultDotStarAppendsContinuationsAndFlushReturnsEr
     std::vector<FieldMapping> mappings = {
         FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"%Y-%m-%d %H:%M:%S"}},
         FieldMapping{LogEntryField::LEVEL, std::make_optional<size_t>(2), {}},
-        FieldMapping{LogEntryField::MESSAGE, std::make_optional<size_t>(3), {}}
+        FieldMapping{LogEntryField::MESSAGE, std::make_optional<size_t>(3), {}},
+        FieldMapping{"first", 3}
     };
     auto parserResult = DefaultLogParser::create(
         pattern, mappings, {}, std::make_optional<std::string>(R"(^\d{4}-)"), std::nullopt,
@@ -914,6 +1023,7 @@ TEST(LogParserTest, MultiLineDefaultDotStarAppendsContinuationsAndFlushReturnsEr
     ASSERT_TRUE(res3->has_value());
     EXPECT_EQ(res3->value().level, LogLevel::ERROR);
     EXPECT_EQ(res3->value().message, "boom\n  at foo()");
+    EXPECT_EQ(res3->value().customFields.at("first"), "boom");
     EXPECT_EQ(res3->value().sourceLineNumber, 1u);
 
     auto flushed = parser->flushRemaining();

@@ -13,6 +13,28 @@
 #include <sstream>
 #include <string>
 
+TEST(CliFieldMapTest, DefaultLayoutPreservesMappedBytesAndReportsEmbeddedCarriageReturn) {
+    using namespace std::string_literals;
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto input = "2026-12-01 12:34:56 NOTICE: x=7\0more\t\r\n"
+                       "2026-12-02 12:34:56 INFO: \n"
+                       "2026-12-03 12:34:56 INFO: no\ryes\n"s;
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{"-", "--field-map", "1=clock", "--field-map", "2=module",
+            "--field-map", "3=message", "--format", "ndjson", "--json-fields", "clock,module,message,x"};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, {.input = input, .env = {"HOME=" + tmp.path().string(), "TZ=UTC0"}});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out,
+            R"({"MESSAGE":"x=7\u0000more\t","MODULE":"NOTICE","clock":"2026-12-01 12:34:56","x":"7\u0000more"})" "\n"
+            R"({"MESSAGE":"","MODULE":"INFO","clock":"2026-12-02 12:34:56"})" "\n");
+        EXPECT_TRUE(result.err.contains("line 3 in stdin")) << result.err;
+        EXPECT_TRUE(result.err.contains("INFO: no\\ryes")) << result.err;
+    }
+}
+
 TEST(CliFieldMapTest, CustomTimestampFormatAndIsoFallbackInJsonOutput) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
