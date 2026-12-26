@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "filter/enum_string_conversions.h"
+#include "operator_names.h"
 #include <algorithm> // For std::transform
-#include <cctype>    // For std::tolower
+#include <cctype>
 
 namespace { // Anonymous namespace for helper function
     std::string toUpper(std::string s) {
@@ -15,70 +16,15 @@ namespace { // Anonymous namespace for helper function
 
 namespace filter {
 
-// FilterOperator conversions
 std::string toString(FilterOperator op) {
-    switch (op) {
-        // Relational
-        case FilterOperator::EQUALS: return "EQUALS";
-        case FilterOperator::NOT_EQUALS: return "NOT_EQUALS";
-        case FilterOperator::LESS_THAN: return "LESS_THAN";
-        case FilterOperator::GREATER_THAN: return "GREATER_THAN";
-        case FilterOperator::LESS_THAN_OR_EQUAL: return "LESS_THAN_OR_EQUAL";
-        case FilterOperator::GREATER_THAN_OR_EQUAL: return "GREATER_THAN_OR_EQUAL";
-        // String
-        case FilterOperator::CONTAINS: return "CONTAINS";
-        case FilterOperator::NOT_CONTAINS: return "NOT_CONTAINS";
-        case FilterOperator::STARTS_WITH: return "STARTS_WITH";
-        case FilterOperator::ENDS_WITH: return "ENDS_WITH";
-        case FilterOperator::REGEX: return "REGEX";
-        // Case-insensitive string
-        case FilterOperator::EQUALS_I: return "EQUALS_I";
-        case FilterOperator::NOT_EQUALS_I: return "NOT_EQUALS_I";
-        case FilterOperator::CONTAINS_I: return "CONTAINS_I";
-        case FilterOperator::NOT_CONTAINS_I: return "NOT_CONTAINS_I";
-        case FilterOperator::STARTS_WITH_I: return "STARTS_WITH_I";
-        case FilterOperator::ENDS_WITH_I: return "ENDS_WITH_I";
-        // Set-based
-        case FilterOperator::IN: return "IN";
-        case FilterOperator::NOT_IN: return "NOT_IN";
-        // Presence
-        case FilterOperator::IS_PRESENT: return "IS_PRESENT";
-        case FilterOperator::IS_ABSENT: return "IS_ABSENT";
-        case FilterOperator::IS_NULL: return "IS_NULL";
-        case FilterOperator::IS_NOT_NULL: return "IS_NOT_NULL";
-        // Default case should ideally not be reached if all enums are covered
-        default: return "UNKNOWN_OPERATOR"; 
+    for (const auto& entry : detail::operatorNames) {
+        if (entry.op == op) return std::string(entry.canonical);
     }
+    return "UNKNOWN_OPERATOR";
 }
 
 std::optional<FilterOperator> fromStringToFilterOperator(const std::string& opStr) {
-    std::string upperOpStr = toUpper(opStr);
-    if (upperOpStr == "EQUALS") return FilterOperator::EQUALS;
-    if (upperOpStr == "NOT_EQUALS") return FilterOperator::NOT_EQUALS;
-    if (upperOpStr == "CONTAINS") return FilterOperator::CONTAINS;
-    if (upperOpStr == "NOT_CONTAINS") return FilterOperator::NOT_CONTAINS;
-    if (upperOpStr == "STARTS_WITH") return FilterOperator::STARTS_WITH;
-    if (upperOpStr == "ENDS_WITH") return FilterOperator::ENDS_WITH;
-    if (upperOpStr == "REGEX_MATCH" || upperOpStr == "REGEX") return FilterOperator::REGEX;
-    if (upperOpStr == "LESS_THAN") return FilterOperator::LESS_THAN;
-    if (upperOpStr == "GREATER_THAN") return FilterOperator::GREATER_THAN;
-    if (upperOpStr == "LESS_THAN_OR_EQUAL" || upperOpStr == "LTE" || upperOpStr == "LESS_THAN_OR_EQUALS") return FilterOperator::LESS_THAN_OR_EQUAL;
-    if (upperOpStr == "GREATER_THAN_OR_EQUAL" || upperOpStr == "GTE" || upperOpStr == "GREATER_THAN_OR_EQUALS") return FilterOperator::GREATER_THAN_OR_EQUAL;
-    if (upperOpStr == "IS_PRESENT") return FilterOperator::IS_PRESENT;
-    if (upperOpStr == "IS_ABSENT") return FilterOperator::IS_ABSENT;
-    if (upperOpStr == "IS_NULL") return FilterOperator::IS_NULL;
-    if (upperOpStr == "IS_NOT_NULL") return FilterOperator::IS_NOT_NULL;
-    // New case-insensitive operators
-    if (upperOpStr == "EQUALS_I") return FilterOperator::EQUALS_I;
-    if (upperOpStr == "NOT_EQUALS_I") return FilterOperator::NOT_EQUALS_I;
-    if (upperOpStr == "CONTAINS_I") return FilterOperator::CONTAINS_I;
-    if (upperOpStr == "NOT_CONTAINS_I") return FilterOperator::NOT_CONTAINS_I;
-    if (upperOpStr == "STARTS_WITH_I") return FilterOperator::STARTS_WITH_I;
-    if (upperOpStr == "ENDS_WITH_I") return FilterOperator::ENDS_WITH_I;
-    // New set-based operators
-    if (upperOpStr == "IN") return FilterOperator::IN;
-    if (upperOpStr == "NOT_IN") return FilterOperator::NOT_IN;
-    return std::nullopt;
+    return detail::lookupOperator(toUpper(opStr), detail::OperatorSyntax::Json);
 }
 
 // FilterLogicalOperator conversions

@@ -469,6 +469,8 @@ TEST_F(FilterExpressionJsonTest, MaxRecursionDepthIsInclusive) {
 
 TEST_F(FilterExpressionJsonTest, OperatorAliasesRoundTripWithTheirOriginalMeaning) {
     for (const auto& [alias, canonical] : {
+             std::pair{"lte", "LESS_THAN_OR_EQUAL"},
+             std::pair{"GtE", "GREATER_THAN_OR_EQUAL"},
              std::pair{"LESS_THAN_OR_EQUALS", "LESS_THAN_OR_EQUAL"},
              std::pair{"GREATER_THAN_OR_EQUALS", "GREATER_THAN_OR_EQUAL"},
              std::pair{"REGEX_MATCH", "REGEX"}}) {
@@ -477,6 +479,17 @@ TEST_F(FilterExpressionJsonTest, OperatorAliasesRoundTripWithTheirOriginalMeanin
         ASSERT_TRUE(op);
         EXPECT_EQ(toString(*op), canonical);
     }
+}
+
+TEST_F(FilterExpressionJsonTest, OnlyCanonicalNamesAndSharedAliasesAreAccepted) {
+    for (int i = 0; i <= static_cast<int>(FilterOperator::IS_NOT_NULL); ++i) {
+        const auto op = static_cast<FilterOperator>(i);
+        EXPECT_EQ(fromStringToFilterOperator(toString(op)), op) << i;
+    }
+    for (const auto* word : {"", "=", "EQ", "CT", "rx", "EXISTS", "IS NOT NULL"}) {
+        EXPECT_FALSE(fromStringToFilterOperator(word)) << word;
+    }
+    EXPECT_EQ(toString(static_cast<FilterOperator>(255)), "UNKNOWN_OPERATOR");
 }
 
 TEST_F(FilterExpressionJsonTest, IncompleteConditionsFailValidationBeforeEvaluation) {

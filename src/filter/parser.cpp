@@ -3,6 +3,7 @@
 
 #include "filter/parser.h"
 #include "filter/condition.h"
+#include "operator_names.h"
 #include "utils/core.h"
 #include "utils/string.h"
 #include <cctype>
@@ -274,39 +275,12 @@ private:
     }
 
     ErrorCode::Result<FilterOperator> parseOperator() {
-        if (current().kind == TokenKind::Operator) {
-            const std::string symbol = consume().text;
-            if (symbol == "=" || symbol == "==") return FilterOperator::EQUALS;
-            if (symbol == "!=") return FilterOperator::NOT_EQUALS;
-            if (symbol == ">") return FilterOperator::GREATER_THAN;
-            if (symbol == "<") return FilterOperator::LESS_THAN;
-            if (symbol == ">=") return FilterOperator::GREATER_THAN_OR_EQUAL;
-            if (symbol == "<=") return FilterOperator::LESS_THAN_OR_EQUAL;
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unsupported operator: " + symbol));
-        }
-
-        if (current().kind != TokenKind::Identifier) {
+        const bool symbol = current().kind == TokenKind::Operator;
+        if (!symbol && current().kind != TokenKind::Identifier) {
             return syntaxError("Expected operator in condition.");
         }
 
-        const std::string opToken = Utils::toUpper(consume().text);
-        if (opToken == "IN") return FilterOperator::IN;
-        if (opToken == "NOT_IN") return FilterOperator::NOT_IN;
-        if (opToken == "CONTAINS" || opToken == "CT") return FilterOperator::CONTAINS;
-        if (opToken == "CONTAINS_I" || opToken == "CTI") return FilterOperator::CONTAINS_I;
-        if (opToken == "NOT_CONTAINS" || opToken == "NCT") return FilterOperator::NOT_CONTAINS;
-        if (opToken == "NOT_CONTAINS_I" || opToken == "NCTI") return FilterOperator::NOT_CONTAINS_I;
-        if (opToken == "STARTS_WITH" || opToken == "SW") return FilterOperator::STARTS_WITH;
-        if (opToken == "STARTS_WITH_I" || opToken == "SWI") return FilterOperator::STARTS_WITH_I;
-        if (opToken == "ENDS_WITH" || opToken == "EW") return FilterOperator::ENDS_WITH;
-        if (opToken == "ENDS_WITH_I" || opToken == "EWI") return FilterOperator::ENDS_WITH_I;
-        if (opToken == "REGEX" || opToken == "REGEX_MATCH" || opToken == "RX") return FilterOperator::REGEX;
-        if (opToken == "EQUALS_I") return FilterOperator::EQUALS_I;
-        if (opToken == "NOT_EQUALS_I") return FilterOperator::NOT_EQUALS_I;
-        if (opToken == "IS_NULL" || opToken == "NULL") return FilterOperator::IS_NULL;
-        if (opToken == "IS_NOT_NULL" || opToken == "NOT_NULL" || opToken == "NON_NULL") return FilterOperator::IS_NOT_NULL;
-        if (opToken == "IS_PRESENT" || opToken == "PRESENT" || opToken == "EXISTS") return FilterOperator::IS_PRESENT;
-        if (opToken == "IS_ABSENT" || opToken == "ABSENT" || opToken == "MISSING") return FilterOperator::IS_ABSENT;
+        const auto opToken = Utils::toUpper(consume().text);
         if (opToken == "NOT") {
             auto nextOpRes = consumeIdentifier("Expected operator after NOT.");
             if (!nextOpRes) return std::unexpected(nextOpRes.error());
@@ -332,14 +306,10 @@ private:
             }
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unsupported IS operator: " + nextOp));
         }
-        if (opToken == "EQUALS" || opToken == "EQ") return FilterOperator::EQUALS;
-        if (opToken == "NOT_EQUALS" || opToken == "NE") return FilterOperator::NOT_EQUALS;
-        if (opToken == "GREATER_THAN" || opToken == "GT") return FilterOperator::GREATER_THAN;
-        if (opToken == "LESS_THAN" || opToken == "LT") return FilterOperator::LESS_THAN;
-        if (opToken == "GREATER_THAN_OR_EQUAL" || opToken == "GREATER_THAN_OR_EQUALS" || opToken == "GTE") return FilterOperator::GREATER_THAN_OR_EQUAL;
-        if (opToken == "LESS_THAN_OR_EQUAL" || opToken == "LESS_THAN_OR_EQUALS" || opToken == "LTE") return FilterOperator::LESS_THAN_OR_EQUAL;
 
-        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unsupported operator token: " + opToken));
+        if (auto op = detail::lookupOperator(opToken, detail::OperatorSyntax::Query)) return *op;
+        const auto prefix = symbol ? "Unsupported operator: " : "Unsupported operator token: ";
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, prefix + opToken));
     }
 
     static bool isUnaryOperator(FilterOperator op) {
@@ -418,39 +388,19 @@ private:
         return false;
     }
 
-    bool matchKeyword(const std::string& keyword) {
-        if (current().kind != TokenKind::Identifier) {
-            return false;
+    bool matchLogicalOperator(std::string_view keyword, std::string_view symbol) {
+        const auto& token = current();
+        if ((token.kind == TokenKind::Identifier && Utils::caseInsensitiveEquals(token.text, keyword)) ||
+            (token.kind == TokenKind::Operator && token.text == symbol)) {
+            ++idx_;
+            return true;
         }
-        if (Utils::toUpper(current().text) != keyword) {
-            return false;
-        }
-        ++idx_;
-        return true;
+        return false;
     }
 
-    bool matchAndOperator() {
-        return matchKeyword("AND") || matchLogicalSymbol("&&");
-    }
-
-    bool matchOrOperator() {
-        return matchKeyword("OR") || matchLogicalSymbol("||");
-    }
-
-    bool matchNotOperator() {
-        return matchKeyword("NOT") || matchLogicalSymbol("!");
-    }
-
-    bool matchLogicalSymbol(const char* symbol) {
-        if (current().kind != TokenKind::Operator) {
-            return false;
-        }
-        if (current().text != symbol) {
-            return false;
-        }
-        ++idx_;
-        return true;
-    }
+    bool matchAndOperator() { return matchLogicalOperator("AND", "&&"); }
+    bool matchOrOperator() { return matchLogicalOperator("OR", "||"); }
+    bool matchNotOperator() { return matchLogicalOperator("NOT", "!"); }
 
     ErrorCode::Result<std::string> consumeIdentifier(const std::string& errMsg) {
         if (current().kind != TokenKind::Identifier) {
