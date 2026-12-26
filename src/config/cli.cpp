@@ -475,6 +475,12 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
        ->check(CLI::NonNegativeNumber);
     app.add_flag("--count", appOptions.countOnly, "Print only the count of matching entries, then exit");
 
+    // Only the positional file list may consume more than one argument per use.
+    for (auto* option : app.get_options()) {
+        if (!option->get_positional()) {
+            option->allow_extra_args(false);
+        }
+    }
 
     try {
         app.parse(argc, argv);

@@ -160,6 +160,49 @@ TEST(CliInputTest, PipedStdinMatchesFileInBatchAndStreamModes) {
     }
 }
 
+TEST(CliInputTest, RepeatableOptionsLeaveFollowingFilesForInput) {
+    TempDir dir;
+    const auto log = dir.write("app.log",
+        "2026-01-01 10:00:00 ERROR: timeout\n"
+        "2026-01-01 10:00:01 INFO: ready\n");
+    const std::string both = "ERROR timeout\nINFO ready\n";
+    const struct {
+        std::string option, first, second, singleOutput, repeatedOutput;
+        std::string format = "text";
+    } cases[] = {
+        {"--level", "ERROR", "INFO", "ERROR timeout\n", both},
+        {"--keyword", "timeout", "ready", "ERROR timeout\n", both},
+        {"--regex", "^time", "^ready", "ERROR timeout\n", both},
+        {"--exclude-keyword", "timeout", "ready", "INFO ready\n", ""},
+        {"--exclude-regex", "^time", "^ready", "INFO ready\n", ""},
+        {"--field-map", "3=message", "2=level", "UNKNOWN timeout\nUNKNOWN ready\n", both},
+        {"--csv-fields", "level", "message", "LEVEL\nERROR\nINFO\n", "LEVEL,MESSAGE\nERROR,timeout\nINFO,ready\n", "csv"},
+        {"--json-fields", "level", "message", "{\"LEVEL\":\"ERROR\"}\n{\"LEVEL\":\"INFO\"}\n",
+         "{\"LEVEL\":\"ERROR\",\"MESSAGE\":\"timeout\"}\n{\"LEVEL\":\"INFO\",\"MESSAGE\":\"ready\"}\n", "ndjson"},
+        {"--stats", "count_by_level", "unique_messages", both, both},
+        {"--map-level", "ERROR=FATAL", "INFO=DEBUG", "FATAL timeout\nINFO ready\n", "FATAL timeout\nDEBUG ready\n"},
+    };
+
+    for (const auto& [option, first, second, singleOutput, repeatedOutput, format] : cases) {
+        SCOPED_TRACE(option);
+        const auto check = [&](std::vector<std::string> args, bool repeated = false) {
+            SCOPED_TRACE(::testing::PrintToString(args));
+            args.insert(args.end(), {"--logic", "OR", "--text-format", "{level} {message}", "--format", format});
+            const auto result = runProgram(args);
+            EXPECT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, repeated ? repeatedOutput : singleOutput);
+            if (option == "--stats") {
+                EXPECT_NE(result.err.find("log_level_count"), std::string::npos);
+                EXPECT_EQ(result.err.contains("unique_messages"), repeated);
+            }
+        };
+        check({option, first, log});
+        check({option + "=" + first, log});
+        check({log, option, first});
+        check({option, first, option + "=" + second, log}, true);
+    }
+}
+
 TEST(CliInputTest, DirectoryInputFailsWithMessageNamingDirectory) {
     TempDir dir;
     const std::string dirPath = dir.path().string();
