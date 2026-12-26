@@ -13,6 +13,9 @@ void HighResTimer::start() {
 }
 
 void HighResTimer::stop() {
+    if (!running) {
+        return;
+    }
     stopTime = std::chrono::high_resolution_clock::now();
     running = false;
 }

@@ -4,9 +4,11 @@
 #include "utils/time.h"
 #include "utils/string.h"
 #include <chrono>
+#include <format>
 #include <sstream>
 #include <iomanip>
 #include <mutex>
+#include <string_view>
 
 namespace Utils {
 
@@ -54,39 +56,58 @@ std::chrono::system_clock::time_point parse_utc(const std::string& time_str, con
     return std::chrono::system_clock::from_time_t(time);
 }
 
+namespace {
+
+bool hasOffsetSpecifier(std::string_view fmt) {
+    for (size_t i = 0; i < fmt.size(); ++i) {
+        if (fmt[i] != '%') continue;
+        ++i;
+        if (i < fmt.size() && (fmt[i] == 'E' || fmt[i] == 'O')) {
+            ++i;
+        }
+        if (i < fmt.size() && fmt[i] == 'z') {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 std::string format_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* zone, const std::string& format_str) {
     if (!zone) return "Invalid time zone";
-    auto zt = std::chrono::zoned_time(zone, tp);
-    auto sys_tp = zt.get_sys_time();
-    auto t = std::chrono::system_clock::to_time_t(sys_tp);
-    std::tm tm_local;
-    {
-        std::lock_guard<std::mutex> lock(localtimeMutex);
-        tm_local = *std::localtime(&t);
-    }
-    std::stringstream ss;
-    ss << std::put_time(&tm_local, format_str.c_str());
-    return ss.str();
+    // std::format wants a conversion first, so text in front of it is written separately.
+    const size_t firstConversion = format_str.find('%');
+    if (firstConversion == std::string::npos) return format_str;
+    // Truncate to whole seconds so %S matches strftime-style output without fractional digits.
+    const auto zt = std::chrono::zoned_time(zone, std::chrono::floor<std::chrono::seconds>(tp));
+    return format_str.substr(0, firstConversion) +
+           std::vformat("{:" + format_str.substr(firstConversion) + "}", std::make_format_args(zt));
 }
 
 std::chrono::system_clock::time_point parse_zone(const std::string& time_str, const tz::Zone* zone, const std::string& format_str) {
     if (!zone) throw std::runtime_error("Invalid time zone provided for parsing.");
-    std::chrono::system_clock::time_point tp;
+    std::chrono::local_time<std::chrono::system_clock::duration> local_tp;
     std::stringstream ss(time_str);
-    ss >> std::chrono::parse(format_str, tp);
+    const bool usesOffset = hasOffsetSpecifier(format_str);
+    std::chrono::minutes offset{0};
+    if (usesOffset) {
+        ss >> std::chrono::parse(format_str, local_tp, offset);
+    } else {
+        ss >> std::chrono::parse(format_str, local_tp);
+    }
     if (ss.fail()) throw std::runtime_error("Failed to parse time string with format.");
-    auto local = tp.time_since_epoch();
-    std::chrono::local_time<std::chrono::system_clock::duration> local_tp(local);
-    auto zt = std::chrono::zoned_time(zone, local_tp);
-    return zt.get_sys_time();
+    ss >> std::ws;
+    if (!ss.eof()) throw std::runtime_error("Trailing characters in time string: " + time_str);
+    if (usesOffset) {
+        return std::chrono::sys_time<std::chrono::system_clock::duration>(local_tp.time_since_epoch()) - offset;
+    }
+    return std::chrono::zoned_time(zone, local_tp).get_sys_time();
 }
 
 std::chrono::system_clock::time_point convert_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* from_zone, const tz::Zone* to_zone) {
     if (!from_zone || !to_zone) throw std::runtime_error("Invalid time zone provided for conversion.");
-    auto zt_from = std::chrono::zoned_time(from_zone, tp);
-    auto local_tp = zt_from.get_local_time();
-    auto zt_to = std::chrono::zoned_time(to_zone, local_tp);
-    return zt_to.get_sys_time();
+    return tp;
 }
 
 std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::seconds duration) { return tp + duration; }

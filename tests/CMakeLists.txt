@@ -104,6 +104,7 @@ set(TEST_SOURCES
     "utils/time_parser.cpp"
     "utils/enum.cpp"
     "utils/string.cpp"
+    "utils/helpers.cpp"
     "utils/dedup.cpp"
     "analyzer/types.cpp"
     "analyzer/log_reader.cpp"

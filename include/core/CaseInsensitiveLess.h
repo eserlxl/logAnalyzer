@@ -6,8 +6,6 @@
 
 #include <string>
 #include <algorithm>
-#include <cctype>
-#include <locale>
 #include <map> // Although not directly used in CaseInsensitiveLess, it's frequently used with it.
 
 namespace LogAnalyzerInternal { // Using a distinct namespace to avoid conflict with class LogAnalyzer
@@ -15,13 +13,15 @@ namespace LogAnalyzerInternal { // Using a distinct namespace to avoid conflict 
 // Case-insensitive comparator for strings
 struct CaseInsensitiveLess {
   struct NoCaseCompare {
-    // Using static const std::locale classic_locale for efficiency and locale-independence
-    char toLowerChar(char c) const {
-      static const std::locale classic_locale;
-      return std::use_facet<std::ctype<char>>(classic_locale).tolower(c);
+    static unsigned char toLowerChar(char c) noexcept {
+      const auto uc = static_cast<unsigned char>(c);
+      if (uc >= static_cast<unsigned char>('A') && uc <= static_cast<unsigned char>('Z')) {
+        return static_cast<unsigned char>(uc + ('a' - 'A'));
+      }
+      return uc;
     }
 
-    bool operator()(char c1, char c2) const {
+    bool operator()(char c1, char c2) const noexcept {
       return toLowerChar(c1) < toLowerChar(c2);
     }
   };
@@ -31,6 +31,6 @@ struct CaseInsensitiveLess {
   }
 };
 
-} // namespace LogAnalyzer
+} // namespace LogAnalyzerInternal
 
 #endif // LOGANALYZER_CI_LESS_H

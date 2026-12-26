@@ -71,12 +71,15 @@ std::string format_zone(const std::chrono::system_clock::time_point& tp, const t
 std::chrono::system_clock::time_point parse_zone(const std::string& time_str, const tz::Zone* zone, const std::string& format_str = "%Y-%m-%d %H:%M:%S %Z");
 
 /**
- * @brief Converts a time_point from one zone to another.
+ * @brief Validates both time zones and returns the same instant unchanged.
  *
- * @param tp The time_point to convert.
- * @param from_zone The source time zone.
- * @param to_zone The target time zone.
- * @return The converted time_point.
+ * A std::chrono::system_clock::time_point is zone-independent (UTC); use
+ * format_zone() to format the instant in a target time zone.
+ *
+ * @param tp The time_point representing the instant.
+ * @param from_zone The source time zone (must be non-null).
+ * @param to_zone The target time zone (must be non-null).
+ * @return The same instant unchanged.
  */
 std::chrono::system_clock::time_point convert_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* from_zone, const tz::Zone* to_zone);
 

@@ -98,54 +98,23 @@ std::vector<std::string> split(const std::string& str, char delimiter, bool skip
         return tokens;
     }
 
-    std::string currentToken;
-    std::istringstream iss(str);
-    std::string segment;
-
-    while (std::getline(iss, segment, delimiter)) {
-        if (skipEmptyTokens && segment.empty()) {
-            continue;
-        }
-        tokens.push_back(segment);
-    }
-    
-    // Handle trailing delimiter: if the last character is a delimiter, std::getline won't
-    // add an empty string for the part after it. We need to add it explicitly if not skipping.
-    // Also handles the case of a single delimiter string like "," producing {"",""}
-    if (!skipEmptyTokens && str.length() > 0 && str.back() == delimiter) {
-        tokens.push_back("");
-    }
-    // Special case for an empty string input with no delimiters (should yield one empty token if not skipping)
-    // The previous logic for `str.empty()` at the beginning handles this if the string is truly empty.
-    // But if we start with ",a,b", we get {"", "a", "b"} correctly.
-    // If str is "a,b,", we want {"a", "b", ""}.
-    // If str is "a,,b", we want {"a", "", "b"}.
-    // The current getline loop for "a,b," will produce {"a", "b"}. The check above adds "".
-    // For "a,,b", it produces {"a", "", "b"}. This is correct.
-    // For ",a,b", it produces {"", "a", "b"}. This is correct.
-    // For ",,", it produces {"", ""}. The check above adds another "". This is wrong.
-    // Let's refine the trailing empty token logic based on `std::string::find`.
-
-    // Re-implement `split` more robustly with `std::string::find` for consistent empty token handling.
-    tokens.clear(); // Clear tokens from previous attempt
     size_t lastPos = 0;
     size_t findPos = str.find(delimiter, lastPos);
 
     while (findPos != std::string::npos) {
         std::string token = str.substr(lastPos, findPos - lastPos);
         if (!(skipEmptyTokens && token.empty())) {
-            tokens.push_back(token);
+            tokens.push_back(std::move(token));
         }
         lastPos = findPos + 1;
         findPos = str.find(delimiter, lastPos);
     }
 
-    // Add the last token
     std::string lastToken = str.substr(lastPos);
     if (!(skipEmptyTokens && lastToken.empty())) {
-        tokens.push_back(lastToken);
+        tokens.push_back(std::move(lastToken));
     }
-    
+
     return tokens;
 }
 

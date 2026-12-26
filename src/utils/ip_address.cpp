@@ -41,12 +41,16 @@ bool IpAddress::operator==(const IpAddress& other) const {
     if (family != other.family) {
         return false;
     }
+    if (family == AF_UNSPEC) {
+        return true;
+    }
     if (family == AF_INET) {
         return std::get<std::array<unsigned char, 4>>(addressBytes) == std::get<std::array<unsigned char, 4>>(other.addressBytes);
-    } if (family == AF_INET6) {
+    }
+    if (family == AF_INET6) {
         return std::get<std::array<unsigned char, 16>>(addressBytes) == std::get<std::array<unsigned char, 16>>(other.addressBytes);
     }
-    return false; // Should not happen for valid IpAddress objects
+    return true;
 }
 
 bool IpAddress::operator!=(const IpAddress& other) const {
@@ -55,25 +59,24 @@ bool IpAddress::operator!=(const IpAddress& other) const {
 
 bool IpAddress::operator<(const IpAddress& other) const {
     if (family != other.family) {
-        // IPv4 is considered "less than" IPv6 for comparison purposes if families differ.
-        // This is an arbitrary but consistent choice.
-        return family == AF_INET;
+        return family < other.family;
     }
-    
+
     if (family == AF_INET) {
         return std::get<std::array<unsigned char, 4>>(addressBytes) < std::get<std::array<unsigned char, 4>>(other.addressBytes);
-    } if (family == AF_INET6) {
+    }
+    if (family == AF_INET6) {
         return std::get<std::array<unsigned char, 16>>(addressBytes) < std::get<std::array<unsigned char, 16>>(other.addressBytes);
     }
-    return false; // Should not happen
+    return false;
 }
 
 bool IpAddress::operator<=(const IpAddress& other) const {
-    return (*this < other) || (*this == other);
+    return !(other < *this);
 }
 
 bool IpAddress::operator>(const IpAddress& other) const {
-    return !(*this <= other);
+    return other < *this;
 }
 
 bool IpAddress::operator>=(const IpAddress& other) const {

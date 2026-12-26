@@ -69,7 +69,8 @@ std::string logLevelToString(LogLevel level) {
 
 // File System Utilities
 bool fileExists(const std::string& filePath) {
-    return std::filesystem::is_regular_file(filePath);
+    std::error_code ec;
+    return std::filesystem::is_regular_file(filePath, ec) && !ec;
 }
 
 std::string getFileName(const std::string& filePath) {
@@ -207,6 +208,9 @@ std::string parseErrorToString(ParseError error) {
         case ParseError::PARTIAL_FAILURE: return "Partial Failure";
         case ParseError::UNKNOWN_ERROR: return "Unknown Error";
         case ParseError::INVALID_REGEX_PATTERN: return "Invalid Regex Pattern";
+        case ParseError::FILE_ERROR: return "File Error";
+        case ParseError::SETTINGS_RESTORE_FAILED: return "Settings Restore Failed";
+        case ParseError::CANCELLED: return "Cancelled";
         default: return "Unknown";
     }
 }
@@ -219,6 +223,9 @@ std::optional<ParseError> stringToParseError(const std::string& errorStr) {
     if (upperErrorStr == "PARTIAL FAILURE" || upperErrorStr == "PARTIAL_FAILURE") return ParseError::PARTIAL_FAILURE;
     if (upperErrorStr == "UNKNOWN ERROR" || upperErrorStr == "UNKNOWN_ERROR") return ParseError::UNKNOWN_ERROR;
     if (upperErrorStr == "INVALID REGEX PATTERN" || upperErrorStr == "INVALID_REGEX_PATTERN") return ParseError::INVALID_REGEX_PATTERN;
+    if (upperErrorStr == "FILE ERROR" || upperErrorStr == "FILE_ERROR") return ParseError::FILE_ERROR;
+    if (upperErrorStr == "SETTINGS RESTORE FAILED" || upperErrorStr == "SETTINGS_RESTORE_FAILED") return ParseError::SETTINGS_RESTORE_FAILED;
+    if (upperErrorStr == "CANCELLED") return ParseError::CANCELLED;
     return std::nullopt;
 }
 
