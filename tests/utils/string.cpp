@@ -211,6 +211,7 @@ TEST_F(StringUtilsTest, ToLower) {
 }
 
 TEST_F(StringUtilsTest, ToUpper) {
+    EXPECT_EQ(Utils::toUpper("az{"), "AZ{");
     EXPECT_EQ(Utils::toUpper("Hello World"), "HELLO WORLD");
     EXPECT_EQ(Utils::toUpper("ALREADY UPPER"), "ALREADY UPPER");
     EXPECT_EQ(Utils::toUpper("123!@#"), "123!@#");
@@ -383,6 +384,11 @@ TEST_F(StringUtilsTest, ParseHumanReadableSizeBasic) {
     auto withWhitespace = Utils::parseHumanReadableSize(" 2 MB ");
     ASSERT_TRUE(withWhitespace.has_value());
     EXPECT_EQ(*withWhitespace, 2u * 1024u * 1024u);
+
+    EXPECT_EQ(Utils::parseHumanReadableSize("1gb").value(), 1ULL << 30);
+    if constexpr (sizeof(size_t) >= 8) {
+        EXPECT_EQ(Utils::parseHumanReadableSize("1TB").value(), 1ULL << 40);
+    }
 }
 
 TEST_F(StringUtilsTest, ParseHumanReadableSizeRejectsOverflow) {

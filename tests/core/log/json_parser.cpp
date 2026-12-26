@@ -10,11 +10,13 @@
 TEST(JsonLogParserTest, ParseValidJsonLine) {
     ::setenv("TZ", "UTC0", 1);
     JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
+    EXPECT_EQ(parser.getPatternString(), "json");
     const std::string line = R"({"timestamp":"2023-01-01 10:00:00","level":"INFO","message":"hello","request_id":"abc-123"})";
 
     auto result = parser.parseLine(line, 7, "json.log");
     ASSERT_TRUE(result.has_value()) << result.error().toString();
     const auto& entry = result.value();
+    EXPECT_TRUE(entry.id.has_value());
     ASSERT_FALSE(entry.hasParsingErrors());
     EXPECT_EQ(entry.level, LogLevel::INFO);
     EXPECT_EQ(entry.message, "hello");
@@ -125,6 +127,25 @@ TEST(JsonLogParserTest, ProcessLineKeepsParsedFieldsWhenOneFieldMissingOrWrongTy
     EXPECT_EQ(wrongMsg->value().level, LogLevel::WARNING);
     ASSERT_EQ(wrongMsg->value().parsingErrors.size(), 1u);
     EXPECT_EQ(wrongMsg->value().parsingErrors[0].code, Code::JsonTypeError);
+}
+
+TEST(JsonLogParserTest, ProcessLineDistinguishesMissingAndMistypedRequiredFields) {
+    JsonLogParser parser({}, ParserErrorAction::Warn);
+    const nlohmann::json valid = {{"timestamp", "2026-01-01T10:00:00Z"}, {"level", "INFO"}, {"message", "ok"}};
+    for (const auto* key : {"timestamp", "level", "message"}) {
+        SCOPED_TRACE(key);
+        for (const auto code : {Code::MissingField, Code::JsonTypeError}) {
+            auto line = valid;
+            if (code == Code::MissingField) line.erase(key);
+            else line[key] = 123;
+            auto parsed = parser.processLine(line.dump(), 4, "events.jsonl");
+            ASSERT_TRUE(parsed && *parsed);
+            const auto& errors = (**parsed).parsingErrors;
+            ASSERT_EQ(errors.size(), 1u);
+            EXPECT_EQ(errors[0].code, code);
+            EXPECT_NE(errors[0].message.find(key), std::string::npos);
+        }
+    }
 }
 
 TEST(JsonLogParserTest, ProcessLineReportsWrongTypesForRecognizedOptionalFields) {

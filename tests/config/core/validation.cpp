@@ -39,6 +39,14 @@ TEST_F(ConfigValidationTest, Validate_InvalidRegexPattern) {
     EXPECT_THAT(errors[0], testing::HasSubstr("Invalid regex pattern for 'lineParsePattern'"));
 }
 
+TEST_F(ConfigValidationTest, RejectsInvalidMultilinePatternAndMissingMappings) {
+    settings.logEntryStartPattern = "[";
+    settings.fieldMappings.clear();
+    errors = settings.validate();
+    EXPECT_THAT(errors, testing::Contains(testing::HasSubstr("logEntryStartPattern")));
+    EXPECT_THAT(errors, testing::Contains(testing::HasSubstr("fieldMappings")));
+}
+
 TEST_F(ConfigValidationTest, Validate_FieldMappingMissingGroupIndex) {
     settings.fieldMappings = {
         FieldMapping(LogEntryField::TIMESTAMP) // Missing groupIndex

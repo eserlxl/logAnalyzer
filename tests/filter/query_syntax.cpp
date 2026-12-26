@@ -174,3 +174,12 @@ TEST(QuerySyntax, EscapedQuotesInStringLiterals) {
     entry.message = "Bob says stop";
     expectQuery(R"(message = "Bob says \"stop\"")", entry, false);
 }
+
+TEST(QuerySyntax, NegatedOperatorsWithMixedCaseText) {
+    LogEntry entry;
+    entry.message = "Sign In";
+    expectQuery("msg ncti 'sign'", entry, false);
+    expectQuery("msg ncti 'failed'", entry, true);
+    expectQuery("msg not equals 'Sign In'", entry, false);
+    expectQuery("msg not equals 'sign in'", entry, true);
+}

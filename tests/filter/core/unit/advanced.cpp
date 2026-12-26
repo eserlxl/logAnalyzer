@@ -57,6 +57,8 @@ TEST_F(FilterTest, FieldValueFilterRegex) {
     FieldValueFilter filter_regex_icase_explicit("error_code", R"(ERR\d{3})", PatternType::Regex, false);
     EXPECT_TRUE(filter_regex_icase_explicit.matches(entry3)); // ERR501 matches ERR\\d{3} case-insensitively
     EXPECT_TRUE(filter_regex_icase_explicit.matches(entry4)); // err200 matches ERR\\d{3} case-insensitively
+    entry3.customFields["error_code"] = "db:ERR501/retry";
+    EXPECT_TRUE(filter_regex.matches(entry3));
 }
 
 TEST_F(FilterTest, FieldValueFilterRegexCaseSensitive) {

@@ -21,6 +21,8 @@ TEST(CaseInsensitiveLessTest, TreatsSameLettersDifferentCaseAsEqual) {
     // Equal ignoring case -> neither compares less than the other.
     EXPECT_FALSE(less("ABC", "abc"));
     EXPECT_FALSE(less("abc", "ABC"));
+    EXPECT_FALSE(less("Z", "z"));
+    EXPECT_FALSE(less("z", "Z"));
     EXPECT_FALSE(less("Apple", "aPPLE"));
     EXPECT_FALSE(less("aPPLE", "Apple"));
 }

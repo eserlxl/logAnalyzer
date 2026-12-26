@@ -488,6 +488,17 @@ TEST(LogParserTest, BufferLimitExceeded) {
     EXPECT_EQ(flushed[0]->sourceLineNumber, 4u);
     EXPECT_EQ(flushed[0]->message, longStartMsg);
     EXPECT_TRUE(flushed[0]->parsingErrors.empty());
+
+    // The separator and all five continuation bytes fit exactly in 22 bytes.
+    EXPECT_FALSE(parser->processLine("2023-01-03 first", 5, "buffer_test.log"));
+    EXPECT_FALSE(parser->processLine("12345", 6, "buffer_test.log"));
+    flushed = parser->flushRemaining();
+    ASSERT_EQ(flushed.size(), 1u);
+    ASSERT_TRUE(flushed[0]);
+    EXPECT_EQ(flushed[0]->message, "first\n12345");
+    EXPECT_TRUE(flushed[0]->parsingErrors.empty());
+    EXPECT_EQ(parser->getCurrentBufferedLineCount(), 0u);
+    EXPECT_TRUE(parser->flushRemaining().empty());
 }
 
 // Test 6: Stream Processing

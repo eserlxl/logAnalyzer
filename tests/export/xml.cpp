@@ -458,3 +458,14 @@ TEST(ExportXmlTest, TopLevelJsonPrimitivesAreEmitted) {
         EXPECT_TRUE(checkWellFormedXml(output)) << "input=" << jsonInput;
     }
 }
+
+TEST(ExportXmlTest, KeepsValidNamesAndShortestThreeAndFourByteCharacters) {
+    ExportSettings settings;
+    settings.format = ExportFormat::XML;
+    auto entry = makePlainEntry(1, LogLevel::INFO, "ok");
+    // A tab, U+0800, and U+10000 are all legal XML character data.
+    const std::string value = "\t\xE0\xA0\x80\xF0\x90\x80\x80";
+    entry.customFields["part-9"] = value;
+    const auto xml = exportXml({entry}, settings);
+    EXPECT_NE(xml.find("<part-9>" + value + "</part-9>"), std::string::npos) << xml;
+}

@@ -89,6 +89,7 @@ TEST(LogReaderTest, LoadAndReplaceWithErrorActionMatchesAnalyzerIncludingMultili
     LogReader reader(viaReaderAnalyzer);
     LogAnalyzer directAnalyzer(settings);
 
+    viaReaderAnalyzer.replaceEntries({LogEntry{}});
     auto readerRes = reader.loadAndReplace(file.str(), ParserErrorAction::Warn);
     auto directRes = directAnalyzer.loadAndReplace(file.str(), ParserErrorAction::Warn);
 
@@ -136,6 +137,7 @@ TEST(LogReaderTest, LoadWithErrorActionMatchesAnalyzerIncludingMultiline) {
     LogReader reader(viaReaderAnalyzer);
     LogAnalyzer directAnalyzer(settings);
 
+    viaReaderAnalyzer.replaceEntries({LogEntry{}});
     auto readerRes = reader.load(file.str(), ParserErrorAction::Warn);
     auto directRes = directAnalyzer.load(file.str(), ParserErrorAction::Warn);
 
@@ -333,4 +335,37 @@ TEST(LogReaderTest, AnalyzeStreamWithPatternMatchesAnalyzer) {
     ASSERT_TRUE(directRes.has_value());
     expectEntriesEqual(readerEntries, directEntries);
     ASSERT_EQ(readerEntries.size(), 2u);
+}
+
+TEST(LogReaderTest, AppendPreservesEarlierFilesAtTheBoundaryAndRefreshesTheReport) {
+    TempFile first("2026-01-01 10:00:00 INFO: original\n");
+    TempFile overlap("2026-01-01 09:59:00 INFO: earlier\n"
+                     "2026-01-01 10:00:00 INFO: tied\n");
+    TempFile before("2026-01-01 09:58:00 INFO: oldest\n");
+    TempFile empty("");
+    LogAnalyzer analyzer;
+    LogReader reader(analyzer);
+    const auto action = ParserErrorAction::Throw;
+    ASSERT_TRUE(reader.load(first.str(), action));
+    ASSERT_TRUE(reader.append(overlap.str(), action));
+    ASSERT_TRUE(reader.append(before.str(), action));
+    ASSERT_TRUE(reader.append(empty.str(), action));
+
+    EXPECT_EQ(analyzer.getLastReportSnapshot().linesProcessed, 0u);
+    std::vector<std::string> messages;
+    for (const auto& entry : analyzer.getEntriesView()) messages.push_back(entry.message);
+    EXPECT_EQ(messages, (std::vector<std::string>{"oldest", "earlier", "original", "tied"}));
+}
+
+TEST(LogReaderTest, StoppingAtMultilineEndSkipsSubsequentFiles) {
+    TempFile first(kSingleLineContent2);
+    TempFile second(kSingleLineContent1);
+    LogAnalyzer analyzer(makeMultilineSettings());
+    std::vector<std::string> messages;
+    auto result = analyzer.analyzeStream({first.str(), second.str()}, [&](const LogEntry& entry) {
+        messages.push_back(entry.message);
+        return false;
+    }, ParserErrorAction::Throw);
+    ASSERT_TRUE(result) << result.error().toString();
+    EXPECT_EQ(messages, std::vector<std::string>{"Third entry"});
 }

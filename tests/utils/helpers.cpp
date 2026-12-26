@@ -180,6 +180,12 @@ TEST(UtilsHelpersTest, IpAddressAllComparisonOperatorsAndSetKey) {
     const auto v6Low = Utils::parseIpAddress("::1");
     const auto v6High = Utils::parseIpAddress("2001:db8::1");
     ASSERT_TRUE(v4Low && v4High && v6Low && v6High);
+    EXPECT_TRUE(v4Low->isIPv4());
+    EXPECT_FALSE(v4Low->isIPv6());
+    EXPECT_EQ(v4Low->toString(), "10.0.0.1");
+    EXPECT_TRUE(v6Low->isIPv6());
+    EXPECT_FALSE(v6Low->isIPv4());
+    EXPECT_EQ(v6Low->toString(), "::1");
 
     // Default addresses are equal to themselves and each other.
     EXPECT_TRUE(def1 == def1);

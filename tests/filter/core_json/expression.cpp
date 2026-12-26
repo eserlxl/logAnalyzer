@@ -424,11 +424,10 @@ TEST_F(FilterExpressionJsonTest, EmptyExpressionRoundTrip) {
     EXPECT_TRUE(deserializedNegated.isNegated());
 }
 
-TEST_F(FilterExpressionJsonTest, MaxRecursionDepthExceeded) {
-    // Create a deeply nested JSON that exceeds limit
+TEST_F(FilterExpressionJsonTest, MaxRecursionDepthIsInclusive) {
     nlohmann::json j;
     nlohmann::json* current = &j;
-    for (size_t i = 0; i < MAX_JSON_RECURSION_DEPTH + 10; ++i) {
+    for (size_t i = 0; i < MAX_JSON_RECURSION_DEPTH; ++i) {
         (*current)["operator"] = "AND";
         (*current)["operands"] = nlohmann::json::array();
         (*current)["operands"].push_back(nlohmann::json::object());
@@ -442,10 +441,31 @@ TEST_F(FilterExpressionJsonTest, MaxRecursionDepthExceeded) {
     };
 
     FilterExpression expr;
-    auto result = from_json(j, expr);
+    ASSERT_TRUE(from_json(j, expr));
+    auto result = from_json({{"operator", "AND"}, {"operands", nlohmann::json::array({j})}}, expr);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, Code::InvalidArgument);
     EXPECT_NE(result.error().message.find("Maximum recursion depth exceeded"), std::string::npos);
+}
+
+TEST_F(FilterExpressionJsonTest, OperatorAliasesRoundTripWithTheirOriginalMeaning) {
+    for (const auto& [alias, canonical] : {
+             std::pair{"LESS_THAN_OR_EQUALS", "LESS_THAN_OR_EQUAL"},
+             std::pair{"GREATER_THAN_OR_EQUALS", "GREATER_THAN_OR_EQUAL"},
+             std::pair{"REGEX_MATCH", "REGEX"}}) {
+        SCOPED_TRACE(alias);
+        const auto op = fromStringToFilterOperator(alias);
+        ASSERT_TRUE(op);
+        EXPECT_EQ(toString(*op), canonical);
+    }
+}
+
+TEST_F(FilterExpressionJsonTest, IncompleteConditionsFailValidationBeforeEvaluation) {
+    const auto custom = createCondition(LogEntryField::CUSTOM, FilterOperator::EQUALS, "x");
+    const auto time = createCondition(LogEntryField::TIMESTAMP, FilterOperator::EQUALS,
+                                      std::string("2026-01-01"), FilterValueType::DATETIME);
+    EXPECT_FALSE(FilterExpression(custom).validate());
+    EXPECT_FALSE(FilterExpression(time).validate());
 }
 
 TEST_F(FilterExpressionJsonTest, EmptyOperandsArrayFails) {

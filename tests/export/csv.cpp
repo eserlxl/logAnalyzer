@@ -108,20 +108,10 @@ TEST(ExporterCsvTest, ExportCustomFieldsDynamically) {
     settings.fieldsToExport = {}; // Should trigger dynamic discovery
 
     exporter.exportLogEntries(ss, entries, settings);
-    // Order of custom fields is not guaranteed, so check for presence and values
-    std::string output = ss.str();
-
-    // Check for headers (standard + sorted custom fields)
-    // The exact order of dynamically discovered custom fields might vary depending on std::set
-    // For now, let's just check for the presence of relevant parts
-    ASSERT_TRUE(output.find("ID,TIMESTAMP,LEVEL,MESSAGE") != std::string::npos);
-    ASSERT_TRUE(output.find("ip") != std::string::npos);
-    ASSERT_TRUE(output.find("session") != std::string::npos);
-    ASSERT_TRUE(output.find("user") != std::string::npos);
-    
-    // Check row content
-    ASSERT_TRUE(output.find("1,\"\",INFO,Msg1") != std::string::npos);
-    ASSERT_TRUE(output.find("2,\"\",WARNING,Msg2") != std::string::npos);
+    EXPECT_EQ(ss.str(),
+        "ID,TIMESTAMP,LEVEL,MESSAGE,ip,session,user\n"
+        "1,\"\",INFO,Msg1,\"\",123,alice\n"
+        "2,\"\",WARNING,Msg2,127.0.0.1,456,\"\"\n");
 }
 
 TEST(ExporterCsvTest, ExportCustomFieldsExplicitly) {

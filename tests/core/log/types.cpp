@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include "core/log/types.h"
 #include "core/error.h"
+#include "utils/time.h"
 #include <nlohmann/json.hpp>
 #include <vector>
 
@@ -116,6 +117,26 @@ TEST_F(LogEntryTest, GetParsingErrorsAsString_NoErrors) {
     EXPECT_EQ(entry1.getParsingErrorsAsString(), "");
 }
 
+TEST_F(LogEntryTest, ToJsonPreservesProvenanceContextAndDiagnostics) {
+    entry1.timestamp = std::chrono::system_clock::time_point{};
+    entry1.structuredData = "[]";
+    entry1.customFields["empty"] = "{}";
+    const auto result = entry1.toJson();
+    EXPECT_EQ(result.at("timestamp"), Utils::formatTimestamp(*entry1.timestamp));
+    EXPECT_EQ(result.at("id"), 1);
+    EXPECT_EQ(result.at("sourceFile"), "test.log");
+    EXPECT_EQ(result.at("sourceLineNumber"), 100);
+    EXPECT_EQ(result.at("threadId"), "thread-1");
+    EXPECT_EQ(result.at("module"), "module-A");
+    EXPECT_EQ(result.at("host"), "host-1");
+    EXPECT_EQ(result.at("structuredData"), nlohmann::json::array());
+    EXPECT_EQ(result.at("customFields").at("empty"), nlohmann::json::object());
+    const auto& errors = result.at("parsingErrors");
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_EQ(errors.at(0).at("code"), "MalformedLogEntry");
+    EXPECT_EQ(errors.at(0).at("message"), "Error parsing field");
+}
+
 TEST_F(LogEntryTest, ToJsonPreservesDeepStructuredAndCustomFieldsAsText) {
     constexpr std::size_t depth = 200'000;
     const auto array = std::string(depth, '[') + "0" + std::string(depth, ']');
@@ -162,8 +183,9 @@ TEST_F(FieldMappingTest, FromJson_StandardField) {
     ASSERT_TRUE(std::holds_alternative<LogEntryField>(fm.field));
     EXPECT_EQ(std::get<LogEntryField>(fm.field), LogEntryField::TIMESTAMP);
     EXPECT_EQ(fm.groupIndex, 1);
-    EXPECT_EQ(fm.formats.size(), 1);
+    ASSERT_EQ(fm.formats.size(), 1);
     EXPECT_EQ(fm.formats[0], "%Y-%m-%d");
+    EXPECT_EQ(nlohmann::json(fm), j);
 }
 
 TEST_F(FieldMappingTest, FromJson_CustomField) {

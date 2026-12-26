@@ -107,6 +107,7 @@ TEST(UtilsTime, ParseDuration) {
     EXPECT_EQ(parseDuration("1d", false).value(), std::chrono::days(1));
 
     // Test extended units (ms, us, w, M, y)
+    EXPECT_FALSE(parseDuration("500ms"));
     EXPECT_EQ(parseDuration("500ms", true).value(), std::chrono::milliseconds(500));
     EXPECT_EQ(parseDuration("999ms", true).value(), std::chrono::milliseconds(999));
     EXPECT_EQ(parseDuration("1000ms", true).value(), std::chrono::seconds(1));
@@ -253,6 +254,8 @@ TEST(UtilsTime, ParseISO8601) {
 
     // Test ISO 8601 with Z (UTC)
     auto tp_utc = parseISO8601("2023-10-27T10:30:00Z").value();
+    EXPECT_EQ(parseISO8601("2023-10-27T11:29:00+00:59").value(), tp_utc);
+    EXPECT_FALSE(parseISO8601("2023-10-27T11:30:00+00:60"));
     // To properly test UTC, we create a UTC time representation
     std::tm tm_utc = {};
     tm_utc.tm_year = 2023 - 1900;

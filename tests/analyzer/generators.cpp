@@ -305,6 +305,19 @@ TEST_F(GeneratorsTest, WarnAndIgnoreYieldEntriesWithFieldErrors) {
     }
 }
 
+TEST_F(GeneratorsTest, WarnSummarizesFailuresAfterTheTenthLine) {
+    std::stringstream input;
+    for (int i = 0; i < 11; ++i) input << "bad line\n";
+    testing::internal::CaptureStderr();
+    for (const auto& entry : analyzer.streamAnalyze(input, "broken.log", ParserErrorAction::Warn)) {
+        ADD_FAILURE() << entry.message;
+    }
+    const auto warnings = testing::internal::GetCapturedStderr();
+    EXPECT_NE(warnings.find("line 10 in broken.log"), std::string::npos);
+    EXPECT_EQ(warnings.find("line 11 in broken.log"), std::string::npos);
+    EXPECT_NE(warnings.find("1 more parse warning"), std::string::npos);
+}
+
 TEST_F(GeneratorsTest, ThrowReportsFailureDuringReadAndAtEndOfInput) {
     for (bool multiline : {false, true}) {
         auto settings = analyzer.getSettings();
@@ -342,6 +355,29 @@ TEST_F(GeneratorsTest, ProjectionYieldsObjectsAndStructuredFields) {
             EXPECT_EQ(*it, nlohmann::json::object());
         }
     }
+}
+
+TEST_F(GeneratorsTest, FilterAndProjectPreserveTheSortedMatches) {
+    using namespace filter;
+    LogEntry first, skipped, last;
+    first.message = "alpha";
+    first.customFields["user"] = "alice";
+    skipped.message = "beta";
+    skipped.level = LogLevel::INFO;
+    last.message = "gamma";
+    last.customFields["user"] = "bob";
+    first.level = last.level = LogLevel::ERROR;
+    analyzer.replaceEntries({first, skipped, last});
+
+    const auto condition = FilterCondition::createString(LogEntryField::LEVEL, FilterOperator::EQUALS, "ERROR");
+    ASSERT_TRUE(condition);
+    const auto errors = FilterExpression::makeCondition(*condition);
+    const FieldProjection fields{{"message", "user"}};
+    auto sorted = analyzer.streamSortedFilteredEntries(all, SortBy::MESSAGE, SortOrder::DESCENDING);
+    auto matches = analyzer.filter(std::move(sorted), errors);
+    auto rows = nlohmann::json::array();
+    for (const auto& row : analyzer.project(std::move(matches), fields)) rows.push_back(row);
+    EXPECT_EQ(rows, nlohmann::json::parse(R"([{"message":"gamma","user":"bob"},{"message":"alpha","user":"alice"}])"));
 }
 
 #pragma GCC diagnostic push

@@ -247,6 +247,8 @@ TEST_F(StatisticsTest, CreateCollectorFactoryRejectsMalformedTopNForTopNFieldVal
     invalidConfig.params["top_n"] = "5abc";
     auto invalidCollector = Statistics::createCollector(invalidConfig);
     ASSERT_EQ(invalidCollector, nullptr);
+    invalidConfig.params["top_n"] = "0";
+    EXPECT_EQ(Statistics::createCollector(invalidConfig), nullptr);
 }
 
 TEST_F(StatisticsTest, CreateCollectorFactoryRejectsWhitespaceOnlyCustomFieldKey) {
@@ -1019,7 +1021,7 @@ TEST_F(StatisticsTest, EntryRateCollectorBasic) {
     ASSERT_NEAR(report["average_rate_per_sec"].get<double>(), 1.0, 0.01);
 }
 
-TEST_F(StatisticsTest, EntryRateCollectorSingleEntry) {
+TEST_F(StatisticsTest, EntryRateStartsWithTheSecondTimestamp) {
     EntryRateCollector collector;
     LogEntry e;
     e.message = "only";
@@ -1029,6 +1031,12 @@ TEST_F(StatisticsTest, EntryRateCollectorSingleEntry) {
     ASSERT_EQ(report["total_entries"], 1);
     ASSERT_EQ(report["duration_sec"], 0);
     ASSERT_EQ(report["average_rate_per_sec"], 0);
+
+    e.timestamp = *e.timestamp + 4s;
+    collector.collect(e);
+    const auto pair = collector.generateReport();
+    EXPECT_EQ(pair.at("duration_sec"), 4);
+    EXPECT_EQ(pair.at("average_rate_per_sec"), 0.5);
 }
 
 TEST_F(StatisticsTest, EntryRateCollectorReportsUnsortedEntriesConcurrently) {

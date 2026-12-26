@@ -53,20 +53,22 @@ TEST(ConfigUtilsTest, ParseFieldMappingString_ValidCustomField_WithFormat) {
 }
 
 TEST(ConfigUtilsTest, ParseFieldMappingString_InvalidFormat_NoEquals) {
+    EXPECT_FALSE(ConfigUtils::parseFieldMappingString("1"));
     auto result = ConfigUtils::parseFieldMappingString("invalid");
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, ::Code::InvalidArgument);
 }
 
 TEST(ConfigUtilsTest, ParseFieldMappingString_InvalidFormat_NonNumericIndex) {
+    EXPECT_FALSE(ConfigUtils::parseFieldMappingString("2x=level"));
     auto result = ConfigUtils::parseFieldMappingString("a=timestamp");
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, ::Code::InvalidArgument);
 }
 
 TEST(ConfigUtilsTest, ParseFieldMappingString_InvalidFormat_EmptyField) {
     auto result = ConfigUtils::parseFieldMappingString("1=");
-    EXPECT_FALSE(result.has_value());
+    ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, ::Code::InvalidArgument);
 }
 

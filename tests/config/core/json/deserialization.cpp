@@ -12,6 +12,7 @@ TEST_F(LogAnalyzerConfigTest, FromJsonValid) {
             {"field": "MESSAGE", "groupIndex": 3}
         ],
         "customLogLevelMappings": {"TRC": "TRACE", "DBG": "DEBUG"},
+        "maxMultilineBufferSize": "1.5KB",
         "filterRules": [
             {"field": "LEVEL", "op": "EQUALS", "value": "ERROR", "caseSensitive": false}
         ],
@@ -31,6 +32,8 @@ TEST_F(LogAnalyzerConfigTest, FromJsonValid) {
     auto result = LogAnalyzerSettings::fromJson(jsonContent);
     ASSERT_TRUE(result.has_value());
     LogAnalyzerSettings settings = result.value();
+    EXPECT_EQ(settings.maxMultilineBufferSize, 1536u);
+    EXPECT_EQ(nlohmann::json::parse(settings.toJson()).at("maxMultilineBufferSize"), 1536u);
     ASSERT_EQ(std::get<LogEntryField>(settings.fieldMappings[0].field), LogEntryField::TIMESTAMP);
 }
 

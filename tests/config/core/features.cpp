@@ -89,13 +89,17 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
     setenv("LOG_ANALYZER_TEST_VAR", "expanded_value", 1);
 #endif
 
-    std::string jsonContent = R"({ "lineParsePattern": "^${LOG_ANALYZER_TEST_VAR} (.+) ([A-Z]+): (.*)$" })";
+    std::string jsonContent = R"({
+        "lineParsePattern": "^${LOG_ANALYZER_TEST_VAR} (.+) ([A-Z]+): (.*)$",
+        "exportSettings": {"textFormatString": "\\$LOG_ANALYZER_TEST_VAR|\\\\$LOG_ANALYZER_TEST_VAR"}
+    })";
     auto configPath = testDir / "config.json";
     createTestFile(configPath, jsonContent);
 
     LogAnalyzerSettings settings;
     loadAndVerify(configPath, settings, true);
     ASSERT_EQ(settings.lineParsePattern, "^expanded_value (.+) ([A-Z]+): (.*)$");
+    EXPECT_EQ(settings.exportSettings.textFormatString, R"($LOG_ANALYZER_TEST_VAR|\\expanded_value)");
 
 #ifdef _WIN32
     _putenv("LOG_ANALYZER_TEST_VAR=");
@@ -251,15 +255,28 @@ TEST_F(ConfigCoreTest, ExportSettingsMerge) {
     LogAnalyzerSettings base = LogAnalyzerSettings::createDefault();
     base.exportSettings.outputPath = "base_output.log";
     base.exportSettings.format = ExportFormat::JSON;
+    base.exportSettings.fieldsToExport.emplace_back(LogEntryField::MESSAGE);
+    base.exportSettings.includeHeader = true;
     
     LogAnalyzerSettings overlay;
     overlay.exportSettings.outputPath = "overlay_output.log";
+    overlay.exportSettings.fieldsToExport.emplace_back(LogEntryField::LEVEL, "severity");
+    overlay.exportSettings.includeHeader = false;
+    overlay.exportSettings.jsonIndent = 0;
+    overlay.exportSettings.separator = '|';
+    overlay.exportSettings.textFormatString = "{host}";
     // overlay.exportSettings.format is nullopt
     
     base.merge(overlay);
     
     EXPECT_EQ(base.exportSettings.outputPath, "overlay_output.log");
     EXPECT_EQ(base.exportSettings.format, ExportFormat::JSON);
+    ASSERT_EQ(base.exportSettings.fieldsToExport.size(), 1u);
+    EXPECT_EQ(base.exportSettings.fieldsToExport.front().customHeader, "severity");
+    EXPECT_EQ(base.exportSettings.includeHeader, false);
+    EXPECT_EQ(base.exportSettings.jsonIndent, 0);
+    EXPECT_EQ(base.exportSettings.separator, '|');
+    EXPECT_EQ(base.exportSettings.textFormatString, "{host}");
 }
 
 TEST_F(ConfigCoreTest, AdditiveCollectionMerge) {

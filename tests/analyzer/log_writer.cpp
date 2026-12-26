@@ -74,6 +74,7 @@ TEST_F(LogWriterTest, FormatEntry_DefaultOptions) {
     
     std::string result = logWriter->formatEntry(entry, options);
     EXPECT_THAT(result, testing::HasSubstr("INFO: Test message"));
+    EXPECT_EQ(logWriter->formatEntry(entry), result);
     // Since mktime depends on local TZ, we just check for parts of it or the whole string if it matches
     // But formatEntry uses Utils::formatTimestamp.
 }

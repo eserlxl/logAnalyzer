@@ -5,6 +5,7 @@
 #include "core/log/parser_utils.h"
 #include <chrono>
 #include <regex>
+#include <sstream>
 
 namespace {
 
@@ -109,12 +110,14 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_EmptyKey) {
 }
 
 TEST(ParserUtilsTest, ParseLegacyStructuredData_EmptyValue) {
-    std::string log = "key1= key2=value2";
+    std::string log = "key1= key2=value2,key3=,key4=";
     std::map<std::string, std::string> results;
     Utils::parseLegacyStructuredData(log, results);
-    ASSERT_EQ(results.size(), 2u);
+    ASSERT_EQ(results.size(), 4u);
     expectEntry(results, "key1", "");
     expectEntry(results, "key2", "value2");
+    expectEntry(results, "key3", "");
+    expectEntry(results, "key4", "");
 }
 
 TEST(ParserUtilsTest, ParseLegacyStructuredData_EmptyQuotedValue) {
@@ -321,4 +324,23 @@ TEST(ParserUtilsTest, ParseStructuredData_InvalidRegexSyntax) {
     EXPECT_THROW({
         std::regex pattern("(\\w+=(\\w+");
     }, std::regex_error);
+}
+
+TEST(ParserUtilsTest, BomOnlyFirstLineAndLaterBomAreDistinct) {
+    std::istringstream input("\xEF\xBB\xBF\r\n\xEF\xBB\xBF\n");
+    std::string line;
+    ASSERT_TRUE(Utils::readLogLine(input, line, true));
+    EXPECT_TRUE(line.empty());
+    ASSERT_TRUE(Utils::readLogLine(input, line, false));
+    EXPECT_EQ(line, "\xEF\xBB\xBF");
+}
+
+TEST(ParserUtilsTest, PreviewMarksOnlyTextBeyondTheLimit) {
+    EXPECT_EQ(Utils::formatErrorPreview("a b", 3), "a b");
+    EXPECT_EQ(Utils::formatErrorPreview("a bc", 3), "a b...");
+}
+
+TEST(ParserUtilsTest, ErrorLineNumbersStartAtOne) {
+    EXPECT_EQ(Utils::extractErrorLineNumber({Code::MissingField, "missing", "0"}, 7), 7u);
+    EXPECT_EQ(Utils::extractErrorLineNumber({Code::MissingField, "missing", "1"}, 7), 1u);
 }

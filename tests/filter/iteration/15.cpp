@@ -104,6 +104,12 @@ TEST_F(FilterIteration15Test, ExpressionFilterBridge) {
 
     EXPECT_FALSE(filter->matches(entryInfo));
     EXPECT_TRUE(filter->matches(entryWarn));
+
+    exprJson["operands"] = nlohmann::json::array();
+    const auto mixed = ExpressionFilter::create(exprJson);
+    ASSERT_FALSE(mixed);
+    EXPECT_EQ(mixed.error().jsonPath, "/operands");
+    EXPECT_NE(mixed.error().message.find("condition"), std::string::npos);
 }
 
 // Test FilterExpression::visit

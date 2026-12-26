@@ -6,6 +6,13 @@
 #include "core/log/types.h"
 #include <nlohmann/json.hpp>
 
+TEST(ErrorCodeToStringTest, PathsDistinguishOtherwiseIdenticalErrors) {
+    const ErrorCode::Error first(Code::MissingField, "missing", "/items/0");
+    const ErrorCode::Error second(Code::MissingField, "missing", "/items/1");
+    EXPECT_NE(first, second);
+    EXPECT_NE(first.toString().find("/items/0"), std::string::npos);
+}
+
 // Regression guard: every Code enum value must stringify to its own name, never
 // the "UnknownCode" default. JsonTypeError, MissingField, and UnknownJsonError
 // were missing from the switch and silently serialized as "UnknownCode".
