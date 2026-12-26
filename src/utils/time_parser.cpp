@@ -154,6 +154,16 @@ readOffsetTime(const std::string& text, const std::string& format, size_t zone, 
     if (!read(format) && (format[zone - 1] != '%' || !read(std::string(format).insert(zone, "E")))) {
         return std::nullopt;
     }
+    // from_stream also reads an offset without a sign and one with more than 59 minutes.
+    const auto total = abs(offset).count();
+    const auto spelled = [&](char sign) {
+        const auto hh = std::format("{}{:02}", sign, total / 60);
+        const auto mm = std::format("{:02}", total % 60);
+        return text.contains(hh + mm) || text.contains(hh + ':' + mm) || (total % 60 == 0 && text.contains(hh));
+    };
+    if (!(offset >= minutes::zero() && spelled('+')) && !(offset <= minutes::zero() && spelled('-'))) {
+        return std::nullopt;
+    }
     if (!inferYear) return sys_seconds{local.time_since_epoch()} - offset;
 
     const auto date = floor<days>(local);
@@ -510,6 +520,11 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseRela
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseAbsoluteTime(const std::string& timeStr) {
     auto fixed = parseFixedDateTime(timeStr, /*iso=*/false);
     if (fixed || fixed.error().code == Code::ConversionError) {
+        return fixed;
+    }
+    // The formats below accept a time without a blank in front of it, and a blank in front of a day.
+    const auto blank = timeStr.find_first_of(" \t");
+    if (timeStr.contains(':') != (blank != std::string::npos) || blank <= timeStr.rfind('-') + 1) {
         return fixed;
     }
     static const std::vector<std::string> localFormats{"%Y-%m-%d %H:%M:%S", "%Y-%m-%d"};

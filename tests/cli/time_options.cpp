@@ -144,10 +144,13 @@ TEST(CliTimeOptionsTest, InvalidStartShowsParserMessageWithoutInternalError) {
     ASSERT_FALSE(tmp.path().empty());
     const auto logFile = tmp.write("app.log", "2023-10-27 10:00:00 INFO: hello\n");
 
-    const auto res = runProgram({logFile, "--start", "not-a-timestamp"}, {.env = {"TZ=UTC"}});
-    EXPECT_EQ(res.exitCode, 1);
-    EXPECT_EQ(res.err.find("Internal Error"), std::string::npos) << "stderr: " << res.err;
-    EXPECT_NE(res.err.find("Unsupported time format"), std::string::npos) << "stderr: " << res.err;
+    for (const char* text : {"not-a-timestamp", "2026-01-0112:34:56", "2026-01-010:00:00", "2026-12- 01"}) {
+        SCOPED_TRACE(text);
+        const auto res = runProgram({logFile, "--start", text}, {.env = {"TZ=UTC"}});
+        EXPECT_EQ(res.exitCode, 1);
+        EXPECT_EQ(res.err.find("Internal Error"), std::string::npos) << "stderr: " << res.err;
+        EXPECT_NE(res.err.find("Unsupported time format"), std::string::npos) << "stderr: " << res.err;
+    }
 }
 
 TEST(CliTimeOptionsTest, RelativeTimeOutOfRangeAndBadUnitMessages) {

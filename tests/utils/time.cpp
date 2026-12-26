@@ -249,6 +249,20 @@ TEST(UtilsTime, ParseAbsoluteTime) {
     EXPECT_FALSE(parseAbsoluteTime("2023-02-30 10:00:00").has_value());
 }
 
+TEST(UtilsTime, RejectsMissingAndMisplacedDateSeparators) {
+    using namespace std::chrono;
+    const ScopedTimezone tz("UTC");
+    for (const char* text : {"2026-01-0112:34:56", "2026-01-010:00:00", "2026-12- 01",
+                             "2026-12- 01 12:34:56", "2026-01-0112:34:56.123", "2026-1-005", "2026-2-29"}) {
+        SCOPED_TRACE(text);
+        const auto result = Utils::parseTime(text);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, Code::TimestampParsingFailed);
+    }
+    EXPECT_EQ(Utils::parseTime("2026-1-5"), sys_days{2026y/January/5});
+    EXPECT_EQ(Utils::parseTime("2026-1-5  0:00:00"), sys_days{2026y/January/5});
+}
+
 TEST(UtilsTime, ParseISO8601) {
     using namespace Utils;
 

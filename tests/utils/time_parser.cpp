@@ -41,6 +41,16 @@ TEST(TimeParserWithFormats, SingleValidFormatParses) {
     EXPECT_EQ(result.value(), localTimePoint(2023, 1, 15, 13, 5, 9));
 }
 
+TEST(TimeParserWithFormats, ABlankInAFormatMatchesAnyNumberOfBlanks) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC", 1);
+    tzset();
+    const auto noon = sys_days{2026y/December/5} + 12h;
+    EXPECT_EQ(Utils::parseTimeWithFormats("Dec  5 12:00:00 2026", {"%b %d %H:%M:%S %Y"}), noon);
+    EXPECT_EQ(Utils::parseTimeWithFormats("2026-12-5 \t12:00:00", {"%Y-%m-%d %H:%M:%S"}), noon);
+    EXPECT_EQ(Utils::parseTimeWithFormats("2026-12-05 12:00:00+03:00", {"%Y-%m-%d %H:%M:%S %z"}), noon - 3h);
+}
+
 TEST(TimeParserWithFormats, YearlessDatesUseLocalYearAndAllowOneDayAhead) {
     using namespace std::chrono;
     setenv("TZ", "UTC-3", 1);
