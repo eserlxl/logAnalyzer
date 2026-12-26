@@ -95,6 +95,12 @@ std::string Exporter::formatEntryForText(
             }
             return std::string{};
         }
+        if (token.size() > PLACEHOLDER_TIMESTAMP_PREFIX.size() + 1 && token.starts_with(PLACEHOLDER_TIMESTAMP_PREFIX)) {
+            if (!entry.timestamp) return writer ? "N/A" : "";
+            token.remove_prefix(PLACEHOLDER_TIMESTAMP_PREFIX.size());
+            token.remove_suffix(1);
+            return Utils::formatTimestamp(*entry.timestamp, token);
+        }
         return std::nullopt;
     };
 

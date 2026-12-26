@@ -3,6 +3,7 @@
 
 #include "helper.h"
 #include "analyzer/core.h"
+#include "analyzer/log/writer.h"
 #include "core/log/parser.h"
 #include "export/core.h"
 
@@ -27,6 +28,25 @@ TEST(ExporterTextTest, BasicExport) {
         "[1] " + Utils::formatTimestamp(now) + " INFO: Message 1\n"
         "[2]  WARNING: Message 2\n"; // Empty timestamp for second entry
     ASSERT_EQ(ss.str(), expectedOutput);
+}
+
+TEST(ExporterTextTest, TimestampFormatsApplyOnlyToTheirOwnPlaceholder) {
+    using namespace std::chrono;
+    const auto entry = createLogEntry(1, LogLevel::INFO, "{timestamp:%N}", system_clock::time_point{123'456'789ns});
+    const auto missing = createLogEntry(2, LogLevel::INFO, "missing");
+    ExportSettings settings;
+    settings.textFormatString = "{timestamp:%H:%M:%S.%3NZ}|{timestamp:%6NZ}|{timestamp:%YZ}|{message}";
+    std::ostringstream out;
+    Exporter{}.exportLogEntries(out, {entry, missing}, settings);
+    EXPECT_EQ(out.str(), "00:00:00.123Z|123456Z|1970Z|{timestamp:%N}\n|||missing\n");
+
+    LogAnalyzer analyzer;
+    LogWriter writer(analyzer);
+    FormattingOptions options;
+    options.dateTimeFormat = "%YZ";
+    options.overallFormat = "{timestamp} {timestamp:%S.%NZ}";
+    EXPECT_EQ(writer.formatEntry(entry, options), "1970Z 00.123456789Z");
+    EXPECT_EQ(writer.formatEntry(missing, options), "N/A N/A");
 }
 
 TEST(ExporterTextTest, ColorFormatting) {

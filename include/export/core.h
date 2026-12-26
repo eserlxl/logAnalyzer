@@ -196,6 +196,7 @@ private:
         static constexpr std::string_view PLACEHOLDER_LEVEL = "{level}";
         static constexpr std::string_view PLACEHOLDER_ID = "{id}";
         static constexpr std::string_view PLACEHOLDER_TIMESTAMP = "{timestamp}";
+        static constexpr std::string_view PLACEHOLDER_TIMESTAMP_PREFIX = "{timestamp:";
         static constexpr std::string_view PLACEHOLDER_MESSAGE = "{message}";
         static constexpr std::string_view PLACEHOLDER_SOURCE_FILE = "{sourceFile}";
         static constexpr std::string_view PLACEHOLDER_LINE_NUMBER = "{lineNumber}";

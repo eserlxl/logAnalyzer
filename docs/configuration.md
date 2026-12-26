@@ -332,12 +332,19 @@ under the same name. The fallback checks one custom key, so `custom.level` can r
 
 If a custom field shares an output name with a standard field, the exporter adds `custom.` to the custom name until it is unique. The original key still supplies the value, including in CSV without a header.
 
-A final literal `Z` in a timestamp input format or export `datetimeFormat` selects UTC.
+A final literal `Z` in a timestamp input format, export `datetimeFormat` or `{timestamp:FORMAT}` selects UTC.
 The format `%Y-%m-%dT%H:%M:%SZ` writes midnight on 1 January 2026 in Kathmandu as `2025-12-31T18:15:00Z`.
 Other export formats use local time. Use `%Z` for the local zone name or `%z` for its numeric offset.
 
+For fractional seconds, use a column such as
+`{"field": "timestamp", "datetimeFormat": "%Y-%m-%dT%H:%M:%S.%NZ"}`.
+In both export columns and text templates, `%N` prints nine digits, including leading and trailing zeros.
+For a fraction of `.007999999`, `%3N` prints `007` and `%6N` prints `007999` without rounding.
+Use `%%N` for a literal `%N`. Default timestamps keep whole-second precision.
+
 **`textFormatString` placeholders:**
-- `{timestamp}`: formatted entry timestamp
+- `{timestamp}` prints the local timestamp to whole seconds
+- `{timestamp:FORMAT}` uses the same format as `datetimeFormat`, for example `{timestamp:%H:%M:%S.%3N}`
 - `{level}`: log level (colorized when `useAnsiColors` is `true`)
 - `{message}`: log message
 - `{raw}` preserves the original header and buffered continuation lines

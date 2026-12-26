@@ -414,6 +414,26 @@ TEST(UtilsTime, FormatTimestamp) {
     }
 }
 
+TEST(UtilsTime, TimestampFractionsArePaddedAndTruncated) {
+    using namespace std::chrono;
+    const ScopedTimezone tz("UTC-3");
+    const system_clock::time_point instant{7'999'999ns};
+    EXPECT_EQ(Utils::formatTimestamp(instant, "%H:%M:%S.%N %3N %6N"), "03:00:00.007999999 007 007999");
+    EXPECT_EQ(Utils::formatTimestamp(instant, "%%N %%3N %%6N %%%N %N"), "%N %3N %6N %007999999 007999999");
+    EXPECT_EQ(Utils::formatTimestamp(instant, "%Y-%m-%dT%H:%M:%S.%NZ"), "1970-01-01T00:00:00.007999999Z");
+    EXPECT_EQ(Utils::formatTimestamp({}, "%N %3N %6N"), "000000000 000 000000");
+}
+
+TEST(UtilsTime, TimestampFractionsBelongToTheContainingSecond) {
+    using namespace std::chrono;
+    const ScopedTimezone tz("UTC0");
+    const auto format = "%Y-%m-%d %H:%M:%S.%N";
+    EXPECT_EQ(Utils::formatTimestamp(system_clock::time_point{-500ms}, format), "1969-12-31 23:59:59.500000000");
+    EXPECT_EQ(Utils::format_utc(system_clock::time_point{-1ns}, "%S.%N"), "59.999999999");
+    EXPECT_EQ(Utils::formatTimestamp(system_clock::time_point::min(), format), "1677-09-21 00:12:43.145224192");
+    EXPECT_EQ(Utils::formatTimestamp(system_clock::time_point::max(), format), "2262-04-11 23:47:16.854775807");
+}
+
 TEST(UtilsTime, CalendarSecondsFloorFractionsAcrossTheEpoch) {
     using namespace std::chrono;
     const ScopedTimezone tz("UTC");

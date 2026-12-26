@@ -66,6 +66,47 @@ TEST(CliStreamOutputTest, TextMatchesBatchByteForByte) {
     EXPECT_EQ(noTsStream.out.find("N/A"), std::string::npos) << noTsStream.out;
 }
 
+TEST(CliStreamOutputTest, TextCanDistinguishEventsInTheSameSecond) {
+    const ProgramOptions input{
+        .input = R"({"timestamp":"2026-01-01T00:00:00.007Z","level":"INFO","message":"first"}
+{"timestamp":"2026-01-01T00:00:00.123456789Z","level":"INFO","message":"second"}
+)",
+        .env = {"TZ=UTC0"}};
+    std::vector<std::string> args{"-", "--input-format", "json", "--text-format", "{timestamp:%H:%M:%S.%N}"};
+    for (const bool stream : {false, true}) {
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, input);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "00:00:00.007000000\n00:00:00.123456789\n");
+    }
+}
+
+TEST(CliStreamOutputTest, FractionalUtcColumnsLeaveDefaultTimestampsAtLocalWholeSeconds) {
+    TempDir dir;
+    const auto config = dir.write("export.json", R"({
+        "exportSettings": {
+            "textFormatString": "{timestamp:%Y-%m-%dT%H:%M:%S.%NZ}",
+            "fieldsToExport": [{"field": "timestamp", "datetimeFormat": "%Y-%m-%dT%H:%M:%S.%NZ"}]
+        }
+    })");
+    const ProgramOptions input{
+        .input = R"({"timestamp":"2026-01-01T00:00:00.123456789Z","level":"INFO","message":"ready"})",
+        .env = {"TZ=UTC-3"}};
+    for (const char* format : {"text", "csv", "json", "ndjson", "xml"}) {
+        SCOPED_TRACE(format);
+        std::vector<std::string> args{"-", "--input-format", "json", "--format", format};
+        const auto defaults = runProgram(args, input);
+        ASSERT_EQ(defaults.exitCode, 0) << defaults.err;
+        EXPECT_TRUE(defaults.out.contains("2026-01-01 03:00:00")) << defaults.out;
+        EXPECT_FALSE(defaults.out.contains("03:00:00.")) << defaults.out;
+
+        args.insert(args.end(), {"--config", config});
+        const auto result = runProgram(args, input);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_TRUE(result.out.contains("2026-01-01T00:00:00.123456789Z")) << result.out;
+    }
+}
+
 TEST(CliStreamOutputTest, RawKeepsFilteredStackTraceAtNextHeaderAndEof) {
     const std::string trace = "\xEF\xBB\xBF[worker-3] ERROR write failed\r\n    at write()\r\n\tat main()  ";
     for (const bool stream : {false, true}) {

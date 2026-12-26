@@ -4,6 +4,7 @@
 #include "utils/time.h"
 #include "utils/string.h"
 #include <chrono>
+#include <cstring>
 #include <format>
 #include <sstream>
 #include <iomanip>
@@ -36,13 +37,53 @@ time_t portable_timegm(struct tm *tm) {
 #endif
 }
 
+namespace {
+
+auto fractionalNanoseconds(std::chrono::system_clock::time_point tp) {
+    using namespace std::chrono;
+    // The start of the second containing time_point::min() is outside the clock's range.
+    auto fraction = tp.time_since_epoch() % 1s;
+    if (fraction < 0s) fraction += 1s;
+    return duration_cast<nanoseconds>(fraction).count();
+}
+
+std::string formatCalendarTime(const std::tm& tm, std::chrono::system_clock::time_point tp, const std::string& format) {
+    std::ostringstream ss;
+    const char* pattern = format.c_str();
+    if (!std::strchr(pattern, 'N')) {
+        ss << std::put_time(&tm, pattern);
+    } else {
+        const auto digits = std::format("{:09}", fractionalNanoseconds(tp));
+        std::string expanded;
+        expanded.reserve(format.size());
+        for (size_t i = 0; i < format.size(); ++i) {
+            if (format[i] != '%' || i + 1 == format.size()) {
+                expanded += format[i];
+                continue;
+            }
+            const char spec = format[++i];
+            if (spec == 'N') {
+                expanded += digits;
+            } else if ((spec == '3' || spec == '6') && i + 1 < format.size() && format[i + 1] == 'N') {
+                expanded.append(digits, 0, spec - '0');
+                ++i;
+            } else {
+                expanded += '%';
+                expanded += spec;
+            }
+        }
+        ss << std::put_time(&tm, expanded.c_str());
+    }
+    return ss.str();
+}
+
+} // namespace
+
 std::string format_utc(const std::chrono::system_clock::time_point& tp, const std::string& format_str) {
     std::lock_guard<std::mutex> lock(localtimeMutex);
     const std::time_t time = std::chrono::floor<std::chrono::seconds>(tp.time_since_epoch()).count();
     std::tm tm_utc = *std::gmtime(&time);
-    std::stringstream ss;
-    ss << std::put_time(&tm_utc, format_str.c_str());
-    return ss.str();
+    return formatCalendarTime(tm_utc, tp, format_str);
 }
 
 std::chrono::system_clock::time_point parse_utc(const std::string& time_str, const std::string& format_str) {
@@ -138,9 +179,8 @@ std::chrono::system_clock::time_point subtract_duration(const std::chrono::syste
 std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::days duration) { return tp - duration; }
 
 std::string format_iso8601(const std::chrono::system_clock::time_point& tp) {
-    using namespace std::chrono;
     auto text = format_utc(tp, "%Y-%m-%dT%H:%M:%S");
-    if (const auto fraction = duration_cast<nanoseconds>(tp - floor<seconds>(tp)).count(); fraction != 0) {
+    if (const auto fraction = fractionalNanoseconds(tp); fraction != 0) {
         text += '.' + std::to_string(1'000'000'000 + fraction).substr(1);
         text.erase(text.find_last_not_of('0') + 1);
     }
@@ -168,7 +208,8 @@ std::string formatTimestamp(std::chrono::system_clock::time_point tp, std::strin
         tm = *localPtr;
     }
     // Avoid stringstream and locale overhead for the default format.
-    if (format == "%Y-%m-%d %H:%M:%S") {
+    constexpr std::string_view defaultFormat = "%Y-%m-%d %H:%M:%S";
+    if (format == defaultFormat) {
         const int year = tm.tm_year + 1900;
         if (year >= 0 && year <= 9999) {
             char buf[19];
@@ -191,9 +232,7 @@ std::string formatTimestamp(std::chrono::system_clock::time_point tp, std::strin
             return std::string(buf, sizeof(buf));
         }
     }
-    std::ostringstream ss;
-    ss << std::put_time(&tm, std::string(format).c_str());
-    return ss.str();
+    return formatCalendarTime(tm, tp, std::string(format.data(), format.size()));
 }
 
 } // namespace Utils
