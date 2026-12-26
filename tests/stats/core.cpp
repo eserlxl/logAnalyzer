@@ -5,6 +5,7 @@
 #include "stats/helpers.h"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <barrier>
 #include <thread>
 #include <vector>
@@ -14,11 +15,23 @@
 #include <ctime>
 #include <limits>
 #include <locale>
+#include <new>
 
 using namespace std::chrono_literals;
 using json = nlohmann::json;
 
+namespace {
+thread_local std::size_t largestAllocation = 0;
+}
 
+void* operator new(std::size_t size) {
+    largestAllocation = std::max(largestAllocation, size);
+    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* ptr) noexcept { std::free(ptr); }
+void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 class StatisticsTest : public ::testing::Test {
 protected:
@@ -458,6 +471,37 @@ TEST_F(StatisticsTest, PercentileStatsCollectorBasic) {
     ASSERT_DOUBLE_EQ(report["p95"].get<double>(), 48.0);
     // p99: idx=3.96 → 40 + 0.96*(50-40) = 49.6
     ASSERT_DOUBLE_EQ(report["p99"].get<double>(), 49.6);
+}
+
+TEST_F(StatisticsTest, PercentilesMatchSortedSamplesAcrossReports) {
+    const std::vector<double> percentiles{99, 12.5, 100, 50, 0.1, 80, 12.5};
+    PercentileStatsCollector collector("sample", percentiles);
+    std::vector<double> samples;
+    LogEntry entry;
+    for (int i = 1; i <= 257; ++i) {
+        const int value = (i * 43) % 101 - 50;
+        entry.customFields["sample"] = std::to_string(value);
+        collector.collect(entry);
+        samples.push_back(value);
+        if (i != 38 && i != 101 && i != 257) continue;
+
+        SCOPED_TRACE(i);
+        const auto report = collector.generateReport();
+        auto sorted = samples;
+        std::ranges::sort(sorted);
+        EXPECT_EQ(report.at("count"), sorted.size());
+        EXPECT_EQ(report.at("min"), sorted.front());
+        EXPECT_EQ(report.at("max"), sorted.back());
+        for (const double p : percentiles) {
+            SCOPED_TRACE(p);
+            const double rank = p / 100.0 * (sorted.size() - 1);
+            const auto lo = static_cast<size_t>(rank);
+            const auto hi = std::min(lo + 1, sorted.size() - 1);
+            const double expected = sorted[lo] + (rank - lo) * (sorted[hi] - sorted[lo]);
+            EXPECT_DOUBLE_EQ(report.at(stats::detail::percentileKey(p)).get<double>(), expected);
+        }
+        EXPECT_EQ(collector.generateReport(), report);
+    }
 }
 
 TEST_F(StatisticsTest, PercentileStatsCollectorSkipsNonNumericAndAbsent) {
@@ -1025,6 +1069,35 @@ TEST_F(StatisticsTest, GapThresholdUsesClockPrecision) {
     }
 }
 
+TEST_F(StatisticsTest, OrderedGapsAvoidTimestampCopyAndLateEntriesSplitGaps) {
+    ::setenv("TZ", "UTC0", 1);
+    GapDetectorCollector collector(1000);
+    const auto base = std::chrono::system_clock::time_point{};
+    LogEntry entry;
+    entry.timestamp = base;
+    constexpr size_t repeats = 4096;
+    for (size_t i = 0; i < repeats; ++i) collector.collect(entry);
+    entry.timestamp = base + 6s;
+    collector.collect(entry);
+
+    largestAllocation = 0;
+    const auto ordered = collector.generateReport();
+    const auto largest = largestAllocation;
+    EXPECT_LT(largest, repeats * sizeof(base));
+    ASSERT_EQ(ordered.at("gap_count"), 1);
+    EXPECT_EQ(ordered.at("gaps").at(0).at("duration_ms"), 6000);
+
+    entry.timestamp = base + 2s;
+    collector.collect(entry);
+    const auto split = collector.generateReport();
+    EXPECT_EQ(split.at("gap_count"), 2);
+    EXPECT_EQ(split.at("gaps"), (json{
+        {{"start", "1970-01-01 00:00:00"}, {"end", "1970-01-01 00:00:02"}, {"duration_ms", 2000}},
+        {{"start", "1970-01-01 00:00:02"}, {"end", "1970-01-01 00:00:06"}, {"duration_ms", 4000}}
+    }));
+    EXPECT_EQ(collector.generateReport(), split);
+}
+
 TEST_F(StatisticsTest, GapDetectorCollectorDetectsGap) {
     GapDetectorCollector collector(100);
     auto base = std::chrono::system_clock::from_time_t(10000);
@@ -1265,6 +1338,35 @@ TEST_F(StatisticsTest, TopMessagesCollectorBasic) {
     const json report = collector.generateReport();
     ASSERT_EQ(report["messages"][0]["message"], "A");
     ASSERT_EQ(report["messages"][0]["count"], 3);
+}
+
+TEST_F(StatisticsTest, TopMessagesBreakTiesByTextWithoutCopyingExcludedMessages) {
+    TopMessagesCollector collector(10);
+    EXPECT_TRUE(collector.generateReport().at("messages").empty());
+    constexpr size_t longMessageSize = 256 * 1024;
+    LogEntry entry;
+    entry.message.assign(longMessageSize, 'z');
+    collector.collect(entry);
+    json expected = json::array();
+    for (int i = 1; i < 20000; ++i) {
+        entry.message = "message-" + std::to_string(10000 + i);
+        collector.collect(entry);
+        if (i <= 10) expected.push_back({{"message", entry.message}, {"count", 1}});
+        if ((i + 1) % 1000 != 0) continue;
+
+        SCOPED_TRACE(i);
+        largestAllocation = 0;
+        const auto report = collector.generateReport();
+        const auto largest = largestAllocation;
+        EXPECT_LT(largest, longMessageSize);
+        ASSERT_EQ(report.at("messages"), expected);
+    }
+    EXPECT_EQ(collector.generateReport().at("messages"), expected);
+
+    collector.collect(entry);
+    const auto updated = collector.generateReport();
+    EXPECT_EQ(updated.at("messages").at(0), (json{{"message", "message-29999"}, {"count", 2}}));
+    EXPECT_EQ(updated.at("messages").at(9), expected.at(8));
 }
 
 TEST_F(StatisticsTest, TopMessagesCollectorRespectN) {

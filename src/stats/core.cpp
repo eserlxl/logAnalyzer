@@ -64,23 +64,26 @@ void TopMessagesCollector::collect(const LogEntry& entry) {
 }
 
 json TopMessagesCollector::generateReport() const {
-    std::vector<std::pair<std::string, int>> sortedCounts(_counts.begin(), _counts.end());
-    std::sort(sortedCounts.begin(), sortedCounts.end(), [](const auto& a, const auto& b) {
-        return a.second > b.second;
-    });
+    using MessageCount = decltype(_counts)::value_type;
+    std::vector<const MessageCount*> ranked;
+    ranked.reserve(_counts.size());
+    for (const auto& item : _counts) ranked.push_back(&item);
 
-    if (sortedCounts.size() > static_cast<size_t>(_topN)) {
-        sortedCounts.resize(_topN);
-    }
-    
+    const auto count = std::min(ranked.size(), static_cast<size_t>(_topN));
+    std::partial_sort(ranked.begin(), ranked.begin() + count, ranked.end(), [](const auto* a, const auto* b) {
+        if (a->second != b->second) return a->second > b->second;
+        return a->first < b->first;
+    });
+    ranked.resize(count);
+
     json report;
     report["name"] = getName();
     report["top_n"] = _topN;
     report["messages"] = json::array();
-    for(const auto& p : sortedCounts) {
+    for (const auto* item : ranked) {
         report["messages"].push_back({
-            {"message", p.first},
-            {"count", p.second}
+            {"message", item->first},
+            {"count", item->second}
         });
     }
     return report;
@@ -289,10 +292,9 @@ json PercentileStatsCollector::generateReport() const {
         }
         return report;
     }
-    std::vector<double> sorted = _values;
-    std::sort(sorted.begin(), sorted.end());
-    report["min"] = sorted.front();
-    report["max"] = sorted.back();
+    const auto [minimum, maximum] = std::ranges::minmax(_values);
+    report["min"] = minimum;
+    report["max"] = maximum;
     const double mean = std::accumulate(_values.begin(), _values.end(), 0.0) /
                         static_cast<double>(_values.size());
     report["mean"] = mean;
@@ -303,12 +305,17 @@ json PercentileStatsCollector::generateReport() const {
         sumSquaredDeviations += deviation * deviation;
     }
     report["stddev"] = std::sqrt(sumSquaredDeviations / static_cast<double>(_values.size()));
+    auto values = _values;
     auto percentile = [&](double p) -> double {
-        double idx = p * static_cast<double>(sorted.size() - 1);
-        size_t lo = static_cast<size_t>(idx);
-        double frac = idx - static_cast<double>(lo);
-        if (lo + 1 >= sorted.size()) return sorted.back();
-        return sorted[lo] + frac * (sorted[lo + 1] - sorted[lo]);
+        const double idx = p * static_cast<double>(values.size() - 1);
+        const size_t lo = static_cast<size_t>(idx);
+        if (lo + 1 >= values.size()) return maximum;
+        const auto lower = values.begin() + lo;
+        std::nth_element(values.begin(), lower, values.end());
+        // nth_element leaves the upper partition unordered.
+        const double upper = *std::min_element(lower + 1, values.end());
+        const double frac = idx - static_cast<double>(lo);
+        return *lower + frac * (upper - *lower);
     };
     for (const double p : _percentiles) {
         report[percentileKey(p)] = percentile(p / 100.0);
@@ -330,8 +337,13 @@ json GapDetectorCollector::generateReport() const {
     report["threshold_ms"] = _thresholdMs;
     json gaps = json::array();
     if (_timestamps.size() >= 2) {
-        std::vector<std::chrono::system_clock::time_point> sorted = _timestamps;
-        std::sort(sorted.begin(), sorted.end());
+        const bool inOrder = std::ranges::is_sorted(_timestamps);
+        decltype(_timestamps) reordered;
+        if (!inOrder) {
+            reordered = _timestamps;
+            std::ranges::sort(reordered);
+        }
+        const auto& sorted = inOrder ? _timestamps : reordered;
         for (size_t i = 1; i < sorted.size(); ++i) {
             const auto gap = elapsed(sorted[i-1], sorted[i]);
             // Rounding up preserves a strict comparison with any integral millisecond threshold.
