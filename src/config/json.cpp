@@ -77,6 +77,42 @@ void expandStringValues(nlohmann::json& value) {
     }
 }
 
+// Returns a message about the first key that no loader reads, or an empty string.
+// The loader of rootFilterExpression checks its own keys.
+std::string findUnknownKey(const nlohmann::json& object, const std::string& section = "configuration") {
+    static const std::map<std::string, std::set<std::string>> keys{
+        {"configuration", {"version", "includes", "lineParsePattern", "fieldMappings", "customLogLevelMappings",
+                           "logEntryStartPattern", "caseSensitiveParsing", "filterRules", "exportSettings",
+                           "parserErrorAction", "maxMultilineBufferSize", "statisticConfigs",
+                           "rootFilterExpression"}},
+        {"fieldMappings", {"field", "groupIndex", "formats", "customFieldType"}},
+        {"filterRules", {"field", "op", "value", "caseSensitive"}},
+        {"exportSettings", {"outputPath", "format", "fieldsToExport", "includeHeader", "jsonIndent", "separator",
+                            "textFormatString", "useAnsiColors", "sortBy", "sortOrder", "includeSummary"}},
+        {"fieldsToExport", {"field", "customHeader", "datetimeFormat"}},
+        {"statisticConfigs", {"type", "params"}},
+    };
+    if (!object.is_object()) {
+        return {}; // The loader reports the wrong type.
+    }
+    for (const auto& [key, value] : object.items()) {
+        if (!keys.at(section).contains(key)) {
+            return "Unknown key '" + key + "'" + (section == "configuration" ? "" : " in " + section);
+        }
+        if (!keys.contains(key)) {
+            continue;
+        }
+        // The key is a section itself: one object or an array of objects.
+        const bool isArray = value.is_array();
+        for (std::size_t i = 0; i < (isArray ? value.size() : 1); ++i) {
+            if (auto message = findUnknownKey(isArray ? value[i] : value, key); !message.empty()) {
+                return message;
+            }
+        }
+    }
+    return {};
+}
+
 nlohmann::json resolveIncludes(
     const std::filesystem::path& currentFile,
     nlohmann::json rootJson,
@@ -86,6 +122,10 @@ nlohmann::json resolveIncludes(
 {
     if (!rootJson.is_object()) {
         errors.push_back("Configuration must be a JSON object in file: " + currentFile.string());
+        return rootJson;
+    }
+    if (const auto message = findUnknownKey(rootJson); !message.empty()) {
+        errors.push_back(message + " in file: " + currentFile.string());
         return rootJson;
     }
     if (rootJson.contains("includes") && !rootJson.at("includes").is_array()) {
@@ -172,7 +212,6 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
             errors.push_back("Invalid top-level JSON type. Expected object.");
             return std::unexpected(errors);
         }
-
         if (j.contains("version") && j["version"].is_string()) {
             settings.version = Utils::trim(j["version"].get<std::string>());
             if (settings.version.empty()) {
@@ -390,7 +429,11 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
 
 std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromJson(const std::string& jsonContent) {
     try {
-        return settingsFromJson(nlohmann::json::parse(jsonContent));
+        const auto config = nlohmann::json::parse(jsonContent);
+        if (auto message = findUnknownKey(config); !message.empty()) {
+            return std::unexpected(std::vector{std::move(message)});
+        }
+        return settingsFromJson(config);
     } catch (const nlohmann::json::parse_error& e) {
         return std::unexpected<std::vector<std::string>>({"JSON parsing error: " + std::string(e.what())});
     } catch (const nlohmann::json::exception& e) {

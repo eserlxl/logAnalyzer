@@ -1,6 +1,6 @@
 ## Configuration
 
-Pass a JSON configuration file with `--config <path>`. Command-line options override values from the file. Unknown keys are ignored without an error in most sections (`rootFilterExpression` rejects unknown keys). The program validates the merged configuration on startup and exits on error.
+Pass a JSON configuration file with `--config <path>`. Command-line options override values from the file. Unknown keys are errors in configuration files and their includes. The program validates the merged configuration on startup and exits on error.
 
 ### Minimal `config.json`
 
@@ -266,7 +266,7 @@ For example, `{"field": "custom.id"}` selects a custom key named `id`, and `{"fi
 
 #### `statisticConfigs`
 
-Each entry is an object with `type` (string, case-insensitive) and optional `params` (object whose values must all be strings).
+Each entry is an object with `type` (string, case-insensitive) and optional `params` (object whose values must all be strings). Parameter names must be supported by the selected statistic type.
 
 | `type` | Description | `params` |
 | :--- | :--- | :--- |

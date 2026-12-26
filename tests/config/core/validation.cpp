@@ -100,6 +100,31 @@ TEST_F(ConfigValidationTest, Validate_MultipleErrors) {
     EXPECT_THAT(errors, testing::Contains(testing::HasSubstr("StatisticConfig has an unrecognized type.")));
 }
 
+TEST_F(ConfigValidationTest, RejectsParameterValidOnlyForADifferentStatistic) {
+    settings.statisticConfigs = {
+        {StatisticType::TOP_MESSAGES, {{"bucket", "5"}}},
+        {StatisticType::LOG_LEVEL_COUNT, {{"top_n", "5"}}},
+        {StatisticType::UNIQUE_MESSAGES, {{"top_n", "5"}}},
+        {StatisticType::ENTRY_RATE, {{"top_n", "5"}}},
+    };
+    const auto errors = settings.validate();
+    ASSERT_EQ(errors.size(), 4u);
+    EXPECT_THAT(errors[0], testing::HasSubstr("Unknown parameter 'bucket'"));
+    EXPECT_THAT(errors[0], testing::HasSubstr("TOP_MESSAGES"));
+    for (std::size_t i = 1; i < errors.size(); ++i) {
+        EXPECT_THAT(errors[i], testing::HasSubstr("Unknown parameter 'top_n'"));
+        EXPECT_THAT(errors[i], testing::HasSubstr(Utils::statisticTypeToString(settings.statisticConfigs[i].type)));
+    }
+}
+
+TEST_F(ConfigValidationTest, FromJsonRejectsMisspeltStatisticParameter) {
+    const auto result = LogAnalyzerSettings::fromJson(
+        R"({"statisticConfigs": [{"type": "TOP_MESSAGES", "params": {"topn": "5"}}]})");
+    ASSERT_FALSE(result);
+    ASSERT_EQ(result.error().size(), 1u);
+    EXPECT_THAT(result.error().front(), testing::HasSubstr("Unknown parameter 'topn'"));
+}
+
 TEST_F(ConfigValidationTest, ValidateStatisticConfig_TopMessages_MissingTopN) {
     // Missing top_n is now valid for TOP_MESSAGES — factory defaults to 10.
     settings.statisticConfigs = {

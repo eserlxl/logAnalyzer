@@ -149,4 +149,6 @@ Unprefixed names still resolve to a standard field first, then to a custom field
 | `--stats-window SEC` | Counts entries in `SEC`-second buckets. Equivalent to `--stats time_bucket_histogram:SEC`. Deprecated. | |
 | `--find-gaps MS` | Reports gaps between adjacent entries longer than `MS` milliseconds. Equivalent to `--stats find_gaps:MS`. Deprecated. | |
 
+Unknown `--stats` parameters are errors. The [configuration guide](configuration.md#statisticconfigs) lists the parameters supported by each statistic.
+
 Percentile statistics read standard fields `id` and `lineNumber` (aliases `line`, `line_number`) and look up other names in custom fields. Values must be finite decimal numbers and may carry a unit suffix (`12ms`, `1.5 s`, `40µs`, `85%` contribute `12`, `1.5`, `40`, `85`; units are not converted).

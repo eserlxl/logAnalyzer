@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <iterator>
+#include <sstream>
 
 namespace {
 
@@ -268,6 +269,75 @@ TEST(CliConfigFileTest, InvalidConfigurationDiagnosticsNameTheFailingFile) {
     EXPECT_EQ(unsetRes.exitCode, 1);
     EXPECT_NE(unsetRes.err.find(incUnset), std::string::npos) << unsetRes.err;
     EXPECT_NE(unsetRes.err.find("empty"), std::string::npos) << unsetRes.err;
+}
+
+TEST(CliConfigFileTest, MisspeltConfigurationKeysFailBeforeExport) {
+    TempDir dir;
+    const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");
+    const std::pair<const char*, const char*> cases[] = {
+        {"filterRule", R"({"filterRule": []})"},
+        {"outputFile", R"({"exportSettings": {"outputFile": "out.json"}})"},
+        {"casesensitive", R"({"rootFilterExpression": {"condition": {
+            "field": "message", "op": "CONTAINS", "value": "message", "casesensitive": true}}})"},
+    };
+    for (const auto& [key, content] : cases) {
+        SCOPED_TRACE(key);
+        const auto config = dir.write("config.json", content);
+        const auto result = runProgram({path, "--config", config});
+        EXPECT_EQ(result.exitCode, 1);
+        EXPECT_TRUE(result.out.empty());
+        EXPECT_NE(result.err.find(key), std::string::npos) << result.err;
+    }
+
+    const auto included = dir.write("base.json", R"({"exportSettings": {"outputFile": null}})");
+    const auto config = dir.write("config.json", R"({"includes": ["base.json"]})");
+    const auto result = runProgram({path, "--config", config});
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_TRUE(result.out.empty());
+    EXPECT_NE(result.err.find(included), std::string::npos) << result.err;
+    EXPECT_NE(result.err.find("outputFile"), std::string::npos) << result.err;
+}
+
+TEST(CliConfigFileTest, MisspeltStatisticParameterFailsBeforeExport) {
+    const ProgramOptions options{.input = "2026-01-01 10:00:00 INFO: Message\n"};
+    const auto result = runProgram({"-", "--stats", "type=TOP_MESSAGES,topn=5"}, options);
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_TRUE(result.out.empty());
+    EXPECT_NE(result.err.find("topn"), std::string::npos) << result.err;
+}
+
+TEST(CliConfigFileTest, StatisticShorthandsAndLegacyFlagsStillWork) {
+    TempDir dir;
+    const auto path = dir.write("app.log",
+        "2026-01-01 10:00:00 INFO: First n=1\n"
+        "2026-01-01 10:00:01 INFO: First n=1\n"
+        "2026-01-01 10:00:02 INFO: Second n=3\n");
+    const auto output = (dir.path() / "stats.json").string();
+    const auto readReports = [&] {
+        std::istringstream lines(readOutput(output));
+        auto reports = json::object();
+        for (std::string line; std::getline(lines, line);) {
+            auto report = json::parse(line);
+            const auto name = report.at("name").get<std::string>();
+            reports[name] = std::move(report);
+        }
+        return reports;
+    };
+    const auto shorthand = runProgram({path, "--stats", "top_messages:1", "--stats", "percentile_stats:n",
+        "--stats", "time_bucket_histogram:30", "--stats", "find_gaps:500", "--stats-output", output});
+    ASSERT_EQ(shorthand.exitCode, 0) << shorthand.err;
+    const auto reports = readReports();
+    ASSERT_EQ(reports.size(), 4u);
+    EXPECT_EQ(reports.at("top_messages").at("top_n"), 1);
+    EXPECT_EQ(reports.at("percentile_stats").at("field"), "n");
+    EXPECT_EQ(reports.at("time_bucket_histogram").at("bucket_seconds"), 30);
+    EXPECT_EQ(reports.at("gap_detector").at("threshold_ms"), 500);
+
+    const auto legacy = runProgram({path, "--stats", "top_messages", "--top-n", "1",
+        "--stats", "percentile_stats:n", "--stats-window", "30", "--find-gaps", "500",
+        "--stats-output", output});
+    ASSERT_EQ(legacy.exitCode, 0) << legacy.err;
+    EXPECT_EQ(readReports(), reports);
 }
 
 TEST(CliConfigFileTest, FilterRulesSupportTypedRelationalComparisons) {

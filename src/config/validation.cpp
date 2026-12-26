@@ -5,8 +5,10 @@
 #include "config/utils.h"
 #include "stats/helpers.h"
 #include <charconv>
+#include <map>
 #include <regex>
 #include <set>
+#include <string_view>
 #include <optional>
 
 using stats::detail::normalizeTargetFieldName;
@@ -39,6 +41,17 @@ void validateOptionalPositiveIntParam(const StatisticConfig& sc,
                          "' has invalid value '" + it->second + "': must be a positive integer.");
     }
 }
+
+// The parameters that each statistic reads. Types that are not listed read none.
+const std::map<StatisticType, std::set<std::string_view>> statisticParameters{
+    {StatisticType::TOP_MESSAGES, {config_keys::TOP_N}},
+    {StatisticType::FIELD_VALUE_COUNT, {config_keys::TARGET_FIELD, config_keys::CUSTOM_FIELD_KEY}},
+    {StatisticType::TOP_N_FIELD_VALUES, {config_keys::TOP_N, config_keys::TARGET_FIELD, config_keys::CUSTOM_FIELD_KEY}},
+    {StatisticType::TIME_BUCKET_HISTOGRAM, {"bucket"}},
+    {StatisticType::MOVING_AVERAGE_RATE, {"bucket"}},
+    {StatisticType::PERCENTILE_STATS, {"field", "percentiles"}},
+    {StatisticType::FIND_GAPS, {"threshold_ms"}},
+};
 
 } // namespace
 
@@ -119,6 +132,12 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
         }
 
         std::string typeStr = Utils::statisticTypeToString(sc.type);
+        const auto known = statisticParameters.find(sc.type);
+        for (const auto& [key, value] : sc.params) {
+            if (known == statisticParameters.end() || !known->second.contains(key)) {
+                errors.push_back("Unknown parameter '" + key + "' for statistic '" + typeStr + "'.");
+            }
+        }
         auto it_top_n = sc.params.find(std::string(config_keys::TOP_N));
         bool has_top_n = (it_top_n != sc.params.end());
         

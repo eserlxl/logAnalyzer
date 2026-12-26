@@ -13,7 +13,7 @@ TEST_F(LogAnalyzerConfigTest, FromJsonValid) {
         ],
         "customLogLevelMappings": {"TRC": "TRACE", "DBG": "DEBUG"},
         "filterRules": [
-            {"field": "LEVEL", "op": "EQUALS", "value": "ERROR", "value_type": "STRING", "caseSensitive": false}
+            {"field": "LEVEL", "op": "EQUALS", "value": "ERROR", "caseSensitive": false}
         ],
         "exportSettings": {
             "outputPath": "exports/filtered.json",

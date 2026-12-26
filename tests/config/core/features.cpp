@@ -119,6 +119,56 @@ TEST_F(ConfigCoreTest, FileIncludes) {
     ASSERT_EQ(settings.version, "1.0");
 }
 
+TEST_F(ConfigCoreTest, RejectsUnknownKeysBeforeIncludesAreMerged) {
+    const auto root = testDir / "root.json";
+    const auto included = testDir / "base.json";
+    createTestFile(root, R"({"includes": ["base.json"], "filterRules": []})");
+    createTestFile(included, R"({
+        "filterRules": [{"field": "level", "op": "EQUALS", "value": "INFO", "casesensitive": true}]
+    })");
+    const auto result = LogAnalyzerSettings::fromFile(root);
+    ASSERT_FALSE(result);
+    ASSERT_EQ(result.error().size(), 1u);
+    EXPECT_EQ(result.error().front(), "Unknown key 'casesensitive' in filterRules in file: " + included.string());
+}
+
+TEST_F(ConfigCoreTest, RejectsUnknownKeysInEachConfigurationSection) {
+    const std::pair<const char*, const char*> cases[] = {
+        {R"({"filterRule": []})", "Unknown key 'filterRule'"},
+        {R"({"fieldMappings": [{"field": "message", "groupIndex": 1, "format": []}]})",
+         "Unknown key 'format' in fieldMappings"},
+        {R"({"filterRules": [{"field": "level", "op": "EQUALS", "value": "INFO", "casesensitive": true}]})",
+         "Unknown key 'casesensitive' in filterRules"},
+        {R"({"exportSettings": {"outputFile": "out.json"}})", "Unknown key 'outputFile' in exportSettings"},
+        {R"({"exportSettings": {"fieldsToExport": [{"field": "level", "header": "severity"}]}})",
+         "Unknown key 'header' in fieldsToExport"},
+        {R"({"statisticConfigs": [{"type": "TOP_MESSAGES", "parameters": {"top_n": "5"}}]})",
+         "Unknown key 'parameters' in statisticConfigs"},
+        {R"({"rootFilterExpression": {"condition": {
+            "field": "message", "op": "CONTAINS", "value": "a", "casesensitive": true}}})",
+         "Error parsing 'rootFilterExpression': Unknown key 'casesensitive' in FilterCondition."},
+    };
+    for (const auto& [input, message] : cases) {
+        const auto result = LogAnalyzerSettings::fromJson(input);
+        ASSERT_FALSE(result) << input;
+        EXPECT_EQ(result.error(), std::vector<std::string>{message});
+    }
+}
+
+TEST_F(ConfigCoreTest, CompactExportSettingsRoundTrip) {
+    auto settings = LogAnalyzerSettings::createDefault();
+    settings.exportSettings.format = ExportFormat::JSON;
+    settings.exportSettings.jsonIndent = -1;
+    settings.exportSettings.fieldsToExport.emplace_back("id", "custom ID");
+
+    const auto restored = LogAnalyzerSettings::fromJson(settings.toJson());
+    ASSERT_TRUE(restored) << (restored ? "" : restored.error().front());
+    EXPECT_EQ(restored->exportSettings.format, ExportFormat::JSON);
+    EXPECT_EQ(restored->exportSettings.jsonIndent.value_or(-1), -1);
+    ASSERT_EQ(restored->exportSettings.fieldsToExport.size(), 1u);
+    EXPECT_EQ(restored->exportSettings.fieldsToExport[0].field, settings.exportSettings.fieldsToExport[0].field);
+}
+
 TEST_F(ConfigCoreTest, IncludeOverridesRoot) {
     std::string baseJson = R"({ "lineParsePattern": "base_pattern", "caseSensitiveParsing": false })";
     std::string rootJson = R"({ "includes": ["base.json"], "lineParsePattern": "root_pattern" })";

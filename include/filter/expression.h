@@ -213,11 +213,8 @@ inline ErrorCode::Result<void> from_json_recursive(const nlohmann::json& j, Filt
         return std::unexpected(makeError(Code::InvalidArgument, "FilterExpression must be a JSON object or null.", currentPath, ""));
     }
 
-    for (const auto& item : j.items()) {
-        const auto& key = item.key();
-        if (key != "condition" && key != "operator" && key != "operands" && key != "negated") {
-            return std::unexpected(makeError(Code::InvalidArgument, "Unknown key '" + key + "' in FilterExpression.", currentPath, key));
-        }
+    if (auto keys = refuseUnknownKeys(j, {"condition", "operator", "operands", "negated"}, "FilterExpression", currentPath); !keys) {
+        return keys;
     }
 
     bool currentNegated = false;

@@ -294,6 +294,10 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     if (!j.is_object()) {
         return std::unexpected(makeError(Code::InvalidArgument, "FilterCondition must be a JSON object.", current_path, ""));
     }
+    if (auto keys = refuseUnknownKeys(j, {"field", "customField", "op", "value_type", "caseSensitive", "datetimeFormat", "value"},
+                                      "FilterCondition", current_path); !keys) {
+        return keys;
+    }
 
     auto fieldStrRes = getRequired<std::string>(j, "field", current_path);
     if (!fieldStrRes) return std::unexpected(fieldStrRes.error());

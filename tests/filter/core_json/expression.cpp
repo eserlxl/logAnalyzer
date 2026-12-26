@@ -254,6 +254,19 @@ TEST_F(FilterExpressionJsonTest, FromJsonInvalidConditionOperator) {
     EXPECT_EQ(result.error().jsonPath, "/condition/op");
 }
 
+TEST_F(FilterExpressionJsonTest, RejectsUnknownKeyInNestedCondition) {
+    const auto j = nlohmann::json::parse(R"({
+        "operator": "AND",
+        "operands": [{"condition": {"field": "message", "op": "IS_PRESENT", "casesensitive": true}}]
+    })");
+    FilterExpression expr;
+    const auto result = from_json(j, expr);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, Code::InvalidArgument);
+    EXPECT_EQ(result.error().jsonPath, "/operands[0]/condition/casesensitive");
+    EXPECT_NE(result.error().message.find("Unknown key 'casesensitive' in FilterCondition"), std::string::npos);
+}
+
 TEST_F(FilterExpressionJsonTest, FromJsonInvalidField) {
     nlohmann::json j = {
         {"condition", {

@@ -279,7 +279,7 @@ void to_json(nlohmann::json& j, const ExportSettings& es) {
     if (es.sortOrder) j["sortOrder"] = Utils::sortOrderToString(*es.sortOrder);
     if (es.includeSummary) j["includeSummary"] = *es.includeSummary;
     if (!es.fieldsToExport.empty()) j["fieldsToExport"] = es.fieldsToExport;
-    if (es.jsonIndent) {
+    if (es.jsonIndent && *es.jsonIndent >= 0) {
         j["jsonIndent"] = *es.jsonIndent;
     }
 }

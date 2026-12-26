@@ -3,8 +3,11 @@
 
 #pragma once
 
+#include <algorithm>
+#include <initializer_list>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <string_view>
 #include <vector> // Required for std::vector in validateTimestamp
 #include "core/error.h"
 #include "utils/time.h" // For Utils::parseTimeWithFormats
@@ -25,6 +28,18 @@ namespace FilterJsonUtils {
             path += "/" + fieldName;
         }
         return ErrorCode::Error(c, msg, path);
+    }
+
+    // A misspelt key would change the result without a word.
+    inline ErrorCode::Result<void> refuseUnknownKeys(const nlohmann::json& j, std::initializer_list<std::string_view> known,
+                                                     const std::string& type, const std::string& currentPath) {
+        for (const auto& item : j.items()) {
+            if (std::ranges::find(known, item.key()) == known.end()) {
+                return std::unexpected(makeError(Code::InvalidArgument, "Unknown key '" + item.key() + "' in " + type + ".",
+                                                 currentPath, item.key()));
+            }
+        }
+        return {};
     }
 
     /**
