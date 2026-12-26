@@ -76,7 +76,7 @@ ErrorCode::Result<AnalysisReport> load(
 ```
 
 #### Asynchronous Load
-Load a log file asynchronously.
+Load a log file asynchronously. The analyzer waits for in-flight loads during destruction.
 
 ```cpp
 std::future<ErrorCode::Result<AnalysisReport>> loadAsync(
@@ -88,7 +88,14 @@ std::future<ErrorCode::Result<AnalysisReport>> loadAsync(
 ```
 
 #### Stream Processing
-Process a stream without loading everything into memory (useful for large files).
+Use `streamIn` to read entries into the analyzer, or `streamAnalyze` to yield entries as
+they are parsed. With `ParserErrorAction::Throw`, iterating `streamAnalyze` throws
+`ErrorCode::Error` at the failed line. `Warn` reports parse failures to standard error and
+`Ignore` handles them silently. Both yield usable entries with field errors attached.
+A missing or null cancellation token leaves parsing enabled.
+
+Use `getEntriesSnapshot()` to read entries while another thread may change the analyzer.
+`getEntries()` returns a reference for single-threaded use.
 
 ```cpp
 ErrorCode::Result<AnalysisReport> streamIn(
@@ -101,7 +108,8 @@ ErrorCode::Result<AnalysisReport> streamIn(
 
 ### Filtering
 
-Retrieve log entries that match specific criteria.
+Retrieve log entries that match specific criteria. The filtered generator takes a
+snapshot when iteration starts, so the analyzer can change while the generator is open.
 
 ```cpp
 // Using the new FilterExpression system

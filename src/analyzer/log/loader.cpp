@@ -2,27 +2,16 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
-#include "analyzer/log/reader.h"
-#include "utils/string.h"
 #include "core/log/parser.h"
-#include "filter/core.h"
-#include "stats/core.h"
-#include "export/core.h"
 #include "utils/core.h"
-#include "core/error.h"
 #include <fstream>
 #include <iostream>
 #include <algorithm>
-#include <regex>
-#include <iomanip>
-#include <sstream>
-#include <memory> 
-#include <vector>
+#include <chrono>
 #include <utility>
 #include <future>
 #include <functional>
 #include <iterator>
-#include <map>
 #include <filesystem>
 
 namespace {
@@ -50,10 +39,20 @@ ErrorCode::Result<std::pair<std::istream*, std::string>> openInputStream(
 } // namespace
 
 ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplace(
-    const std::string& filePath, 
+    const std::string& filePath,
     ParserErrorAction errorAction,
     std::optional<CancellationToken*> cancellationToken,
     std::optional<ProgressCallback> progressCallback
+) {
+    return loadAndReplaceWithParser(filePath, errorAction, cancellationToken, std::move(progressCallback), nullptr);
+}
+
+ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplaceWithParser(
+    const std::string& filePath,
+    ParserErrorAction errorAction,
+    std::optional<CancellationToken*> cancellationToken,
+    std::optional<ProgressCallback> progressCallback,
+    ILogParser* parser
 ) {
     std::ifstream file;
     auto streamResult = openInputStream(filePath, file);
@@ -62,7 +61,8 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplace(
     }
     auto [input, sourceName] = *streamResult;
 
-    auto [parsedEntries, report] = parseAndReport(*input, sourceName, errorAction, cancellationToken, progressCallback);
+    auto [parsedEntries, report] = parseAndReportWithParser(
+        *input, sourceName, errorAction, cancellationToken, std::move(progressCallback), parser);
     if (input->bad()) {
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }
@@ -88,105 +88,36 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplace(
 }
 
 ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplace(const std::string& filePath, const std::string& pattern) {
-    LogAnalyzerSettings oldSettings = getSettings();
-    LogAnalyzerSettings tempSettings = oldSettings;
-    tempSettings.lineParsePattern = pattern;
-    // Existing code before the if block:
-    // tempSettings.fieldMappings.clear(); // This is handled by setDefaultFieldMappings
+    return loadAndReplaceWithPattern(filePath, pattern);
+}
 
-    // Call helper to set default mappings if pattern matches
-    if (pattern == DEFAULT_LOG_REGEX_PATTERN_SV) {
-        setDefaultFieldMappings(tempSettings); // Use helper to set mappings
-    } else {
-        tempSettings.fieldMappings.clear();
+ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplaceWithPattern(
+    const std::string& filePath, const std::string& pattern) {
+    auto parser = makePatternParser(pattern);
+    if (!parser) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, parser.error().message));
     }
-    
-    // Attempt to set temporary settings. Handle potential errors from setSettings.
-    // H3: Ensure setSettings errors are propagated. Assuming setSettings returns ErrorCode::Result<void> or similar.
-    if (auto res = setSettings(tempSettings); !res) {
-        // Create a report for the error, but return a Result for the function.
-        AnalysisReport report_error; // This report_error is local and only used to extract details.
-        report_error.status = ParseError::INVALID_REGEX_PATTERN;
-        report_error.parseErrors.push_back({ParseError::INVALID_REGEX_PATTERN, res.error().message, 0});
-        std::cerr << "Error setting temporary settings: " << res.error().message << '\n';
-        
-        // Attempt to restore settings. Log error if it fails, but prioritize the original error.
-        if (auto restore_res = setSettings(oldSettings); !restore_res) {
-            std::cerr << "Error restoring settings after temp set failed: " << restore_res.error().message << '\n';
-            // Potentially combine errors here, but for now, return the primary error from setting temp settings.
-        }
-        // Return an unexpected result with an appropriate error.
-        // Mapping LogParseError details to a generic Error type.
-        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, report_error.parseErrors[0].message));
-    }
-
-    // Load the file using the temporary settings. This call returns ErrorCode::Result<AnalysisReport>.
-    auto reportResult = loadAndReplace(filePath, ParserErrorAction::Warn);
-
-    // Restore original settings. This must happen regardless of whether loading succeeded or failed.
-    if (auto res = setSettings(oldSettings); !res) {
-        std::cerr << "Error restoring settings: " << res.error().message << '\n';
-        // If loading also failed, we might want to combine errors, or prioritize the loading error.
-        // For now, we'll log the restore error and return the loading result if it was an error.
-        if (!reportResult.has_value()) {
-             // If load failed, and restore also failed, return the load error.
-             // We might want to capture the restore error as well if possible, but for now, focus on propagating the load error.
-             // Assuming the underlying error type for `ErrorCode::Result<AnalysisReport>` is `Error`.
-             // If `reportResult.error()` is not an `Error` object, this would need adjustment.
-             // For now, assume it's compatible or implicitly convertible.
-             return std::unexpected(ErrorCode::Error(Code::SettingsRestoreFailed, "Failed to restore original settings after load: " + res.error().message));
-        }
-        // If load succeeded but restore failed, we still return the successful load result, but log the restore error.
-    }
-    
-    // Return the result of the load operation. If it was an error, return that.
-    // If it was successful, return the AnalysisReport.
-    return reportResult;
+    return loadAndReplaceWithParser(filePath, ParserErrorAction::Warn, std::nullopt, std::nullopt, parser->get());
 }
 
 ErrorCode::Result<AnalysisReport> LogAnalyzer::load(
-    const std::string& filePath, 
+    const std::string& filePath,
     ParserErrorAction errorAction,
     std::optional<CancellationToken*> cancellationToken,
     std::optional<ProgressCallback> progressCallback
 ) {
-    auto reportResult = loadAndReplace(filePath, errorAction, cancellationToken, progressCallback);
-    if (!reportResult) {
-        return std::unexpected(reportResult.error());
-    }
-    return reportResult;
+    return loadAndReplace(filePath, errorAction, cancellationToken, std::move(progressCallback));
 }
 
 std::expected<void, LogParseError> LogAnalyzer::load(const std::string& filePath, const std::string& pattern) {
-    LogAnalyzerSettings oldSettings = getSettings();
-    LogAnalyzerSettings tempSettings = oldSettings;
-    
-    if (pattern == DEFAULT_LOG_REGEX_PATTERN_SV) {
-        setDefaultFieldMappings(tempSettings);
-        tempSettings.lineParsePattern = DEFAULT_LOG_REGEX_PATTERN_SV;
-    } else {
-        tempSettings.fieldMappings.clear();
-        tempSettings.lineParsePattern = pattern;
-    }
-    
-    if (auto res = setSettings(tempSettings); !res) {
-        return std::unexpected(LogParseError{ParseError::INVALID_REGEX_PATTERN, res.error().message, 0});
+    auto result = loadAndReplaceWithPattern(filePath, pattern);
+    if (!result) {
+        const auto status = result.error().code == Code::InvalidArgument
+            ? ParseError::INVALID_REGEX_PATTERN : ParseError::UNKNOWN_ERROR;
+        return std::unexpected(LogParseError{status, result.error().message, 0});
     }
 
-    auto reportResult = loadAndReplace(filePath, ParserErrorAction::Warn);
-
-    if (auto res = setSettings(oldSettings); !res) {
-        std::cerr << "Error restoring settings: " << res.error().message << '\n';
-        if (!reportResult.has_value()) {
-            return std::unexpected(LogParseError{ParseError::UNKNOWN_ERROR, reportResult.error().message, 0});
-        }
-    }
-    
-    if (!reportResult) {
-        return std::unexpected(LogParseError{ParseError::UNKNOWN_ERROR, reportResult.error().message, 0});
-    }
-    
-    AnalysisReport report = *reportResult;
+    const auto& report = *result;
     if (report.status != ParseError::SUCCESS && report.status != ParseError::PARTIAL_FAILURE) {
         return std::unexpected(LogParseError{report.status, report.parseErrors.empty() ? "" : report.parseErrors[0].message, 0});
     }
@@ -195,55 +126,52 @@ std::expected<void, LogParseError> LogAnalyzer::load(const std::string& filePath
 }
 
 std::future<ErrorCode::Result<AnalysisReport>> LogAnalyzer::loadAsync(
-    const std::string& filePath, 
+    const std::string& filePath,
     ParserErrorAction errorAction,
     std::shared_ptr<CancellationToken> cancellationToken,
     std::optional<ProgressCallback> progressCallback
 ) {
-    return std::async(std::launch::async, [this, filePath, errorAction, cancellationToken, progressCallback]() {
-        std::optional<CancellationToken*> tokenOpt;
-        if (cancellationToken) {
-            tokenOpt = cancellationToken.get();
-        }
-        return load(filePath, errorAction, tokenOpt, progressCallback);
+    return launchLoad([this, filePath, errorAction, cancellationToken = std::move(cancellationToken),
+                       progressCallback = std::move(progressCallback)]() mutable {
+        return load(filePath, errorAction, cancellationToken.get(), std::move(progressCallback));
     });
 }
 
 std::future<ErrorCode::Result<AnalysisReport>> LogAnalyzer::loadAsync(const std::string& filePath, const std::string& pattern) {
-    return std::async(std::launch::async, [this, filePath, pattern]() -> ErrorCode::Result<AnalysisReport> {
-        LogAnalyzerSettings oldSettings = getSettings();
-        LogAnalyzerSettings tempSettings = oldSettings;
+    return launchLoad([this, filePath, pattern] {
+        return loadAndReplaceWithPattern(filePath, pattern);
+    });
+}
 
-        if (pattern == DEFAULT_LOG_REGEX_PATTERN_SV) {
-            setDefaultFieldMappings(tempSettings);
-            tempSettings.lineParsePattern = DEFAULT_LOG_REGEX_PATTERN_SV;
-        } else {
-            tempSettings.fieldMappings.clear();
-            tempSettings.lineParsePattern = pattern;
-        }
-        
-        if (auto res = setSettings(tempSettings); !res) {
-            AnalysisReport report_error;
-            report_error.status = ParseError::INVALID_REGEX_PATTERN;
-            report_error.parseErrors.push_back({ParseError::INVALID_REGEX_PATTERN, res.error().message, 0});
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, res.error().message));
-        }
-
-        auto reportResult = loadAndReplace(filePath, ParserErrorAction::Warn);
-
-        if (auto res = setSettings(oldSettings); !res) {
-            std::cerr << "Error restoring settings: " << res.error().message << '\n';
-        }
-
-        return reportResult;
+std::future<ErrorCode::Result<AnalysisReport>> LogAnalyzer::launchLoad(
+    std::function<ErrorCode::Result<AnalysisReport>()> task) {
+    std::promise<void> done;
+    std::lock_guard lock(pendingAsyncTasksMutex_);
+    std::erase_if(pendingAsyncTasks_, [](const auto& future) {
+        return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    });
+    pendingAsyncTasks_.push_back(done.get_future());
+    return std::async(std::launch::async, [task = std::move(task), done = std::move(done)]() mutable {
+        done.set_value_at_thread_exit();
+        return task();
     });
 }
 
 ErrorCode::Result<AnalysisReport> LogAnalyzer::append(
-    const std::string& filePath, 
+    const std::string& filePath,
     ParserErrorAction errorAction,
     std::optional<CancellationToken*> cancellationToken,
     std::optional<ProgressCallback> progressCallback
+) {
+    return appendWithParser(filePath, errorAction, cancellationToken, std::move(progressCallback), nullptr);
+}
+
+ErrorCode::Result<AnalysisReport> LogAnalyzer::appendWithParser(
+    const std::string& filePath,
+    ParserErrorAction errorAction,
+    std::optional<CancellationToken*> cancellationToken,
+    std::optional<ProgressCallback> progressCallback,
+    ILogParser* parser
 ) {
     std::ifstream file;
     auto streamResult = openInputStream(filePath, file);
@@ -252,7 +180,8 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::append(
     }
     auto [input, sourceName] = *streamResult;
 
-    auto [newEntries, report] = parseAndReport(*input, sourceName, errorAction, cancellationToken, progressCallback);
+    auto [newEntries, report] = parseAndReportWithParser(
+        *input, sourceName, errorAction, cancellationToken, std::move(progressCallback), parser);
     if (input->bad()) {
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }
@@ -310,47 +239,14 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::append(
 }
 
 std::expected<void, LogParseError> LogAnalyzer::append(const std::string& filePath, const std::string& pattern) {
-    LogAnalyzerSettings oldSettings = getSettings();
-    LogAnalyzerSettings tempSettings = oldSettings;
-    tempSettings.lineParsePattern = pattern;
-    if (pattern == DEFAULT_LOG_REGEX_PATTERN_SV) {
-        tempSettings.fieldMappings.clear();
-        tempSettings.fieldMappings.emplace_back(LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), std::vector<std::string>{"%Y-%m-%d %H:%M:%S"});
-        tempSettings.fieldMappings.emplace_back(LogEntryField::LEVEL, std::make_optional<size_t>(2));
-        tempSettings.fieldMappings.emplace_back(LogEntryField::MESSAGE, std::make_optional<size_t>(3));
-    } else {
-        tempSettings.fieldMappings.clear();
+    auto parser = makePatternParser(pattern);
+    if (!parser) {
+        return std::unexpected(LogParseError{ParseError::INVALID_REGEX_PATTERN, parser.error().message, 0});
     }
 
-    // Handle errors from setSettings when applying temporary pattern.
-    if (auto res = setSettings(tempSettings); !res) {
-        return std::unexpected(LogParseError{ParseError::INVALID_REGEX_PATTERN, res.error().message, 0});
+    auto result = appendWithParser(filePath, ParserErrorAction::Warn, std::nullopt, std::nullopt, parser->get());
+    if (!result) {
+        return std::unexpected(LogParseError{ParseError::UNKNOWN_ERROR, result.error().message, 0});
     }
-
-    // Corrected call to the other append overload which returns ErrorCode::Result<AnalysisReport>.
-    auto reportResult = append(filePath, ParserErrorAction::Warn);
-
-    // Restore original settings. Log errors if they occur, but prioritize the outcome of append.
-    if (auto res = setSettings(oldSettings); !res) {
-        std::cerr << "Error restoring settings: " << res.error().message << '\n';
-        // If append operation also failed, we should propagate its error.
-        // If append succeeded but restore failed, we log the restore error and return success for the append operation.
-        if (!reportResult) {
-             // Propagate the error from append.
-             // Map ErrorCode::Result<AnalysisReport> error to LogParseError.
-             const auto& error = reportResult.error(); // Assuming this is an Error object.
-             return std::unexpected(LogParseError{ParseError::UNKNOWN_ERROR, error.message, 0});
-        }
-        // If append succeeded, we return success here, but the restore error is logged.
-    }
-
-    // Check if the append operation itself failed.
-    if (!reportResult) {
-        // Propagate the error from append.
-        const auto& error = reportResult.error(); // Assuming this is an Error object.
-        return std::unexpected(LogParseError{ParseError::UNKNOWN_ERROR, error.message, 0});
-    }
-
-    // If append succeeded and settings were restored (or restore error was logged but not prioritized), return success.
     return {};
 }

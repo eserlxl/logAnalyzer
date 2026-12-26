@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include "analyzer/core.h"
+#include "filter/expression.h"
+#include "stats/core.h"
+#include <gtest/gtest.h>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <future>
+#include <sstream>
+
+namespace {
+
+using namespace std::chrono_literals;
+constexpr auto kIgnore = ParserErrorAction::Ignore;
+constexpr auto kLog = "2026-02-12 10:00:00 INFO: first\n"
+                      "2026-02-12 10:00:01 INFO: second\n";
+
+class GeneratorsTest : public ::testing::Test {
+protected:
+    LogAnalyzer analyzer;
+    const filter::FilterExpression all;
+
+    void SetUp() override {
+        ::setenv("TZ", "UTC", 1);
+        std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_generators_XXXXXX").string();
+        ASSERT_NE(::mkdtemp(path.data()), nullptr);
+        dir = path;
+    }
+
+    void TearDown() override {
+        if (!dir.empty()) {
+            std::filesystem::remove_all(dir);
+        }
+    }
+
+    std::string writeLog(std::string_view content) const {
+        auto path = (dir / "input.log").string();
+        std::ofstream(path) << content;
+        return path;
+    }
+
+private:
+    std::filesystem::path dir;
+};
+
+TEST_F(GeneratorsTest, ClearWhileFilteredEntriesAreSuspended) {
+    std::istringstream input(kLog);
+    ASSERT_TRUE(analyzer.streamIn(input, "input", kIgnore));
+    std::future<void> cleared;
+    {
+        auto entries = analyzer.streamFilteredEntries(all);
+        auto it = entries.begin();
+        ASSERT_NE(it, entries.end());
+        EXPECT_EQ((*it).message, "first");
+
+        cleared = std::async(std::launch::async, [&] { analyzer.clear(); });
+        const auto state = cleared.wait_for(1s);
+        EXPECT_EQ(state, std::future_status::ready);
+        if (state == std::future_status::ready) {
+            EXPECT_TRUE(analyzer.getEntriesSnapshot().empty());
+            ++it;
+            ASSERT_NE(it, entries.end());
+            EXPECT_EQ((*it).message, "second");
+            ++it;
+            EXPECT_EQ(it, entries.end());
+        }
+    }
+    cleared.get();
+}
+
+TEST_F(GeneratorsTest, NullAndCancelledTokensForEveryInputMethod) {
+    const auto path = writeLog(kLog);
+    auto cancelledToken = std::make_shared<CancellationToken>();
+    cancelledToken->cancel();
+
+    for (auto token : {std::shared_ptr<CancellationToken>{}, cancelledToken}) {
+        const auto expectedStatus = token ? ParseError::CANCELLED : ParseError::SUCCESS;
+        const size_t expectedCount = token ? 0 : 2;
+        for (const auto& result : {
+                 analyzer.loadAndReplace(path, kIgnore, token.get()),
+                 analyzer.load(path, kIgnore, token.get()),
+                 analyzer.append(path, kIgnore, token.get()),
+                 analyzer.loadAsync(path, kIgnore, token).get()}) {
+            ASSERT_TRUE(result) << result.error().toString();
+            EXPECT_EQ(result->status, expectedStatus);
+            EXPECT_EQ(result->successfulParses, expectedCount);
+            EXPECT_EQ(result->linesProcessed, expectedCount);
+        }
+
+        std::istringstream in(kLog);
+        auto streamed = analyzer.streamIn(in, "input", kIgnore, token.get());
+        ASSERT_TRUE(streamed) << streamed.error().toString();
+        EXPECT_EQ(streamed->status, expectedStatus);
+        EXPECT_EQ(streamed->successfulParses, expectedCount);
+        if (token) EXPECT_EQ(in.tellg(), std::streampos(0));
+
+        std::istringstream direct(kLog);
+        auto [entries, report] = analyzer.parseAndReport(direct, "input", kIgnore, token.get());
+        EXPECT_EQ(report.status, expectedStatus);
+        EXPECT_EQ(entries.size(), expectedCount);
+        if (token) EXPECT_EQ(direct.tellg(), std::streampos(0));
+
+        std::istringstream lazy(kLog);
+        size_t count = 0;
+        for (const auto& entry : analyzer.streamAnalyze(lazy, "input", kIgnore, {}, {}, token.get())) {
+            EXPECT_EQ(entry.sourceFile, "input");
+            ++count;
+        }
+        EXPECT_EQ(count, expectedCount);
+        if (token) EXPECT_EQ(lazy.tellg(), std::streampos(0));
+    }
+}
+
+TEST_F(GeneratorsTest, CancelAfterYieldLeavesBufferedEntryAndUnreadLines) {
+    auto settings = analyzer.getSettings();
+    settings.logEntryStartPattern = R"(^\d{4}-)";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    CancellationToken token;
+    std::istringstream input(std::string(kLog) + "2026-02-12 10:00:02 INFO: third\n");
+    auto entries = analyzer.streamAnalyze(input, "input", kIgnore, {}, {}, &token);
+    auto it = entries.begin();
+    ASSERT_NE(it, entries.end());
+    EXPECT_EQ((*it).message, "first");
+    const auto position = input.tellg();
+    token.cancel();
+    ++it;
+    EXPECT_EQ(it, entries.end());
+    EXPECT_EQ(input.tellg(), position);
+}
+
+TEST_F(GeneratorsTest, CancelFromProgressDropsBufferedEntryAtEndOfInput) {
+    auto settings = analyzer.getSettings();
+    settings.logEntryStartPattern = R"(^\d{4}-)";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    const std::string line = "2026-02-12 10:00:00 INFO: buffered\n";
+    CancellationToken batchToken;
+    std::istringstream batch(line);
+    auto [entries, report] = analyzer.parseAndReport(batch, "input", kIgnore, &batchToken,
+        [&](double, std::string_view message) {
+            if (message == "Parsing line 1") batchToken.cancel();
+        });
+    EXPECT_TRUE(entries.empty());
+    EXPECT_EQ(report.status, ParseError::CANCELLED);
+
+    CancellationToken streamToken;
+    std::istringstream input(line);
+    auto generator = analyzer.streamAnalyze(input, "input", kIgnore, {}, {}, &streamToken,
+        [&](double, std::string_view message) {
+            if (message == "Parsing line 1") streamToken.cancel();
+        });
+    EXPECT_TRUE(generator.begin() == generator.end());
+    EXPECT_TRUE(streamToken.isCancelled());
+}
+
+TEST_F(GeneratorsTest, CancelFromTransformStopsBeforeYield) {
+    CancellationToken token;
+    std::istringstream input(kLog);
+    auto generator = analyzer.streamAnalyze(input, "input", kIgnore, {},
+        [&](LogEntry entry) {
+            token.cancel();
+            return entry;
+        }, &token);
+    EXPECT_TRUE(generator.begin() == generator.end());
+    EXPECT_TRUE(token.isCancelled());
+}
+
+TEST_F(GeneratorsTest, GeneratorOwnsSourceAndReportsProgress) {
+    std::istringstream input(kLog);
+    std::string source = "a source name that is long enough to require allocation";
+    const auto expected = source;
+    std::vector<std::pair<double, std::string>> progress;
+    auto entries = analyzer.streamAnalyze(input, source, kIgnore, {}, {}, {},
+        [&](double percentage, std::string_view message) { progress.emplace_back(percentage, message); });
+    source.assign(source.size(), 'x');
+
+    size_t count = 0;
+    for (const auto& entry : entries) {
+        EXPECT_EQ(entry.sourceFile, expected);
+        ++count;
+    }
+    EXPECT_EQ(count, 2u);
+    ASSERT_EQ(progress.size(), 4u);
+    EXPECT_EQ(progress.front(), std::make_pair(0.0, std::string("Starting")));
+    EXPECT_EQ(progress[1].second, "Parsing line 1");
+    EXPECT_GT(progress[1].first, 0.0);
+    EXPECT_LT(progress[1].first, 100.0);
+    EXPECT_EQ(progress[2], std::make_pair(100.0, std::string("Parsing line 2")));
+    EXPECT_EQ(progress.back(), std::make_pair(100.0, std::string("Complete")));
+
+    std::istringstream otherInput(kLog);
+    auto other = analyzer.streamAnalyze(otherInput, std::string(120, 's'), kIgnore);
+    auto it = other.begin();
+    ASSERT_NE(it, other.end());
+    EXPECT_EQ((*it).sourceFile, std::string(120, 's'));
+}
+
+TEST_F(GeneratorsTest, WarnAndIgnoreYieldEntriesWithFieldErrors) {
+    for (auto action : {ParserErrorAction::Warn, kIgnore}) {
+        std::istringstream input(
+            "bad line\n"
+            "2026-02-30 10:00:00 INFO: bad date\n"
+            "2026-02-12 10:00:02 INFO: good date\n");
+        std::vector<LogEntry> entries;
+        testing::internal::CaptureStderr();
+        for (const auto& entry : analyzer.streamAnalyze(input, "input", action)) {
+            entries.push_back(entry);
+        }
+        const auto warnings = testing::internal::GetCapturedStderr();
+        ASSERT_EQ(entries.size(), 2u);
+        EXPECT_EQ(entries[0].message, "bad date");
+        EXPECT_TRUE(entries[0].hasParsingErrors());
+        EXPECT_EQ(entries[1].message, "good date");
+        if (action == ParserErrorAction::Warn) {
+            EXPECT_NE(warnings.find("line 1 in input"), std::string::npos);
+            EXPECT_NE(warnings.find("line 2 in input"), std::string::npos);
+        } else {
+            EXPECT_TRUE(warnings.empty()) << warnings;
+        }
+    }
+}
+
+TEST_F(GeneratorsTest, ThrowReportsFailureDuringReadAndAtEndOfInput) {
+    for (bool multiline : {false, true}) {
+        auto settings = analyzer.getSettings();
+        if (multiline) settings.logEntryStartPattern = "^2026-";
+        ASSERT_TRUE(analyzer.setSettings(settings));
+        std::istringstream input(
+            "2026-02-12 10:00:00 INFO: good\n"
+            "2026-02-30 10:00:01 INFO: bad date\n");
+        auto generator = analyzer.streamAnalyze(input, "throw.log", ParserErrorAction::Throw);
+        auto it = generator.begin();
+        ASSERT_NE(it, generator.end());
+        EXPECT_EQ((*it).message, "good");
+        try {
+            ++it;
+            ADD_FAILURE() << "Expected a parse error";
+        } catch (const ErrorCode::Error& err) {
+            EXPECT_EQ(err.code, Code::TimestampParsingFailed);
+            EXPECT_NE(err.message.find("throw.log line 2:"), std::string::npos);
+        }
+    }
+}
+
+TEST_F(GeneratorsTest, ProjectionYieldsObjectsAndStructuredFields) {
+    LogEntry entry;
+    entry.structuredData = "request_id=37";
+    analyzer.replaceEntries({entry});
+    for (const FieldProjection& projection : {FieldProjection{{"unknown", "HOST"}},
+                                               FieldProjection{{"STRUCTURED_FIELD"}}}) {
+        auto projected = analyzer.project(analyzer.streamFilteredEntries(all), projection);
+        auto it = projected.begin();
+        ASSERT_NE(it, projected.end());
+        if (projection.fieldsToInclude.size() == 1) {
+            EXPECT_EQ(*it, (nlohmann::json{{"STRUCTURED_FIELD", "request_id=37"}}));
+        } else {
+            EXPECT_EQ(*it, nlohmann::json::object());
+        }
+    }
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+
+TEST_F(GeneratorsTest, PatternOverloadsKeepMappingsAndSettings) {
+    LogAnalyzerSettings settings(R"(^(\w+):(.*)$)");
+    settings.fieldMappings = {
+        {LogEntryField::LEVEL, std::optional<size_t>(1)},
+        {LogEntryField::MESSAGE, std::optional<size_t>(2)}
+    };
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    analyzer.setCustomLogLevelMapping("DETAIL", LogLevel::DEBUG);
+    const auto path = writeLog("DETAIL|mapped\n");
+    const std::string pattern = R"(^(\w+)\|(.*)$)";
+
+    auto checkEntry = [&] {
+        const auto entries = analyzer.getEntriesSnapshot();
+        ASSERT_EQ(entries.size(), 1u);
+        EXPECT_EQ(entries[0].message, "mapped");
+        EXPECT_EQ(entries[0].level, LogLevel::DEBUG);
+    };
+
+    ASSERT_TRUE(analyzer.loadAndReplace(path, pattern));
+    checkEntry();
+    ASSERT_TRUE(analyzer.load(path, pattern));
+    checkEntry();
+    ASSERT_TRUE(analyzer.loadAsync(path, pattern).get());
+    checkEntry();
+    analyzer.clear();
+    ASSERT_TRUE(analyzer.append(path, pattern));
+    checkEntry();
+
+    size_t count = 0;
+    auto result = analyzer.analyzeStream({path}, [&](const LogEntry& entry) {
+        ++count;
+        auto reader = std::async(std::launch::async, [&] { return analyzer.getSettings().lineParsePattern; });
+        EXPECT_EQ(reader.get(), settings.lineParsePattern);
+        EXPECT_EQ(entry.message, "mapped");
+        EXPECT_EQ(entry.level, LogLevel::DEBUG);
+        return true;
+    }, pattern);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(count, 1u);
+    EXPECT_EQ(analyzer.getSettings().lineParsePattern, settings.lineParsePattern);
+
+    ASSERT_TRUE(analyzer.loadAndReplace(writeLog(kLog), std::string(DEFAULT_LOG_REGEX_PATTERN_SV)));
+    const auto entries = analyzer.getEntriesSnapshot();
+    ASSERT_EQ(entries.size(), 2u);
+    EXPECT_EQ(entries.front().message, "first");
+}
+
+class BlockingCollector : public LogLevelCountCollector {
+public:
+    explicit BlockingCollector(std::shared_future<void> resume) : resume_(std::move(resume)) {}
+
+    void collect(const LogEntry&) override {
+        entered.set_value();
+        resume_.wait();
+    }
+
+    std::promise<void> entered;
+
+private:
+    std::shared_future<void> resume_;
+};
+
+TEST_F(GeneratorsTest, DestructionWaitsForBothAsyncLoadOverloads) {
+    const auto path = writeLog("2026-02-12 10:00:00 INFO: first\n");
+
+    for (bool withPattern : {false, true}) {
+        SCOPED_TRACE(withPattern);
+        auto owned = std::make_unique<LogAnalyzer>();
+        std::promise<void> resume;
+        auto collector = std::make_shared<BlockingCollector>(resume.get_future());
+        auto entered = collector->entered.get_future();
+        owned->addStatisticCollector(collector);
+        auto load = withPattern ? owned->loadAsync(path, std::string(DEFAULT_LOG_REGEX_PATTERN_SV))
+                                : owned->loadAsync(path, kIgnore);
+        const auto started = entered.wait_for(1s);
+        if (started != std::future_status::ready) resume.set_value();
+        ASSERT_EQ(started, std::future_status::ready);
+
+        std::promise<void> destroying;
+        auto destroyingStarted = destroying.get_future();
+        auto destructor = std::async(std::launch::async, [&, owned = std::move(owned)]() mutable {
+            destroying.set_value();
+            owned.reset();
+        });
+        destroyingStarted.wait();
+        EXPECT_EQ(destructor.wait_for(100ms), std::future_status::timeout);
+        resume.set_value();
+        destructor.get();
+        auto result = load.get();
+        ASSERT_TRUE(result) << result.error().toString();
+        EXPECT_EQ(result->successfulParses, 1u);
+    }
+}
+
+#pragma GCC diagnostic pop
+
+TEST_F(GeneratorsTest, EmptyProgressCallbackIsIgnored) {
+    std::istringstream input("2026-01-01 10:00:00 INFO: a\n");
+    const auto report = analyzer.streamIn(input, "a.log", ParserErrorAction::Warn, std::nullopt, ProgressCallback{});
+    ASSERT_TRUE(report) << report.error().toString();
+    EXPECT_EQ(report->successfulParses, 1u);
+}
+
+} // namespace

@@ -141,6 +141,12 @@ TEST_F(LogAnalyzerTest, AnalyzeStreamInvalidRegexError) {
 }
 
 TEST_F(LogAnalyzerTest, DeprecatedLoadAndReplacePatternUsesProvidedPattern) {
+    auto settings = analyzer.getSettings();
+    settings.fieldMappings = {
+        {LogEntryField::LEVEL, std::optional<size_t>(1)},
+        {LogEntryField::MESSAGE, std::optional<size_t>(2)}
+    };
+    ASSERT_TRUE(analyzer.setSettings(settings));
     const std::string filePath = "test_deprecated_load_replace_pattern.log";
     {
         std::ofstream ofs(filePath);
@@ -162,6 +168,10 @@ TEST_F(LogAnalyzerTest, DeprecatedLoadAndReplacePatternUsesProvidedPattern) {
     std::remove(filePath.c_str());
     ASSERT_TRUE(result.has_value()) << result.error().toString();
     EXPECT_EQ(result->successfulParses, 2);
+    const auto entries = analyzer.getEntriesSnapshot();
+    ASSERT_EQ(entries.size(), 2u);
+    EXPECT_EQ(entries[0].message, "message-a");
+    EXPECT_EQ(entries[1].message, "message-b");
 }
 
 TEST_F(LogAnalyzerTest, GetFilteredEntriesInvalidRegex) {

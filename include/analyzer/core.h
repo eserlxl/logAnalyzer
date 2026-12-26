@@ -169,7 +169,8 @@ public:
         filter::SortOrder sortOrder
     ) const;
 
-    // New: General-purpose streaming analysis pipeline
+    // With Throw, iteration throws ErrorCode::Error when a line fails to parse.
+    // The analyzer, input stream and any cancellation token must outlive iteration.
     std::generator<const LogEntry&> streamAnalyze(
         std::istream& is, 
         std::string_view sourceIdentifier,
@@ -180,6 +181,7 @@ public:
         std::optional<ProgressCallback> progressCallback = std::nullopt
     ) const;
 
+    // For single-threaded use. Use getEntriesSnapshot() for concurrent access.
     const std::vector<LogEntry>& getEntries() const;
     std::vector<LogEntry> getEntriesSnapshot() const;
     std::span<const LogEntry> getEntriesView() const; // Renamed from getEntriesView() to avoid confusion
@@ -250,6 +252,42 @@ private:
     // Internal helper methods that generators would call
     std::generator<const LogEntry&> filterEntriesInternal(const filter::FilterExpression& expression) const;
     std::generator<const LogEntry&> sortEntriesInternal(std::generator<const LogEntry&> input, filter::SortBy sortBy, filter::SortOrder sortOrder) const;
+
+    std::unique_ptr<ILogParser> cloneParser() const;
+    ErrorCode::Result<std::unique_ptr<ILogParser>> makePatternParser(const std::string& pattern);
+
+    ErrorCode::Result<AnalysisReport> loadAndReplaceWithParser(
+        const std::string& filePath, ParserErrorAction errorAction,
+        std::optional<CancellationToken*> cancellationToken,
+        std::optional<ProgressCallback> progressCallback, ILogParser* parser);
+    ErrorCode::Result<AnalysisReport> loadAndReplaceWithPattern(
+        const std::string& filePath, const std::string& pattern);
+    ErrorCode::Result<AnalysisReport> appendWithParser(
+        const std::string& filePath, ParserErrorAction errorAction,
+        std::optional<CancellationToken*> cancellationToken,
+        std::optional<ProgressCallback> progressCallback, ILogParser* parser);
+    static ErrorCode::Result<void> analyzeStreamWithParser(
+        const std::vector<std::string>& filePaths, const std::function<bool(const LogEntry&)>& entryCallback,
+        ParserErrorAction errorAction, ILogParser& parser);
+    std::future<ErrorCode::Result<AnalysisReport>> launchLoad(
+        std::function<ErrorCode::Result<AnalysisReport>()> task);
+
+    std::pair<std::vector<LogEntry>, AnalysisReport> parseAndReportWithParser(
+        std::istream& is, const std::string& sourceIdentifier, ParserErrorAction errorAction,
+        std::optional<CancellationToken*> cancellationToken,
+        std::optional<ProgressCallback> progressCallback, ILogParser* parser);
+    static std::streampos startParseProgress(
+        std::istream& is, const std::optional<ProgressCallback>& callback);
+    static void reportParseProgress(
+        std::istream& is, std::streampos totalSize, size_t lineNumber,
+        const std::optional<ProgressCallback>& callback);
+
+    std::generator<const LogEntry&> streamAnalyzeOwned(
+        std::istream& is, std::string sourceIdentifier, ParserErrorAction errorAction,
+        std::optional<filter::FilterExpression> filter,
+        std::optional<std::function<LogEntry(LogEntry)>> transform,
+        std::optional<CancellationToken*> cancellationToken,
+        std::optional<ProgressCallback> progressCallback) const;
 
     // Internal (re)factory method for currentParser_ based on currentParserIdentifier_ and settings
     void updateCurrentParser();

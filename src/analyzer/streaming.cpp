@@ -91,18 +91,16 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::streamIn(
 }
 
 ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string>& filePaths, std::function<bool(const LogEntry&)> entryCallback, ParserErrorAction errorAction) {
-    std::unique_ptr<ILogParser> streamParser;
-    {
-        std::shared_lock<std::shared_mutex> lock(stateMutex_);
-        if (!currentParser_) {
-            return std::unexpected(ErrorCode::Error::unexpected("Parser is not initialized"));
-        }
-        streamParser = currentParser_->clone();
-    }
-    if (!streamParser) {
+    auto parser = cloneParser();
+    if (!parser) {
         return std::unexpected(ErrorCode::Error::unexpected("Failed to clone parser for stream analysis"));
     }
+    return analyzeStreamWithParser(filePaths, entryCallback, errorAction, *parser);
+}
 
+ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
+    const std::vector<std::string>& filePaths, const std::function<bool(const LogEntry&)>& entryCallback,
+    ParserErrorAction errorAction, ILogParser& parser) {
     for (const auto& filePath : filePaths) {
         std::istream* input;
         std::ifstream file;
@@ -151,7 +149,7 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
             lineNumber++;
             std::optional<ErrorCode::Result<LogEntry>> parseResultOpt;
             try {
-                parseResultOpt = streamParser->processLine(line, lineNumber, displaySource);
+                parseResultOpt = parser.processLine(line, lineNumber, displaySource);
             } catch (const std::exception& e) {
                 if (errorAction == ParserErrorAction::Throw) {
                     return std::unexpected(makeStreamParseError(Code::Unexpected, lineNumber, e.what()));
@@ -198,7 +196,7 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
         if (shouldContinue) {
             std::vector<ErrorCode::Result<LogEntry>> flushResults;
             try {
-                flushResults = streamParser->flushRemaining();
+                flushResults = parser.flushRemaining();
             } catch (const std::exception& e) {
                 if (errorAction == ParserErrorAction::Throw) {
                     return std::unexpected(makeStreamParseError(Code::Unexpected, lineNumber, e.what()));
@@ -247,41 +245,31 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
 }
 
 std::expected<void, LogParseError> LogAnalyzer::analyzeStream(const std::vector<std::string>& filePaths, std::function<bool(const LogEntry&)> entryCallback, const std::string& pattern) {
-    LogAnalyzerSettings oldSettings = getSettings();
-    LogAnalyzerSettings tempSettings = oldSettings;
-    tempSettings.lineParsePattern = pattern;
-    if (pattern == DEFAULT_LOG_REGEX_PATTERN_SV) {
-        tempSettings.fieldMappings.clear();
-        tempSettings.fieldMappings.emplace_back(LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), std::vector<std::string>{"%Y-%m-%d %H:%M:%S"});
-        tempSettings.fieldMappings.emplace_back(LogEntryField::LEVEL, std::make_optional<size_t>(2));
-        tempSettings.fieldMappings.emplace_back(LogEntryField::MESSAGE, std::make_optional<size_t>(3));
-    } else {
-        tempSettings.fieldMappings.clear();
-    }
-    
-    if (auto res = setSettings(tempSettings); !res) {
-        return std::unexpected(LogParseError{ParseError::INVALID_REGEX_PATTERN, res.error().message, 0});
+    auto parser = makePatternParser(pattern);
+    if (!parser) {
+        return std::unexpected(LogParseError{ParseError::INVALID_REGEX_PATTERN, parser.error().message, 0});
     }
 
-    auto result = analyzeStream(filePaths, entryCallback, ParserErrorAction::Warn);
-
-    if (auto res = setSettings(oldSettings); !res) {
-        std::cerr << "Error restoring settings: " << res.error().message << '\n';
-    }
-    
-    if(!result) {
+    auto result = analyzeStreamWithParser(filePaths, entryCallback, ParserErrorAction::Warn, **parser);
+    if (!result) {
         return std::unexpected(LogParseError{ParseError::UNKNOWN_ERROR, result.error().message, 0});
     }
     return {};
 }
 
 std::generator<const LogEntry&> LogAnalyzer::streamFilteredEntries(const filter::FilterExpression& expression) const {
-    std::shared_lock<std::shared_mutex> lock(stateMutex_);
-    for (const auto& entry : entries_) {
-        auto evalResult = expression.evaluate(entry);
-        if (evalResult && *evalResult) {
-            co_yield entry;
+    std::vector<LogEntry> matching;
+    {
+        std::shared_lock lock(stateMutex_);
+        for (const auto& entry : entries_) {
+            auto evalResult = expression.evaluate(entry);
+            if (evalResult && *evalResult) {
+                matching.push_back(entry);
+            }
         }
+    }
+    for (const auto& entry : matching) {
+        co_yield entry;
     }
 }
 
@@ -299,56 +287,100 @@ std::generator<const LogEntry&> LogAnalyzer::streamSortedFilteredEntries(
 }
 
 std::generator<const LogEntry&> LogAnalyzer::streamAnalyze(
-    std::istream& is, 
-    std::string_view sourceIdentifier,
-    ParserErrorAction /*errorAction*/,
+    std::istream& is, std::string_view sourceIdentifier, ParserErrorAction errorAction,
     std::optional<filter::FilterExpression> filter,
     std::optional<std::function<LogEntry(LogEntry)>> transform,
     std::optional<CancellationToken*> cancellationToken,
-    std::optional<ProgressCallback> /*progressCallback*/
-) const {
-    std::unique_ptr<ILogParser> parser;
-    {
-        std::shared_lock<std::shared_mutex> lock(stateMutex_);
-        if (currentParser_) {
-            parser = currentParser_->clone();
-        }
-    }
+    std::optional<ProgressCallback> progressCallback) const {
+    return streamAnalyzeOwned(is, std::string(sourceIdentifier), errorAction, std::move(filter),
+                              std::move(transform), cancellationToken, std::move(progressCallback));
+}
 
+std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
+    std::istream& is, std::string sourceIdentifier, ParserErrorAction errorAction,
+    std::optional<filter::FilterExpression> filter,
+    std::optional<std::function<LogEntry(LogEntry)>> transform,
+    std::optional<CancellationToken*> cancellationToken,
+    std::optional<ProgressCallback> progressCallback) const {
+    const auto* token = cancellationToken.value_or(nullptr);
+    auto cancelled = [token] { return token && token->isCancelled(); };
+    if (cancelled()) co_return;
+
+    auto parser = cloneParser();
     if (!parser) co_return;
 
-    std::string line;
+    const auto totalSize = startParseProgress(is, progressCallback);
+    constexpr size_t MAX_WARNINGS_PER_INPUT = 10;
+    size_t warningCount = 0;
     size_t lineNumber = 0;
-    while (Utils::readLogLine(is, line, lineNumber == 0)) {
-        if (cancellationToken && (*cancellationToken)->isCancelled()) break;
-        lineNumber++;
-        
-        auto res = parser->processLine(line, lineNumber, std::string(sourceIdentifier));
-        if (res && *res) {
-            LogEntry entry = std::move(**res);
-            if (filter) {
-                auto eval = filter->evaluate(entry);
-                if (!eval || !*eval) continue;
+    auto handleError = [&](Code code, size_t errLine, const std::string& message) {
+        if (errorAction == ParserErrorAction::Throw) {
+            throw ErrorCode::Error(code, sourceIdentifier + " line " + std::to_string(errLine) +
+                                   ": " + message, std::to_string(errLine));
+        }
+        if (errorAction == ParserErrorAction::Warn) {
+            if (warningCount < MAX_WARNINGS_PER_INPUT) {
+                std::cerr << "Warning: Failed to parse line " << errLine
+                          << " in " << sourceIdentifier << ": " << message << '\n';
             }
-            if (transform) {
-                entry = (*transform)(std::move(entry));
-            }
-            co_yield entry;
+            ++warningCount;
+        }
+    };
+    auto prepareEntry = [&](ErrorCode::Result<LogEntry>& result) {
+        if (!result) {
+            const auto& error = result.error();
+            handleError(error.code, Utils::extractErrorLineNumber(error, lineNumber), error.message);
+            return false;
+        }
+        if (result->hasParsingErrors()) {
+            handleError(result->parsingErrors.front().code, result->sourceLineNumber.value_or(lineNumber),
+                        result->getParsingErrorsAsString());
+        }
+        if (filter) {
+            auto eval = filter->evaluate(*result);
+            if (!eval || !*eval) return false;
+        }
+        if (transform) {
+            *result = (*transform)(std::move(*result));
+        }
+        return true;
+    };
+
+    std::string line;
+    while (!cancelled() && Utils::readLogLine(is, line, lineNumber == 0) && !cancelled()) {
+        ++lineNumber;
+        std::optional<ErrorCode::Result<LogEntry>> result;
+        try {
+            result = parser->processLine(line, lineNumber, sourceIdentifier);
+        } catch (const std::exception& e) {
+            handleError(Code::Unexpected, lineNumber, e.what());
+        }
+        reportParseProgress(is, totalSize, lineNumber, progressCallback);
+        if (result && !cancelled() && prepareEntry(*result) && !cancelled()) {
+            co_yield **result;
         }
     }
-    
-    for (auto& res : parser->flushRemaining()) {
-        if (res) {
-            LogEntry entry = std::move(*res);
-             if (filter) {
-                auto eval = filter->evaluate(entry);
-                if (!eval || !*eval) continue;
-            }
-            if (transform) {
-                entry = (*transform)(std::move(entry));
-            }
-            co_yield entry;
+    if (cancelled()) co_return;
+
+    std::vector<ErrorCode::Result<LogEntry>> remaining;
+    try {
+        remaining = parser->flushRemaining();
+    } catch (const std::exception& e) {
+        handleError(Code::Unexpected, lineNumber, e.what());
+    }
+    for (auto& result : remaining) {
+        if (cancelled()) co_return;
+        if (prepareEntry(result) && !cancelled()) {
+            co_yield *result;
         }
+    }
+
+    if (warningCount > MAX_WARNINGS_PER_INPUT) {
+        std::cerr << "Warning: " << warningCount - MAX_WARNINGS_PER_INPUT
+                  << " more parse warning(s) suppressed for " << sourceIdentifier << ".\n";
+    }
+    if (!cancelled() && totalSize > 0) {
+        (*progressCallback)(100.0, "Complete");
     }
 }
 
@@ -369,7 +401,7 @@ std::generator<LogEntry> LogAnalyzer::transform(std::generator<const LogEntry&> 
 
 std::generator<nlohmann::json> LogAnalyzer::project(std::generator<const LogEntry&> input, const FieldProjection& projection) const {
     for (const auto& entry : input) {
-        nlohmann::json j;
+        auto j = nlohmann::json::object();
         for (const auto& fieldName : projection.fieldsToInclude) {
              LogEntryField fieldEnum = Utils::stringToLogEntryField(fieldName);
              if (fieldEnum != LogEntryField::UNKNOWN) {
@@ -383,6 +415,7 @@ std::generator<nlohmann::json> LogAnalyzer::project(std::generator<const LogEntr
                      case LogEntryField::THREAD_ID: if (entry.threadId) j[fieldName] = *entry.threadId; break;
                      case LogEntryField::MODULE: if (entry.module) j[fieldName] = *entry.module; break;
                      case LogEntryField::HOST: if (entry.host) j[fieldName] = *entry.host; break;
+                     case LogEntryField::STRUCTURED_FIELD: if (entry.structuredData) j[fieldName] = *entry.structuredData; break;
                      default: break;
                  }
              } else {

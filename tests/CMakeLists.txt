@@ -72,6 +72,7 @@ set(TEST_SOURCES
     "export/utils.cpp"
     "analyzer/core.cpp"
     "analyzer/stream.cpp"
+    "analyzer/generators.cpp"
     "analyzer/filter.cpp"
     "analyzer/export.cpp"
     "analyzer/filter_logic/sorting.cpp"
@@ -224,3 +225,5 @@ if(NOT ENABLE_ASAN AND NOT ENABLE_UBSAN AND NOT ENABLE_COVERAGE)
     )
 endif()
 
+
+set_tests_properties(analyzer_generators PROPERTIES TIMEOUT 20)

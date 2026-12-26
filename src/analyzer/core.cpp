@@ -39,7 +39,7 @@ namespace {
 // snapshot. All LogAnalyzer parser-creation sites (both constructors and their
 // fallback paths, setSettings, and setCustomLogLevelMapping) route through here so
 // the DefaultLogParser::create argument list lives in exactly one place.
-ErrorCode::Result<std::unique_ptr<DefaultLogParser>> makeConfiguredParser(
+ErrorCode::Result<std::unique_ptr<ILogParser>> makeConfiguredParser(
     const LogAnalyzerSettings& settings,
     const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& customLogLevelMapping) {
     return DefaultLogParser::create(
@@ -124,12 +124,15 @@ LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
 }
 
 LogAnalyzer::~LogAnalyzer() {
-    // Wait for any pending async tasks to complete.
-    std::unique_lock<std::mutex> lock(pendingAsyncTasksMutex_);
-    for (auto& future : pendingAsyncTasks_) {
-        if (future.valid()) {
-            future.wait();
+    std::unique_lock lock(pendingAsyncTasksMutex_);
+    while (!pendingAsyncTasks_.empty()) {
+        std::vector<std::future<void>> tasks;
+        tasks.swap(pendingAsyncTasks_);
+        lock.unlock();
+        for (auto& task : tasks) {
+            task.wait();
         }
+        lock.lock();
     }
 }
 
@@ -283,47 +286,90 @@ std::vector<LogEntry> LogAnalyzer::getEntriesSnapshot() const {
     return entries_;
 }
 
+std::unique_ptr<ILogParser> LogAnalyzer::cloneParser() const {
+    std::shared_lock lock(stateMutex_);
+    return currentParser_ ? currentParser_->clone() : nullptr;
+}
+
+ErrorCode::Result<std::unique_ptr<ILogParser>> LogAnalyzer::makePatternParser(const std::string& pattern) {
+    std::shared_lock lock(stateMutex_);
+    auto settings = currentSettings_;
+    settings.customLogLevelMappings = customLogLevelMapping_;
+    lock.unlock();
+
+    settings.lineParsePattern = pattern;
+    if (pattern == DEFAULT_LOG_REGEX_PATTERN_SV) {
+        setDefaultFieldMappings(settings);
+    }
+    return makeConfiguredParser(settings, settings.customLogLevelMappings);
+}
+
+std::streampos LogAnalyzer::startParseProgress(
+    std::istream& is, const std::optional<ProgressCallback>& callback) {
+    if (!callback || !*callback || !is) {
+        return 0;
+    }
+
+    auto* buffer = is.rdbuf();
+    const auto start = buffer->pubseekoff(0, std::ios::cur, std::ios::in);
+    if (start == std::streampos(-1)) {
+        return 0;
+    }
+    const auto end = buffer->pubseekoff(0, std::ios::end, std::ios::in);
+    buffer->pubseekpos(start, std::ios::in);
+    if (end > 0) {
+        (*callback)(0.0, "Starting");
+    }
+    return end > 0 ? end : std::streampos(0);
+}
+
+void LogAnalyzer::reportParseProgress(
+    std::istream& is, std::streampos totalSize, size_t lineNumber,
+    const std::optional<ProgressCallback>& callback) {
+    if (!callback || !*callback) {
+        return;
+    }
+    if (totalSize > 0) {
+        const auto currentPos = is.tellg();
+        if (currentPos != std::streampos(-1)) {
+            double progress = (static_cast<double>(currentPos) / static_cast<double>(totalSize)) * 100.0;
+            (*callback)(std::clamp(progress, 0.0, 100.0), "Parsing line " + std::to_string(lineNumber));
+        }
+    } else if (lineNumber % 1000 == 0) {
+        (*callback)(0.0, "Parsing line " + std::to_string(lineNumber));
+    }
+}
+
 std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
-    std::istream& is,
-    const std::string& sourceIdentifier,
-    ParserErrorAction errorAction,
+    std::istream& is, const std::string& sourceIdentifier, ParserErrorAction errorAction,
     std::optional<CancellationToken*> cancellationToken,
-    std::optional<ProgressCallback> progressCallback)
-{
+    std::optional<ProgressCallback> progressCallback) {
+    return parseAndReportWithParser(is, sourceIdentifier, errorAction,
+                          cancellationToken, std::move(progressCallback), nullptr);
+}
+
+std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWithParser(
+    std::istream& is, const std::string& sourceIdentifier, ParserErrorAction errorAction,
+    std::optional<CancellationToken*> cancellationToken,
+    std::optional<ProgressCallback> progressCallback, ILogParser* parser) {
     std::vector<LogEntry> parsedEntries;
     AnalysisReport report;
     report.status = ParseError::SUCCESS;
 
-    std::unique_ptr<ILogParser> parser;
-    {
-        std::shared_lock<std::shared_mutex> lock(stateMutex_);
-        if (currentParser_) {
-            parser = currentParser_->clone();
-        }
+    std::unique_ptr<ILogParser> ownedParser;
+    if (!parser) {
+        ownedParser = cloneParser();
+        parser = ownedParser.get();
     }
-
     if (!parser) {
         report.status = ParseError::UNKNOWN_ERROR;
         report.parseErrors.emplace_back(ParseError::UNKNOWN_ERROR, "No parser initialized", 0);
         return {parsedEntries, report};
     }
 
-    std::streampos totalSize = 0;
-    std::streampos currentPos = 0;
-    bool isSeekable = false;
-
-    if (progressCallback) {
-        auto initPos = is.tellg();
-        if (initPos != std::streampos(-1)) {
-            is.seekg(0, std::ios::end);
-            totalSize = is.tellg();
-            is.seekg(initPos);
-            isSeekable = (totalSize > 0);
-        }
-        if (isSeekable) {
-            (*progressCallback)(0.0, "Starting");
-        }
-    }
+    const auto* token = cancellationToken.value_or(nullptr);
+    auto cancelled = [token] { return token && token->isCancelled(); };
+    const auto totalSize = cancelled() ? std::streampos(0) : startParseProgress(is, progressCallback);
 
     constexpr size_t MAX_WARNINGS_PER_INPUT = 10;
     size_t warningCount = 0;
@@ -365,15 +411,12 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
 
     std::string line;
     size_t lineNumber = 0;
-    while (Utils::readLogLine(is, line, lineNumber == 0)) {
-        if (cancellationToken && (*cancellationToken)->isCancelled()) {
-            report.status = ParseError::CANCELLED;
-            break;
-        }
-        lineNumber++;
-        report.linesProcessed++;
-        
+    while (!cancelled() && Utils::readLogLine(is, line, lineNumber == 0) && !cancelled()) {
+        ++lineNumber;
+        ++report.linesProcessed;
+
         auto resOpt = parser->processLine(line, lineNumber, sourceIdentifier);
+        if (cancelled()) break;
         if (resOpt) {
             if (resOpt->has_value()) {
                 handleParsedEntry(std::move(**resOpt), lineNumber);
@@ -382,17 +425,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
             }
         }
 
-        if (progressCallback) {
-            if (isSeekable) {
-                currentPos = is.tellg();
-                if (currentPos != std::streampos(-1)) {
-                    double prog = (static_cast<double>(currentPos) / static_cast<double>(totalSize)) * 100.0;
-                    (*progressCallback)(std::clamp(prog, 0.0, 100.0), "Parsing line " + std::to_string(lineNumber));
-                }
-            } else if (lineNumber % 1000 == 0) {
-                (*progressCallback)(0.0, "Parsing line " + std::to_string(lineNumber));
-            }
-        }
+        reportParseProgress(is, totalSize, lineNumber, progressCallback);
     }
 
     if (is.bad()) {
@@ -402,19 +435,21 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
         return {parsedEntries, report};
     }
 
-    if (progressCallback && isSeekable && report.status != ParseError::CANCELLED) {
-        (*progressCallback)(100.0, "Complete");
-    }
-
-    if (report.status != ParseError::CANCELLED) {
+    if (!cancelled()) {
         auto flushResults = parser->flushRemaining();
         for (auto& result : flushResults) {
+            if (cancelled()) break;
             if (result.has_value()) {
                 handleParsedEntry(std::move(*result), lineNumber);
             } else {
                 recordParseError(result.error(), lineNumber);
             }
         }
+    }
+    if (cancelled()) {
+        report.status = ParseError::CANCELLED;
+    } else if (totalSize > 0) {
+        (*progressCallback)(100.0, "Complete");
     }
 
     if (suppressedWarnings > 0) {
