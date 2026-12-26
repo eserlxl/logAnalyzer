@@ -283,6 +283,25 @@ TEST(ExporterJsonTest, StructuredFieldInvalidJsonFallsBackToRawString) {
     ASSERT_EQ(sf.get<std::string>(), "{not valid json");
 }
 
+TEST(ExporterJsonTest, RawNulKeepsTheWholeStructuredFieldAsText) {
+    LogEntry number, object, escaped;
+    number.structuredData = std::string("0\0x", 3);
+    object.structuredData = std::string(R"({"a":1})") + '\0' + R"({"b":2})";
+    escaped.structuredData = R"({"a":"0\u0000x"})";
+    EXPECT_EQ(object.toJson().at("structuredData"), *object.structuredData);
+
+    Exporter exporter;
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    settings.fieldsToExport = {{LogEntryField::STRUCTURED_FIELD}};
+    std::stringstream out;
+    exporter.exportLogEntries(out, {number, object, escaped}, settings);
+    const auto rows = json::parse(out).at("entries");
+    EXPECT_EQ(rows.at(0).at("STRUCTURED_FIELD"), *number.structuredData);
+    EXPECT_EQ(rows.at(1).at("STRUCTURED_FIELD"), *object.structuredData);
+    EXPECT_EQ(rows.at(2).at("STRUCTURED_FIELD").at("a"), *number.structuredData);
+}
+
 TEST(ExporterJsonTest, DeepArraysAndObjectsAreTextInJsonAndNdjson) {
     constexpr std::size_t depth = 200'000;
     LogEntry array = createLogEntry(2, LogLevel::INFO, "array");

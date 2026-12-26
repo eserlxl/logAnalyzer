@@ -177,6 +177,10 @@ In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are requir
 For example, `level` produces `LEVEL` and `level as level` produces `level`.
 JSON and NDJSON omit missing custom fields, leaving `{}` if none of the selected fields are present.
 
+When you select `structured_field`, JSON and NDJSON expand valid JSON values.
+A literal NUL byte makes the entire capture a string, including any text after
+the NUL. The JSON escape `\u0000` inside a quoted string remains valid.
+
 Use `custom.KEY` to select a custom field even if its key matches a standard field.
 Without an alias, the output name is `custom.KEY`. Use `custom.custom.x` for a key literally named `custom.x`.
 Unprefixed names still resolve to a standard field first, then to a custom field.

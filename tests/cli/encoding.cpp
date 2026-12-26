@@ -70,6 +70,31 @@ TEST(CliEncodingTest, NdjsonRepairsUtf8AndCsvAndTextPreserveBytesInBothModes) {
     }
 }
 
+TEST(CliEncodingTest, StructuredFieldsWithRawNulRoundTripInJsonAndNdjson) {
+    const std::string number("0\0x", 3);
+    const std::string object = std::string("{}") + '\0' + "suffix";
+    const std::string input = number + '\n' + object + '\n' + R"({"n":"0\u0000x"})" + '\n';
+    for (const auto& [format, stream] : {std::pair{"json", false}, {"ndjson", false}, {"ndjson", true}}) {
+        SCOPED_TRACE(::testing::Message() << format << " stream=" << stream);
+        std::vector<std::string> args{"-", "--pattern", "(.*)", "--field-map", "1=structured_field:(a)=(.)",
+                                      "--format", format, "--json-fields", "structured_field"};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, {.input = input});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        auto rows = json::array();
+        if (std::string_view(format) == "json") {
+            rows = json::parse(result.out).at("entries");
+        } else {
+            std::istringstream output(result.out);
+            for (std::string line; std::getline(output, line);) rows.push_back(json::parse(line));
+        }
+        ASSERT_EQ(rows.size(), 3u);
+        EXPECT_EQ(rows.at(0).at("STRUCTURED_FIELD"), number);
+        EXPECT_EQ(rows.at(1).at("STRUCTURED_FIELD"), object);
+        EXPECT_EQ(rows.at(2).at("STRUCTURED_FIELD").at("n"), number);
+    }
+}
+
 TEST(CliEncodingTest, StatisticsReplaceMalformedUtf8InBothModes) {
     TempDir directory;
     const auto path = directory.write("mixed.log", logLine);

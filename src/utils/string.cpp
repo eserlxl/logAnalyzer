@@ -17,6 +17,10 @@ nlohmann::json parseLogJson(std::string_view text, bool allowExceptions) {
     bool inString = false;
     bool escaped = false;
     for (const char c : text) {
+        // The JSON reader can accept a prefix ending at a literal NUL.
+        if (!allowExceptions && c == '\0') {
+            return nlohmann::json::value_t::discarded;
+        }
         if (inString) {
             if (escaped) {
                 escaped = false;
