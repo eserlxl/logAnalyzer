@@ -154,6 +154,35 @@ TEST(CliTimeOptionsTest, ShortLocalTimesMatchWholeSecondBoundsAndTimestampFilter
     }
 }
 
+TEST(CliTimeOptionsTest, IsoMinutesWorkInBoundsFiltersAndBothInputFormats) {
+    TempDir tmp;
+    const std::vector<std::string> env{"TZ=UTC-2", "HOME=" + tmp.path().string()};
+    const struct {
+        std::string timestamp;
+        const char* local;
+    } cases[] = {
+        {"2026-01-01T10:30", "2026-01-01 10:30:00\n"},
+        {"2026-01-01T10:30Z", "2026-01-01 12:30:00\n"},
+        {"2026-01-01T10:30+03:00", "2026-01-01 09:30:00\n"},
+    };
+    for (const auto& [timestamp, local] : cases) {
+        SCOPED_TRACE(timestamp);
+        const auto text = runProgram({
+            "-", "--pattern", R"(^(\S+) (.*)$)", "--field-map", "1=timestamp", "--field-map", "2=message",
+            "--start", timestamp, "--text-format", "{timestamp}", "--on-parse-error", "fail"
+        }, {.input = "2026-01-01T07:29:59Z early\n" + timestamp + " match\n", .env = env});
+        ASSERT_EQ(text.exitCode, 0) << text.err;
+        EXPECT_EQ(text.out, local);
+
+        const auto json = runProgram({
+            "-", "--input-format", "json", "--expression", "timestamp = '" + timestamp + "'",
+            "--text-format", "{timestamp}", "--on-parse-error", "fail"
+        }, {.input = R"({"time":")" + timestamp + R"(","level":"INFO","msg":"match"})" "\n", .env = env});
+        ASSERT_EQ(json.exitCode, 0) << json.err;
+        EXPECT_EQ(json.out, local);
+    }
+}
+
 TEST(CliTimeOptionsTest, PatternCapturesLocalTimesWithoutMinutesOrSeconds) {
     TempDir tmp;
     const auto logFile = tmp.write("app.log", "[2026-01-01 00] hour\n[2026-01-01 00:01] minute\n");

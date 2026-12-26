@@ -372,7 +372,26 @@ TEST(ParseTimeEdgeCases, LocalTimesCanOmitWholeTrailingFields) {
                              "2026-01-01 10: 30", "2026-01-01 10 :30", "2026-01-01 1 0",
                              "2026-01-01 10:", "2026-01-01 10:30:", "2026-01-01 24",
                              "2026-01-01 10:60", "2026-02-29 10", "2026-01-01 10:30Z",
-                             "2026-01-01T10", "2026-01-01T10:30", "2026-01-01T10:30Z"}) {
+                             "2026-01-01T10"}) {
+        SCOPED_TRACE(text);
+        EXPECT_FALSE(Utils::parseTime(text));
+    }
+}
+
+TEST(ParseTimeEdgeCases, IsoMinutesDefaultToZeroSecondsAndKeepTheZone) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC-2", 1);
+    tzset();
+    const auto utc = sys_days{2026y/January/1} + 10h + 30min;
+    EXPECT_EQ(Utils::parseTime("2026-01-01T10:30"), utc - 2h);
+    EXPECT_EQ(Utils::parseTime("2026-01-01T10:30Z"), utc);
+    EXPECT_EQ(Utils::parseISO8601("2026-01-01T10:30+03:00"), utc - 3h);
+    EXPECT_EQ(Utils::parseISO8601("2026-01-01T10:30-0530"), utc + 5h + 30min);
+    EXPECT_EQ(Utils::parseISO8601("2026-01-01t10:30z"), utc);
+    for (const char* text : {"2026-01-01T10:30:", "2026-01-01T10:30:1", "2026-01-01T10:30.5",
+                             "2026-01-01T10:30,5Z", "2026-01-01T10:3Z", "2026-01-01T10:60",
+                             "2026-02-29T10:30Z", "2026-01-01T10:30+24:00", "2026-01-01T10:30-00:60",
+                             "2026-01-01T10:30+03:", "2026-01-01T10:30Zx"}) {
         SCOPED_TRACE(text);
         EXPECT_FALSE(Utils::parseTime(text));
     }

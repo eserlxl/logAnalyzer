@@ -186,7 +186,9 @@ In both `filterRules` and `rootFilterExpression`, inferred text is ordered lexic
 
 Relational rules on `TIMESTAMP` accept the same times as `--start`. A local date (`YYYY-MM-DD`) starts at midnight.
 You can append a space and `HH`, `HH:MM` or `HH:MM:SS`. Omitted minutes and seconds default to zero.
-You can also use ISO 8601 with `Z` or an offset, Unix seconds or 13-digit milliseconds, or a relative time such as `today`, `yesterday`, `tomorrow`, `30m ago` or `in 1h`.
+ISO 8601 times require hours and minutes. Seconds default to zero, so `2026-01-01T10:30` means
+10:30:00 local time and `2026-01-01T10:30+03:00` means `2026-01-01T07:30Z`.
+You can also use Unix seconds or 13-digit milliseconds, or a relative time such as `today`, `yesterday`, `tomorrow`, `30m ago` or `in 1h`.
 
 For `LEVEL` rules, relational operators, `EQUALS_I` and `NOT_EQUALS_I` require a recognized log level.
 The same applies to every member of an `IN` or `NOT_IN` array. The program checks names before reading
@@ -234,7 +236,7 @@ reports the first evaluation error, if any. Negation preserves errors.
 In a JSON filter condition, `"field": "custom.x"` matches only the literal key `custom.x`.
 The equivalent [CLI expression](cli-reference.md#expression-filter-reference) uses `custom.custom.x`.
 
-Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instants. The loader resolves the same local dates and times, ISO 8601 timestamps with `Z` or an offset, and relative times as `--start`. Unix seconds and 13-digit milliseconds can be JSON strings or integers. Use `DATETIME` with `datetimeFormat` for a custom format.
+Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instants. The loader resolves the same local dates and times, ISO 8601 timestamps and relative times as `--start`. Unix seconds and 13-digit milliseconds can be JSON strings or integers. Use `DATETIME` with `datetimeFormat` for a custom format.
 
 When saving a filter, the library writes resolved timestamps in UTC, including any fractional seconds, with `datetimeFormat` set to `%Y-%m-%dT%H:%M:%SZ`. String values keep their supplied formats. Timestamps without a zone load as local time.
 

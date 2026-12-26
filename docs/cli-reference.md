@@ -136,14 +136,16 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--min-level LEVEL` | | Includes entries at or above `LEVEL` (e.g., `--min-level WARNING` includes `WARNING`, `ERROR`, `CRITICAL`, `FATAL`). Case-insensitive. | |
 | `--max-level LEVEL` | | Includes entries at or below `LEVEL` (e.g., `--max-level WARNING` includes `TRACE`, `DEBUG`, `INFO`, `WARNING`). Case-insensitive. | |
 | `--map-level KEY=LEVEL` | | Maps a custom level string (`KEY`) in log lines to a built-in `LEVEL` (e.g., `WRN=WARNING`). Repeat as needed. Surrounding whitespace is trimmed; `LEVEL` is case-insensitive. | |
-| `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ` or with offset), Unix timestamps (seconds or 13-digit milliseconds), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
+| `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, optionally followed by `Z` or an offset), Unix timestamps (seconds or 13-digit milliseconds), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
 | `--end TIME` | | Includes entries before `TIME`; an entry at exactly `TIME` is not included. Accepts the same formats as `--start`. | |
 | `--since DURATION` | | Shorthand for `--start "DURATION ago"`. Accepts `s`, `m`, `h`, or `d` (e.g., `30m`, `1h`, `2d`). Cannot be combined with `--start`. | |
 | `--duration DURATION` | | Sets the window length (`s`, `m`, `h`, `d`). Pair with exactly one of `--start`, `--since` or `--end`. With `--end`, the window runs backwards from that time. | |
 | `--expression "EXPR"` | | Filters entries with a boolean expression. Example: `(level = ERROR and msg contains_i "database") or status not in ("200", "304")`. See [Expression Filter Reference](#expression-filter-reference). | |
 
 Omitted local time fields default to zero. For example, `--start '2026-01-01 10' --end '2026-01-01 10:30'`
-includes 10:00:00 and excludes 10:30:00. Times with a `T` separator require seconds.
+includes 10:00:00 and excludes 10:30:00. With a `T` separator, minutes are required
+and omitted seconds default to zero. `2026-01-01T10:30` uses local time, while
+`2026-01-01T10:30+03:00` means `2026-01-01T07:30Z`. Fractions require seconds.
 
 Unix seconds accept an optional sign and a dot followed by one to nine digits.
 For example, `1735689600.123456` means `2025-01-01T00:00:00.123456Z` and `-0.5` is

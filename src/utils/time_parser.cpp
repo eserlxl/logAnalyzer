@@ -283,8 +283,8 @@ localMidnightOffsetDays(std::chrono::system_clock::time_point now, int dayOffset
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 parseFixedDateTime(std::string_view input, bool iso) {
-    // Fixed prefix: YYYY-MM-DD[T|t| ]HH:MM:SS (19 characters)
-    if (input.size() < 19 || input[4] != '-' || input[7] != '-' || input[13] != ':' || input[16] != ':') {
+    const bool hasSeconds = input.size() >= 19 && input[16] == ':';
+    if (input.size() < 16 || (!iso && !hasSeconds) || input[4] != '-' || input[7] != '-' || input[13] != ':') {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date/time format: " + formatErrorPreview(input)));
     }
 
@@ -299,7 +299,7 @@ parseFixedDateTime(std::string_view input, bool iso) {
         !parseFixedUnsignedDigits(input.substr(8, 2), day) ||
         !parseFixedUnsignedDigits(input.substr(11, 2), hour) ||
         !parseFixedUnsignedDigits(input.substr(14, 2), minute) ||
-        !parseFixedUnsignedDigits(input.substr(17, 2), second)) {
+        (hasSeconds && !parseFixedUnsignedDigits(input.substr(17, 2), second))) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid numeric fields in timestamp: " + formatErrorPreview(input)));
     }
 
@@ -308,9 +308,9 @@ parseFixedDateTime(std::string_view input, bool iso) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Date/time component out of range: " + formatErrorPreview(input)));
     }
 
-    size_t pos = 19;
+    size_t pos = hasSeconds ? 19 : 16;
     std::chrono::nanoseconds frac{0};
-    if (!readFraction(input, pos, frac)) {
+    if (hasSeconds && !readFraction(input, pos, frac)) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid fractional seconds in timestamp: " + formatErrorPreview(input)));
     }
 
