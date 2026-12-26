@@ -379,7 +379,9 @@ the results successfully.
 Without `--stats-output`, the program prints the results first, then writes
 `--- Statistics ---` and the final reports to stderr.
 Streaming interval reports always go to stderr without a heading, even when
-the final reports go to a file.
+the final reports go to a file. If a final or interval report cannot be written
+to stderr, the program exits with status `1`. A failed interval report stops
+input processing after the current row and skips the final report.
 
 Use a short name or a [parameter list](configuration.md#statisticconfigs). Unknown parameters are errors.
 

@@ -363,6 +363,38 @@ TEST_P(CliOutputFileTest, StatisticsOpenAndWriteFailuresSetAnErrorStatus) {
     EXPECT_NE(write.err.find("failed to write stats output"), std::string::npos) << write.err;
 }
 
+TEST_P(CliOutputFileTest, FailedStderrWritesAffectStatisticsButNotWarnings) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto warning = dir.write("warning.log", std::string(kSampleLog) + "invalid line\n");
+    const char* mode = GetParam() ? "--stream" : nullptr;
+    run_program_detail::ScopedFd full(::open("/dev/full", O_WRONLY | O_CLOEXEC));
+    for (bool closed : {true, false}) {
+        if (!closed && !full.valid()) continue;
+        for (bool stats : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "closed=" << closed << " stats=" << stats);
+            const auto count = dir.write("count", "");
+            EXPECT_EXIT({
+                const int in = ::open((stats ? log : warning).c_str(), O_RDONLY | O_CLOEXEC);
+                const int out = ::open(count.c_str(), O_WRONLY | O_CLOEXEC);
+                if (in < 0 || out < 0) ::_exit(126);
+                run_program_detail::redirectStdFd(in, STDIN_FILENO);
+                run_program_detail::redirectStdFd(out, STDOUT_FILENO);
+                if (closed) ::close(STDERR_FILENO);
+                else run_program_detail::redirectStdFd(full.get(), STDERR_FILENO);
+                ::setenv("TZ", "UTC0", 1);
+                if (stats) {
+                    ::execl(LOGANALYZER_PROGRAM, LOGANALYZER_PROGRAM, "-", "--count", "--stats", "count_by_level", mode, nullptr);
+                } else {
+                    ::execl(LOGANALYZER_PROGRAM, LOGANALYZER_PROGRAM, "-", "--count", "--on-parse-error", "warn", mode, nullptr);
+                }
+                ::_exit(127);
+            }, ::testing::ExitedWithCode(stats ? 1 : 0), "");
+            EXPECT_EQ(readFileBytes(count), "2\n");
+        }
+    }
+}
+
 TEST_P(CliOutputFileTest, RefusesStdoutAppendedToActiveStdin) {
     TempDir dir;
     const auto log = dir.write("app.log", kSampleLog);

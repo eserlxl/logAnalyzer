@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -378,6 +379,14 @@ bool checkInputs(const CLIConfig::CLIOptions& cliOptions, bool& hasLiveInput) {
     return true;
 }
 
+bool writeReports(std::ostream& out, const std::map<std::string, nlohmann::json>& reports, int jsonIndent) {
+    for (const auto& reportPair : reports) {
+        out << dumpLogJson(reportPair.second, jsonIndent) << '\n';
+    }
+    out.flush();
+    return out.good();
+}
+
 bool writeStatistics(
     const LogAnalyzer& analyzer,
     const CLIConfig::CLIOptions& cliOptions,
@@ -389,21 +398,14 @@ bool writeStatistics(
             std::cerr << "Error: Could not open stats output file: " << cliOptions.statsOutputPath << '\n';
             return false;
         }
-        for (const auto& reportPair : reports) {
-            statsFile << dumpLogJson(reportPair.second, jsonIndent) << '\n';
-        }
-        statsFile.flush();
-        if (!statsFile.good()) {
+        if (!writeReports(statsFile, reports, jsonIndent)) {
             std::cerr << "Error: failed to write stats output to " << cliOptions.statsOutputPath << '\n';
             return false;
         }
-    } else {
-        std::cerr << "\n--- Statistics ---\n";
-        for (const auto& reportPair : reports) {
-            std::cerr << dumpLogJson(reportPair.second, jsonIndent) << '\n';
-        }
+        return true;
     }
-    return true;
+    std::cerr << "\n--- Statistics ---\n";
+    return writeReports(std::cerr, reports, jsonIndent);
 }
 
 // The checked options and the objects that both modes work with.
@@ -463,6 +465,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
 
     size_t streamMatchCount = 0;
     size_t streamSkipCount = 0;
+    bool intervalWriteFailed = false;
     std::unordered_set<std::string> streamDedupSeen;
     auto streamEntryCallback = [&](const LogEntry &entry) -> bool {
         if (rootFilter.matches(entry) && expressionMatches(expression, entry)) {
@@ -486,11 +489,9 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
             }
             if (statisticsEnabled) {
                 analyzer.processEntryForStatistics(entry);
-                if (reportDue) {
-                    auto reports = analyzer.getAllStatisticReports();
-                    for (const auto& reportPair : reports) {
-                        std::cerr << dumpLogJson(reportPair.second, jsonIndent) << '\n';
-                    }
+                if (reportDue && !writeReports(std::cerr, analyzer.getAllStatisticReports(), jsonIndent)) {
+                    intervalWriteFailed = true;
+                    return false;
                 }
             }
             return !cliOptions.limit || streamMatchCount < *cliOptions.limit;
@@ -502,6 +503,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         std::cerr << "Error: " << res.error().message << '\n';
         return std::nullopt;
     }
+    if (intervalWriteFailed) return std::nullopt;
 
     if (cliOptions.countOnly) {
         *output.outputStream << streamMatchCount << '\n';

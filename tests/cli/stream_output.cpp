@@ -294,6 +294,34 @@ TEST(CliStreamOutputTest, FailedWriteStopsBeforeEndOfInput) {
     EXPECT_EQ(result.err, "Error: failed to write output to /dev/full\n");
 }
 
+TEST(CliStreamOutputTest, FailedIntervalReportStopsAfterCompleteRows) {
+    TempDir dir;
+    const std::string first = "2026-01-01 10:00:01 INFO: first\n2026-01-01 10:00:02 INFO: second\n";
+    const auto log = dir.write("app.log", first + "2026-01-01 10:00:03 INFO: third\n");
+    for (bool count : {false, true}) {
+        SCOPED_TRACE(count);
+        const auto output = dir.write("result", "");
+        const auto stats = dir.write("stats.json", "original\n");
+        EXPECT_EXIT({
+            const int in = ::open(log.c_str(), O_RDONLY | O_CLOEXEC);
+            if (in < 0) ::_exit(126);
+            run_program_detail::redirectStdFd(in, STDIN_FILENO);
+            // A read-only descriptor fails writes without relying on a full disk.
+            run_program_detail::redirectStdFd(in, STDERR_FILENO);
+            ::setenv("TZ", "UTC0", 1);
+            ::execl(LOGANALYZER_PROGRAM, LOGANALYZER_PROGRAM, "-", "--stream", "--stats", "count_by_level",
+                    "--stats-interval", "2", "--stats-output", stats.c_str(), "--output", output.c_str(),
+                    count ? "--count" : nullptr, nullptr);
+            ::_exit(127);
+        }, ::testing::ExitedWithCode(1), "");
+        std::ostringstream rows, report;
+        rows << std::ifstream(output).rdbuf();
+        report << std::ifstream(stats).rdbuf();
+        EXPECT_EQ(rows.str(), count ? "" : first);
+        EXPECT_EQ(report.str(), "original\n");
+    }
+}
+
 TEST(CliStreamOutputTest, EntriesOfAnOpenPipeAppearAtOnce) {
     const std::string line = "2026-01-01 10:00:01 INFO: live\n";
     TempDir dir;
