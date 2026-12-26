@@ -39,6 +39,38 @@ TEST(QuerySyntax, LogicalPrecedence) {
     expectQuery("a=0||b=2 and !c=3", entry, false);
 }
 
+TEST(QuerySyntax, QuotedRegexKeepsCharacterClassesAndLiteralDots) {
+    LogEntry digits;
+    digits.message = "err 123 a.b";
+    LogEntry letters;
+    letters.message = "err ddd aXb";
+    for (const char* query : {R"(msg regex "\d+")", R"(msg regex "\\d+")", R"(msg regex '\d+')", R"(msg regex "a\.b")"}) {
+        expectQuery(query, digits, true);
+        expectQuery(query, letters, false);
+    }
+}
+
+TEST(QuerySyntax, QuotedTextEscapesOnlyQuotesAndBackslashes) {
+    LogEntry entry;
+    entry.message = R"(C:\new\logs)";
+    expectQuery(R"(msg = "C:\new\logs")", entry, true);
+    expectQuery(R"(msg = 'C:\\new\\logs')", entry, true);
+    entry.message = R"(say "hi")";
+    expectQuery(R"(msg = "say \"hi\"")", entry, true);
+    expectQuery(R"(msg = 'say \"hi\"')", entry, true);
+    entry.message = "it's";
+    expectQuery(R"(msg = 'it\'s')", entry, true);
+    expectQuery(R"(msg = "it\'s")", entry, true);
+
+    for (const char* query : {R"(msg = "end\)", R"(msg = 'end\)", R"(msg = "end\")"}) {
+        SCOPED_TRACE(query);
+        const auto result = parseQuery(query);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error().code, Code::InvalidArgument);
+        EXPECT_NE(result.error().message.find("Unterminated string literal"), std::string::npos);
+    }
+}
+
 TEST(QuerySyntax, CustomFieldCanShareAStandardName) {
     LogEntry entry;
     entry.level = LogLevel::ERROR;

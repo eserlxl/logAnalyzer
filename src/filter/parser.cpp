@@ -94,7 +94,8 @@ private:
         std::string value;
         while (pos_ < input_.size()) {
             const char ch = input_[pos_++];
-            if (ch == '\\' && pos_ < input_.size()) {
+            if (ch == '\\' && pos_ < input_.size() &&
+                (input_[pos_] == '\'' || input_[pos_] == '"' || input_[pos_] == '\\')) {
                 value.push_back(input_[pos_++]);
                 continue;
             }
