@@ -257,7 +257,12 @@ In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are requir
 For example, `level` produces `LEVEL` and `level as level` produces `level`.
 JSON and NDJSON omit missing custom fields, leaving `{}` if none of the selected fields are present.
 
-When you select `structured_field`, JSON and NDJSON expand valid JSON values.
+Use `--field-map 3=structured_field` to keep the third capture without extracting keys.
+To also extract key-value pairs, supply a pattern such as `--field-map '3=structured_field:(x)=(.)'`.
+A colon with no pattern is an error. Without `--config`, explicit mappings replace the defaults.
+Map `message` separately if you also want it in text output.
+
+When you select `structured_field` with `--json-fields`, JSON and NDJSON expand valid JSON values.
 A literal NUL byte makes the entire capture a string, including any text after
 the NUL. The JSON escape `\u0000` inside a quoted string remains valid.
 

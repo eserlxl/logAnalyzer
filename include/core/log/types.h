@@ -115,7 +115,8 @@ struct FieldMapping {
         return {};
     }
     std::vector<KvPattern> compiled;
-    if (formats.empty() && compiledKvPattern) {
+    if (formats.empty()) {
+        if (!compiledKvPattern) return {};
         compiled.push_back(compiledKvPattern);
     }
     for (const auto& pattern : formats) {
@@ -151,17 +152,18 @@ inline void to_json(nlohmann::json& j, const FieldMapping& fm) {
     } else {
         j["groupIndex"] = nullptr;
     }
-    j["formats"] = fm.formats;
-
     // Handle the variant for field
     if (std::holds_alternative<LogEntryField>(fm.field)) {
-        j["field"] = Utils::logEntryFieldToString(std::get<LogEntryField>(fm.field));
+        const auto field = std::get<LogEntryField>(fm.field);
+        j["field"] = Utils::logEntryFieldToString(field);
+        if (field == LogEntryField::STRUCTURED_FIELD && fm.formats.empty()) return;
     } else if (std::holds_alternative<std::string>(fm.field)) {
         j["field"] = std::get<std::string>(fm.field);
         if (fm.customFieldType) {
             j["customFieldType"] = *fm.customFieldType;
         }
     }
+    j["formats"] = fm.formats;
 }
 
 inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
@@ -215,7 +217,11 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
             throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'field' cannot be reserved token 'CUSTOM'; provide a concrete custom field name", &j);
         }
         if (standardField != LogEntryField::UNKNOWN && standardField != LogEntryField::CUSTOM) {
-             fm.field = standardField;
+            fm.field = standardField;
+            if (standardField == LogEntryField::STRUCTURED_FIELD && j.contains("formats") &&
+                j.at("formats").is_array() && fm.formats.empty()) {
+                throw nlohmann::json::parse_error::create(101, 0, "STRUCTURED_FIELD 'formats' cannot be an empty array", &j);
+            }
             if (j.contains("customFieldType")) {
                 throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'customFieldType' is only valid for custom fields", &j);
             }

@@ -99,6 +99,19 @@ TEST_F(ConfigValidationTest, FieldMappingsMustReferToExistingCaptureGroups) {
     EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("0 capture groups")));
 }
 
+TEST_F(ConfigValidationTest, StructuredFieldAllowsOmittedFormatsButRejectsBlankPatterns) {
+    settings.fieldMappings = {{LogEntryField::STRUCTURED_FIELD, std::make_optional(3)}};
+    EXPECT_TRUE(settings.validate().empty());
+    const auto restored = LogAnalyzerSettings::fromJson(settings.toJson());
+    ASSERT_TRUE(restored) << restored.error().front();
+    EXPECT_TRUE(restored->fieldMappings.at(0).formats.empty());
+
+    const auto blank = LogAnalyzerSettings::fromJson(
+        R"({"fieldMappings":[{"field":"structured_field","groupIndex":3,"formats":[" "]}]})");
+    ASSERT_FALSE(blank);
+    EXPECT_THAT(blank.error(), testing::ElementsAre(testing::HasSubstr("non-empty regex format")));
+}
+
 TEST_F(ConfigValidationTest, StructuredFieldRequiresEveryNonblankPatternToBeValid) {
     settings.fieldMappings = {
         {LogEntryField::STRUCTURED_FIELD, std::make_optional(3), {" ", "[invalid", "(a)=(.*)"}}

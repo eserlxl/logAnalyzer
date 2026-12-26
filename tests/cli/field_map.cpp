@@ -214,6 +214,44 @@ TEST(CliFieldMapTest, SeveralMappingsOfOneFieldReplaceTheConfiguredOnes) {
     }
 }
 
+TEST(CliFieldMapTest, StructuredCaptureExportsJsonWithoutAPattern) {
+    TempDir tmp;
+    const auto log = tmp.write("app.log", "2026-01-01 10:00:01 INFO: {\"x\":1}\n");
+    const auto config = tmp.write("config.json",
+        R"({"fieldMappings":[{"field":"structured_field","groupIndex":3}]})");
+    for (const bool fromFile : {false, true}) {
+        SCOPED_TRACE(fromFile);
+        const auto res = runProgram({log, fromFile ? "--config" : "--field-map",
+            fromFile ? config : "3=structured_field", "--format", "json", "--json-fields", "structured_field"});
+        ASSERT_EQ(res.exitCode, 0) << res.err;
+        EXPECT_EQ(nlohmann::json::parse(res.out).at("entries"),
+                  nlohmann::json::parse(R"([{"STRUCTURED_FIELD":{"x":1}}])"));
+    }
+}
+
+TEST(CliFieldMapTest, StructuredCaptureExtractsKeysOnlyWithAPattern) {
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{"-", "--format", "ndjson", "--json-fields", "structured_field,x",
+                                      "--field-map", "3=structured_field"};
+        if (stream) args.insert(args.begin(), "--stream");
+        const ProgramOptions options{.input = "2026-01-01 10:00:01 INFO: x=1\n"};
+        const auto raw = runProgram(args, options);
+        ASSERT_EQ(raw.exitCode, 0) << raw.err;
+        EXPECT_EQ(raw.out, R"({"STRUCTURED_FIELD":"x=1"})" "\n");
+
+        args.back() += ":";
+        const auto blank = runProgram(args, options);
+        EXPECT_EQ(blank.exitCode, 1);
+        EXPECT_TRUE(blank.err.contains("non-empty regex format")) << blank.err;
+
+        args.back() += "(x)=(.)";
+        const auto parsed = runProgram(args, options);
+        ASSERT_EQ(parsed.exitCode, 0) << parsed.err;
+        EXPECT_EQ(parsed.out, R"({"STRUCTURED_FIELD":"x=1","x":"1"})" "\n");
+    }
+}
+
 TEST(CliFieldMapTest, GroupIndexZeroRefusedOnCli) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

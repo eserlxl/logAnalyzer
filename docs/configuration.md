@@ -100,7 +100,7 @@ Maps 1-based capture groups from `lineParsePattern` to standard or custom log en
 | :--- | :--- | :--- | :--- |
 | `field` | string | yes | Target field name (non-empty after trimming). Standard names are case-insensitive; any other name creates a custom field in `customFields`. `"CUSTOM"` is reserved and rejected. |
 | `groupIndex` | positive integer | yes | 1-based capture group index (`>= 1`). Group `0` and `null` fail validation. |
-| `formats` | array of strings or `null` | no | Timestamp parse formats for `TIMESTAMP`; required non-empty regex pattern(s) for `STRUCTURED_FIELD`. |
+| `formats` | array of strings or `null` | no | Timestamp formats for `TIMESTAMP` or key-value regex patterns for `STRUCTURED_FIELD`. |
 | `customFieldType` | string or `null` | no | Optional type hint (non-empty after trimming). Allowed only on custom fields; rejected on standard fields. |
 
 Without `formats`, a timestamp capture accepts the same times as `--start`, including `2026-01-01 10` and `2026-01-01 10:30`.
@@ -115,8 +115,9 @@ The text parser extracts `key=value` pairs from `MESSAGE`. Unicode whitespace, i
 no-break spaces, separates keys from preceding text. Repeated keys take the last value, so
 `user=alice user=bob` sets `user` to `bob`. A capture group mapped to that key takes precedence.
 
-For `STRUCTURED_FIELD`, supply at least one regex in `formats`. Blank strings are
-skipped and every other pattern must be valid. For each capture, the parser tries
+For `STRUCTURED_FIELD`, omit `formats` or set it to `null` to keep the captured text
+without extracting keys. A `formats` array must contain at least one nonblank regex.
+Blank strings are skipped and every other pattern must be valid. For each capture, the parser tries
 the patterns in order. Group 1 supplies the key, and the first participating group
 after it supplies the value. The parser keeps all pairs from the first pattern
 that produces any, even if a pair replaces an existing key. For example,

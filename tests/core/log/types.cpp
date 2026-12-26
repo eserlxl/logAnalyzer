@@ -315,11 +315,17 @@ TEST_F(FieldMappingTest, FromJson_RejectsInvalidLaterStructuredPattern) {
     EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::parse_error);
 }
 
-TEST_F(FieldMappingTest, FromJson_StructuredFieldMissingFormatsRejected) {
+TEST_F(FieldMappingTest, FromJson_StructuredFieldDistinguishesMissingAndEmptyFormats) {
     nlohmann::json j = {
         {"field", "STRUCTURED_FIELD"},
         {"groupIndex", 1}
     };
+    const auto mapping = j.get<FieldMapping>();
+    EXPECT_FALSE(mapping.compiledKvPattern);
+    EXPECT_TRUE(mapping.compiledKvPatterns.empty());
+    EXPECT_EQ(nlohmann::json(mapping), j);
+
+    j["formats"] = nlohmann::json::array();
     EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::parse_error);
 }
 

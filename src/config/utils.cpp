@@ -59,7 +59,8 @@ namespace ConfigUtils {
         
         if (field != LogEntryField::UNKNOWN) {
             std::vector<std::string> formats;
-            if (!Utils::isBlank(format)) {
+            if (colonPos != std::string_view::npos &&
+                (field == LogEntryField::STRUCTURED_FIELD || !Utils::isBlank(format))) {
                 formats.push_back(std::move(format));
             }
             return FieldMapping(field, std::make_optional(groupIndex), formats);
