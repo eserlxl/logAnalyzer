@@ -111,6 +111,7 @@ set(TEST_SOURCES
     "analyzer/log_writer.cpp"
     "analyzer/log_writer_correctness.cpp"
     "config/cli/new_feature.cpp"
+    "cli/basics.cpp"
 )
 
 # Loop through each test source file
@@ -150,6 +151,11 @@ foreach(TEST_SOURCE IN LISTS TEST_SOURCES)
 
     # Pass LOGANALYZER_TEST_DATA_DIR as a compile definition
     target_compile_definitions(${TEST_NAME} PRIVATE "LOGANALYZER_TEST_DATA_DIR=\"${LOGANALYZER_TEST_DATA_DIR}\"")
+
+    if(TEST_SOURCE MATCHES "^cli/")
+        add_dependencies(${TEST_NAME} logAnalyzer)
+        target_compile_definitions(${TEST_NAME} PRIVATE "LOGANALYZER_PROGRAM=\"$<TARGET_FILE:logAnalyzer>\"")
+    endif()
 
     # Link common libraries
     target_link_libraries(${TEST_NAME} PRIVATE
