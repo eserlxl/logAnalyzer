@@ -90,6 +90,26 @@ inline ErrorCode::Result<LogLevel> parseFilterLevel(const std::string& text) {
     return level;
 }
 
+inline ErrorCode::Result<std::vector<std::string>> parseInValues(const nlohmann::json& array) {
+    if (!array.is_array()) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Operator IN/NOT_IN requires an array value."));
+    }
+    std::vector<std::string> values;
+    values.reserve(array.size());
+    for (const auto& element : array) {
+        if (element.is_string()) values.push_back(element.get<std::string>());
+        else if (element.is_number_integer()) values.push_back(element.dump());
+        else if (element.is_number()) {
+            std::ostringstream oss;
+            oss << std::defaultfloat << element.get<double>();
+            values.push_back(oss.str());
+        }
+        else if (element.is_boolean()) values.push_back(element.get<bool>() ? "true" : "false");
+        else return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid type in 'value' array for IN/NOT_IN."));
+    }
+    return values;
+}
+
 inline std::partial_ordering compareLogLevel(LogLevel entryLevel, LogLevel reference) {
     if ((entryLevel == LogLevel::UNKNOWN) != (reference == LogLevel::UNKNOWN)) {
         return std::partial_ordering::unordered;
@@ -226,22 +246,47 @@ struct FilterCondition {
         if (field == LogEntryField::CUSTOM && (!customField || customField->empty())) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Custom field name cannot be empty."));
         }
+        const auto* text = std::get_if<std::string>(&value);
+        if (op == FilterOperator::IN || op == FilterOperator::NOT_IN) {
+            auto* values = std::get_if<std::vector<std::string>>(&value);
+            std::vector<std::string> parsed;
+            if (text) {
+                auto result = detail::parseInValues(nlohmann::json::parse(*text, nullptr, false));
+                if (!result) {
+                    return std::unexpected(ErrorCode::Error(Code::InvalidArgument, result.error().message + " Got " + *text));
+                }
+                parsed = std::move(*result);
+                values = &parsed;
+            }
+            if (!values) {
+                return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for IN/NOT_IN must be an array."));
+            }
+            if (field == LogEntryField::LEVEL) {
+                for (const auto& name : *values) {
+                    if (auto level = detail::parseFilterLevel(name); !level) {
+                        if (!text) return std::unexpected(level.error());
+                        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, level.error().message + " in " + *text));
+                    }
+                }
+            }
+            return {};
+        }
         if (valueType == FilterValueType::DATETIME) {
             if (!datetimeFormat || datetimeFormat->empty()) {
                 return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "DATETIME value_type requires a non-empty 'datetimeFormat'."));
             }
-        }
-        if (valueType == FilterValueType::LOG_LEVEL) {
-            if (const auto* text = std::get_if<std::string>(&value)) {
-                if (auto level = detail::parseFilterLevel(*text); !level) return std::unexpected(level.error());
+            if (text && !Utils::parseTimeWithFormats(*text, {*datetimeFormat})) {
+                return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Failed to parse datetime value: " + *text));
             }
         }
-        if (field == LogEntryField::LEVEL) {
-            if (const auto* values = std::get_if<std::vector<std::string>>(&value)) {
-                for (const auto& text : *values) {
-                    if (auto level = detail::parseFilterLevel(text); !level) return std::unexpected(level.error());
-                }
-            }
+        if (text && valueType == FilterValueType::LOG_LEVEL) {
+            if (auto level = detail::parseFilterLevel(*text); !level) return std::unexpected(level.error());
+        }
+        if (text && valueType == FilterValueType::IP_ADDRESS && !Utils::parseIpAddress(*text)) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid IP address: " + *text));
+        }
+        if (text && valueType == FilterValueType::VERSION && !Utils::parseSemanticVersion(*text)) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid semantic version: " + *text));
         }
         return {};
     }
@@ -363,7 +408,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     // If operator is presence/absence, no value is needed.
     if (fc.op == FilterOperator::IS_PRESENT || fc.op == FilterOperator::IS_ABSENT || fc.op == FilterOperator::IS_NULL || fc.op == FilterOperator::IS_NOT_NULL) {
         fc.value = std::monostate{};
-        return {}; // Success
+        return fc.validate();
     }
 
     // Value is required for all other operators
@@ -444,12 +489,15 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                     return std::unexpected(makeError(Code::InvalidArgument, "DATETIME value_type requires a non-empty 'datetimeFormat'.", current_path, "datetimeFormat"));
                 }
                 auto text = valJson.get<std::string>();
-                auto timestamp = Utils::parseTimeWithFormats(text, {*fc.datetimeFormat});
-                if (!timestamp) {
-                    return std::unexpected(makeError(Code::InvalidArgument, "Failed to parse datetime value: " + text, current_path, "value"));
+                if (fc.field == LogEntryField::TIMESTAMP) {
+                    auto timestamp = Utils::parseTimeWithFormats(text, {*fc.datetimeFormat});
+                    if (!timestamp) {
+                        return std::unexpected(makeError(Code::InvalidArgument, "Failed to parse datetime value: " + text, current_path, "value"));
+                    }
+                    fc.value = *timestamp;
+                } else {
+                    fc.value = std::move(text);
                 }
-                if (fc.field == LogEntryField::TIMESTAMP) fc.value = *timestamp;
-                else fc.value = std::move(text);
                 break;
             }
             case FilterValueType::LOG_LEVEL:
@@ -481,32 +529,14 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
             default:
                 return std::unexpected(makeError(Code::InvalidArgument, "Unsupported or ambiguous value_type: " + toString(fc.valueType), current_path, "value_type"));
         }
+    } else {
+        auto values = detail::parseInValues(valJson);
+        if (!values) return std::unexpected(makeError(values.error().code, values.error().message, current_path, "value"));
+        fc.value = std::move(*values);
     }
 
-    // Handle IN operator, which requires an array
-    if (fc.op == FilterOperator::IN || fc.op == FilterOperator::NOT_IN) {
-        if (!valJson.is_array()) {
-            return std::unexpected(makeError(Code::InvalidArgument, "Operator IN/NOT_IN requires an array value.", current_path, "value"));
-        }
-        std::vector<std::string> values;
-        for (const auto& element : valJson) {
-            if (element.is_string()) values.push_back(element.get<std::string>());
-            else if (element.is_number_integer()) values.push_back(element.dump());
-            else if (element.is_number()) {
-                std::ostringstream oss;
-                oss << std::defaultfloat << element.get<double>();
-                values.push_back(oss.str());
-            }
-            else if (element.is_boolean()) values.push_back(element.get<bool>() ? "true" : "false");
-            else return std::unexpected(makeError(Code::InvalidArgument, "Invalid type in 'value' array for IN/NOT_IN.", current_path, "value"));
-        }
-        fc.value = values;
-    }
-
-    if (fc.valueType == FilterValueType::LOG_LEVEL || fc.field == LogEntryField::LEVEL) {
-        if (auto result = fc.validate(); !result) {
-            return std::unexpected(makeError(result.error().code, result.error().message, current_path, "value"));
-        }
+    if (auto result = fc.validate(); !result) {
+        return std::unexpected(makeError(result.error().code, result.error().message, current_path, "value"));
     }
 
     // --- Pre-compile Regex ---

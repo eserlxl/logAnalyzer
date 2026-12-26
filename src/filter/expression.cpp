@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "filter/expression.h"
+#include "filter/legacy.h"
 #include "filter/condition_evaluation.h"
 #include "filter/enum_string_conversions.h"
 #include "utils/core.h"
@@ -40,6 +41,38 @@ std::string join(const std::vector<std::string>& elements, const std::string& de
 }
 
 } // Unnamed namespace
+
+ErrorCode::Result<FilterCondition> createFilterRuleCondition(const FilterRule& rule) {
+    if (rule.field == LogEntryField::UNKNOWN) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "FilterRule has an unrecognized field."));
+    }
+    if (!detail::isRelationalOperator(rule.op)) {
+        auto condition = FilterCondition::createString(rule.field, rule.op, rule.value, rule.caseSensitive);
+        // The string factory defers regex errors, but configured rules must fail at startup.
+        if (condition && rule.op == FilterOperator::REGEX && !condition->compiledRegex) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern in FilterRule: " + rule.value));
+        }
+        return condition;
+    }
+    switch (rule.field) {
+        case LogEntryField::ID:
+        case LogEntryField::LINE_NUMBER:
+            if (!detail::parseFilterInteger(rule.value)) {
+                return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "FilterRule operator for field '" +
+                    Utils::logEntryFieldToString(rule.field) + "' requires a numeric value, but got '" + rule.value + "'."));
+            }
+            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::INT, rule.caseSensitive);
+        case LogEntryField::LEVEL:
+            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::LOG_LEVEL, rule.caseSensitive);
+        case LogEntryField::TIMESTAMP: {
+            auto timestamp = Utils::parseTime(rule.value);
+            if (!timestamp) return std::unexpected(timestamp.error());
+            return FilterCondition(rule.field, rule.op, *timestamp, FilterValueType::DATETIME, false, detail::timestampFormat);
+        }
+        default:
+            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::AUTO, rule.caseSensitive);
+    }
+}
 
 FilterExpression::FilterExpression(FilterCondition condition, bool negated)
     : type_(ExpressionType::CONDITION),

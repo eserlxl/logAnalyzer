@@ -57,16 +57,6 @@ const std::map<StatisticType, std::set<std::string_view>> statisticParameters{
 
 std::vector<std::string> LogAnalyzerSettings::validate() const {
     std::vector<std::string> errors;
-    const auto isStrictInteger = [](const std::string& value) {
-        if (value.empty()) {
-            return false;
-        }
-        long long parsed = 0;
-        const char* begin = value.data();
-        const char* end = begin + value.size();
-        auto [ptr, ec] = std::from_chars(begin, end, parsed);
-        return ec == std::errc{} && ptr == end;
-    };
 
     // Validate regex patterns
     try {
@@ -95,32 +85,9 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
         }
     }
 
-    // Validate filter rules
-    for (const auto& fr : filterRules) {
-        if (fr.field == LogEntryField::UNKNOWN) {
-            errors.push_back("FilterRule has an unrecognized field.");
-        }
-
-        // Validate value type for numeric operators
-        if (fr.op == filter::FilterOperator::GREATER_THAN || fr.op == filter::FilterOperator::LESS_THAN ||
-            fr.op == filter::FilterOperator::GREATER_THAN_OR_EQUAL || fr.op == filter::FilterOperator::LESS_THAN_OR_EQUAL ||
-            fr.op == filter::FilterOperator::EQUALS || fr.op == filter::FilterOperator::NOT_EQUALS) // Also applies to EQUALS and NOT_EQUALS for numeric fields
-        {
-            if (fr.field == LogEntryField::ID || fr.field == LogEntryField::LINE_NUMBER)
-            {
-                if (!isStrictInteger(fr.value)) {
-                    errors.push_back("FilterRule operator for field '" + Utils::logEntryFieldToString(fr.field) +
-                                     "' requires a numeric value, but got '" + fr.value + "'.");
-                }
-            }
-        }
-
-        if (fr.op == filter::FilterOperator::REGEX) {
-            try {
-                std::regex re(fr.value);
-            } catch (const std::regex_error& e) {
-                errors.push_back("Invalid regex pattern in FilterRule: " + std::string(e.what()));
-            }
+    for (size_t i = 0; i < filterRules.size(); ++i) {
+        if (auto condition = filter::createFilterRuleCondition(filterRules[i]); !condition) {
+            errors.push_back("filterRules[" + std::to_string(i) + "]: " + condition.error().message);
         }
     }
 

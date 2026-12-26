@@ -13,6 +13,7 @@
 #include "core/error.h" // For ErrorCode::Result
 #include "core/log/types.h" // For LogLevel, PatternType etc.
 #include "utils/core.h"    // For CaseInsensitiveLess
+#include "filter/condition.h"
 #include "filter/enum_string_conversions.h" // For enum to string conversions
 #include "filter/json_utils.h"
 
@@ -28,6 +29,8 @@ struct FilterRule {
     std::string value;
     bool caseSensitive = false;
 };
+
+ErrorCode::Result<FilterCondition> createFilterRuleCondition(const FilterRule& rule);
 
 // Legacy: A wrapper for older filter settings.
 // This struct exists for backward compatibility and is being phased out.

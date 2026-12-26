@@ -197,6 +197,29 @@ TEST_F(FilterJsonTest, FromJsonFailurePlusPrefixedIntValue) {
 
 // --- Additional from_json Deserialization Failure Tests ---
 
+TEST_F(FilterJsonTest, InvalidIpAndVersionReportTheConditionValue) {
+    for (const char* type : {"IP_ADDRESS", "VERSION"}) {
+        SCOPED_TRACE(type);
+        FilterCondition condition;
+        const auto result = from_json({
+            {"field", "client"}, {"op", "EQUALS"}, {"value_type", type}, {"value", "not-an-ip"}
+        }, condition, "/condition");
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error().code, Code::InvalidArgument);
+        EXPECT_EQ(result.error().jsonPath, "/condition/value");
+        EXPECT_NE(result.error().message.find("not-an-ip"), std::string::npos);
+    }
+}
+
+TEST_F(FilterJsonTest, ValidateChecksTextValuesWithoutDeserialization) {
+    for (auto type : {FilterValueType::IP_ADDRESS, FilterValueType::VERSION, FilterValueType::DATETIME}) {
+        FilterCondition condition(LogEntryField::MESSAGE, FilterOperator::EQUALS, "bad-value", type, false, "%Y-%m-%d");
+        const auto result = condition.validate();
+        ASSERT_FALSE(result.has_value());
+        EXPECT_NE(result.error().message.find("bad-value"), std::string::npos);
+    }
+}
+
 TEST_F(FilterJsonTest, FromJsonFailureDatetimeNonParsableValue) {
     nlohmann::json j = {
         {"field", "timestamp"},

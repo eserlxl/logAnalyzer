@@ -340,6 +340,72 @@ TEST(CliConfigFileTest, StatisticShorthandsAndLegacyFlagsStillWork) {
     EXPECT_EQ(readReports(), reports);
 }
 
+TEST(CliConfigFileTest, InvalidFilterValuesFailBeforeTheFirstLine) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log", "malformed first line\n");
+    const auto expectError = [&](const json& config, const char* key, const char* value) {
+        const auto path = dir.write("config.json", config.dump());
+        const auto result = runProgram({logPath, "--config", path, "--on-parse-error", "fail"}, {.env = {"TZ=UTC"}});
+        ASSERT_EQ(result.exitCode, 1) << result.err;
+        EXPECT_TRUE(result.out.empty());
+        EXPECT_NE(result.err.find(key), std::string::npos) << result.err;
+        EXPECT_NE(result.err.find(value), std::string::npos) << result.err;
+        EXPECT_EQ(result.err.find("Line does not match"), std::string::npos) << result.err;
+    };
+    expectError({{"filterRules", {{{"field", "level"}, {"op", "IN"}, {"value", "ERROR,INFO"}}}}},
+                "filterRules[0]", "ERROR,INFO");
+    expectError({{"filterRules", {{{"field", "level"}, {"op", "NOT_IN"}, {"value", R"(["EROR"])"}}}}},
+                "filterRules[0]", "EROR");
+    expectError({{"filterRules", {{{"field", "timestamp"}, {"op", "GREATER_THAN"}, {"value", "2026-02-30"}}}}},
+                "filterRules[0]", "2026-02-30");
+    for (const char* type : {"IP_ADDRESS", "VERSION"}) {
+        expectError({{"rootFilterExpression", {{"condition", {
+            {"field", "message"}, {"op", "EQUALS"}, {"value_type", type}, {"value", "not-an-ip"}
+        }}}}}, "rootFilterExpression", "not-an-ip");
+    }
+}
+
+TEST(CliConfigFileTest, TimestampRulesUseStartTimeFormats) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log",
+        "2026-01-01 00:00:00 INFO: midnight\n"
+        "2026-01-01 09:00:00 INFO: morning\n"
+        "2026-01-01 10:00:00 ERROR: later\n");
+    const std::pair<const char*, const char*> cases[] = {
+        {"2026-01-01", "morning\nlater\n"},
+        {"2026-01-01T09:00:00Z", "later\n"},
+        {"2026-01-01T11:00:00+02:00", "later\n"},
+        {"1767258000", "later\n"},
+        {"1767258000000", "later\n"},
+    };
+    for (const auto& [time, expected] : cases) {
+        SCOPED_TRACE(time);
+        const json config = {{"filterRules", {
+            {{"field", "timestamp"}, {"op", "GREATER_THAN"}, {"value", time}},
+            {{"field", "level"}, {"op", "IN"}, {"value", R"(["INFO","error"])"}},
+        }}};
+        const auto result = runProgram({logPath, "--config", dir.write("config.json", config.dump()),
+                                        "--text-format", "{message}"}, {.env = {"TZ=UTC"}});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_TRUE(result.err.empty()) << result.err;
+        EXPECT_EQ(result.out, expected);
+    }
+}
+
+TEST(CliConfigFileTest, FilterRuleMatchesOnlyTheMaximumUnsignedId) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log", "18446744073709551614\n18446744073709551615\n");
+    const auto config = dir.write("config.json", R"json({
+        "lineParsePattern": "^([0-9]+)$",
+        "fieldMappings": [{"field": "id", "groupIndex": 1}],
+        "filterRules": [{"field": "id", "op": "EQUALS", "value": "18446744073709551615"}]
+    })json");
+    const auto result = runProgram({logPath, "--config", config, "--text-format", "{id}"});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_TRUE(result.err.empty()) << result.err;
+    EXPECT_EQ(result.out, "18446744073709551615\n");
+}
+
 TEST(CliConfigFileTest, FilterRulesSupportTypedRelationalComparisons) {
     TempDir dir;
     std::string logContent;

@@ -9,6 +9,7 @@
 #include "config/cli.h"
 #include "config/cli_helpers.h"
 #include "filter/concrete_filters.h"
+#include "filter/legacy.h"
 #include "filter/parser.h"
 #include "filter/types.h"
 #include "stats/core.h"
@@ -36,24 +37,6 @@ CompositeFilter::Logic toCompositeLogic(filter::FilterLogicalOperator op) {
     return op == filter::FilterLogicalOperator::OR
         ? CompositeFilter::Logic::OR
         : CompositeFilter::Logic::AND;
-}
-
-// Relational operators need a value type so ordering works; string/set/presence operators stay text.
-ErrorCode::Result<FilterCondition> createFilterRuleCondition(const FilterRule& rule) {
-    if (!filter::detail::isRelationalOperator(rule.op)) {
-        return FilterCondition::createString(rule.field, rule.op, rule.value, rule.caseSensitive);
-    }
-    switch (rule.field) {
-        case LogEntryField::ID:
-        case LogEntryField::LINE_NUMBER:
-            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::INT, rule.caseSensitive);
-        case LogEntryField::LEVEL:
-            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::LOG_LEVEL, rule.caseSensitive);
-        case LogEntryField::TIMESTAMP:
-            return FilterCondition::createDatetime(rule.field, rule.op, rule.value, filter::detail::timestampFormat);
-        default:
-            return FilterCondition::createTyped(rule.field, rule.op, rule.value, FilterValueType::AUTO, rule.caseSensitive);
-    }
 }
 
 // Whether writing to outputPath would write to the file otherPath. Devices and pipes hold no content that could be lost.

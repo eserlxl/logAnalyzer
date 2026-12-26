@@ -294,6 +294,35 @@ TEST_F(ConfigValidationTest, ValidateFilterRule_ValueTypeMismatch_TrailingCharac
     EXPECT_THAT(errors[0], testing::HasSubstr("requires a numeric value, but got '12abc'"));
 }
 
+TEST_F(ConfigValidationTest, ValidateFilterRulesReportsEachInvalidValueAtItsArrayIndex) {
+    settings.filterRules = {
+        {LogEntryField::LEVEL, FilterOperator::IN, R"(["INFO","warn","UNKNOWN"])"},
+        {LogEntryField::LEVEL, FilterOperator::IN, "ERROR,INFO"},
+        {LogEntryField::LEVEL, FilterOperator::NOT_IN, R"(["INFO","EROR"])"},
+        {LogEntryField::MESSAGE, FilterOperator::IN, R"({"key":"value"})"},
+        {LogEntryField::MESSAGE, FilterOperator::NOT_IN, "[null]"},
+        {LogEntryField::LEVEL, FilterOperator::EQUALS, "DEBG"},
+        {LogEntryField::TIMESTAMP, FilterOperator::GREATER_THAN, "not-a-time"},
+    };
+    errors = settings.validate();
+    ASSERT_EQ(errors.size(), 6u);
+    for (size_t i = 0; i < errors.size(); ++i) {
+        EXPECT_THAT(errors[i], testing::HasSubstr("filterRules[" + std::to_string(i + 1) + "]"));
+        EXPECT_THAT(errors[i], testing::HasSubstr(settings.filterRules[i + 1].value));
+    }
+}
+
+TEST_F(ConfigValidationTest, ValidateFilterRulesAcceptsFullUnsignedRangeForIdsAndLineNumbers) {
+    for (auto field : {LogEntryField::ID, LogEntryField::LINE_NUMBER}) {
+        settings.filterRules = {{field, FilterOperator::EQUALS, "18446744073709551615"}};
+        EXPECT_TRUE(settings.validate().empty());
+        settings.filterRules[0].value = "18446744073709551616";
+        errors = settings.validate();
+        ASSERT_EQ(errors.size(), 1u);
+        EXPECT_THAT(errors[0], testing::HasSubstr("18446744073709551616"));
+    }
+}
+
 TEST_F(ConfigValidationTest, ValidateFilterRule_ThreadIdWithStringEqualityAccepted) {
     settings.filterRules.push_back(
         {LogEntryField::THREAD_ID, FilterOperator::EQUALS, "main-thread"}
