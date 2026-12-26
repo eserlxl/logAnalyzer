@@ -33,8 +33,8 @@ Run `logAnalyzer --help` for a full list of commands.
 
 | Option             | Description                                                   | Default |
 | :----------------- | :------------------------------------------------------------ | :------ |
-| `--tail`           | Enable tail mode to monitor files for new lines.              | `false` |
-| `--tail-interval MS`| Polling interval for tail mode in milliseconds.               | `1000`  |
+| `--tail`           | File following is not implemented. Use `tail -F FILE \| logAnalyzer - --stream`. | |
+| `--tail-interval MS`| Reserved for file following.                                 | |
 
 
 ### Filtering
@@ -104,7 +104,7 @@ ip(client_ip) = 10.0.0.1
 | `--csv-fields "FIELDS"` |           | Comma-separated list of fields to include in `csv` output (e.g., `timestamp,level,message,file`).                                       | `timestamp,level,message,file`  |
 | `--json-fields "FIELDS"`|           | Comma-separated list of fields to include in `json` output. If omitted, all standard fields are included.                               | `(all)`                         |
 | `--pretty`              |           | Pretty-prints `json` output with indentation for readability.                                                                           | `false`                         |
-| `--include-summary`     |           | Includes a summary section (e.g., total entries) in `json` output.                                                                      | `false`                         |
+| `--include-summary`     |           | Includes a summary section (e.g., total entries) in `json` output.                                                                      | `true`                          |
 | `--limit N`             |           | Stops output after N matching entries. Applies to both batch and stream mode.                                                           |                                 |
 | `--offset N`            |           | Skips the first N matching entries before output begins. Combine with `--limit` for pagination (e.g., `--offset 200 --limit 100`).       | `0`                             |
 | `--count`               |           | Prints only the count of matching entries and exits (like `grep -c`). No per-entry output. Works in both batch and stream mode.         | `false`                         |

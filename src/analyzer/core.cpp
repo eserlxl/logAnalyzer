@@ -235,8 +235,9 @@ ErrorCode::Result<void> LogAnalyzer::exportAsJson(
     }
 
     nlohmann::json j;
-    (void)includeSummary; // Always include summary for now
-    j["summary"]["count"] = result.value().size();
+    if (includeSummary) {
+        j["summary"]["count"] = result.value().size();
+    }
     j["entries"] = nlohmann::json::array();
     for (const auto& entry : result.value()) {
         j["entries"].push_back(entry.toJson());

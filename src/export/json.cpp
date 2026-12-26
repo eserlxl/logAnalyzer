@@ -187,9 +187,9 @@ void Exporter::exportAsJson(
         j["entries"].push_back(buildEntryJson(entry, fieldsToExport));
     }
 
-    j["summary"] = {
-        {"count", entries.size()}
-    };
+    if (settings.includeSummary.value_or(true)) {
+        j["summary"]["count"] = entries.size();
+    }
 
     os << j.dump(settings.jsonIndent.value_or(-1)) << '\n';
 }

@@ -121,6 +121,7 @@ set(TEST_SOURCES
     "cli/time_options.cpp"
     "cli/parse_failures.cpp"
     "cli/parse_failure_exit.cpp"
+    "cli/unsupported_options.cpp"
 )
 
 # Loop through each test source file

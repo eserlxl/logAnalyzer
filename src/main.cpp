@@ -84,6 +84,10 @@ int main(int argc, char *argv[]) {
     if (cliOptions.exitAfterParse) {
         return 0;
     }
+    if (cliOptions.tailMode) {
+        std::cerr << "Error: Following a file is not implemented. Use tail -F FILE | logAnalyzer - --stream\n";
+        return 1;
+    }
 
     if (!cliOptions.configPath.empty()) {
         auto loadedSettings = LogAnalyzerSettings::fromFile(cliOptions.configPath);
@@ -448,6 +452,9 @@ int main(int argc, char *argv[]) {
                             if (i < csvFieldsToExport.size() - 1) *outputStream << cliOptions.csvSeparator;
                         }
                         *outputStream << '\n';
+                    }
+                    if (cliOptions.readFromStdin) {
+                        outputStream->flush();
                     }
                 }
             }

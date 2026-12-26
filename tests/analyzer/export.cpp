@@ -29,8 +29,12 @@ TEST_F(LogAnalyzerExportTest, ExportAsJsonEdgeCases) {
     std::stringstream ssEmptyNoSummary;
     (void)analyzer.exportAsJson(ssEmptyNoSummary, emptyFilter, false);
     nlohmann::json jEmpty = nlohmann::json::parse(ssEmptyNoSummary.str());
-    ASSERT_EQ(jEmpty["summary"]["count"], 0);
+    ASSERT_FALSE(jEmpty.contains("summary"));
     ASSERT_TRUE(jEmpty["entries"].empty());
+
+    std::stringstream ssDefault;
+    ASSERT_TRUE(analyzer.exportAsJson(ssDefault, emptyFilter));
+    ASSERT_EQ(nlohmann::json::parse(ssDefault.str()).at("summary").at("count"), 0);
 
     std::string logContent = "2023-01-01 10:00:00 INFO: First message.\n2023-01-01 10:01:00 DEBUG: Second message.\n";
     std::string filePath = "test_json_edge_cases.log";

@@ -6,6 +6,25 @@
 
 using json = nlohmann::json;
 
+TEST(ExporterJsonTest, SummarySetting) {
+    Exporter exporter;
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    const std::vector entries{createLogEntry(1, LogLevel::INFO, "Test message")};
+
+    for (const auto includeSummary : {std::optional<bool>{}, std::optional{true}, std::optional{false}}) {
+        settings.includeSummary = includeSummary;
+        std::stringstream out;
+        exporter.exportLogEntries(out, entries, settings);
+        const auto j = json::parse(out.str());
+        ASSERT_EQ(j.at("entries").size(), 1);
+        EXPECT_EQ(j.contains("summary"), includeSummary.value_or(true));
+        if (j.contains("summary")) {
+            EXPECT_EQ(j.at("summary").at("count"), 1);
+        }
+    }
+}
+
 TEST(ExporterJsonTest, FieldsToExportConfig) {
     Exporter exporter;
     std::vector<LogEntry> entries;
