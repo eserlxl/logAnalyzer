@@ -138,24 +138,26 @@ TEST(CliBasicsTest, SelectedCustomKeyUsesTheLiteralNameBeforeFallingBackPerEntry
     const ProgramOptions input{
         .input = "2026-01-01 10:00:00 INFO: x=\"1\" custom.x=A\n"
                  "2026-01-01 10:00:01 INFO: x=\"1\" custom.x=B\n"
-                 "2026-01-01 10:00:02 INFO: x=C\n",
+                 "2026-01-01 10:00:02 INFO: x=C y=other\n",
         .env = {"TZ=UTC0"}};
-    const json expected = {{{"custom.x", "A"}}, {{"custom.x", "B"}}, {{"custom.x", "C"}}};
-    const auto batch = runProgram({"-", "--format", "json", "--json-fields", "custom.x"}, input);
+    const std::string fields = "custom.x,custom.x as y";
+    const json expected = {{{"custom.x", "A"}, {"y", "A"}}, {{"custom.x", "B"}, {"y", "B"}},
+                           {{"custom.x", "C"}, {"y", "C"}}};
+    const auto batch = runProgram({"-", "--format", "json", "--json-fields", fields}, input);
     ASSERT_EQ(batch.exitCode, 0) << batch.err;
     EXPECT_EQ(json::parse(batch.out).at("entries"), expected);
 
     for (bool stream : {false, true}) {
         SCOPED_TRACE(stream);
-        std::vector<std::string> csvArgs{"-", "--format", "csv", "--csv-fields", "custom.x"};
-        std::vector<std::string> ndjsonArgs{"-", "--format", "ndjson", "--json-fields", "custom.x"};
+        std::vector<std::string> csvArgs{"-", "--format", "csv", "--csv-fields", fields};
+        std::vector<std::string> ndjsonArgs{"-", "--format", "ndjson", "--json-fields", fields};
         if (stream) {
             csvArgs.emplace_back("--stream");
             ndjsonArgs.emplace_back("--stream");
         }
         const auto csv = runProgram(csvArgs, input);
         ASSERT_EQ(csv.exitCode, 0) << csv.err;
-        EXPECT_EQ(csv.out, "custom.x\nA\nB\nC\n");
+        EXPECT_EQ(csv.out, "custom.x,y\nA,A\nB,B\nC,C\n");
         const auto ndjson = runProgram(ndjsonArgs, input);
         ASSERT_EQ(ndjson.exitCode, 0) << ndjson.err;
         json rows = json::array();
