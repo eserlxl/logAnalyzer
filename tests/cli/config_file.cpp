@@ -138,6 +138,30 @@ TEST(CliConfigFileTest, FieldMapsReplaceBuiltInMappingsAndUpdateFileMappings) {
     EXPECT_EQ(updated.out, "ERROR new\n");
 }
 
+TEST(CliConfigFileTest, StructuredFieldTriesFormatsInOrderForEachEntryInBothModes) {
+    TempDir dir;
+    const auto log = dir.write("pairs.log", "a=1\na:2\na=3 a:4\n");
+    for (bool reverse : {false, true}) {
+        std::vector<std::string> formats{"(a)=(.)", "  ", "(a):(.)"};
+        if (reverse) std::swap(formats.front(), formats.back());
+        const json config = {
+            {"lineParsePattern", "(.*)"},
+            {"fieldMappings", {{{"field", "structured_field"}, {"groupIndex", 1}, {"formats", formats}}}}
+        };
+        const auto path = dir.write("pairs.json", config.dump());
+        for (bool stream : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "reverse=" << reverse << " stream=" << stream);
+            std::vector<std::string> args{log, "--config", path, "--format", "ndjson", "--json-fields", "line,a"};
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args);
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, std::string(R"({"LINE_NUMBER":1,"a":"1"})" "\n"
+                                              R"({"LINE_NUMBER":2,"a":"2"})" "\n") +
+                                  (reverse ? R"({"LINE_NUMBER":3,"a":"4"})" : R"({"LINE_NUMBER":3,"a":"3"})") + "\n");
+        }
+    }
+}
+
 TEST(CliConfigFileTest, BuiltInPatternCanBeAnExplicitOverride) {
     TempDir dir;
     const std::string line = "2026-01-01 10:00:00 INFO: Message\n";

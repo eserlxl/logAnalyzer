@@ -129,33 +129,20 @@ size_t extractErrorLineNumber(const ErrorCode::Error& err, size_t fallbackLineNu
     return fallbackLineNumber;
 }
 
-void parseStructuredData(const std::string& data, std::map<std::string, std::string>& targetMap, const std::regex& kvPattern) {
-    std::sregex_iterator next(data.begin(), data.end(), kvPattern);
-    std::sregex_iterator end;
-    while (next != end) {
+bool parseStructuredData(const std::string& data, std::map<std::string, std::string>& targetMap, const std::regex& kvPattern) {
+    bool extracted = false;
+    for (std::sregex_iterator next(data.begin(), data.end(), kvPattern), end; next != end; ++next) {
         const std::smatch& match = *next;
-        // Ensure there's at least a capture group for the key (group 1)
-        if (match.size() < 2) {
-            ++next;
-            continue;
-        }
-        std::string key = match[1].str();
-        std::string value;
-        bool value_matched = false;
-        // Iterate through all capture groups starting from index 2 to find the value
-        // Selects the first non-empty capturing group after the key's capturing group
+        if (match.size() < 3 || !match[1].matched) continue;
         for (size_t i = 2; i < match.size(); ++i) {
             if (match[i].matched) {
-                value = match[i].str();
-                value_matched = true;
+                targetMap.insert_or_assign(match[1].str(), match[i].str());
+                extracted = true;
                 break;
             }
         }
-        if (value_matched) { // Only add if a value capturing group was successfully matched
-            targetMap[key] = value;
-        }
-        ++next;
     }
+    return extracted;
 }
 
 void parseLegacyStructuredData(const std::string& message, std::map<std::string, std::string>& targetMap) {

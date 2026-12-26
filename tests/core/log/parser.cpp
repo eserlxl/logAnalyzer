@@ -724,6 +724,40 @@ TEST(LogParserTest, StructuredFieldSkipsBlankFirstFormat) {
     EXPECT_EQ(res->customFields["role"], "admin");
 }
 
+TEST(LogParserTest, StructuredPatternsStopAtTheFirstPairEvenWhenReplacingAKey) {
+    for (bool reverse : {false, true}) {
+        std::vector<std::string> formats{"(a)=..", "(x)?a=(..)", " ", "(a)=(.)", "(a)=.(.)"};
+        if (reverse) std::swap(formats[3], formats[4]);
+        auto parser = DefaultLogParser::create(
+            R"((.*)\|(.*))", {{LogEntryField::MESSAGE, std::make_optional(1)},
+                               {LogEntryField::STRUCTURED_FIELD, std::make_optional(2), formats}},
+            {}, std::nullopt, true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+        ASSERT_TRUE(parser);
+        const auto entry = (*parser)->parseLine("a=old|a=12", 1, "app.log");
+        ASSERT_TRUE(entry);
+        EXPECT_EQ(entry->customFields.at("a"), reverse ? "2" : "1");
+        EXPECT_EQ(entry->structuredData, "a=12");
+    }
+}
+
+TEST(LogParserTest, StructuredFieldWithEmptyFormatsKeepsOnlyItsPrecompiledPattern) {
+    auto mapping = nlohmann::json::parse(
+        R"json({"field":"structured_field","groupIndex":1,"formats":["(a)=(.)","(a):(.)"]})json").get<FieldMapping>();
+    mapping.formats.clear();
+    const auto precompiled = mapping.compileKvPattern();
+    ASSERT_TRUE(precompiled);
+    EXPECT_EQ(*precompiled, mapping.compiledKvPattern);
+    auto parser = DefaultLogParser::create("(.*)", {mapping}, {}, std::nullopt, true,
+        ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+    ASSERT_TRUE(parser);
+    const auto first = (*parser)->parseLine("a=1", 1, "app.log");
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->customFields.at("a"), "1");
+    const auto second = (*parser)->parseLine("a:2", 2, "app.log");
+    ASSERT_TRUE(second);
+    EXPECT_TRUE(second->customFields.empty());
+}
+
 TEST(LogParserTest, DefaultLevelIsUnknownWhenUnmapped) {
     LogEntry defaultEntry;
     EXPECT_EQ(defaultEntry.level, LogLevel::UNKNOWN);

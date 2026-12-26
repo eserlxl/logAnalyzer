@@ -26,8 +26,8 @@ namespace Utils {
     // Extract a positive line number stored in err.jsonPath, or fall back to fallbackLineNumber.
     size_t extractErrorLineNumber(const ErrorCode::Error& err, size_t fallbackLineNumber);
 
-    // Function to parse structured data from a string into a map
-    void parseStructuredData(const std::string& data, std::map<std::string, std::string>& targetMap, const std::regex& kvPattern);
+    // Replacing an existing key also counts as a successful extraction.
+    bool parseStructuredData(const std::string& data, std::map<std::string, std::string>& targetMap, const std::regex& kvPattern);
 
     // Legacy wrapper
     void parseLegacyStructuredData(const std::string& message, std::map<std::string, std::string>& targetMap);

@@ -283,7 +283,7 @@ TEST_F(FieldMappingTest, FromJson_StructuredFieldUsesFirstNonEmptyRegexPattern) 
     nlohmann::json j = {
         {"field", "STRUCTURED_FIELD"},
         {"groupIndex", 3},
-        {"formats", {"   ", "\v", R"((key)=(\w+))"}}
+        {"formats", {"   ", "\v", R"((key)=(\w+))", "", R"((key):(\w+))"}}
     };
     FieldMapping fm = j.get<FieldMapping>();
     ASSERT_TRUE(fm.compiledKvPattern != nullptr);
@@ -293,6 +293,9 @@ TEST_F(FieldMappingTest, FromJson_StructuredFieldUsesFirstNonEmptyRegexPattern) 
     ASSERT_EQ(match.size(), 3);
     EXPECT_EQ(match[1].str(), "key");
     EXPECT_EQ(match[2].str(), "value");
+    ASSERT_EQ(fm.compiledKvPatterns.size(), 2u);
+    EXPECT_EQ(fm.compiledKvPatterns.front(), fm.compiledKvPattern);
+    EXPECT_TRUE(std::regex_match("key:value", *fm.compiledKvPatterns.back()));
 }
 
 TEST_F(FieldMappingTest, FromJson_InvalidRegex) {
@@ -300,6 +303,14 @@ TEST_F(FieldMappingTest, FromJson_InvalidRegex) {
         {"field", "STRUCTURED_FIELD"},
         {"groupIndex", 1},
         {"formats", {"["}} // Invalid regex
+    };
+    EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::parse_error);
+}
+
+TEST_F(FieldMappingTest, FromJson_RejectsInvalidLaterStructuredPattern) {
+    const nlohmann::json j = {
+        {"field", "STRUCTURED_FIELD"}, {"groupIndex", 1},
+        {"formats", {"(a)=(.)", " ", "(a):(.)", "[invalid"}}
     };
     EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::parse_error);
 }

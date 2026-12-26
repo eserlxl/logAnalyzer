@@ -99,7 +99,7 @@ TEST_F(ConfigValidationTest, FieldMappingsMustReferToExistingCaptureGroups) {
     EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("0 capture groups")));
 }
 
-TEST_F(ConfigValidationTest, StructuredFieldRequiresAValidFirstNonblankPattern) {
+TEST_F(ConfigValidationTest, StructuredFieldRequiresEveryNonblankPatternToBeValid) {
     settings.fieldMappings = {
         {LogEntryField::STRUCTURED_FIELD, std::make_optional(3), {" ", "[invalid", "(a)=(.*)"}}
     };
@@ -107,6 +107,8 @@ TEST_F(ConfigValidationTest, StructuredFieldRequiresAValidFirstNonblankPattern) 
     settings.fieldMappings[0].formats = {"", "\t"};
     EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("STRUCTURED_FIELD")));
     settings.fieldMappings[0].formats = {" ", "(a)=(.*)", "[invalid"};
+    EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("Invalid regex pattern for STRUCTURED_FIELD")));
+    settings.fieldMappings[0].formats = {" ", "(a)=(.*)", "(a):(.*)"};
     EXPECT_TRUE(settings.validate().empty());
 }
 

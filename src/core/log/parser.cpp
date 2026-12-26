@@ -106,10 +106,11 @@ DefaultLogParser::DefaultLogParser(
     _parserErrorAction(errorAction)
 {
     for (auto& mapping : this->fieldMappings) {
-        if (auto pattern = mapping.compileKvPattern()) {
+        if (auto pattern = mapping.compileKvPattern(&mapping.compiledKvPatterns)) {
             mapping.compiledKvPattern = std::move(*pattern);
-        } else if (pattern.error().code == Code::InvalidRegex) {
+        } else {
             mapping.compiledKvPattern.reset();
+            if (pattern.error().code != Code::InvalidRegex) continue;
             if (_warningLogger) {
                 (*_warningLogger)("Warning: " + pattern.error().message);
             } else {
@@ -265,8 +266,8 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
                 case LogEntryField::STRUCTURED_FIELD: {
                     entry.structuredData = std::move(extractedValue);
-                    if (mapping.compiledKvPattern) {
-                        Utils::parseStructuredData(entry.structuredData.value(), entry.customFields, *mapping.compiledKvPattern);
+                    for (const auto& pattern : mapping.compiledKvPatterns) {
+                        if (Utils::parseStructuredData(*entry.structuredData, entry.customFields, *pattern)) break;
                     }
                     break;
                 }

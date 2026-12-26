@@ -110,6 +110,14 @@ If a match is out of range and no later format succeeds, the parser reports the 
 A month without a year uses the current local year, stepping back up to eight years until the date exists and the timestamp is at most 24 hours in the future.
 Use `%z` for numeric UTC offsets with or without a colon, such as `+03:00` or `-0530`.
 
+For `STRUCTURED_FIELD`, supply at least one regex in `formats`. Blank strings are
+skipped and every other pattern must be valid. For each capture, the parser tries
+the patterns in order. Group 1 supplies the key, and the first participating group
+after it supplies the value. The parser keeps all pairs from the first pattern
+that produces any, even if a pair replaces an existing key. For example,
+`["(a)=(.)", "(a):(.)"]` reads both `a=1` and `a:2`. In `a=1 a:2` the first pattern
+succeeds, so `a` is `1`.
+
 Accepted standard field names (case-insensitive):
 - `ID` (`PID`)
 - `TIMESTAMP` (`TIME`)

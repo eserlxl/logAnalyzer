@@ -65,7 +65,9 @@ struct FieldMapping {
   std::optional<size_t> groupIndex; // Use std::optional to represent unset index
   std::vector<std::string> formats; // Replaces 'format' for TIMESTAMP, used for kv delimiter for STRUCTURED_FIELD
   std::optional<std::string> customFieldType; // New: for custom fields, explicitly state the type if known (e.g., "int", "string", "datetime")
-  std::shared_ptr<const std::regex> compiledKvPattern; // Use shared_ptr for efficient copying and thread-safety
+  using KvPattern = std::shared_ptr<const std::regex>;
+  KvPattern compiledKvPattern; // The first pattern remains available to single-pattern callers.
+  std::vector<KvPattern> compiledKvPatterns;
 
   // Default constructor
   FieldMapping() : field(LogEntryField::UNKNOWN) {}
@@ -106,22 +108,32 @@ struct FieldMapping {
   FieldMapping& operator=(const FieldMapping&) = default;
   FieldMapping& operator=(FieldMapping&&) = default;
 
-  ErrorCode::Result<std::shared_ptr<const std::regex>> compileKvPattern() const {
+  ErrorCode::Result<KvPattern> compileKvPattern(std::vector<KvPattern>* patterns = nullptr) const {
+    if (patterns) patterns->clear();
     const auto* type = std::get_if<LogEntryField>(&field);
     if (!type || *type != LogEntryField::STRUCTURED_FIELD) {
         return {};
     }
-    const auto pattern = std::ranges::find_if_not(formats, Utils::isBlank);
-    if (pattern == formats.end()) {
+    std::vector<KvPattern> compiled;
+    if (formats.empty() && compiledKvPattern) {
+        compiled.push_back(compiledKvPattern);
+    }
+    for (const auto& pattern : formats) {
+        if (Utils::isBlank(pattern)) continue;
+        try {
+            compiled.push_back(std::make_shared<const std::regex>(pattern, std::regex::optimize));
+        } catch (const std::regex_error& e) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidRegex,
+                "Invalid regex pattern for STRUCTURED_FIELD: " + pattern + " - " + e.what()));
+        }
+    }
+    if (compiled.empty()) {
         return std::unexpected(ErrorCode::Error(Code::InvalidArgument,
             "FieldMapping for STRUCTURED_FIELD requires at least one non-empty regex format"));
     }
-    try {
-        return std::make_shared<const std::regex>(*pattern, std::regex::optimize);
-    } catch (const std::regex_error& e) {
-        return std::unexpected(ErrorCode::Error(Code::InvalidRegex,
-            "Invalid regex pattern for STRUCTURED_FIELD: " + *pattern + " - " + e.what()));
-    }
+    auto first = compiled.front();
+    if (patterns) *patterns = std::move(compiled);
+    return first;
   }
 };
 
@@ -150,9 +162,6 @@ inline void to_json(nlohmann::json& j, const FieldMapping& fm) {
             j["customFieldType"] = *fm.customFieldType;
         }
     }
-
-    // Note: compiledKvPattern is not serialized to JSON as it's a runtime object.
-    // It will be re-compiled during deserialization if a pattern is provided via 'formats'.
 }
 
 inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
@@ -232,7 +241,7 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
         throw nlohmann::json::type_error::create(302, "FieldMapping 'field' must be a string", &j);
     }
 
-    auto pattern = fm.compileKvPattern();
+    auto pattern = fm.compileKvPattern(&fm.compiledKvPatterns);
     if (!pattern) {
         throw nlohmann::json::parse_error::create(101, 0, pattern.error().message, &j);
     }
