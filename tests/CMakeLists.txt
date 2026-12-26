@@ -73,6 +73,7 @@ set(TEST_SOURCES
     "analyzer/core.cpp"
     "analyzer/stream.cpp"
     "analyzer/generators.cpp"
+    "analyzer/parser_selection.cpp"
     "analyzer/filter.cpp"
     "analyzer/export.cpp"
     "analyzer/filter_logic/sorting.cpp"

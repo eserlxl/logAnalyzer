@@ -86,18 +86,10 @@ public:
     virtual ~LogAnalyzer();
     explicit LogAnalyzer(const LogAnalyzerSettings& settings);
     ErrorCode::Result<void> setSettings(const LogAnalyzerSettings& settings);
-    const LogAnalyzerSettings& getSettings() const;
+    LogAnalyzerSettings getSettings() const;
     void clear();
 
-    void replaceEntries(const std::vector<LogEntry>& newEntries) {
-        std::unique_lock<std::shared_mutex> lock(stateMutex_);
-        entries_ = newEntries;
-        levelCounts.clear();
-        lastReport = {}; // Reset report
-        for (const auto& entry : entries_) {
-            levelCounts[entry.level]++;
-        }
-    }
+    void replaceEntries(const std::vector<LogEntry>& newEntries);
 
     // New: Register a custom parser factory for a given format identifier
     // This allows users to extend parsing capabilities without modifying the core.
@@ -109,7 +101,7 @@ public:
     // New: Select a parser by its identifier for subsequent loading operations.
     ErrorCode::Result<void> selectParser(std::string_view formatIdentifier);
 
-    // New: Get the currently active parser's format identifier
+    // The identifier view is valid until the next parser selection.
     std::string_view getSelectedParserIdentifier() const;
 
     ErrorCode::Result<AnalysisReport> loadAndReplace(
@@ -184,7 +176,9 @@ public:
     // For single-threaded use. Use getEntriesSnapshot() for concurrent access.
     const std::vector<LogEntry>& getEntries() const;
     std::vector<LogEntry> getEntriesSnapshot() const;
-    std::span<const LogEntry> getEntriesView() const; // Renamed from getEntriesView() to avoid confusion
+    // For single-threaded use. The view is valid until the next change.
+    std::span<const LogEntry> getEntriesView() const;
+    // For single-threaded use. The reference is valid until the next change.
     const AnalysisReport& getLastReport() const;
     AnalysisReport getLastReportSnapshot() const;
     
@@ -289,16 +283,15 @@ private:
         std::optional<CancellationToken*> cancellationToken,
         std::optional<ProgressCallback> progressCallback) const;
 
-    // Internal (re)factory method for currentParser_ based on currentParserIdentifier_ and settings
-    void updateCurrentParser();
+    static ErrorCode::Result<std::unique_ptr<ILogParser>> makeConfiguredParser(
+        const LogAnalyzerSettings& settings, const std::optional<std::string>& identifier);
+    void replaceEntriesWithReport(std::vector<LogEntry> newEntries, AnalysisReport report);
 
     mutable std::shared_mutex stateMutex_;
 
     std::vector<LogEntry> entries_;
-    std::map<LogLevel, size_t> levelCounts;
     AnalysisReport lastReport;
     LogAnalyzerSettings currentSettings_;
-    std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> customLogLevelMapping_;
     std::unique_ptr<ILogParser> currentParser_;
     std::vector<std::shared_ptr<IStatisticCollector>> collectors_;
 
@@ -307,8 +300,7 @@ private:
 
     // Internal map to store registered parser factories
     static std::map<std::string, std::shared_ptr<ILogParserFactory>, LogAnalyzerInternal::CaseInsensitiveLess> parserFactories;
-    // The currently active parser factory identifier
-    std::string currentParserIdentifier_;
+    std::optional<std::string> currentParserIdentifier_;
 
     ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries_NoLock(const filter::FilterExpression& expression) const;
     

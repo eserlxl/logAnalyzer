@@ -83,3 +83,17 @@ TEST_F(LogAnalyzerExportTest, ConcurrentLoadAsyncWithFilterAndExport) {
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(analyzer.getEntriesSnapshot().size(), 1000);
 }
+
+TEST_F(LogAnalyzerExportTest, ExportAsCsvReportsOutputFailureWithOrWithoutExceptions) {
+    FilterExpression expression;
+    for (bool throwOnWrite : {false, true}) {
+        struct RejectingBuffer : std::streambuf {} rejectingBuffer;
+        std::ostream out(&rejectingBuffer);
+        if (throwOnWrite) {
+            out.exceptions(std::ios::badbit | std::ios::failbit);
+        }
+        ErrorCode::Result<void> result;
+        EXPECT_NO_THROW(result = analyzer.exportAsCsv(out, expression));
+        EXPECT_FALSE(result.has_value());
+    }
+}

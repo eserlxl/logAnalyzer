@@ -67,23 +67,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplaceWithParser(
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }
 
-    std::stable_sort(parsedEntries.begin(), parsedEntries.end(), [](const LogEntry& a, const LogEntry& b) {
-        return a.timestamp < b.timestamp;
-    });
-
-    {
-        std::unique_lock<std::shared_mutex> lock(stateMutex_);
-        entries_ = std::move(parsedEntries);
-        resetStatisticCollectors();
-
-        // Process statistics for all newly loaded entries
-        for (const auto& entry : entries_) {
-            processEntryForStatistics(entry);
-        }
-
-        lastReport = report;
-    }
-
+    replaceEntriesWithReport(std::move(parsedEntries), report);
     return report;
 }
 

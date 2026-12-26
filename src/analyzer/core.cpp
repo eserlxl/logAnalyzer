@@ -35,34 +35,25 @@
 
 namespace {
 
-// Single source of truth for constructing the analyzer's parser from a settings
-// snapshot. All LogAnalyzer parser-creation sites (both constructors and their
-// fallback paths, setSettings, and setCustomLogLevelMapping) route through here so
-// the DefaultLogParser::create argument list lives in exactly one place.
-ErrorCode::Result<std::unique_ptr<ILogParser>> makeConfiguredParser(
-    const LogAnalyzerSettings& settings,
-    const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& customLogLevelMapping) {
+std::mutex parserFactoriesMutex;
+
+ErrorCode::Result<std::unique_ptr<ILogParser>> makePatternParserFromSettings(const LogAnalyzerSettings& settings) {
     return DefaultLogParser::create(
         settings.lineParsePattern,
         settings.fieldMappings,
-        customLogLevelMapping,
+        settings.customLogLevelMappings,
         settings.logEntryStartPattern,
         settings.caseSensitiveParsing,
         settings.parserErrorAction.value_or(ParserErrorAction::Warn),
         settings.maxMultilineBufferSize.value_or(DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE),
-        true,        // threadSafe: LogAnalyzer should use a thread-safe parser
-        std::nullopt // errorHandler: default to internal logging
+        true // Preserve key-value extraction from messages with the built-in parser.
     );
 }
 
 } // namespace
 
-LogAnalyzer::LogAnalyzer()
-    : currentSettings_(),
-      customLogLevelMapping_(currentSettings_.customLogLevelMappings), // Initialize with settings' mappings
-      currentParser_(nullptr) // Initialize to nullptr, then assign in body
-{
-    auto parser_or_error = makeConfiguredParser(currentSettings_, customLogLevelMapping_);
+LogAnalyzer::LogAnalyzer() {
+    auto parser_or_error = makePatternParserFromSettings(currentSettings_);
 
     if (parser_or_error) {
         currentParser_ = std::move(*parser_or_error);
@@ -71,8 +62,7 @@ LogAnalyzer::LogAnalyzer()
         std::cerr << "Warning: Failed to initialize parser with current settings in default constructor: "
                   << parser_or_error.error().message << ". Falling back to built-in defaults." << '\n';
         currentSettings_ = LogAnalyzerSettings{};
-        customLogLevelMapping_ = currentSettings_.customLogLevelMappings;
-        auto fallback_or_error = makeConfiguredParser(currentSettings_, customLogLevelMapping_);
+        auto fallback_or_error = makePatternParserFromSettings(currentSettings_);
         if (!fallback_or_error) {
             std::cerr << "Fatal Error: Failed to initialize fallback parser in default constructor: "
                       << fallback_or_error.error().message << '\n';
@@ -91,11 +81,9 @@ LogAnalyzer::LogAnalyzer()
     }
 }
 LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
-    : currentSettings_(settings), // Initialize currentSettings_ with provided settings
-      customLogLevelMapping_(settings.customLogLevelMappings), // Initialize customLogLevelMapping_ from settings
-      currentParser_(nullptr) // Initialize to nullptr, then assign in body
+    : currentSettings_(settings)
 {
-    auto parser_or_error = makeConfiguredParser(currentSettings_, customLogLevelMapping_);
+    auto parser_or_error = makePatternParserFromSettings(currentSettings_);
 
     if (parser_or_error) {
         currentParser_ = std::move(*parser_or_error);
@@ -103,8 +91,7 @@ LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
         std::cerr << "Warning: Failed to initialize parser in settings constructor: "
                   << parser_or_error.error().message << ". Falling back to built-in defaults." << '\n';
         currentSettings_ = LogAnalyzerSettings{};
-        customLogLevelMapping_ = currentSettings_.customLogLevelMappings;
-        auto fallback_or_error = makeConfiguredParser(currentSettings_, customLogLevelMapping_);
+        auto fallback_or_error = makePatternParserFromSettings(currentSettings_);
         if (!fallback_or_error) {
             std::cerr << "Fatal Error: Failed to initialize fallback parser in settings constructor: "
                       << fallback_or_error.error().message << '\n';
@@ -137,62 +124,70 @@ LogAnalyzer::~LogAnalyzer() {
 }
 
 ErrorCode::Result<void> LogAnalyzer::setSettings(const LogAnalyzerSettings& settings) {
-    auto newCustomLogLevelMapping = settings.customLogLevelMappings;
+    auto newSettings = settings;
     std::vector<std::shared_ptr<IStatisticCollector>> newCollectors;
-    newCollectors.reserve(settings.statisticConfigs.size());
-    for (const auto& config : settings.statisticConfigs) {
+    newCollectors.reserve(newSettings.statisticConfigs.size());
+    for (const auto& config : newSettings.statisticConfigs) {
         if (auto collector = createStatisticCollector(config)) {
             newCollectors.push_back(collector);
         }
     }
 
-    auto parser_or_error = makeConfiguredParser(settings, newCustomLogLevelMapping);
-    if (parser_or_error) {
-        std::unique_lock<std::shared_mutex> lock(stateMutex_);
-        currentSettings_ = settings;
-        customLogLevelMapping_ = std::move(newCustomLogLevelMapping);
-        collectors_ = std::move(newCollectors);
-        currentParser_ = std::move(*parser_or_error);
-        return {};
-    } else {
-        return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Failed to create parser with new settings: " + parser_or_error.error().message));
+    std::unique_lock lock(stateMutex_);
+    auto parser = makeConfiguredParser(newSettings, currentParserIdentifier_);
+    if (!parser) {
+        return std::unexpected(ErrorCode::Error(
+            parser.error().code, "Failed to create parser with new settings: " + parser.error().message));
     }
+    currentSettings_ = std::move(newSettings);
+    collectors_ = std::move(newCollectors);
+    currentParser_ = std::move(*parser);
+    return {};
 }
 
-const LogAnalyzerSettings& LogAnalyzer::getSettings() const {
-    static thread_local LogAnalyzerSettings snapshot;
-    std::shared_lock<std::shared_mutex> lock(stateMutex_);
-    snapshot = currentSettings_;
-    return snapshot;
+LogAnalyzerSettings LogAnalyzer::getSettings() const {
+    std::shared_lock lock(stateMutex_);
+    return currentSettings_;
 }
 
 void LogAnalyzer::clear() {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
     entries_.clear();
-    levelCounts.clear();
     resetStatisticCollectors();
     lastReport = {};
 }
 
-void LogAnalyzer::setCustomLogLevelMapping(std::string_view levelString, LogLevel mappedLevel) {
-    std::unique_lock<std::shared_mutex> lock(stateMutex_);
-    auto previousMapping = customLogLevelMapping_;
-    customLogLevelMapping_[std::string(levelString)] = mappedLevel;
-    // Recreate the parser with the updated customLogLevelMapping_
-    // This assumes that other settings (pattern, fieldMappings) are not changing,
-    // and customLogLevelMapping_ is independent from currentSettings_.
-    auto parser_or_error = makeConfiguredParser(currentSettings_, customLogLevelMapping_);
-
-    if (parser_or_error) {
-        currentParser_ = std::move(*parser_or_error);
-    } else {
-        customLogLevelMapping_ = std::move(previousMapping);
-        std::cerr << "Warning: Failed to re-create parser after updating custom log levels: "
-                  << parser_or_error.error().message << ". Keeping previous parser and mappings." << '\n';
-    }
+void LogAnalyzer::replaceEntries(const std::vector<LogEntry>& newEntries) {
+    replaceEntriesWithReport(newEntries, {});
 }
 
+void LogAnalyzer::replaceEntriesWithReport(std::vector<LogEntry> newEntries, AnalysisReport report) {
+    std::stable_sort(newEntries.begin(), newEntries.end(), [](const LogEntry& a, const LogEntry& b) {
+        return a.timestamp < b.timestamp;
+    });
 
+    std::unique_lock lock(stateMutex_);
+    entries_ = std::move(newEntries);
+    resetStatisticCollectors();
+    for (const auto& entry : entries_) {
+        processEntryForStatistics(entry);
+    }
+    lastReport = std::move(report);
+}
+
+void LogAnalyzer::setCustomLogLevelMapping(std::string_view levelString, LogLevel mappedLevel) {
+    std::unique_lock lock(stateMutex_);
+    auto settings = currentSettings_;
+    settings.customLogLevelMappings[std::string(levelString)] = mappedLevel;
+    auto parser = makeConfiguredParser(settings, currentParserIdentifier_);
+    if (!parser) {
+        std::cerr << "Warning: Failed to re-create parser after updating custom log levels: "
+                  << parser.error().message << ". Keeping previous parser and mappings." << '\n';
+        return;
+    }
+    currentSettings_.customLogLevelMappings = std::move(settings.customLogLevelMappings);
+    currentParser_ = std::move(*parser);
+}
 
 std::map<std::string, std::shared_ptr<ILogParserFactory>, LogAnalyzerInternal::CaseInsensitiveLess> LogAnalyzer::parserFactories;
 
@@ -200,31 +195,48 @@ ErrorCode::Result<void> LogAnalyzer::registerParserFactory(std::string_view form
     if (!factory) {
         return std::unexpected(ErrorCode::Error::unexpected("Cannot register a null parser factory"));
     }
-    parserFactories[std::string(formatIdentifier)] = std::move(factory);
+    std::lock_guard lock(parserFactoriesMutex);
+    parserFactories[std::string(formatIdentifier)].swap(factory);
     return {};
 }
 
 ErrorCode::Result<void> LogAnalyzer::selectParser(std::string_view formatIdentifier) {
-    std::unique_lock<std::shared_mutex> lock(stateMutex_);
-    auto it = parserFactories.find(std::string(formatIdentifier));
-    if (it == parserFactories.end()) {
-        return std::unexpected(ErrorCode::Error::unexpected("Parser factory not found for format: " + std::string(formatIdentifier)));
+    std::unique_lock lock(stateMutex_);
+    std::optional<std::string> identifier(std::in_place, formatIdentifier);
+    auto parser = makeConfiguredParser(currentSettings_, identifier);
+    if (!parser) {
+        return std::unexpected(parser.error());
     }
-    currentParserIdentifier_ = std::string(formatIdentifier);
-    updateCurrentParser();
+    currentParser_ = std::move(*parser);
+    currentParserIdentifier_ = std::move(identifier);
     return {};
 }
 
 std::string_view LogAnalyzer::getSelectedParserIdentifier() const {
     std::shared_lock<std::shared_mutex> lock(stateMutex_);
-    return currentParserIdentifier_;
+    return currentParserIdentifier_ ? std::string_view(*currentParserIdentifier_) : std::string_view{};
 }
 
-void LogAnalyzer::updateCurrentParser() {
-    auto it = parserFactories.find(currentParserIdentifier_);
-    if (it != parserFactories.end()) {
-        currentParser_ = it->second->createParser(currentSettings_);
+ErrorCode::Result<std::unique_ptr<ILogParser>> LogAnalyzer::makeConfiguredParser(
+    const LogAnalyzerSettings& settings, const std::optional<std::string>& identifier) {
+    if (!identifier) {
+        return makePatternParserFromSettings(settings);
     }
+
+    std::shared_ptr<ILogParserFactory> factory;
+    {
+        std::lock_guard lock(parserFactoriesMutex);
+        auto it = parserFactories.find(*identifier);
+        if (it == parserFactories.end()) {
+            return std::unexpected(ErrorCode::Error::unexpected("Parser factory not found for format: " + *identifier));
+        }
+        factory = it->second;
+    }
+    auto parser = factory->createParser(settings);
+    if (!parser) {
+        return std::unexpected(ErrorCode::Error::unexpected("Parser factory failed to create a parser for format: " + *identifier));
+    }
+    return parser;
 }
 
 ErrorCode::Result<void> LogAnalyzer::exportAsJson(
@@ -260,24 +272,26 @@ ErrorCode::Result<void> LogAnalyzer::exportAsCsv(
         return std::unexpected(result.error());
     }
 
-    if (includeHeader) {
-        out << "id,timestamp,level,message,source_file\n";
-    }
-    for (const auto& entry : result.value()) {
-        out << entry.id.value_or(0) << ",";
-        if (entry.timestamp) {
-            out << Utils::formatTimestamp(*entry.timestamp) << ",";
-        } else {
-            out << "N/A,";
+    constexpr char separator = ',';
+    try {
+        if (includeHeader) {
+            out << "id,timestamp,level,message,source_file\n";
         }
-        out << Utils::logLevelToString(entry.level) << ",";
-        
-        std::string escapedMessage = entry.message;
-        Utils::replaceAll(escapedMessage, "\"", "\"\"");
-        out << "\"" << escapedMessage << "\","
-            << entry.sourceFile << "\n";
+        for (const auto& entry : *result) {
+            const auto timestamp = entry.timestamp ? Utils::formatTimestamp(*entry.timestamp) : "N/A";
+            out << Exporter::formatCsvField(std::to_string(entry.id.value_or(0)), separator) << separator
+                << Exporter::formatCsvField(timestamp, separator) << separator
+                << Exporter::formatCsvField(Utils::logLevelToString(entry.level), separator) << separator
+                << Exporter::formatCsvField(entry.message, separator) << separator
+                << Exporter::formatCsvField(entry.sourceFile, separator) << '\n';
+        }
+    } catch (const std::ios_base::failure& error) {
+        return std::unexpected(ErrorCode::Error::unexpected("Failed to write CSV output: " + std::string(error.what())));
     }
 
+    if (!out.good()) {
+        return std::unexpected(ErrorCode::Error::unexpected("Failed to write CSV output"));
+    }
     return {};
 }
 
@@ -292,16 +306,12 @@ std::unique_ptr<ILogParser> LogAnalyzer::cloneParser() const {
 }
 
 ErrorCode::Result<std::unique_ptr<ILogParser>> LogAnalyzer::makePatternParser(const std::string& pattern) {
-    std::shared_lock lock(stateMutex_);
-    auto settings = currentSettings_;
-    settings.customLogLevelMappings = customLogLevelMapping_;
-    lock.unlock();
-
+    auto settings = getSettings();
     settings.lineParsePattern = pattern;
     if (pattern == DEFAULT_LOG_REGEX_PATTERN_SV) {
         setDefaultFieldMappings(settings);
     }
-    return makeConfiguredParser(settings, settings.customLogLevelMappings);
+    return makePatternParserFromSettings(settings);
 }
 
 std::streampos LogAnalyzer::startParseProgress(
@@ -481,4 +491,12 @@ AnalysisReport LogAnalyzer::getLastReportSnapshot() const
 const std::vector<LogEntry>& LogAnalyzer::getEntries() const
 {
     return entries_;
+}
+
+std::span<const LogEntry> LogAnalyzer::getEntriesView() const {
+    return entries_;
+}
+
+const AnalysisReport& LogAnalyzer::getLastReport() const {
+    return lastReport;
 }

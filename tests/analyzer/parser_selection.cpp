@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include "analyzer/core.h"
+#include "core/log/json_parser_factory.h"
+#include "core/log/regex_parser_factory.h"
+#include "filter/expression.h"
+#include "stats/core.h"
+#include <gtest/gtest.h>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace {
+
+constexpr auto kIgnore = ParserErrorAction::Ignore;
+constexpr auto kJsonLine = R"({"timestamp":"2026-02-12T10:00:00Z","level":"INFO","message":"json entry"})";
+
+class ParserSelectionTest : public ::testing::Test {
+protected:
+    LogAnalyzer analyzer;
+
+    void SetUp() override {
+        ::setenv("TZ", "UTC", 1);
+        std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_parser_XXXXXX").string();
+        ASSERT_NE(::mkdtemp(path.data()), nullptr);
+        dir = path;
+    }
+
+    void TearDown() override {
+        if (!dir.empty()) {
+            std::filesystem::remove_all(dir);
+        }
+    }
+
+    std::string writeJsonLog() const {
+        auto path = (dir / "input.jsonl").string();
+        std::ofstream(path) << kJsonLine << '\n';
+        return path;
+    }
+
+private:
+    std::filesystem::path dir;
+};
+
+TEST_F(ParserSelectionTest, JsonFactorySurvivesSettingsAndLevelChanges) {
+    auto factory = std::make_shared<JsonLogParserFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));
+    ASSERT_TRUE(analyzer.selectParser("json"));
+    const auto path = writeJsonLog();
+
+    auto checkLoad = [&](LogLevel level) {
+        auto report = analyzer.load(path, kIgnore);
+        ASSERT_TRUE(report) << report.error().toString();
+        EXPECT_EQ(report->status, ParseError::SUCCESS);
+        const auto entries = analyzer.getEntriesSnapshot();
+        ASSERT_EQ(entries.size(), 1u);
+        EXPECT_EQ(entries[0].message, "json entry");
+        EXPECT_EQ(entries[0].level, level);
+        EXPECT_EQ(analyzer.getSelectedParserIdentifier(), "json");
+    };
+
+    checkLoad(LogLevel::INFO);
+    auto settings = analyzer.getSettings();
+    settings.lineParsePattern = R"(^(pattern-only)$)";
+    settings.customLogLevelMappings["INFO"] = LogLevel::WARNING;
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    checkLoad(LogLevel::WARNING);
+    analyzer.setCustomLogLevelMapping("info", LogLevel::DEBUG);
+    checkLoad(LogLevel::DEBUG);
+    EXPECT_EQ(analyzer.getSettings().customLogLevelMappings.at("INFO"), LogLevel::DEBUG);
+}
+
+class NullParserFactory : public ILogParserFactory {
+public:
+    std::unique_ptr<ILogParser> createParser(const LogAnalyzerSettings&) override { return nullptr; }
+    std::string_view getFormatIdentifier() const override { return "null"; }
+};
+
+TEST_F(ParserSelectionTest, NullFactoryLeavesParserIdentifierAndSettingsIntact) {
+    auto factory = std::make_shared<JsonLogParserFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory("rollback-json", factory));
+    ASSERT_TRUE(analyzer.selectParser("rollback-json"));
+    auto* parser = analyzer.getCurrentParser();
+
+    auto nullFactory = std::make_shared<NullParserFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory("null", nullFactory));
+    EXPECT_FALSE(analyzer.selectParser("null"));
+    EXPECT_EQ(analyzer.getSelectedParserIdentifier(), "rollback-json");
+    EXPECT_EQ(analyzer.getCurrentParser(), parser);
+
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory("ROLLBACK-JSON", nullFactory));
+    const auto oldSettings = analyzer.getSettings();
+    auto changed = oldSettings;
+    changed.lineParsePattern = R"(^(changed)$)";
+    EXPECT_FALSE(analyzer.setSettings(changed));
+    analyzer.setCustomLogLevelMapping("CUSTOM", LogLevel::DEBUG);
+    EXPECT_EQ(analyzer.getSelectedParserIdentifier(), "rollback-json");
+    EXPECT_EQ(analyzer.getCurrentParser(), parser);
+    EXPECT_EQ(analyzer.getSettings().lineParsePattern, oldSettings.lineParsePattern);
+    EXPECT_EQ(analyzer.getSettings().customLogLevelMappings, oldSettings.customLogLevelMappings);
+
+    auto loaded = analyzer.load(writeJsonLog(), kIgnore);
+    ASSERT_TRUE(loaded) << loaded.error().toString();
+    EXPECT_EQ(loaded->successfulParses, 1u);
+}
+
+TEST_F(ParserSelectionTest, RegexFactoryRejectsInvalidSettingsWithoutReplacingParser) {
+    auto factory = std::make_shared<RegexLogParserFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));
+    ASSERT_TRUE(analyzer.selectParser("regex"));
+    auto* parser = analyzer.getCurrentParser();
+    auto settings = analyzer.getSettings();
+    const auto pattern = settings.lineParsePattern;
+    settings.lineParsePattern = "[";
+    EXPECT_FALSE(analyzer.setSettings(settings));
+    EXPECT_EQ(analyzer.getCurrentParser(), parser);
+    EXPECT_EQ(analyzer.getSelectedParserIdentifier(), "regex");
+    EXPECT_EQ(analyzer.getSettings().lineParsePattern, pattern);
+}
+
+TEST_F(ParserSelectionTest, SettingsSnapshotsBelongToTheCaller) {
+    LogAnalyzer other(LogAnalyzerSettings(R"(^(other)$)"));
+    const auto& first = analyzer.getSettings();
+    const auto& second = other.getSettings();
+    EXPECT_EQ(first.lineParsePattern, DEFAULT_LOG_REGEX_PATTERN_SV);
+    EXPECT_EQ(second.lineParsePattern, R"(^(other)$)");
+
+    ASSERT_TRUE(analyzer.setSettings(LogAnalyzerSettings(R"(^(updated)$)")));
+    EXPECT_EQ(analyzer.getSettings().lineParsePattern, R"(^(updated)$)");
+    EXPECT_EQ(first.lineParsePattern, DEFAULT_LOG_REGEX_PATTERN_SV);
+}
+
+TEST_F(ParserSelectionTest, ReplaceEntriesSortsStablyAndRebuildsBothCollectors) {
+    using namespace std::chrono_literals;
+    analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
+    analyzer.addStatisticCollector(std::make_shared<UniqueMessagesCollector>());
+    std::istringstream initial("2026-02-12 10:00:00 WARNING: previous\n");
+    ASSERT_TRUE(analyzer.streamIn(initial, "initial", kIgnore));
+    EXPECT_EQ(analyzer.getLastReport().successfulParses, 1u);
+
+    const std::chrono::system_clock::time_point base{};
+    LogEntry later;
+    later.timestamp = base + 2s;
+    later.level = LogLevel::DEBUG;
+    later.message = "later";
+    LogEntry earlier;
+    earlier.timestamp = base;
+    earlier.level = LogLevel::ERROR;
+    earlier.message = "earlier";
+    LogEntry repeated;
+    repeated.timestamp = base + 1s;
+    repeated.level = LogLevel::INFO;
+    repeated.message = "repeated";
+    std::vector<LogEntry> unsorted{later};
+    for (size_t id = 0; id < 50; ++id) {
+        repeated.id = id;
+        unsorted.push_back(repeated);
+    }
+    unsorted.push_back(earlier);
+
+    analyzer.replaceEntries(unsorted);
+    const auto view = analyzer.getEntriesView();
+    ASSERT_EQ(view.size(), unsorted.size());
+    EXPECT_EQ(view.data(), analyzer.getEntries().data());
+    EXPECT_EQ(view.front().message, "earlier");
+    EXPECT_EQ(view.back().message, "later");
+    for (size_t id = 0; id < 50; ++id) {
+        EXPECT_EQ(view[id + 1].id, id);
+    }
+    EXPECT_EQ(analyzer.getLastReport().successfulParses, 0u);
+
+    const auto reports = analyzer.getAllStatisticReports();
+    const auto& levels = reports.at("log_level_count");
+    EXPECT_EQ(levels["total_entries"], 52);
+    EXPECT_EQ(levels["counts"]["INFO"], 50);
+    EXPECT_EQ(levels["counts"]["ERROR"], 1);
+    EXPECT_EQ(levels["counts"]["DEBUG"], 1);
+    EXPECT_FALSE(levels["counts"].contains("WARNING"));
+
+    const auto& messages = reports.at("unique_messages");
+    EXPECT_EQ(messages["total_unique_messages"], 3);
+    EXPECT_EQ(messages["counts"]["repeated"], 50);
+    EXPECT_FALSE(messages["counts"].contains("previous"));
+}
+
+std::vector<std::string> readCsvRecord(std::istream& input) {
+    std::vector<std::string> fields(1);
+    bool quoted = false;
+    for (int ch; (ch = input.get()) != std::char_traits<char>::eof();) {
+        if (ch == '"') {
+            if (quoted && input.peek() == '"') {
+                input.get();
+                fields.back().push_back('"');
+            } else {
+                quoted = !quoted;
+            }
+        } else if (!quoted && ch == ',') {
+            fields.emplace_back();
+        } else if (!quoted && ch == '\n') {
+            break;
+        } else {
+            fields.back().push_back(static_cast<char>(ch));
+        }
+    }
+    return fields;
+}
+
+TEST_F(ParserSelectionTest, CsvReaderRecoversSourceNameWithCommaQuoteAndLineFeed) {
+    LogEntry entry;
+    entry.id = 7;
+    entry.level = LogLevel::INFO;
+    entry.message = "Message with \"quotes\", comma and\nline break";
+    entry.sourceFile = "logs,archive/\"error\"\nlog.txt";
+    analyzer.replaceEntries({entry});
+
+    std::stringstream csv;
+    ASSERT_TRUE(analyzer.exportAsCsv(csv, filter::FilterExpression{}));
+    EXPECT_EQ(readCsvRecord(csv), (std::vector<std::string>{"id", "timestamp", "level", "message", "source_file"}));
+    EXPECT_EQ(readCsvRecord(csv), (std::vector<std::string>{"7", "N/A", "INFO", entry.message, entry.sourceFile}));
+    EXPECT_EQ(csv.peek(), std::char_traits<char>::eof());
+}
+
+} // namespace

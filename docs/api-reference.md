@@ -46,7 +46,7 @@ The `LogAnalyzer` class is the main entry point for the library. It manages log 
 
 ### Header
 ```cpp
-#include "analyzer/Core.h"
+#include "analyzer/core.h"
 ```
 
 ### Initialization
@@ -60,6 +60,16 @@ LogAnalyzerSettings settings;
 // ... configure settings ...
 LogAnalyzer analyzer(settings);
 ```
+
+### Settings and Parser Selection
+
+`getSettings()` returns a copy of the analyzer's current settings. Use `auto`
+to store the copy or `const auto&` to extend its lifetime. Code that binds the
+result to `auto&` must change.
+
+Register a factory with `registerParserFactory()` and activate it with
+`selectParser()`. Settings and custom log level changes rebuild the selected
+parser. A failed rebuild preserves the previous parser and settings.
 
 ### Loading Logs
 
@@ -94,8 +104,11 @@ they are parsed. With `ParserErrorAction::Throw`, iterating `streamAnalyze` thro
 `Ignore` handles them silently. Both yield usable entries with field errors attached.
 A missing or null cancellation token leaves parsing enabled.
 
-Use `getEntriesSnapshot()` to read entries while another thread may change the analyzer.
-`getEntries()` returns a reference for single-threaded use.
+Use `getEntriesSnapshot()` and `getLastReportSnapshot()` when another thread may
+change the analyzer. `getEntries()`, `getEntriesView()` and `getLastReport()`
+are for single-threaded use. The view and report reference are valid until the
+next change. `replaceEntries()` sorts by timestamp, preserves the order of equal
+timestamps and rebuilds statistics from the replacement entries.
 
 ```cpp
 ErrorCode::Result<AnalysisReport> streamIn(
