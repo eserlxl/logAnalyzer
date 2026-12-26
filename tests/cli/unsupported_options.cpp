@@ -76,3 +76,19 @@ TEST(CliUnsupportedOptionsTest, PositiveIntegerOptionsReportClearMinimumAndKeepH
         EXPECT_NE(help.out.find(expected), std::string::npos) << expected;
     }
 }
+
+TEST(CliUnsupportedOptionsTest, StreamWarnsAndKeepsInputOrderWhenSortingIsRequested) {
+    const ProgramOptions options{
+        .input = "2026-01-01 10:00:00 INFO: z\n2026-01-01 10:00:01 INFO: a\n",
+    };
+    const auto sorted = runProgram({"-", "--stream", "--sort-by", "message"}, options);
+    ASSERT_EQ(sorted.exitCode, 0) << sorted.err;
+    EXPECT_EQ(sorted.out, options.input);
+    EXPECT_NE(sorted.err.find("--sort-by"), std::string::npos);
+    EXPECT_NE(sorted.err.find("ignored"), std::string::npos);
+
+    const auto plain = runProgram({"-", "--stream"}, options);
+    ASSERT_EQ(plain.exitCode, 0) << plain.err;
+    EXPECT_EQ(plain.out, options.input);
+    EXPECT_TRUE(plain.err.empty()) << plain.err;
+}

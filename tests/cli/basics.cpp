@@ -47,7 +47,8 @@ TEST(CliBasicsTest, LevelFilter) {
     const std::string logPath = dir.write("levels.log",
         "2026-01-01 10:00:01 INFO: Info msg\n"
         "2026-01-01 10:00:02 ERROR: Error msg\n"
-        "2026-01-01 10:00:03 WARNING: Warn msg\n");
+        "2026-01-01 10:00:03 WARNING: Warn msg\n"
+        "2026-01-01 10:00:04 CRITICAL: Critical msg\n");
 
     const auto res = runProgram({logPath, "--level", "ERROR"});
     ASSERT_FALSE(res.timedOut);
@@ -56,6 +57,9 @@ TEST(CliBasicsTest, LevelFilter) {
     const auto lines = splitLines(res.out);
     ASSERT_EQ(lines.size(), 1u);
     EXPECT_EQ(lines[0], "2026-01-01 10:00:02 ERROR: Error msg");
+    const auto critical = runProgram({logPath, "--level", "critical"});
+    ASSERT_EQ(critical.exitCode, 0) << critical.err;
+    EXPECT_EQ(critical.out, "2026-01-01 10:00:04 CRITICAL: Critical msg\n");
 }
 
 TEST(CliBasicsTest, CountOption) {
@@ -211,6 +215,10 @@ TEST(CliBasicsTest, ExitCodeReturnsOneWhenNothingMatches) {
     const auto hasMatch = runProgram({logPath, "--level", "INFO", "--exit-code"});
     ASSERT_FALSE(hasMatch.timedOut);
     EXPECT_EQ(hasMatch.exitCode, 0);
+
+    const auto counted = runProgram({logPath, "--count", "--level", "INFO", "--exit-code"});
+    EXPECT_EQ(counted.exitCode, 0) << counted.err;
+    EXPECT_EQ(counted.out, "1\n");
 }
 
 TEST(CliBasicsTest, MissingFileExitsNonZeroWithStderr) {

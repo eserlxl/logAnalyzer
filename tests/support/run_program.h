@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -30,6 +31,7 @@ struct ProgramOptions {
     std::vector<std::string> env;
     std::chrono::seconds limit{20};
     bool keepStdinOpen = false;
+    bool failFileWrites = false;
 };
 
 struct ProgramResult {
@@ -319,6 +321,13 @@ inline ProgramResult runProgram(const std::vector<std::string>& args, const Prog
     if (pid == 0) {
         // Put the child in its own process group so timeout kills the whole tree.
         ::setpgid(0, 0);
+        if (options.failFileWrites) {
+            // Keep pipes usable but make regular file writes fail after a successful open.
+            const rlimit limit{0, 0};
+            if (::signal(SIGXFSZ, SIG_IGN) == SIG_ERR || ::setrlimit(RLIMIT_FSIZE, &limit) != 0) {
+                ::_exit(126);
+            }
+        }
         redirectStdFd(inRead.get(), STDIN_FILENO);
         redirectStdFd(outWrite.get(), STDOUT_FILENO);
         redirectStdFd(errWrite.get(), STDERR_FILENO);

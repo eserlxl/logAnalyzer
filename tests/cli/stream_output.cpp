@@ -110,6 +110,21 @@ TEST(CliStreamOutputTest, CountPrintsOnlyTheNumberInAllStreamFormats) {
     }
 }
 
+TEST(CliStreamOutputTest, MappedFieldsSurviveHostSortingAndSelection) {
+    const ProgramOptions input{.input = "web2 api t1\nweb1 worker t2\n"};
+    const std::vector<std::string> args{
+        "-", "--pattern", R"(^(\w+) (\w+) (\w+)$)",
+        "--field-map", "1=host", "--field-map", "2=module", "--field-map", "3=thread_id",
+        "--sort-by", "host", "--format", "json", "--json-fields", "host,module,thread_id"};
+    const auto result = runProgram(args, input);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    const auto rows = json::parse(result.out).at("entries");
+    EXPECT_EQ(rows, json::parse(R"([
+        {"HOST":"web1","MODULE":"worker","THREAD_ID":"t2"},
+        {"HOST":"web2","MODULE":"api","THREAD_ID":"t1"}
+    ])"));
+}
+
 TEST(CliStreamOutputTest, CustomFieldNamedLevelDoesNotReplaceStandardLevel) {
     TempDir dir;
     const auto logPath = dir.write("app.log", "2026-01-01 10:00:00 INFO: x LEVEL=ERROR\n");

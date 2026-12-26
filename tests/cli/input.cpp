@@ -330,6 +330,20 @@ TEST(CliInputTest, LoaderMissingFileReturnsFileNotFoundAndReadErrorReturnsFileNo
     EXPECT_EQ(report.status, ParseError::FILE_ERROR);
     ASSERT_FALSE(report.parseErrors.empty());
 
+    // The valid prefix of a failed replacement must not displace the previous entries.
+    LogEntry saved;
+    saved.message = "saved";
+    analyzer.replaceEntries({saved});
+    FailingStreambuf partial("2026-01-01 10:00:00 INFO: partial\n");
+    const auto savedState = std::cin.rdstate();
+    auto* original = std::cin.rdbuf(&partial);
+    const auto replacement = analyzer.loadAndReplace("-", ParserErrorAction::Warn);
+    std::cin.rdbuf(original);
+    std::cin.clear(savedState);
+    ASSERT_FALSE(replacement.has_value());
+    EXPECT_EQ(replacement.error().code, Code::FileNotReadable);
+    EXPECT_EQ(analyzer.getEntriesSnapshot(), std::vector<LogEntry>{saved});
+
     // Exercise bad() on analyzeStream via std::cin rdbuf swap (restored on exit).
     FailingStreambuf failingCinBuf("2026-01-01 10:00:00 INFO: ok\n");
     std::streambuf* savedCinBuf = std::cin.rdbuf(&failingCinBuf);

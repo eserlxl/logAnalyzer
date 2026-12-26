@@ -165,6 +165,26 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToStdinRedirectedFile) {
     EXPECT_NE(res.exitCode, 0);
     EXPECT_NE(res.err.find("--output cannot overwrite standard input"), std::string::npos) << res.err;
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+
+    const auto stats = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", logPath}), opts);
+    EXPECT_EQ(stats.exitCode, 1) << stats.err;
+    EXPECT_NE(stats.err.find("--stats-output cannot overwrite standard input"), std::string::npos) << stats.err;
+    EXPECT_EQ(readFileBytes(logPath), kSampleLog);
+}
+
+TEST_P(CliOutputFileTest, StatisticsOpenAndWriteFailuresSetAnErrorStatus) {
+    TempDir dir;
+    const auto path = (dir.path() / "counts.json").string();
+    const auto open = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", dir.path().string()}),
+                                 {.input = kSampleLog});
+    EXPECT_EQ(open.exitCode, 1) << open.err;
+    EXPECT_NE(open.err.find("Could not open stats output"), std::string::npos) << open.err;
+    EXPECT_EQ(open.err.find("failed to write stats output"), std::string::npos) << open.err;
+
+    const auto write = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", path}),
+                                  {.input = kSampleLog, .failFileWrites = true});
+    EXPECT_EQ(write.exitCode, 1) << write.err;
+    EXPECT_NE(write.err.find("failed to write stats output"), std::string::npos) << write.err;
 }
 
 TEST_P(CliOutputFileTest, RefusesStdoutAppendedToActiveStdin) {
@@ -232,8 +252,8 @@ TEST_P(CliOutputFileTest, BadExpressionPreservesExistingOutputFile) {
 
     const auto res = runProgram(withMode({logPath, "--expression", "(((", "--output", outPath}));
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
-    EXPECT_FALSE(res.err.empty());
+    EXPECT_EQ(res.exitCode, 1);
+    EXPECT_NE(res.err.find("Invalid --expression"), std::string::npos) << res.err;
     EXPECT_EQ(readFileBytes(outPath), kExistingContent);
 }
 
