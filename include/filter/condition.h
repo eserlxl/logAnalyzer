@@ -411,7 +411,10 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     // If operator is presence/absence, no value is needed.
     if (fc.op == FilterOperator::IS_PRESENT || fc.op == FilterOperator::IS_ABSENT || fc.op == FilterOperator::IS_NULL || fc.op == FilterOperator::IS_NOT_NULL) {
         fc.value = std::monostate{};
-        return fc.validate();
+        if (auto result = fc.validate(); !result) {
+            return std::unexpected(makeError(result.error().code, result.error().message, current_path, "datetimeFormat"));
+        }
+        return {};
     }
 
     // Value is required for all other operators

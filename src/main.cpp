@@ -467,11 +467,11 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
             ++streamMatchCount;
             const bool reportDue = statisticsEnabled && cliOptions.statsInterval &&
                                    streamMatchCount % *cliOptions.statsInterval == 0;
+            if (!output.ensureOpen()) {
+                outputOpenFailed = true;
+                return false;
+            }
             if (!cliOptions.countOnly) {
-                if (!output.ensureOpen()) {
-                    outputOpenFailed = true;
-                    return false;
-                }
                 if (needCsvHeader) {
                     exporter.exportCsvHeader(*output.outputStream, exportSettings.fieldsToExport,
                                              exportSettings.separator.value_or(','));

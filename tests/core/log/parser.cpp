@@ -203,7 +203,7 @@ TEST(LogParserTest, OptionalCapturesDistinguishMissingFromEmptyText) {
     EXPECT_FALSE(missing->threadId);
     EXPECT_FALSE(missing->structuredData);
     EXPECT_FALSE(missing->id);
-    EXPECT_FALSE(missing->sourceLineNumber);
+    EXPECT_EQ(missing->sourceLineNumber, 7u);
     EXPECT_EQ(missing->sourceFile, "stdin");
     EXPECT_FALSE(missing->customFields.contains("user"));
     EXPECT_EQ(missing->message, "hello");
@@ -229,6 +229,15 @@ TEST(LogParserTest, OptionalCapturesDistinguishMissingFromEmptyText) {
     const auto absent = (*parser)->parseLine("hello", 11, "app.log");
     ASSERT_TRUE(absent);
     EXPECT_EQ(absent->sourceFile, "app.log");
+
+    // Only one of two alternatives takes part in the match.
+    parser = DefaultLogParser::create(
+        R"(^(?:\[line=(\d+)\]|<line=(\d+)>) (.*)$)",
+        {{LogEntryField::LINE_NUMBER, 1}, {LogEntryField::LINE_NUMBER, 2}, {LogEntryField::MESSAGE, 3}},
+        {}, std::nullopt, true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+    ASSERT_TRUE(parser);
+    EXPECT_EQ((*parser)->parseLine("[line=42] a", 1, "app.log")->sourceLineNumber, 42u);
+    EXPECT_EQ((*parser)->parseLine("<line=43> a", 2, "app.log")->sourceLineNumber, 43u);
 }
 
 TEST(LogParserTest, MissingTimestampAndLevelStillReportErrors) {

@@ -478,6 +478,9 @@ TEST(CliHelpersParseFieldAlias, TrimsSurroundingWhitespace) {
 }
 
 TEST(CliHelpersParseFieldAlias, EmptyAliasYieldsEmptyPair) {
+    using Parsed = std::pair<std::string, std::string>;
+    EXPECT_EQ(CLIConfigHelpers::parseFieldAlias(" as "), (Parsed{"as", ""}));
+    EXPECT_EQ(CLIConfigHelpers::parseFieldAlias("as as asn"), (Parsed{"as", "asn"}));
     const auto [field, alias] = CLIConfigHelpers::parseFieldAlias("x as ");
     EXPECT_EQ(field, "");
     EXPECT_EQ(alias, "");

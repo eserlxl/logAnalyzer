@@ -133,18 +133,18 @@ std::optional<StatisticConfig> parseStatisticConfig(const std::string& statStr) 
 }
 
 std::pair<std::string, std::string> parseFieldAlias(const std::string& fieldStr) {
-    static const std::regex aliasPattern(R"((^|\s+)[aA][sS](\s+|$))");
-    std::smatch match;
-    if (std::regex_search(fieldStr, match, aliasPattern)) {
-        std::string field = match.prefix().str();
-        std::string alias = match.suffix().str();
-        trimInPlace(field);
-        trimInPlace(alias);
-        if (field.empty() || alias.empty()) return {"", ""};
-        return {std::move(field), std::move(alias)};
-    }
+    // A field can itself be named "as", so the keyword needs a name in front of it.
+    static const std::regex aliasPattern(R"(\s+[aA][sS](\s+|$))");
+    static const std::regex missingField(R"(^[aA][sS]\s)");
     std::string field = fieldStr;
     trimInPlace(field);
+    std::smatch match;
+    if (std::regex_search(field, match, aliasPattern)) {
+        std::string alias = match.suffix().str();
+        if (alias.empty()) return {"", ""};
+        return {match.prefix().str(), std::move(alias)};
+    }
+    if (std::regex_search(field, missingField)) return {"", ""};
     return {std::move(field), ""};
 }
 

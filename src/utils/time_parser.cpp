@@ -573,10 +573,11 @@ std::optional<std::chrono::sys_seconds>
 detail::resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
                             std::optional<std::chrono::minutes> offset, bool dateOnly) {
     using namespace std::chrono;
-    const std::time_t nowT = floor<seconds>(now.time_since_epoch()).count();
+    const auto latest = now + days(1); // On New Year's Eve this lies in the next year.
+    const std::time_t latestT = floor<seconds>(latest.time_since_epoch()).count();
     {
         std::lock_guard<std::mutex> lock(localtimeMutex);
-        const auto* local = std::localtime(&nowT);
+        const auto* local = std::localtime(&latestT);
         if (!local) return std::nullopt;
         tm.tm_year = local->tm_year;
     }
@@ -585,9 +586,9 @@ detail::resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point no
     for (int back = 0; back <= 8; ++back, --tm.tm_year) {
         if (!(year{tm.tm_year + 1900}/(tm.tm_mon + 1)/tm.tm_mday).ok()) continue;
         std::time_t time;
-        if (!convertFormattedTime(tm, offset.has_value(), time, dateOnly)) return std::nullopt;
+        if (!convertFormattedTime(tm, offset.has_value(), time, dateOnly)) continue; // Skipped by the clocks that year.
         const auto candidate = sys_seconds{seconds(time)} - offset.value_or(minutes::zero());
-        if (candidate <= floor<seconds>(now) + days(1)) return candidate;
+        if (candidate <= floor<seconds>(latest)) return candidate;
     }
     return std::nullopt;
 }

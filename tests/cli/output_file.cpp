@@ -390,10 +390,14 @@ TEST_P(CliOutputFileTest, UnopenableOutputDoesNotCreateStatistics) {
 
     auto args = withMode({logPath, "--output", output, "--stats", "count_by_level", "--stats-output", stats});
     if (GetParam()) args.insert(args.end(), {"--stats-interval", "1"});
-    const auto res = runProgram(args);
-    EXPECT_EQ(res.exitCode, 1);
-    EXPECT_EQ(res.err, "Error: Could not open output file: " + output + "\n");
-    EXPECT_FALSE(std::filesystem::exists(stats));
+    for (const bool count : {false, true}) {
+        SCOPED_TRACE(count);
+        if (count) args.push_back("--count");
+        const auto res = runProgram(args);
+        EXPECT_EQ(res.exitCode, 1);
+        EXPECT_EQ(res.err, "Error: Could not open output file: " + output + "\n");
+        EXPECT_FALSE(std::filesystem::exists(stats));
+    }
 }
 
 TEST_P(CliOutputFileTest, FailedOutputWriteLeavesStatisticsUntouched) {

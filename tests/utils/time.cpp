@@ -435,7 +435,7 @@ TEST(UtilsTime, CalendarSecondsFloorFractionsAcrossTheEpoch) {
     std::tm januaryFirst{};
     januaryFirst.tm_mday = 1;
     EXPECT_EQ(Utils::detail::resolveYearlessTime(januaryFirst, system_clock::time_point{-500ms}),
-              sys_days{1969y/January/1});
+              sys_days{1970y/January/1});
 }
 
 TEST(UtilsTime, LiteralZFormatsRoundTripLocalMidnightInUtc) {

@@ -363,6 +363,9 @@ TEST_F(FilterJsonTest, FromJsonFailureInvalidOptionalFieldTypes) {
     ASSERT_FALSE(badFormat.has_value());
     EXPECT_EQ(badFormat.error().code, Code::InvalidArgument);
     EXPECT_EQ(badFormat.error().jsonPath, "/datetimeFormat");
+    const auto noFormat = from_json({{"field", "timestamp"}, {"op", "IS_PRESENT"}, {"value_type", "DATETIME"}}, fc);
+    ASSERT_FALSE(noFormat);
+    EXPECT_EQ(noFormat.error().jsonPath, "/datetimeFormat");
 }
 
 TEST_F(FilterJsonTest, FromJsonFailureOutOfRangeValueTypeInt) {

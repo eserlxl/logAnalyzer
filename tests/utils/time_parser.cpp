@@ -70,6 +70,18 @@ TEST(TimeParserWithFormats, YearlessDatesUseLocalYearAndAllowOneDayAhead) {
     EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, now), sys_days{2025y/January/1} + 22h + 1s);
 }
 
+TEST(TimeParserWithFormats, YearlessTimeCanBelongToTheNextYearOnNewYearsEve) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC", 1);
+    tzset();
+    std::tm tm{};
+    tm.tm_mday = 1;
+    tm.tm_hour = 1;
+    const auto newYear = sys_days{2027y/January/1};
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, newYear - 1h), newYear + 1h);
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, newYear - 24h), sys_days{2026y/January/1} + 1h);
+}
+
 TEST(TimeParserWithFormats, YearlessLeapDayUsesMostRecentValidYear) {
     using namespace std::chrono;
     setenv("TZ", "UTC", 1);
@@ -272,7 +284,8 @@ TEST(TimeParserWithFormats, SkippedMidnightDayRangeEndsAtNextLocalMidnight) {
     march8.tm_mon = 2;
     march8.tm_mday = 8;
     EXPECT_EQ(Utils::detail::resolveYearlessTime(march8, range->second, std::nullopt, true), range->first);
-    EXPECT_FALSE(Utils::detail::resolveYearlessTime(march8, range->second));
+    // This year has no midnight on that day, the year before has one.
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(march8, range->second), sys_days{2025y/March/8} + 5h);
 }
 
 TEST(TimeParserWithFormats, AllFormatsFailReturnsError) {

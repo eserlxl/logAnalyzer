@@ -197,9 +197,6 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         if (mapping.groupIndex.has_value()) {
             if (!matches[groupIndex].matched) {
                 const auto* field = std::get_if<LogEntryField>(&mapping.field);
-                if (field && *field == LogEntryField::LINE_NUMBER) {
-                    entry.sourceLineNumber.reset();
-                }
                 // Missing timestamps and levels still need their usual diagnostics.
                 if (!field || (*field != LogEntryField::TIMESTAMP && *field != LogEntryField::LEVEL)) {
                     continue;
