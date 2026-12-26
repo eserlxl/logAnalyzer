@@ -147,6 +147,35 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_EscapedQuoteWithoutClosingQuote)
     expectEntry(results, "user", "a");
 }
 
+TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedTokenEndsInEquals) {
+    for (const std::string q : {"\"", "'"}) {
+        const std::string msg = "error \\" + q + "bad\\" + q + " token=abc==";
+        for (const std::string suffix : {" next=yes", "", ",next=yes", "\tnext=yes", "\u00a0next=yes"}) {
+            const std::string line = "msg=" + q + msg + q + suffix;
+            SCOPED_TRACE(line);
+            std::map<std::string, std::string> results;
+            Utils::parseLegacyStructuredData(line, results);
+            EXPECT_EQ(results.size(), suffix.empty() ? 1u : 2u);
+            expectEntry(results, "msg", msg);
+            if (!suffix.empty()) expectEntry(results, "next", "yes");
+        }
+    }
+}
+
+TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedFolderBeforeSpacedAssignment) {
+    for (const std::string q : {"\"", "'"}) {
+        for (const std::string separator : {" user = ", ",user =  \t"}) {
+            const std::string line = "path=" + q + R"(C:\Tmp\)" + q + separator + q + "ann" + q;
+            SCOPED_TRACE(line);
+            std::map<std::string, std::string> results;
+            Utils::parseLegacyStructuredData(line, results);
+            EXPECT_EQ(results.size(), 2u);
+            expectEntry(results, "path", R"(C:\Tmp\)");
+            expectEntry(results, "user", "ann");
+        }
+    }
+}
+
 TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedFolderEndsInBackslash) {
     for (const char quote : {'"', '\''}) {
         const std::string q(1, quote);
@@ -280,6 +309,17 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_UnicodeSpaceBeforeAnotherPairEnd
     expectEntry(results, "note", "hello");
     expectEntry(results, "ok", "yes");
     expectEntry(results, "amount", "12\u202f345");
+}
+
+TEST(ParserUtilsTest, ParseLegacyStructuredData_RepeatedUnicodeSpacesBeforePairs) {
+    std::map<std::string, std::string> results;
+    Utils::parseLegacyStructuredData(
+        "id=1\u00a0\u00a0user=bob amount=12\u202f\u202f345\u00a0\u2009\u3000currency=EUR", results);
+    ASSERT_EQ(results.size(), 4u);
+    expectEntry(results, "id", "1");
+    expectEntry(results, "user", "bob");
+    expectEntry(results, "amount", "12\u202f\u202f345");
+    expectEntry(results, "currency", "EUR");
 }
 
 TEST(ParserUtilsTest, ParseLegacyStructuredData_InvalidBytesDelimitKeys) {

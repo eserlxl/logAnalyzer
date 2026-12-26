@@ -228,19 +228,27 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
 
         if (sv[valStart] == '"' || sv[valStart] == '\'') {
             const char quote = sv[valStart];
+            const auto endsValue = [&](size_t pos) {
+                return pos == n || sv[pos] == ',' || isAsciiSpace(data[pos]) || unicodeSpaceLength(sv.substr(pos));
+            };
             size_t closeQuote = valStart + 1;
             size_t folderEnd = n; // A Windows folder can end in a backslash: path="C:\Tmp\" user="ann".
             while (closeQuote < n && sv[closeQuote] != quote) {
                 if (sv[closeQuote] == '\\' && closeQuote + 1 < n) {
                     ++closeQuote;
-                    if (folderEnd == n && sv[closeQuote] == quote &&
-                        (closeQuote + 1 == n || sv[closeQuote + 1] == ',' || isAsciiSpace(data[closeQuote + 1]))) {
+                    if (folderEnd == n && sv[closeQuote] == quote && endsValue(closeQuote + 1)) {
                         folderEnd = closeQuote;
                     }
                 }
                 ++closeQuote;
             }
-            if (folderEnd < n && (closeQuote >= n || sv[closeQuote - 1] == '=')) closeQuote = folderEnd;
+            if (folderEnd < n) {
+                size_t prev = closeQuote - 1;
+                while (prev > folderEnd && isAsciiSpace(data[prev])) --prev;
+                if (closeQuote == n || (sv[prev] == '=' && !endsValue(closeQuote + 1))) {
+                    closeQuote = folderEnd;
+                }
+            }
             if (closeQuote < n) {
                 targetMap.insert_or_assign(
                     std::string(key),
@@ -261,8 +269,13 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
             if (c == ',' || isAsciiSpace(c)) break;
             if (c >= 0xC2) {
                 // Keep digit grouping spaces and other whitespace within a value.
-                const size_t space = unicodeSpaceLength({data + valEnd, n - valEnd});
-                if (space && startsPair(sv.substr(valEnd + space))) break;
+                size_t next = valEnd;
+                while (const size_t length = unicodeSpaceLength(sv.substr(next))) next += length;
+                if (next != valEnd) {
+                    if (startsPair(sv.substr(next))) break;
+                    valEnd = next;
+                    continue;
+                }
             }
             ++valEnd;
         }
