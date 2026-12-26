@@ -47,6 +47,44 @@ TEST(QueryValues, TimestampRelations) {
     expectQuery("timestamp = '2023-10-27 10:00:00'", entry, false);
 }
 
+TEST(QueryValues, AutoTimestampBoundsUseTheSameInstantAsQueries) {
+    using namespace std::chrono;
+    setenv("TZ", "EST5", 1);
+    tzset();
+    const auto midnight = sys_days{2026y/January/1};
+    const nlohmann::json bounds[] = {
+        "2026-01-01T00:00:00Z", "2026-01-01T02:00:00+02:00", "2025-12-31 19:00:00",
+        "1767225600", 1767225600, 1767225600000LL
+    };
+    for (const auto& bound : bounds) {
+        SCOPED_TRACE(bound.dump());
+        FilterCondition condition;
+        auto parsed = from_json({{"field", "timestamp"}, {"op", "GTE"}, {"value", bound}, {"value_type", "AUTO"}}, condition);
+        ASSERT_TRUE(parsed) << parsed.error().message;
+        EXPECT_EQ(condition.valueType, FilterValueType::DATETIME);
+        EXPECT_EQ(condition.datetimeFormat, detail::timestampFormat);
+        ASSERT_TRUE(std::holds_alternative<system_clock::time_point>(condition.value));
+        EXPECT_EQ(std::get<system_clock::time_point>(condition.value), midnight);
+        const FilterExpression expression(condition);
+        LogEntry entry;
+        EXPECT_EQ(expression.evaluate(entry), false);
+        for (auto offset : {-1s, 0s, 1s}) {
+            entry.timestamp = midnight + offset;
+            EXPECT_EQ(expression.evaluate(entry), offset >= 0s);
+        }
+    }
+}
+
+TEST(QueryValues, AutoTimestampRejectsInvalidBoundsDuringLoading) {
+    const nlohmann::json invalid[] = {"2026-02-30", true, 0.5};
+    for (const auto& bound : invalid) {
+        FilterCondition condition;
+        const auto result = from_json({{"field", "timestamp"}, {"op", "EQUALS"}, {"value", bound}}, condition);
+        ASSERT_FALSE(result.has_value()) << bound;
+        EXPECT_EQ(result.error().jsonPath, "/value");
+    }
+}
+
 TEST(QueryValues, TimestampFromJsonUsesItsFormatForTheConstant) {
     setenv("TZ", "EST5", 1);
     tzset();

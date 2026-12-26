@@ -509,7 +509,17 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 fc.value = valJson.get<std::string>();
                 break;
             case FilterValueType::AUTO:
-                if (valJson.is_boolean()) {
+                if (fc.field == LogEntryField::TIMESTAMP && detail::isRelationalOperator(fc.op)) {
+                    if (!valJson.is_string() && !valJson.is_number_integer()) {
+                        return std::unexpected(makeError(Code::InvalidArgument, "Timestamp must be a string or integer.", current_path, "value"));
+                    }
+                    const auto text = valJson.is_string() ? valJson.get<std::string>() : valJson.dump();
+                    auto timestamp = Utils::parseTime(text);
+                    if (!timestamp) return std::unexpected(makeError(Code::InvalidArgument, timestamp.error().message, current_path, "value"));
+                    fc.valueType = FilterValueType::DATETIME;
+                    fc.datetimeFormat = detail::timestampFormat;
+                    fc.value = *timestamp;
+                } else if (valJson.is_boolean()) {
                     fc.value = valJson.get<bool>();
                 } else if (wideInteger) {
                     fc.value = valJson.dump(); // No alternative of the variant holds it; AUTO compares the digits as a number.

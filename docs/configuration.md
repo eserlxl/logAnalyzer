@@ -184,6 +184,8 @@ An empty object `{}` or `null` matches all entries; `{ "negated": true }` matche
 | `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
 | `datetimeFormat` | string | conditional | Required non-empty timestamp format when `value_type` is `DATETIME`. |
 
+Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instants. The loader resolves the same local dates and times, ISO 8601 timestamps with `Z` or an offset, and relative times as `--start`. Unix seconds and 13-digit milliseconds can be JSON strings or integers. Use `DATETIME` with `datetimeFormat` for a custom format.
+
 With `value_type: "REGEX"`, `EQUALS` and `CONTAINS` search the field for a match. `NOT_EQUALS` and `NOT_CONTAINS` (including their `_I` forms) require a present field with no match. The node's `negated` flag then inverts the result.
 
 Condition node example:

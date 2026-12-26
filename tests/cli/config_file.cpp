@@ -429,6 +429,33 @@ TEST(CliConfigFileTest, TimestampRulesUseStartTimeFormats) {
     }
 }
 
+TEST(CliConfigFileTest, AutoTimestampConditionAgreesWithExpressionAndStart) {
+    TempDir dir;
+    const auto path = dir.write("app.log",
+        "2025-12-31 23:59:59 INFO: before\n"
+        "2026-01-01 00:00:01 INFO: after\n");
+    const ProgramOptions options{.env = {"TZ=UTC"}};
+    const json bounds[] = {"2026-01-01T00:00:00Z", "2026-01-01T02:00:00+02:00",
+                           "2026-01-01 00:00:00", "1767225600", 1767225600};
+    for (const auto& bound : bounds) {
+        const auto text = bound.is_string() ? bound.get<std::string>() : bound.dump();
+        SCOPED_TRACE(bound.dump());
+        const json config = {{"rootFilterExpression", {{"condition", {
+            {"field", "timestamp"}, {"op", "GTE"}, {"value", bound}
+        }}}}};
+        const auto loaded = runProgram({path, "--config", dir.write("config.json", config.dump()), "--count"}, options);
+        const auto query = runProgram({path, "--expression", "timestamp >= '" + text + "'", "--count"}, options);
+        const auto range = runProgram({path, "--start", text, "--count"}, options);
+        ASSERT_EQ(loaded.exitCode, 0) << loaded.err;
+        ASSERT_EQ(query.exitCode, 0) << query.err;
+        ASSERT_EQ(range.exitCode, 0) << range.err;
+        EXPECT_TRUE(loaded.err.empty()) << loaded.err;
+        EXPECT_EQ(loaded.out, "1\n");
+        EXPECT_EQ(loaded.out, query.out);
+        EXPECT_EQ(loaded.out, range.out);
+    }
+}
+
 TEST(CliConfigFileTest, FilterRuleMatchesOnlyTheMaximumUnsignedId) {
     TempDir dir;
     const auto logPath = dir.write("app.log", "18446744073709551614\n18446744073709551615\n");
