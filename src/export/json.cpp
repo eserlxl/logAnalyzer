@@ -3,6 +3,7 @@
 
 #include "export/core.h"
 #include "config/common_types.h"
+#include "utils/dedup.h"
 #include "utils/string.h"
 #include "../utils/log_json.h"
 #include <cstdint>
@@ -22,6 +23,10 @@ void to_json(nlohmann::json& j, const ExportFieldMapping& efm) {
         if constexpr (std::is_same_v<T, LogEntryField>) {
             j["field"] = Utils::logEntryFieldToString(arg);
         } else if constexpr (std::is_same_v<T, std::string>) {
+            if (!efm.prefixedName.empty()) {
+                j["field"] = efm.prefixedName;
+                return;
+            }
             const bool needsPrefix = arg.starts_with("custom.") ||
                                      Utils::stringToLogEntryField(arg) != LogEntryField::UNKNOWN;
             j["field"] = needsPrefix ? "custom." + arg : arg;
@@ -94,7 +99,8 @@ json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFie
         std::visit([&](auto&& arg) {
             using T = std::decay_t<decltype(arg)>;
             if constexpr (std::is_same_v<T, std::string>) {
-                if (auto it = entry.customFields.find(arg); it != entry.customFields.end()) {
+                const auto it = Utils::findCustomField(entry, fieldMapping.prefixedName, arg);
+                if (it != entry.customFields.end()) {
                     value_json = it->second;
                 } else {
                     value_json = nullptr;

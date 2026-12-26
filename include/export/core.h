@@ -41,6 +41,7 @@ public:
 // New: Struct to define a mapping from a LogEntryField to an exported column header
 struct ExportFieldMapping {
     std::variant<LogEntryField, std::string> field = LogEntryField::UNKNOWN; // The field from LogEntry to export
+    std::string prefixedName; // Only explicit field lists allow a fallback. Discovered keys are literal.
     std::string customHeader; // Optional: custom header name for the exported field
     std::optional<std::string> datetimeFormat; // Optional: format string for datetime fields
 

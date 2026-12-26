@@ -217,6 +217,9 @@ An empty object `{}` or `null` matches all entries; `{ "negated": true }` matche
 | `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
 | `datetimeFormat` | string | conditional | Required non-empty timestamp format when `value_type` is `DATETIME`. |
 
+In a JSON filter condition, `"field": "custom.x"` matches only the literal key `custom.x`.
+The equivalent [CLI expression](cli-reference.md#expression-filter-reference) uses `custom.custom.x`.
+
 Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instants. The loader resolves the same local dates and times, ISO 8601 timestamps with `Z` or an offset, and relative times as `--start`. Unix seconds and 13-digit milliseconds can be JSON strings or integers. Use `DATETIME` with `datetimeFormat` for a custom format.
 
 When saving a filter, the library writes resolved timestamps in UTC at whole-second precision with `datetimeFormat` set to `%Y-%m-%dT%H:%M:%SZ`. This keeps the same instant across time zones. String values keep their supplied formats. Existing timestamps without a zone still load as local time.
@@ -297,11 +300,13 @@ CSV header before reading input. Streaming entries requires `text`, `csv` or `nd
 
 | Key | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `field` | string | yes | `custom.KEY` selects the custom field `KEY`. Unprefixed names resolve to a standard field (case-insensitive) first, then to a custom field. |
+| `field` | string | yes | `custom.KEY` looks up `custom.KEY` first, then `KEY` if absent. Unprefixed names resolve to a standard field (case-insensitive) first, then to a custom field. |
 | `customHeader` | string or `null` | no | Output key, CSV header, or XML tag name. Defaults to the field name, including the `custom.` prefix when written. |
 | `datetimeFormat` | string or `null` | no | Non-empty timestamp format string. Valid only when `field` is `TIMESTAMP`. |
 
-For example, `{"field": "custom.id"}` selects a custom key named `id`, and `{"field": "custom.custom.x"}` selects a key named `custom.x`.
+For example, with `x=1 custom.x=A`, `{"field": "custom.x"}` exports `A`. With only `x=1` it exports `1`
+under the same name. The fallback checks one custom key, so `custom.level` can read a custom key named
+`level` and `custom.custom.x` can read `custom.x`. The CLI uses the same rule for `--dedup-field`.
 
 If a custom field shares an output name with a standard field, the exporter adds `custom.` to the custom name until it is unique. The original key still supplies the value, including in CSV without a header.
 

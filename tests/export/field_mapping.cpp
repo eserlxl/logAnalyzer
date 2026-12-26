@@ -71,12 +71,37 @@ TEST(ExportFieldMappingTest, FromJsonEmptyCustomKeyRejected) {
     EXPECT_THROW(j.get<ExportFieldMapping>(), ExportException);
 }
 
-TEST(ExportFieldMappingTest, FromJsonStripsOnlyOneCustomPrefix) {
+TEST(ExportFieldMappingTest, FromJsonKeepsTheFullNameAndOneFallbackKey) {
     const json j = {{"field", "custom.custom.x"}, {"customHeader", nullptr}};
     const auto mapping = j.get<ExportFieldMapping>();
     ASSERT_TRUE(std::holds_alternative<std::string>(mapping.field));
+    EXPECT_EQ(mapping.prefixedName, "custom.custom.x");
     EXPECT_EQ(std::get<std::string>(mapping.field), "custom.x");
     EXPECT_EQ(mapping.customHeader, "custom.custom.x");
+}
+
+TEST(ExportFieldMappingTest, PrefixedNamesAndAliasesSurviveSavingAndLoading) {
+    const json fields = {
+        {{"field", "custom.x"}, {"customHeader", ""}},
+        {{"field", "custom.custom.x"}, {"customHeader", "nested"}},
+        {{"field", "custom.level"}, {"customHeader", "severity"}},
+    };
+    ExportSettings settings;
+    settings.format = ExportFormat::XML;
+    settings.fieldsToExport = fields.get<std::vector<ExportFieldMapping>>();
+    const json saved = settings;
+    const auto& savedFields = saved.at("fieldsToExport");
+    EXPECT_EQ(savedFields.at(0).at("field"), "custom.x");
+    EXPECT_EQ(savedFields.at(1), fields.at(1));
+    EXPECT_EQ(savedFields.at(2), fields.at(2));
+
+    const auto entry = createLogEntry(1, LogLevel::INFO, "msg", std::nullopt,
+        {{"x", "plain"}, {"custom.x", "literal"}, {"custom.custom.x", "twice"}, {"level", "low"}});
+    std::ostringstream out;
+    Exporter{}.exportLogEntries(out, {entry}, saved.get<ExportSettings>());
+    EXPECT_TRUE(out.str().contains("<custom.x>literal</custom.x>"));
+    EXPECT_TRUE(out.str().contains("<nested>twice</nested>"));
+    EXPECT_TRUE(out.str().contains("<severity>low</severity>"));
 }
 
 TEST(ExportFieldMappingTest, FromJsonInvalidFieldType) {

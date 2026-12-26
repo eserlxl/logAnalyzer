@@ -133,6 +133,37 @@ TEST(CliBasicsTest, CsvCanSelectCustomAndStandardIdTogether) {
     EXPECT_EQ(result.out, "custom.id,ID\n5,42\n");
 }
 
+TEST(CliBasicsTest, SelectedCustomKeyUsesTheLiteralNameBeforeFallingBackPerEntry) {
+    using json = nlohmann::json;
+    const ProgramOptions input{
+        .input = "2026-01-01 10:00:00 INFO: x=\"1\" custom.x=A\n"
+                 "2026-01-01 10:00:01 INFO: x=\"1\" custom.x=B\n"
+                 "2026-01-01 10:00:02 INFO: x=C\n",
+        .env = {"TZ=UTC0"}};
+    const json expected = {{{"custom.x", "A"}}, {{"custom.x", "B"}}, {{"custom.x", "C"}}};
+    const auto batch = runProgram({"-", "--format", "json", "--json-fields", "custom.x"}, input);
+    ASSERT_EQ(batch.exitCode, 0) << batch.err;
+    EXPECT_EQ(json::parse(batch.out).at("entries"), expected);
+
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> csvArgs{"-", "--format", "csv", "--csv-fields", "custom.x"};
+        std::vector<std::string> ndjsonArgs{"-", "--format", "ndjson", "--json-fields", "custom.x"};
+        if (stream) {
+            csvArgs.emplace_back("--stream");
+            ndjsonArgs.emplace_back("--stream");
+        }
+        const auto csv = runProgram(csvArgs, input);
+        ASSERT_EQ(csv.exitCode, 0) << csv.err;
+        EXPECT_EQ(csv.out, "custom.x\nA\nB\nC\n");
+        const auto ndjson = runProgram(ndjsonArgs, input);
+        ASSERT_EQ(ndjson.exitCode, 0) << ndjson.err;
+        json rows = json::array();
+        for (const auto& line : splitLines(ndjson.out)) rows.push_back(json::parse(line));
+        EXPECT_EQ(rows, expected);
+    }
+}
+
 TEST(CliBasicsTest, JsonFieldListsSelectAliasedAndPlainCustomKeys) {
     using json = nlohmann::json;
     ProgramOptions opts;

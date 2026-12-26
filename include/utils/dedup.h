@@ -16,6 +16,14 @@
 
 namespace Utils {
 
+inline auto findCustomField(const LogEntry& entry, const std::string& prefixedName, const std::string& key) {
+    if (!prefixedName.empty()) {
+        const auto it = entry.customFields.find(prefixedName);
+        if (it != entry.customFields.end()) return it;
+    }
+    return entry.customFields.find(key);
+}
+
 inline std::optional<std::string> getDedupKey(const LogEntry& entry, const std::string& field) {
     constexpr std::string_view customPrefix = "custom.";
     const bool custom = field.starts_with(customPrefix);
@@ -38,7 +46,8 @@ inline std::optional<std::string> getDedupKey(const LogEntry& entry, const std::
                                    : std::nullopt;
         }
     }
-    auto it = custom ? entry.customFields.find(field.substr(customPrefix.size())) : entry.customFields.find(field);
+    const auto it = custom ? findCustomField(entry, field, field.substr(customPrefix.size()))
+                           : entry.customFields.find(field);
     if (it == entry.customFields.end()) return std::nullopt;
     return it->second;
 }

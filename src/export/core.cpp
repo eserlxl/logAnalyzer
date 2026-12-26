@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "export/core.h"
+#include "utils/dedup.h"
 #include "utils/string.h"
 #include <chrono>
 #include <fstream>
@@ -22,7 +23,9 @@ ErrorCode::Result<ExportFieldMapping> ExportFieldMapping::fromName(
         return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field name cannot be empty."));
     }
     if (name.starts_with(customPrefix)) {
-        return ExportFieldMapping(name.substr(customPrefix.size()), header.empty() ? name : header);
+        ExportFieldMapping mapping(name.substr(customPrefix.size()), header.empty() ? name : header);
+        mapping.prefixedName = name;
+        return mapping;
     }
     const auto field = Utils::stringToLogEntryField(name);
     if (field != LogEntryField::UNKNOWN) {
@@ -155,7 +158,7 @@ std::string Exporter::outputName(const ExportFieldMapping& mapping) {
 
 std::string Exporter::fieldValue(const LogEntry& entry, const ExportFieldMapping& mapping) {
     if (const auto* key = std::get_if<std::string>(&mapping.field)) {
-        const auto it = entry.customFields.find(*key);
+        const auto it = Utils::findCustomField(entry, mapping.prefixedName, *key);
         return it == entry.customFields.end() ? "" : it->second;
     }
     return standardFieldValue(entry, std::get<LogEntryField>(mapping.field), mapping.datetimeFormat);

@@ -111,6 +111,15 @@ TEST_F(DedupFieldTest, GetDedupKeyCustom) {
     ASSERT_EQ(Utils::getDedupKey(e, "txid"), "abc123");
 }
 
+TEST_F(DedupFieldTest, LiteralCustomKeyWinsEvenWhenEmptyAndFallbackStopsAfterOnePrefix) {
+    auto entry = makeEntry(LogLevel::INFO, "msg", "f.cpp", {{"x", "plain"}, {"custom.x", ""}});
+    EXPECT_EQ(Utils::getDedupKey(entry, "custom.x"), "");
+    EXPECT_EQ(Utils::getDedupKey(entry, "custom.custom.x"), "");
+    entry.customFields.erase("custom.x");
+    EXPECT_EQ(Utils::getDedupKey(entry, "custom.x"), "plain");
+    EXPECT_EQ(Utils::getDedupKey(entry, "custom.custom.x"), std::nullopt);
+}
+
 TEST_F(DedupFieldTest, StandardNamesIgnoreCaseAndCustomNamesUseExactSpelling) {
     const auto entry = makeEntry(LogLevel::ERROR, "msg", "server.cpp",
                                  {{"level", "debug"}, {"User", "alice"}, {"user", "bob"}});

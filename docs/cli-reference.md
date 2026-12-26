@@ -149,7 +149,10 @@ Use `2026-10-25T02:00:00+01:00` to select the occurrence one hour later.
 - `host`
 - `structured_field`
 
-Any other name looks up a custom field key (exact case). Use `custom.KEY` when a custom field shares a standard name (for example, `custom.level`). With the built-in parser, `key=value` pairs inside a log message (such as `status=500` or `latency_ms=42`) are extracted as custom fields automatically.
+Any other name looks up a custom field key (exact case). With the built-in parser, `key=value` pairs inside a log message (such as `status=500` or `latency_ms=42`) are extracted as custom fields automatically.
+In `--expression`, the first `custom.` is part of the syntax. Use `custom.level` for the custom key `level`
+and `custom.custom.x` for the literal key `custom.x`. Text placeholders work the same way,
+so `{custom.x}` always reads `x`.
 
 **Operators:** Operator keywords are case-insensitive.
 
@@ -253,9 +256,10 @@ When you select `structured_field`, JSON and NDJSON expand valid JSON values.
 A literal NUL byte makes the entire capture a string, including any text after
 the NUL. The JSON escape `\u0000` inside a quoted string remains valid.
 
-Use `custom.KEY` to select a custom field even if its key matches a standard field.
-Without an alias, the output name is `custom.KEY`. Use `custom.custom.x` for a key literally named `custom.x`.
-Unprefixed names still resolve to a standard field first, then to a custom field.
+In `--csv-fields`, `--json-fields` and `--dedup-field`, `custom.x` looks for the exact key `custom.x`
+in each entry. Only if that key is absent does it try `x`. An empty value still counts.
+The output name stays `custom.x` unless you supply an alias. The fallback removes just one prefix,
+so `custom.custom.x` can also reach `custom.x`. Unprefixed names select standard fields first.
 
 **Default fields by format:**
 

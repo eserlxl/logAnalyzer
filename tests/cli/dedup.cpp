@@ -68,6 +68,23 @@ TEST(CliDedupTest, StandardAndCustomFieldNamesInBothModes) {
     }
 }
 
+TEST(CliDedupTest, PrefixedAndPlainKeysGiveDifferentCountsInBothModes) {
+    const ProgramOptions input{
+        .input = "2026-01-01 10:00:00 INFO: x=\"1\" custom.x=A req=a custom.req=same\n"
+                 "2026-01-01 10:00:01 INFO: x=\"1\" custom.x=B req=b custom.req=same\n",
+        .env = {"TZ=UTC0"}};
+    for (const auto& [key, count] : {std::pair{"custom.x", "2\n"}, {"custom.req", "1\n"}, {"req", "2\n"}}) {
+        std::vector<std::string> args{"-", "--count", "--dedup-field", key};
+        for (bool stream : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << key << ' ' << stream);
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args, input);
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, count);
+        }
+    }
+}
+
 TEST(CliDedupTest, RepeatedLocalHourContainsDistinctInstantsInBothModes) {
     TempDir directory;
     const auto path = directory.write("clock.log",
