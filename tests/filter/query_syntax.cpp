@@ -18,6 +18,16 @@ void expectQuery(const std::string& query, const LogEntry& entry, bool expected)
     EXPECT_EQ(*result, expected);
 }
 
+void expectRoundTrip(const std::string& query, const std::string& syntax, const LogEntry& entry, bool expected) {
+    SCOPED_TRACE(query);
+    const auto expression = parseQuery(query);
+    ASSERT_TRUE(expression) << expression.error().message;
+    EXPECT_EQ(expression->evaluate(entry), expected);
+    const auto printed = expression->toString();
+    EXPECT_EQ(printed, syntax);
+    expectQuery(printed, entry, expected);
+}
+
 } // namespace
 
 TEST(QuerySyntax, LogicalSymbolsWithoutSpaces) {
@@ -116,6 +126,49 @@ TEST(QuerySyntax, InListsUseTextCaseAndLevelAliases) {
     expectQuery("level in ('warn', 'error')", entry, true);
     entry.level = LogLevel::INFO;
     expectQuery("level in ('warn', 'error')", entry, false);
+}
+
+TEST(QuerySyntax, RoundTripPreservesCustomFieldNames) {
+    LogEntry entry;
+    entry.customFields["id"] = "0";
+    expectRoundTrip("custom.id=0", "custom.id EQUALS 0", entry, true);
+    expectRoundTrip("custom.id is present", "custom.id IS_PRESENT", entry, true);
+    for (const std::string name : {"mSg", "CuStOm.level", "aNd", "OR", "Not", "is"}) {
+        entry.customFields[name] = "x";
+        const auto field = "custom." + name;
+        expectRoundTrip(field + "='x'", field + R"( EQUALS "x")", entry, true);
+    }
+}
+
+TEST(QuerySyntax, RoundTripDistinguishesAutoAndQuotedLiterals) {
+    LogEntry entry;
+    entry.customFields = {{"code", "007"}, {"flag", "TRUE"}, {"ratio", "-0.25"}};
+    expectRoundTrip("code=7", "code EQUALS 7", entry, true);
+    expectRoundTrip("code!=7", "code NOT_EQUALS 7", entry, false);
+    expectRoundTrip("code='7'", R"(code EQUALS "7")", entry, false);
+    expectRoundTrip("ratio=-2.5e-1", "ratio EQUALS -2.5e-1", entry, true);
+    expectRoundTrip("flag=true", "flag EQUALS true", entry, true);
+    expectRoundTrip("flag!='true'", R"(flag NOT_EQUALS "true")", entry, true);
+    entry.customFields["flag"] = "FALSE";
+    expectRoundTrip("flag!=False", "flag NOT_EQUALS False", entry, false);
+}
+
+TEST(QuerySyntax, RoundTripEscapesQuotedText) {
+    LogEntry entry;
+    entry.customFields["q"] = R"(")";
+    expectRoundTrip(R"(q='"')", R"(q EQUALS "\"")", entry, true);
+    entry.customFields["q"] = R"(C:\logs\)";
+    expectRoundTrip(R"(q='C:\logs\\')", R"(q EQUALS "C:\\logs\\")", entry, true);
+}
+
+TEST(QuerySyntax, RoundTripPreservesSetMembers) {
+    LogEntry entry;
+    entry.customFields["ip"] = "";
+    expectRoundTrip("ip in ('')", R"q(ip IN (""))q", entry, true);
+    entry.customFields["ip"] = R"(a,"b")";
+    expectRoundTrip(R"(ip not in ('a,"b"', 'end\\'))", R"q(ip NOT_IN ("a,\"b\"", "end\\"))q", entry, false);
+    entry.customFields["ip"] = R"(end\)";
+    expectRoundTrip(R"(ip in ('a,b', 'end\\'))", R"q(ip IN ("a,b", "end\\"))q", entry, true);
 }
 
 TEST(QuerySyntax, LongChainsParseIntoOneNode) {

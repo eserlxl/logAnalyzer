@@ -15,8 +15,10 @@
 #include <limits>
 #include <cmath>
 #include <stdexcept>
+#include <iomanip>
 #include <iostream>
 #include <numeric>
+#include <sstream>
 
 namespace filter {
 
@@ -228,38 +230,49 @@ FilterExpression FilterExpression::clone() const {
 
 std::string FilterExpression::conditionToString(const FilterCondition& cond) {
     std::string fieldStr = cond.customField ? *cond.customField : Utils::logEntryFieldToString(cond.field);
-    std::string opStr = filter::toString(cond.op);
-    
-    if (cond.op == FilterOperator::IS_PRESENT || cond.op == FilterOperator::IS_ABSENT || cond.op == FilterOperator::IS_NULL || cond.op == FilterOperator::IS_NOT_NULL) {
-        return fieldStr + " " + opStr;
+    if (cond.customField &&
+        (Utils::stringToLogEntryField(fieldStr) != LogEntryField::UNKNOWN || Utils::caseInsensitiveStarts(fieldStr, "custom.") ||
+         Utils::caseInsensitiveEquals(fieldStr, "and") || Utils::caseInsensitiveEquals(fieldStr, "or") ||
+         Utils::caseInsensitiveEquals(fieldStr, "not") || Utils::caseInsensitiveEquals(fieldStr, "is"))) {
+        fieldStr.insert(0, "custom.");
     }
-    
-    std::string valStr;
-    std::visit([&valStr](auto&& arg) {
+
+    std::ostringstream out;
+    out << fieldStr << ' ' << filter::toString(cond.op);
+    if (cond.op == FilterOperator::IS_PRESENT || cond.op == FilterOperator::IS_ABSENT || cond.op == FilterOperator::IS_NULL || cond.op == FilterOperator::IS_NOT_NULL) {
+        return std::move(out).str();
+    }
+
+    out << ' ';
+    std::visit([&](const auto& arg) {
         using T = std::decay_t<decltype(arg)>;
         if constexpr (std::is_same_v<T, std::string>) {
-            valStr = "\"" + arg + "\"";
-        } else if constexpr (std::is_same_v<T, int64_t>) {
-            valStr = std::to_string(arg);
-        } else if constexpr (std::is_same_v<T, double>) {
-            valStr = std::to_string(arg);
-        } else if constexpr (std::is_same_v<T, bool>) {
-            valStr = arg ? "true" : "false";
-        } else if constexpr (std::is_same_v<T, std::vector<std::string>>) {
-            valStr = "[";
-            for (size_t i = 0; i < arg.size(); ++i) {
-                valStr += "\"" + arg[i] + "\"";
-                if (i < arg.size() - 1) valStr += ", ";
+            if (cond.valueType == FilterValueType::AUTO &&
+                (cond.op == FilterOperator::EQUALS || cond.op == FilterOperator::NOT_EQUALS) &&
+                (detail::parseFilterNumber(arg) || detail::parseFilterBool(arg, false))) {
+                out << arg;
+            } else {
+                out << std::quoted(arg);
             }
-            valStr += "]";
+        } else if constexpr (std::is_same_v<T, int64_t> || std::is_same_v<T, double>) {
+            out << std::to_string(arg);
+        } else if constexpr (std::is_same_v<T, bool>) {
+            out << (arg ? "true" : "false");
+        } else if constexpr (std::is_same_v<T, std::vector<std::string>>) {
+            out << '(';
+            for (size_t i = 0; i < arg.size(); ++i) {
+                if (i > 0) out << ", ";
+                out << std::quoted(arg[i]);
+            }
+            out << ')';
         } else if constexpr (std::is_same_v<T, std::chrono::system_clock::time_point>) {
-            valStr = "\"" + Utils::formatTimestamp(arg, detail::timestampFormat) + "\"";
+            out << std::quoted(Utils::formatTimestamp(arg, detail::timestampFormat));
         } else if constexpr (std::is_same_v<T, std::monostate>) {
-            valStr = "NULL"; // Or some other representation for monostate
+            out << "NULL";
         }
     }, cond.value);
-    
-    return fieldStr + " " + opStr + " " + valStr;
+
+    return std::move(out).str();
 }
 
 // --- Other FilterExpression methods ---
