@@ -9,10 +9,13 @@
 #include "analyzer/core.h"
 #include "utils/time.h" // For Utils::formatTimestamp if needed in tests
 
+#include <cstdlib>
+#include <ctime>
 #include <sstream>
 #include <vector>
 #include <optional>
 #include <memory>
+#include <utility>
 
 class MockLogAnalyzer : public LogAnalyzer {
 public:
@@ -181,6 +184,44 @@ TEST(LogWriterTest, FormatEntry_RepeatedPlaceholders) {
 
     std::string formatted = writer.formatEntry(entry, options);
     ASSERT_EQ(formatted, "This is a test message. This is a test message. INFO");
+}
+
+TEST(LogWriterTest, RepeatedValuesAreLiteralAndCustomKeysStayUnexpanded) {
+    ::setenv("TZ", "UTC0", 1);
+    ::tzset();
+    MockLogAnalyzer analyzer;
+    LogWriter writer(analyzer);
+    auto entry = getDefaultLogEntry();
+    entry.timestamp = std::chrono::system_clock::time_point{};
+    entry.message = "{id}";
+    entry.customFields = {{"a", "{message}"}, {"b", "{level}"}};
+    FormattingOptions options;
+    options.dateTimeFormat = "%Y/%m/%d";
+    options.structuredFieldDelimiter = "|";
+    options.structuredFieldKvDelimiter = "->";
+    options.overallFormat = "{timestamp} {message}{message} {customFields} {custom.a} {customFields} {{id}}";
+    EXPECT_EQ(writer.formatEntry(entry, options),
+              "1970/01/01 {id}{id} a->{message}|b->{level} {custom.a} a->{message}|b->{level} {123}");
+}
+
+TEST(LogWriterTest, WriterLevelColorsAndMissingTimestamp) {
+    MockLogAnalyzer analyzer;
+    LogWriter writer(analyzer);
+    FormattingOptions options;
+    options.overallFormat = "{timestamp} {level}";
+    options.useColor = true;
+    LogEntry entry;
+    constexpr std::pair<LogLevel, const char*> cases[] = {
+        {LogLevel::WARNING, "N/A \033[33mWARNING\033[0m"},
+        {LogLevel::INFO, "N/A \033[32mINFO\033[0m"},
+        {LogLevel::DEBUG, "N/A \033[34mDEBUG\033[0m"},
+        {LogLevel::TRACE, "N/A \033[36mTRACE\033[0m"},
+        {LogLevel::UNKNOWN, "N/A \033[0mUNKNOWN\033[0m"},
+    };
+    for (const auto& [level, expected] : cases) {
+        entry.level = level;
+        EXPECT_EQ(writer.formatEntry(entry, options), expected);
+    }
 }
 
 TEST(LogWriterTest, PrintFilteredEntries_Success) {

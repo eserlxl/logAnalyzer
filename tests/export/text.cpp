@@ -158,3 +158,14 @@ TEST(ExporterTextTest, CustomKeyPlaceholderPresentAndAbsent) {
         "[alice] has key {unknown}\n"
         "[] no key {unknown}\n");
 }
+
+TEST(ExporterTextTest, RepeatedTokensDoNotExpandBracesInValues) {
+    const auto entry = createLogEntry(7, LogLevel::INFO, "{level}", std::nullopt,
+                                      {{"a", "{message}"}, {"b", "{id}"}});
+    ExportSettings settings;
+    settings.useAnsiColors = true;
+    settings.textFormatString = "{level} {message}{message} {custom.a}{custom.a} {customFields} {customFields} {{id}}";
+    std::ostringstream out;
+    Exporter{}.exportLogEntry(out, entry, settings);
+    EXPECT_EQ(out.str(), "\033[36mINFO\033[0m {level}{level} {message}{message} a:{message};b:{id} a:{message};b:{id} {7}\n");
+}

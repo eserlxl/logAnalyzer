@@ -2,8 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "export/core.h"
-#include "utils/string.h"
-#include <sstream>
+#include "analyzer/types.h"
 #include <optional>
 #include <string_view>
 
@@ -20,25 +19,32 @@ void Exporter::exportAsText(
     }
 }
 
-// Helper to format a single log entry for text output
 std::string Exporter::formatEntryForText(
     const LogEntry& entry,
     const std::string& formatString,
-    bool useColors) {
+    bool useColors,
+    const FormattingOptions* writer) {
 
-    std::string levelStr = Utils::logLevelToString(entry.level);
-    std::string finalLevelStr = levelStr;
+    const auto formatLevel = [&]() {
+        using namespace Utils::AnsiColor;
+        const auto level = Utils::logLevelToString(entry.level);
+        if (!useColors) return level;
 
-    if (useColors) {
-        std::string colorCode;
-        if (entry.level == LogLevel::ERROR || entry.level == LogLevel::CRITICAL || entry.level == LogLevel::FATAL) colorCode = Utils::AnsiColor::RED;
-        else if (entry.level == LogLevel::WARNING) colorCode = Utils::AnsiColor::YELLOW;
-        else if (entry.level == LogLevel::INFO) colorCode = Utils::AnsiColor::CYAN;
-        else if (entry.level == LogLevel::DEBUG || entry.level == LogLevel::TRACE) colorCode = Utils::AnsiColor::GREEN;
-        if (!colorCode.empty()) {
-            finalLevelStr = colorCode + levelStr + std::string(Utils::AnsiColor::RESET);
+        std::string_view color;
+        switch (entry.level) {
+            case LogLevel::FATAL:
+            case LogLevel::CRITICAL:
+            case LogLevel::ERROR:   color = RED; break;
+            case LogLevel::WARNING: color = YELLOW; break;
+            case LogLevel::INFO:    color = writer ? GREEN : CYAN; break;
+            case LogLevel::DEBUG:   color = writer ? BLUE : GREEN; break;
+            case LogLevel::TRACE:   color = writer ? CYAN : GREEN; break;
+            default:
+                if (!writer) return level;
+                color = RESET;
         }
-    }
+        return std::string(color) + level + std::string(RESET);
+    };
 
     std::optional<std::string> customFieldsStr;
     const auto formatAllCustomFields = [&]() -> const std::string& {
@@ -47,10 +53,10 @@ std::string Exporter::formatEntryForText(
             bool first = true;
             for (const auto& [key, value] : entry.customFields) {
                 if (!first) {
-                    built += ';';
+                    built += writer ? std::string_view(writer->structuredFieldDelimiter) : ";";
                 }
                 built += key;
-                built += ':';
+                built += writer ? std::string_view(writer->structuredFieldKvDelimiter) : ":";
                 built += value;
                 first = false;
             }
@@ -62,20 +68,23 @@ std::string Exporter::formatEntryForText(
     // Resolve a placeholder token (with braces) to its value, or std::nullopt when
     // the token is not a recognized placeholder so it is emitted verbatim.
     const auto resolve = [&](std::string_view token) -> std::optional<std::string> {
-        // PLACEHOLDER_LEVEL stays local because it carries ANSI color; the remaining
-        // scalar fields share Exporter::standardFieldValue (text uses the default
-        // timestamp format, so no per-field datetimeFormat is passed).
-        if (token == PLACEHOLDER_LEVEL) return finalLevelStr;
+        if (token == PLACEHOLDER_LEVEL) return formatLevel();
         if (token == PLACEHOLDER_ID) return standardFieldValue(entry, LogEntryField::ID, std::nullopt);
-        if (token == PLACEHOLDER_TIMESTAMP) return standardFieldValue(entry, LogEntryField::TIMESTAMP, std::nullopt);
+        if (token == PLACEHOLDER_TIMESTAMP) {
+            if (writer) return entry.timestamp ? Utils::formatTimestamp(*entry.timestamp, writer->dateTimeFormat) : "N/A";
+            return standardFieldValue(entry, LogEntryField::TIMESTAMP, std::nullopt);
+        }
         if (token == PLACEHOLDER_MESSAGE) return standardFieldValue(entry, LogEntryField::MESSAGE, std::nullopt);
         if (token == PLACEHOLDER_SOURCE_FILE) return standardFieldValue(entry, LogEntryField::SOURCE_FILE, std::nullopt);
         if (token == PLACEHOLDER_LINE_NUMBER) return standardFieldValue(entry, LogEntryField::LINE_NUMBER, std::nullopt);
         if (token == PLACEHOLDER_THREAD_ID) return standardFieldValue(entry, LogEntryField::THREAD_ID, std::nullopt);
         if (token == PLACEHOLDER_MODULE) return standardFieldValue(entry, LogEntryField::MODULE, std::nullopt);
         if (token == PLACEHOLDER_HOST) return standardFieldValue(entry, LogEntryField::HOST, std::nullopt);
-        if (token == PLACEHOLDER_CUSTOM_FIELDS) return formatAllCustomFields();
-        if (token.size() > PLACEHOLDER_CUSTOM_PREFIX.size() + 1 &&
+        if (token == PLACEHOLDER_CUSTOM_FIELDS) {
+            if (writer && !writer->includeStructuredFields) return std::string{};
+            return formatAllCustomFields();
+        }
+        if (!writer && token.size() > PLACEHOLDER_CUSTOM_PREFIX.size() + 1 &&
             token.starts_with(PLACEHOLDER_CUSTOM_PREFIX) &&
             token.back() == '}') {
             const std::string key(token.substr(PLACEHOLDER_CUSTOM_PREFIX.size(),
