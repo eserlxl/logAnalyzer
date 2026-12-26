@@ -96,6 +96,19 @@ cat app.log | logAnalyzer - --level ERROR
 tail -F app.log | logAnalyzer - --stream --keyword "error"
 ```
 
+To stop after the first match on a live pipe, use `--stream --limit 1`.
+Here the later timestamp arrives first.
+
+```bash
+events='2026-01-01 10:00:02 INFO: late
+2026-01-01 10:00:01 INFO: early'
+printf '%s\n' "$events" | logAnalyzer - --stream --limit 1 --text-format '{message}'
+printf '%s\n' "$events" | logAnalyzer - --limit 1 --text-format '{message}'
+```
+
+The streaming command prints `late` and exits even if the writer keeps the pipe open.
+The batch command waits for EOF, sorts by timestamp and prints `early`.
+
 ### Example 6: Statistical Analysis
 
 ```bash
@@ -310,6 +323,11 @@ logAnalyzer server.log --level CRITICAL --expression 'msg contains "failed to co
 
 ### Example 9: Counting and Deduplication
 
+Batch mode uses the [sort order](cli-reference.md#processing-order) to choose duplicates.
+For the two `INFO` entries in Example 5, `--dedup-field level` keeps `early`.
+Adding `--dedup-keep-last` keeps `late`. With `--order desc` the choices reverse.
+Streaming always keeps the first match in input order, here `late`.
+
 - **Count matching entries (like `grep -c`):**
   ```bash
   logAnalyzer app.log --level ERROR --count
@@ -325,17 +343,17 @@ logAnalyzer server.log --level CRITICAL --expression 'msg contains "failed to co
   logAnalyzer app.log --level ERROR --count --stats "count_by_level" --stats-output stats.json
   ```
 
-- **Deduplicate by message (keep only the first occurrence of each unique message):**
+- **Keep the earliest entry for each message**
   ```bash
   logAnalyzer app.log --dedup-field message
   ```
 
-- **Keep only the first error per source file:**
+- **Keep the earliest error from each file**
   ```bash
-  logAnalyzer app.log --level ERROR --dedup-field source
+  logAnalyzer app.log kern.log --level ERROR --dedup-field source
   ```
 
-- **Keep only the last entry per custom field (batch mode):**
+- **Keep the latest entry per request ID and all entries without a request ID**
   ```bash
   logAnalyzer app.log --dedup-field request_id --dedup-keep-last
   ```

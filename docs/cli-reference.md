@@ -24,7 +24,7 @@ Only `--offset` accepts zero.
 | `--color OPT` | | Controls ANSI color: `always`, `auto` (colors when stdout is a TTY, not redirected to a file, and `NO_COLOR` is unset or empty), or `never`. | `auto` |
 | `--stream` | | Streams entries without loading the full file into memory. Supports `text`, `csv`, and `ndjson` output only; `--sort-by`, `--order`, and `--dedup-keep-last` are ignored with a warning. | `false` |
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
-| `--exit-code` | | Exits with status `0` if at least one entry matched, `1` if none (errors still exit non-zero). Works in batch and `--stream` mode. | `false` |
+| `--exit-code` | | Exits with status `0` for a nonempty page and `1` for an empty page in both modes. Errors also return a nonzero status. | `false` |
 
 On POSIX systems, when writing to standard output, `logAnalyzer` checks whether the shell redirected it
 to the same regular file as an input (including active stdin), the main configuration file or the active
@@ -145,6 +145,18 @@ app_version >= "2.1.0"
 client_ip = "10.0.0.1"
 ```
 
+### Processing order
+
+1. Batch mode waits for the end of input (EOF) and orders matches by timestamp, earliest first by default.
+   Ties on another sort key keep timestamp order. Remaining ties retain file and line order.
+   With `--stream`, matches stay in input order.
+2. `--dedup-field` keeps the first match for each value in that order. In batch mode,
+   `--dedup-keep-last` keeps the last instead. Descending timestamp order makes the newest match first.
+3. `--offset` skips entries after deduplication. `--limit` caps the remaining page.
+   Only `--stream` stops reading as soon as the page is full. See the [pipe example](usage-examples.md#example-5-process-logs-from-standard-input).
+4. `--count`, `--exit-code`, the JSON summary and statistics use that page.
+   With one match, `--offset 1 --count --exit-code` prints `0` and exits with status `1`.
+
 ### Sorting
 
 Sort field names and directions are case-insensitive.
@@ -167,11 +179,11 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 | `--json-fields "FIELDS"` | | Comma-separated list of fields for `json` and `ndjson` output, with optional `as Alias` keys (e.g., `timestamp as time, level as severity, message`). | `json`: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `ndjson`: `ID, TIMESTAMP, LEVEL, MESSAGE, SOURCE_FILE, LINE_NUMBER, THREAD_ID, MODULE, HOST` + custom fields |
 | `--pretty` | | Pretty-prints `json` output and statistics JSON with 4-space indentation. | `false` |
 | `--include-summary` | | Includes `"summary": {"count": N}` in `json` output. Pass `--include-summary=false` to omit it. | `true` |
-| `--limit N` | | Returns at most `N` matching entries (`N > 0`). Only `--stream` stops reading when the limit is reached. | `(unlimited)` |
-| `--offset N` | | Skips the first `N` matching entries (`N >= 0`). Combine with `--limit` for pagination. Works in batch and `--stream` mode. | `0` |
-| `--count` | | Prints the number of matches after deduplication, offset and limit. Statistics and `--exit-code` use the same page. | `false` |
+| `--limit N` | | Returns at most `N` entries after the offset (`N > 0`). Only `--stream` stops reading at that point. | `(unlimited)` |
+| `--offset N` | | Skips the first `N` matches after deduplication (`N >= 0`). | `0` |
+| `--count` | | Prints only the size of the [result page](#processing-order). Requested statistics still run. | `false` |
 | `--dedup-field FIELD` | | Keeps only the first entry per unique value of `FIELD`. Standard names (case-insensitive): `level`, `message`, `sourceFile` (`source`, `source_file`), `id`, `lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host`, `timestamp` (`time`). Custom keys are case-sensitive; prefix with `custom.` if a custom key shares a standard name. Entries missing `FIELD` are always kept. Applied before `--offset` and `--limit`. | `(disabled)` |
-| `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per unique value instead of the first, preserving original order. Batch mode only; ignored with a warning under `--stream`. | `false` |
+| `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per value in batch sort order. Streaming warns and keeps the first. | `false` |
 
 In `--text-format`, placeholders can repeat. Braces in field values and unknown placeholders stay literal.
 
