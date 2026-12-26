@@ -212,6 +212,32 @@ TEST_F(FilterTestFixture, EvaluateNullAliases) {
     EXPECT_FALSE(exprIsNotNull.evaluate(entryWithoutHost).value_or(true));
 }
 
+TEST_F(FilterTestFixture, NegativeRegexComparisonsInvertOnlySuccessfulMatches) {
+    const auto retry = createLogEntry(LogLevel::INFO, "retry");
+    const auto ok = createLogEntry(LogLevel::INFO, "ok");
+    const std::pair<FilterOperator, FilterOperator> pairs[] = {
+        {FilterOperator::EQUALS, FilterOperator::NOT_EQUALS},
+        {FilterOperator::CONTAINS, FilterOperator::NOT_CONTAINS},
+        {FilterOperator::EQUALS_I, FilterOperator::NOT_EQUALS_I},
+        {FilterOperator::CONTAINS_I, FilterOperator::NOT_CONTAINS_I},
+    };
+    for (const auto& [positive, negative] : pairs) {
+        SCOPED_TRACE(toString(negative));
+        const auto include = createExpr(LogEntryField::MESSAGE, positive, "^retry$", FilterValueType::REGEX);
+        const auto exclude = createExpr(LogEntryField::MESSAGE, negative, "^retry$", FilterValueType::REGEX);
+        EXPECT_EQ(include.evaluate(retry), true);
+        EXPECT_EQ(include.evaluate(ok), false);
+        EXPECT_EQ(exclude.evaluate(retry), false);
+        EXPECT_EQ(exclude.evaluate(ok), true);
+        const auto missing = createExpr(LogEntryField::HOST, negative, "^retry$", FilterValueType::REGEX);
+        EXPECT_EQ(missing.evaluate(ok), false);
+        const auto invalid = createExpr(LogEntryField::MESSAGE, negative, "[", FilterValueType::REGEX);
+        const auto result = invalid.evaluate(ok);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error().code, Code::InvalidRegex);
+    }
+}
+
 TEST_F(FilterTestFixture, EvaluateInvalidRegexError) {
     auto entry = createLogEntry(LogLevel::INFO, "any message");
     

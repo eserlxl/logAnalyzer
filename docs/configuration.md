@@ -184,6 +184,8 @@ An empty object `{}` or `null` matches all entries; `{ "negated": true }` matche
 | `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
 | `datetimeFormat` | string | conditional | Required non-empty timestamp format when `value_type` is `DATETIME`. |
 
+With `value_type: "REGEX"`, `EQUALS` and `CONTAINS` search the field for a match. `NOT_EQUALS` and `NOT_CONTAINS` (including their `_I` forms) require a present field with no match. The node's `negated` flag then inverts the result.
+
 Condition node example:
 
 ```json

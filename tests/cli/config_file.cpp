@@ -383,6 +383,25 @@ TEST(CliConfigFileTest, InvalidFilterValuesFailBeforeTheFirstLine) {
     }
 }
 
+TEST(CliConfigFileTest, NegativeRegexConditionMatchesExcludeRegexBeforeNodeNegation) {
+    TempDir dir;
+    const auto path = dir.write("app.log", "2026-01-01 00:00:00 INFO: ok\n2026-01-01 00:00:01 INFO: retry\n");
+    const auto excluded = runProgram({path, "--exclude-regex", "^retry$", "--text-format", "{message}"});
+    ASSERT_EQ(excluded.exitCode, 0) << excluded.err;
+    EXPECT_EQ(excluded.out, "ok\n");
+
+    for (bool negated : {false, true}) {
+        const json config = {{"rootFilterExpression", {
+            {"condition", {{"field", "message"}, {"op", "NOT_EQUALS"}, {"value", "^retry$"}, {"value_type", "REGEX"}}},
+            {"negated", negated}
+        }}};
+        const auto result = runProgram({path, "--config", dir.write("config.json", config.dump()), "--text-format", "{message}"});
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_TRUE(result.err.empty()) << result.err;
+        EXPECT_EQ(result.out, negated ? "retry\n" : excluded.out);
+    }
+}
+
 TEST(CliConfigFileTest, TimestampRulesUseStartTimeFormats) {
     TempDir dir;
     const auto logPath = dir.write("app.log",

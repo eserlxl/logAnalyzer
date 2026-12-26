@@ -349,8 +349,13 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                     return compareOrder(detail::compareLogLevel(fieldLevel, *condLevel), cond.op);
                 }
 
-                case FilterValueType::REGEX:
-                    return matchRegex(cond, prepared, fieldValue, condValue);
+                case FilterValueType::REGEX: {
+                    auto matched = matchRegex(cond, prepared, fieldValue, condValue);
+                    if (!matched) return matched;
+                    const bool negative = cond.op == FilterOperator::NOT_EQUALS || cond.op == FilterOperator::NOT_EQUALS_I ||
+                                          cond.op == FilterOperator::NOT_CONTAINS || cond.op == FilterOperator::NOT_CONTAINS_I;
+                    return negative ? !*matched : *matched;
+                }
 
                 case FilterValueType::AUTO: {
                     if (!detail::isRelationalOperator(cond.op)) return compareText(cond, prepared, fieldValue, condValue);
