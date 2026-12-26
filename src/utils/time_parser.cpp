@@ -89,26 +89,26 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStric
     if (digits.starts_with('+') || digits.starts_with('-')) {
         digits.remove_prefix(1);
     }
-    if (digits.empty() || !std::ranges::all_of(digits, isAsciiDigit)) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid Unix timestamp: " + formatErrorPreview(input)));
-    }
 
     long long value = 0;
     const char* begin = input.starts_with('+') ? digits.data() : input.data();
-    const auto [ptr, ec] = std::from_chars(begin, input.data() + input.size(), value);
+    const char* end = input.data() + input.size();
+    const auto [ptr, ec] = std::from_chars(begin, end, value);
     if (ec == std::errc::result_out_of_range) {
         return std::unexpected(ErrorCode::Error(Code::ConversionError, "Unix timestamp out of range: " + formatErrorPreview(input)));
     }
-    if (ec != std::errc{} || ptr != input.data() + input.size()) {
+    size_t pos = ptr - input.data();
+    nanoseconds fraction{};
+    if (ec != std::errc{} || !readFraction(input, pos, fraction) || pos != input.size()) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid Unix timestamp: " + formatErrorPreview(input)));
     }
 
-    if (digits.size() == 13) {
+    if (ptr == end && digits.size() == 13) {
         const auto millis = milliseconds(value);
         const auto whole = floor<seconds>(millis);
         return checkedEpochTime(whole.count(), input, millis - whole);
     }
-    return checkedEpochTime(value, input);
+    return checkedEpochTime(value, input, input.starts_with('-') ? -fraction : fraction);
 }
 
 std::optional<std::string> withoutFraction(const std::string& text, const std::string& format,
@@ -552,7 +552,7 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
     if (unixDigits.starts_with('+') || unixDigits.starts_with('-')) {
         unixDigits.remove_prefix(1);
     }
-    if (!unixDigits.empty() && std::ranges::all_of(unixDigits, isAsciiDigit)) {
+    if (!unixDigits.empty() && std::ranges::all_of(unixDigits, [](char c) { return isAsciiDigit(c) || c == '.'; })) {
         if (auto unixTs = parseUnixTimestampStrict(trimmed); unixTs || unixTs.error().code == Code::ConversionError) {
             return unixTs;
         }

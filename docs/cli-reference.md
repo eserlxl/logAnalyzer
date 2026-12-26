@@ -145,6 +145,12 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 Omitted local time fields default to zero. For example, `--start '2026-01-01 10' --end '2026-01-01 10:30'`
 includes 10:00:00 and excludes 10:30:00. Times with a `T` separator require seconds.
 
+Unix seconds accept an optional sign and a dot followed by one to nine digits.
+For example, `1735689600.123456` means `2025-01-01T00:00:00.123456Z` and `-0.5` is
+half a second before the epoch. Only integers with exactly 13 digits count as milliseconds.
+Bounds, timestamp filters, timestamp captures without a format and JSON timestamp strings
+all use these rules.
+
 `--start` or `--since` alone sets only a lower bound, so future entries also match.
 For the last hour, use `--since 1h --duration 1h`. The start (one hour ago) is
 inclusive and the end (now) is exclusive. Both bounds stay fixed while streaming.

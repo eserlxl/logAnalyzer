@@ -236,6 +236,32 @@ TEST(CliTimeOptionsTest, SinceDateErrorNamesStartAndAcceptedDurationForms) {
     EXPECT_NE(durRes.err.find("1d"), std::string::npos) << durRes.err;
 }
 
+TEST(CliTimeOptionsTest, UnixBoundsDistinguishMicrosecondsInTextLogs) {
+    TempDir tmp;
+    const auto result = runProgram({
+        "-", "--pattern", R"(^(\S+) (.*)$)", "--field-map", "1=timestamp", "--field-map", "2=message",
+        "--start", "1735689600.123456", "--end", "1735689600.123457", "--text-format", "{timestamp} {message}"
+    }, {.input = "1735689600.123455 early\n1735689600.123456 hi\n1735689600.123457 late\n",
+        .env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_TRUE(result.err.empty()) << result.err;
+    EXPECT_EQ(result.out, "2025-01-01 00:00:00 hi\n");
+}
+
+TEST(CliTimeOptionsTest, UnixTimestampFilterMatchesJsonStringsAndNumbers) {
+    TempDir tmp;
+    const auto result = runProgram({
+        "-", "--input-format", "json", "--expression", "timestamp = '1735689600.125'", "--text-format", "{message}"
+    }, {.input = R"({"time":"1735689600.125","level":"INFO","msg":"string"})" "\n"
+                 R"({"time":1735689600.125,"level":"INFO","msg":"number"})" "\n"
+                 R"({"time":1735689600125,"level":"INFO","msg":"millis"})" "\n"
+                 R"({"time":1735689600,"level":"INFO","msg":"seconds"})" "\n",
+        .env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_TRUE(result.err.empty()) << result.err;
+    EXPECT_EQ(result.out, "string\nnumber\nmillis\n");
+}
+
 TEST(CliTimeOptionsTest, WholeSecondOutputMatchesBucketsAcrossTheEpoch) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

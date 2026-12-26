@@ -323,6 +323,39 @@ TEST(ValidateTimestampCliOption, AcceptsValidAndRejectsInvalid) {
     EXPECT_FALSE(bad.has_value());
 }
 
+TEST(ParseTimeEdgeCases, UnixFractionsUseSignedSecondsAndRequireCompleteDigits) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC-3", 1);
+    tzset();
+    const auto epoch = sys_seconds{};
+    EXPECT_EQ(Utils::parseTime("1735689600.123456"), sys_days{2025y/January/1} + 123456us);
+    EXPECT_EQ(Utils::parseTime("1735689600.12"), sys_days{2025y/January/1} + 120ms);
+    EXPECT_EQ(Utils::parseTime("+1.000000001"), epoch + 1s + 1ns);
+    EXPECT_EQ(Utils::parseTime("-0.5"), epoch - 500ms);
+    EXPECT_EQ(Utils::parseTime("-1.25"), epoch - 1250ms);
+    EXPECT_EQ(Utils::parseTime("0000000001000.0"), epoch + 1000s);
+    EXPECT_EQ(Utils::parseTime("0000000001000"), epoch + 1s);
+    EXPECT_EQ(Utils::parseTime("1000"), epoch + 1000s);
+    for (const char* text : {"1.", ".5", "-.5", "+-1.2", "1.2.3", "1,5", "1.1234567890", "1.5s"}) {
+        SCOPED_TRACE(text);
+        EXPECT_FALSE(Utils::parseTime(text));
+    }
+}
+
+TEST(ParseTimeEdgeCases, UnixFractionsRespectBothClockLimits) {
+    using namespace std::chrono;
+    EXPECT_EQ(Utils::parseTime("-9223372036.854775808"), system_clock::time_point::min());
+    EXPECT_EQ(Utils::parseTime("9223372036.854775807"), system_clock::time_point::max());
+    for (const char* text : {"-9223372036.854775809", "9223372036.854775808", "1735689600123.5",
+                             "9223372036854775808.0"}) {
+        SCOPED_TRACE(text);
+        const auto result = Utils::parseTime(text);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, Code::ConversionError);
+        EXPECT_TRUE(result.error().message.contains(text));
+    }
+}
+
 TEST(ParseTimeEdgeCases, LocalTimesCanOmitWholeTrailingFields) {
     using namespace std::chrono;
     setenv("TZ", "UTC-3", 1);
