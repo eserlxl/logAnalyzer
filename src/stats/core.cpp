@@ -3,6 +3,7 @@
 
 #include "stats/core.h"
 #include "stats/helpers.h"
+#include "export/core.h"
 #include "utils/string.h"
 #include <algorithm>
 #include <charconv>
@@ -22,6 +23,12 @@ using stats::detail::percentileKey;
 namespace {
 constexpr int kDefaultTopN = 10;
 
+std::string statisticLabel(std::string value) {
+    if (std::ranges::all_of(value, [](unsigned char c) { return c < 0x80; })) return value;
+    // Group by the exact text a JSON reader sees, including replacement characters.
+    return json::parse(dumpLogJson(value)).get<std::string>();
+}
+
 long long bucketStart(std::chrono::system_clock::time_point timestamp, int bucketSeconds) {
     const auto epoch = std::chrono::floor<std::chrono::seconds>(timestamp.time_since_epoch()).count();
     const auto remainder = epoch % bucketSeconds;
@@ -31,7 +38,7 @@ long long bucketStart(std::chrono::system_clock::time_point timestamp, int bucke
 
 // UniqueMessagesCollector implementation
 void UniqueMessagesCollector::collect(const LogEntry& entry) {
-    _counts[entry.message]++;
+    _counts[statisticLabel(entry.message)]++;
 }
 
 json UniqueMessagesCollector::generateReport() const {
@@ -46,7 +53,7 @@ json UniqueMessagesCollector::generateReport() const {
 TopMessagesCollector::TopMessagesCollector(int topN) : _topN(topN > 0 ? topN : kDefaultTopN) {}
 
 void TopMessagesCollector::collect(const LogEntry& entry) {
-    _counts[entry.message]++;
+    _counts[statisticLabel(entry.message)]++;
 }
 
 json TopMessagesCollector::generateReport() const {
@@ -137,7 +144,7 @@ FieldValueCountCollector::FieldValueCountCollector(const std::string& targetFiel
 
 void FieldValueCountCollector::collect(const LogEntry& entry) {
     if (auto value = extractFieldValue(entry, _targetFieldName, _customFieldKey)) {
-        _counts[*value]++;
+        _counts[statisticLabel(std::move(*value))]++;
     }
 }
 
@@ -164,7 +171,7 @@ TopNFieldValuesCollector::TopNFieldValuesCollector(int topN, const std::string& 
 
 void TopNFieldValuesCollector::collect(const LogEntry& entry) {
     if (auto value = extractFieldValue(entry, _targetFieldName, _customFieldKey)) {
-        _counts[*value]++;
+        _counts[statisticLabel(std::move(*value))]++;
     }
 }
 

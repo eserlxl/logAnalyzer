@@ -152,6 +152,59 @@ TEST(CliEncodingTest, StatisticsReplaceMalformedUtf8InBothModes) {
     EXPECT_EQ(json::parse(finalFile).at("counts"), (json{{repairedMessage, 3}}));
 }
 
+TEST(CliEncodingTest, StatisticsCombineMalformedMessagesWithoutChangingText) {
+    TempDir directory;
+    const std::string input = "2026-01-01 10:00:00 INFO: \xFF\n2026-01-01 10:00:01 INFO: \xFE\n";
+    const auto path = directory.write("messages.log", input);
+    const auto output = (directory.path() / "stats.json").string();
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{path, "--stats", "unique_messages", "--stats-output", output};
+        if (stream) args.insert(args.end(), {"--stream", "--stats-interval", "2"});
+        const auto result = runProgram(args, utcOptions);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, input);
+        const auto report = json::parse(std::ifstream(output));
+        EXPECT_EQ(report.at("total_unique_messages"), 1);
+        EXPECT_EQ(report.at("counts"), (json{{"\uFFFD", 2}}));
+        if (stream) EXPECT_EQ(json::parse(result.err), report);
+    }
+}
+
+TEST(CliEncodingTest, TopReportsCombineRepairedLabelsWithoutChangingCsv) {
+    TempDir directory;
+    std::string input;
+    std::string csv = "MESSAGE,user\n";
+    for (const std::string value : {"\xFF", "\xFF", "\uFFFD", "\uFFFD", "\uFFFD", "a", "a", "a", "a", "\xFE"}) {
+        input += "2026-01-01 10:00:00 INFO: user=" + value + '\n';
+        csv += "user=" + value + ',' + value + '\n';
+    }
+    const auto path = directory.write("users.log", input);
+    const auto output = (directory.path() / "stats.json").string();
+    const auto checkReports = [](std::istream& reports, int count) {
+        json messages, fields;
+        reports >> messages >> fields;
+        EXPECT_EQ(messages.at("messages"), (json{{{"message", "user=\uFFFD"}, {"count", count}}}));
+        EXPECT_EQ(fields.at("values"), (json{{{"value", "\uFFFD"}, {"count", count}}}));
+    };
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{path, "--format", "csv", "--csv-fields", "message,user",
+            "--stats", "top_messages:1", "--stats-output", output,
+            "--stats", "type=top_n_field_values,target_field=custom,custom_field_key=user,top_n=1"};
+        if (stream) args.insert(args.end(), {"--stream", "--stats-interval", "9"});
+        const auto result = runProgram(args, utcOptions);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, csv);
+        std::ifstream finalReports(output);
+        checkReports(finalReports, 6);
+        if (stream) {
+            std::istringstream interval(result.err);
+            checkReports(interval, 5);
+        }
+    }
+}
+
 TEST(AnalyzerEncodingTest, LibraryJsonExportReplacesMalformedUtf8) {
     TempDir directory;
     const auto path = directory.write("mixed.log", logLine);

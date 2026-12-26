@@ -108,6 +108,39 @@ TEST_F(StatisticsTest, FieldCountsIncludeEmptyValuesAndSkipMissingFields) {
     EXPECT_EQ(hosts.generateReport()["counts"], (json{{"", 2}}));
 }
 
+TEST_F(StatisticsTest, RepairedLabelsAreGroupedBeforeRanking) {
+    UniqueMessagesCollector messages;
+    TopMessagesCollector topMessages(1);
+    FieldValueCountCollector fields("customFields", "user");
+    TopNFieldValuesCollector topFields(1, "customFields", "user");
+    for (const auto* label : {"\xFF", "\xFE", "\uFFFD", "\uFFFD", "\uFFFD", "a", "a", "a", "a"}) {
+        LogEntry entry;
+        entry.message = label;
+        entry.customFields["user"] = label;
+        messages.collect(entry);
+        topMessages.collect(entry);
+        fields.collect(entry);
+        topFields.collect(entry);
+        EXPECT_EQ(entry.message, label);
+        EXPECT_EQ(entry.customFields.at("user"), label);
+    }
+
+    const json counts = {{"\uFFFD", 5}, {"a", 4}};
+    EXPECT_EQ(messages.generateReport().at("counts"), counts);
+    EXPECT_EQ(fields.generateReport().at("counts"), counts);
+    EXPECT_EQ(fields.generateReport().at("total_unique_values"), 2);
+    EXPECT_EQ(topMessages.generateReport().at("messages"), (json{{{"message", "\uFFFD"}, {"count", 5}}}));
+    EXPECT_EQ(topFields.generateReport().at("values"), (json{{{"value", "\uFFFD"}, {"count", 5}}}));
+}
+
+TEST_F(StatisticsTest, MessageLabelsKeepEscapesAndReplaceIncompleteSequences) {
+    UniqueMessagesCollector collector;
+    LogEntry entry;
+    entry.message = "a\n\"\\\xE2\x82!é\xF0\x90";
+    collector.collect(entry);
+    EXPECT_EQ(collector.generateReport().at("counts"), (json{{"a\n\"\\\uFFFD!é\uFFFD", 1}}));
+}
+
 TEST_F(StatisticsTest, FieldValueCountCollectorSupportsSourceAliases) {
     FieldValueCountCollector collector("source_file");
     for (const auto& entry : entries) {

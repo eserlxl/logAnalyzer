@@ -321,6 +321,8 @@ Each entry has a case-insensitive `type` string and an optional `params` object.
 | `MOVING_AVERAGE_RATE` | Computes mean, min, and max entries per time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |
 | `FIND_GAPS` | Detects gaps between adjacent timestamps above a threshold. | `threshold_ms` (optional, positive integer in milliseconds, default `1000`) |
 
+Message and field statistics replace malformed UTF-8 with U+FFFD (`�`) before counting or selecting the top N. Labels that become identical share one count, including labels that already contain U+FFFD. Text and CSV output keep the original bytes.
+
 Accepted `target_field` values (case-insensitive): `level`, `message`, `source` (`source_file`, `sourceFile`), `timestamp` (`time`), `line` (`line_number`, `lineNumber`), `thread` (`thread_id`, `threadId`, `tid`), `module`, `host`, `id`, `custom` (`custom_fields`, `customFields`).
 
 ### Environment Variable Expansion
