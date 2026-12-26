@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
+#include "core/log/json_parser_factory.h"
 #include "export/core.h"
 #include "utils/core.h"
 #include "utils/dedup.h"
@@ -650,7 +651,16 @@ int main(int argc, char *argv[]) {
         analyzerSettings.statisticConfigs.clear();
     }
 
-    LogAnalyzer analyzer(analyzerSettings); // Construct with settings
+    LogAnalyzer analyzer(analyzerSettings);
+    if (cliOptions.inputFormat == "json") {
+        auto factory = std::make_shared<JsonLogParserFactory>();
+        auto result = LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory);
+        if (result) result = analyzer.selectParser(cliOptions.inputFormat);
+        if (!result) {
+            std::cerr << "Error: " << result.error().message << '\n';
+            return 1;
+        }
+    }
     OutputTarget output(outputPath);
 
     const bool isTerminalOutput =

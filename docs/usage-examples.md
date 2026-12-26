@@ -189,6 +189,28 @@ logAnalyzer production.log --level ERROR --format xml --output errors.xml
 logAnalyzer server.log --start "today" --format xml --output today_logs.xml
 ```
 
+### Reading JSON Lines
+
+Suppose `app.jsonl` contains one JSON object per line.
+
+```jsonl
+{"time":"2026-01-01T10:00:00Z","level":"error","msg":"disk full","host":"web1","status":507}
+{"time":"2026-01-01T10:00:01Z","level":"info","msg":"ready","host":"web2","status":200}
+```
+
+Filter on the custom field `status` and export the matching error. Add `--stream` to
+process entries as they arrive.
+
+```bash
+TZ=UTC logAnalyzer app.jsonl --input-format json --level ERROR --expression 'status >= 500' \
+  --format csv --csv-fields timestamp,level,message,host
+```
+
+```csv
+TIMESTAMP,LEVEL,MESSAGE,HOST
+2026-01-01 10:00:00,ERROR,disk full,web1
+```
+
 ### Parsing syslog and nginx logs
 
 For a syslog line such as `Dec 26 12:00:00 host app: x`, capture the timestamp, host, program, and message. The timestamp uses the [year inference rule](configuration.md#fieldmappings).

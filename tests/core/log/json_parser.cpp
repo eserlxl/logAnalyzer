@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include "core/log/json_parser.h"
 #include "filter/parser.h"
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
@@ -33,6 +34,120 @@ TEST(JsonLogParserTest, ParseValidJsonLine) {
     const auto json = entry.toJson();
     EXPECT_EQ(json.at("customFields").at("request_id"), "abc-123");
     EXPECT_EQ(json.at("structuredData").at("request_id"), "abc-123");
+}
+
+TEST(JsonLogParserTest, AliasesConsumeOnlyTheFirstPresentKeyForEachField) {
+    ::setenv("TZ", "UTC0", 1);
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const auto entry = parser.parseLine(
+        R"({"time":1,"ts":2,"@timestamp":3,"lvl":"error","severity":"INFO","msg":"failed",)"
+        R"("thread":"a","thread_id":"b","hostname":"worker","context":{"code":7}})", 8, "app.jsonl");
+    ASSERT_TRUE(entry) << entry.error().message;
+    EXPECT_EQ(entry->timestamp, std::chrono::system_clock::time_point(std::chrono::seconds(1)));
+    EXPECT_EQ(entry->level, LogLevel::ERROR);
+    EXPECT_EQ(entry->message, "failed");
+    EXPECT_EQ(entry->threadId, "a");
+    EXPECT_EQ(entry->host, "worker");
+    EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{
+        {"ts", "2"}, {"@timestamp", "3"}, {"severity", "INFO"}, {"thread_id", "b"}, {"context", R"({"code":7})"}}));
+    ASSERT_TRUE(entry->structuredData);
+    EXPECT_EQ(nlohmann::json::parse(*entry->structuredData),
+              nlohmann::json::parse(R"({"ts":2,"@timestamp":3,"severity":"INFO","thread_id":"b","context":{"code":7}})"));
+
+    const auto alternate = parser.parseLine(
+        R"({"@timestamp":"1970-01-01T00:00:00Z","severity":"warn","msg":"ok","thread_id":"42"})",
+        9, "app.jsonl");
+    ASSERT_TRUE(alternate) << alternate.error().message;
+    EXPECT_EQ(alternate->timestamp, std::chrono::system_clock::time_point{});
+    EXPECT_EQ(alternate->level, LogLevel::WARNING);
+    EXPECT_EQ(alternate->threadId, "42");
+    EXPECT_TRUE(alternate->customFields.empty());
+    EXPECT_FALSE(alternate->structuredData);
+}
+
+TEST(JsonLogParserTest, CanonicalKeysTakePrecedenceEvenWithAnInvalidValue) {
+    ::setenv("TZ", "UTC0", 1);
+    JsonLogParser parser({}, ParserErrorAction::Ignore);
+    const auto entry = parser.parseLine(
+        R"({"timestamp":0,"time":1,"level":"ERROR","lvl":"info","message":"kept","msg":"other",)"
+        R"("threadId":"a","thread":"b","host":null,"hostname":"worker"})", 2, "app.jsonl");
+    ASSERT_TRUE(entry);
+    EXPECT_EQ(entry->timestamp, std::chrono::system_clock::time_point{});
+    EXPECT_EQ(entry->level, LogLevel::ERROR);
+    EXPECT_EQ(entry->message, "kept");
+    EXPECT_EQ(entry->threadId, "a");
+    EXPECT_FALSE(entry->host);
+    ASSERT_EQ(entry->parsingErrors.size(), 1u);
+    EXPECT_EQ(entry->parsingErrors.front().code, Code::JsonTypeError);
+    EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{
+        {"time", "1"}, {"lvl", "info"}, {"msg", "other"}, {"thread", "b"}, {"hostname", "worker"}}));
+}
+
+TEST(JsonLogParserTest, NumericTimestampsAndLevelsUseTheConfiguredMappingsAndClockRange) {
+    using namespace std::chrono_literals;
+    ::setenv("TZ", "UTC0", 1);
+    JsonLogParser parser({{"30", LogLevel::INFO}, {"50", LogLevel::WARNING}}, ParserErrorAction::Throw);
+    const struct {
+        const char* number;
+        std::chrono::nanoseconds sinceEpoch;
+    } cases[] = {
+        {"1700000000", 1700000000s}, {"1700000000123", 1700000000123ms},
+        {"1700000000.123", 1700000000123ms}, {"-0.25", -250ms},
+        {"-1700000000123", -1700000000123ms}, {"1.25e-6", 1250ns}
+    };
+    for (const auto& [number, sinceEpoch] : cases) {
+        SCOPED_TRACE(number);
+        const auto entry = parser.parseLine(
+            std::string(R"({"ts":)") + number + R"(,"level":30,"message":"ok"})", 1, "app.jsonl");
+        ASSERT_TRUE(entry) << entry.error().message;
+        EXPECT_EQ(entry->timestamp, std::chrono::system_clock::time_point(sinceEpoch));
+        EXPECT_EQ(entry->level, LogLevel::INFO);
+        EXPECT_TRUE(entry->customFields.empty());
+    }
+    const auto mapped = parser.parseLine(R"({"time":1,"lvl":50,"msg":"ok"})", 2, "app.jsonl");
+    ASSERT_TRUE(mapped);
+    EXPECT_EQ(mapped->level, LogLevel::WARNING);
+    for (const auto* number : {"999999999999", "18446744073709551615", "1e100"}) {
+        const auto bad = parser.parseLine(
+            std::string(R"({"timestamp":)") + number + R"(,"level":30,"message":"bad"})", 3, "app.jsonl");
+        ASSERT_FALSE(bad) << number;
+        EXPECT_EQ(bad.error().code, Code::ConversionError);
+        EXPECT_EQ(bad.error().jsonPath, "3");
+    }
+}
+
+TEST(JsonLogParserTest, NumericPinoLevelsHaveDefaultsAndRespectExplicitMappings) {
+    ::setenv("TZ", "UTC0", 1);
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const std::map<int, LogLevel> levels{
+        {10, LogLevel::TRACE}, {20, LogLevel::DEBUG}, {30, LogLevel::INFO},
+        {40, LogLevel::WARNING}, {50, LogLevel::ERROR}, {60, LogLevel::FATAL}};
+    for (const auto& [level, expected] : levels) {
+        const nlohmann::json input{{"time", 0}, {"level", level}, {"msg", "test"}};
+        const auto entry = parser.parseLine(input.dump(), 1, "app.jsonl");
+        ASSERT_TRUE(entry);
+        EXPECT_EQ(entry->level, expected) << level;
+    }
+    JsonLogParser custom({{"30", LogLevel::UNKNOWN}, {"7.5", LogLevel::ERROR}}, ParserErrorAction::Throw);
+    const auto unknown = custom.parseLine(R"({"time":0,"level":30.0,"msg":"test"})", 2, "app.jsonl");
+    ASSERT_TRUE(unknown);
+    EXPECT_EQ(unknown->level, LogLevel::UNKNOWN);
+    const auto fraction = custom.parseLine(R"({"time":0,"level":7.5,"msg":"test"})", 3, "app.jsonl");
+    ASSERT_TRUE(fraction);
+    EXPECT_EQ(fraction->level, LogLevel::ERROR);
+}
+
+TEST(JsonLogParserTest, RejectsBytesHiddenAfterANulButAcceptsAnEscapedNul) {
+    ::setenv("TZ", "UTC0", 1);
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const std::string line = R"({"time":0,"level":"INFO","msg":"x\u0000y"})";
+    const auto malformed = parser.parseLine(line + '\0' + "junk", 4, "app.jsonl");
+    ASSERT_FALSE(malformed);
+    EXPECT_EQ(malformed.error().code, Code::JsonParseError);
+    EXPECT_EQ(malformed.error().jsonPath, "4");
+    const auto valid = parser.parseLine(line, 5, "app.jsonl");
+    ASSERT_TRUE(valid);
+    EXPECT_EQ(valid->message, std::string("x\0y", 3));
 }
 
 TEST(JsonLogParserTest, DecodesStringEscapesAndDistinguishesNullFromText) {
@@ -143,7 +258,7 @@ TEST(JsonLogParserTest, ProcessLineDistinguishesMissingAndMistypedRequiredFields
         for (const auto code : {Code::MissingField, Code::JsonTypeError}) {
             auto line = valid;
             if (code == Code::MissingField) line.erase(key);
-            else line[key] = 123;
+            else line[key] = false;
             auto parsed = parser.processLine(line.dump(), 4, "events.jsonl");
             ASSERT_TRUE(parsed && *parsed);
             const auto& errors = (**parsed).parsingErrors;

@@ -6,10 +6,45 @@
 #include "utils/time.h"
 #include "utils/core.h" // For Utils::generateLogEntryId
 #include "../../utils/log_json.h"
-#include <iostream> // For std::cerr
-
-// For nlohmann::json_object_t
+#include <charconv>
+#include <chrono>
+#include <iostream>
+#include <initializer_list>
 #include <nlohmann/json.hpp>
+
+namespace {
+
+std::string decimalText(const nlohmann::json& value) {
+    if (value.is_number_integer()) return value.dump();
+
+    // Fixed notation keeps the decimal fraction separate even for exponents and subnormal doubles.
+    char buffer[512];
+    const auto [end, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value.get<double>(), std::chars_format::fixed);
+    if (ec != std::errc{}) return value.dump();
+    return {buffer, end};
+}
+
+ErrorCode::Result<std::chrono::system_clock::time_point> parseJsonTime(const nlohmann::json& value) {
+    using namespace std::chrono;
+    if (value.is_string()) return Utils::parseTime(value.get_ref<const std::string&>());
+
+    const auto text = decimalText(value);
+    const auto point = text.find('.');
+    if (point == std::string::npos) return Utils::parseTime(text);
+
+    // Subtracting whole seconds from a large double can shift a timestamp across a filter boundary.
+    long long seconds = 0;
+    double fraction = 0;
+    const char* dot = text.data() + point;
+    if (std::from_chars(text.data(), dot, seconds).ec != std::errc{} ||
+        std::from_chars(dot, text.data() + text.size(), fraction).ec != std::errc{}) {
+        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Timestamp out of range: " + text));
+    }
+    const auto nanos = round<nanoseconds>(duration<double>(fraction));
+    return Utils::detail::checkedEpochTime(seconds, text, text.front() == '-' ? -nanos : nanos);
+}
+
+} // namespace
 
 JsonLogParser::JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& levelMappings,
                              ParserErrorAction errorAction,
@@ -20,14 +55,20 @@ JsonLogParser::JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerIn
 }
 
 ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
+    const auto parseError = [&](size_t byte) {
+        return std::unexpected(ErrorCode::Error(
+            Code::JsonParseError,
+            "JSON parse error at byte " + std::to_string(byte) + ": " + Utils::formatErrorPreview(line),
+            std::to_string(lineNumber)));
+    };
+    // The JSON reader treats a literal NUL as end of input.
+    if (const auto nul = line.find('\0'); nul != std::string_view::npos) return parseError(nul + 1);
+
     nlohmann::json j;
     try {
         j = Utils::parseLogJson(line, true);
     } catch (const nlohmann::json::parse_error& e) {
-        return std::unexpected(ErrorCode::Error(
-            Code::JsonParseError,
-            "JSON parse error at byte " + std::to_string(e.byte) + ": " + Utils::formatErrorPreview(line),
-            std::to_string(lineNumber)));
+        return parseError(e.byte);
     } catch (const nlohmann::json::exception& e) {
         return std::unexpected(ErrorCode::Error(
             Code::UnknownJsonError,
@@ -53,81 +94,73 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     entry.sourceLineNumber = lineNumber;
     entry.id = Utils::generateLogEntryId(sourceFile, lineNumber, line);
 
-    // Timestamp
-    if (const auto it = j.find("timestamp"); it != j.end()) {
-        if (it->is_string()) {
-            auto tsRes = Utils::parseTime(it->get_ref<const std::string&>());
+    // Remove only the key we consume so any other aliases remain available to filters.
+    auto findField = [&](std::initializer_list<const char*> names) {
+        for (const auto* name : names) {
+            if (auto it = j.find(name); it != j.end()) return it;
+        }
+        return j.end();
+    };
+
+    if (const auto it = findField({"timestamp", "time", "ts", "@timestamp"}); it != j.end()) {
+        if (it->is_string() || it->is_number()) {
+            auto tsRes = parseJsonTime(*it);
             if (tsRes) {
                 entry.timestamp = *tsRes;
             } else {
                 entry.parsingErrors.push_back(tsRes.error());
             }
         } else {
-            entry.parsingErrors.push_back({Code::JsonTypeError, "Invalid 'timestamp' field type"});
+            entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
         }
+        j.erase(it);
     } else {
-        entry.parsingErrors.push_back({Code::MissingField, "Missing 'timestamp' field"});
+        entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'timestamp' field");
     }
 
-    // Level
-    if (const auto it = j.find("level"); it != j.end()) {
+    if (const auto it = findField({"level", "lvl", "severity"}); it != j.end()) {
         if (it->is_string()) {
             entry.level = Utils::stringToLogLevel(it->get_ref<const std::string&>(), customLevelMappings_);
+        } else if (it->is_number()) {
+            static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> pinoLevels{
+                {"10", LogLevel::TRACE}, {"20", LogLevel::DEBUG}, {"30", LogLevel::INFO},
+                {"40", LogLevel::WARNING}, {"50", LogLevel::ERROR}, {"60", LogLevel::FATAL}};
+            const auto level = decimalText(*it);
+            const auto mapped = customLevelMappings_.find(level);
+            entry.level = mapped != customLevelMappings_.end() ? mapped->second : Utils::stringToLogLevel(level, pinoLevels);
         } else {
-            entry.level = LogLevel::UNKNOWN;
-            entry.parsingErrors.push_back({Code::JsonTypeError, "Invalid 'level' field type"});
+            entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
         }
+        j.erase(it);
     } else {
-        entry.level = LogLevel::UNKNOWN;
-        entry.parsingErrors.push_back({Code::MissingField, "Missing 'level' field"});
+        entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'level' field");
     }
 
-    // Message
-    if (const auto it = j.find("message"); it != j.end()) {
-        if (it->is_string()) {
-            entry.message = std::move(it->get_ref<std::string&>());
-        } else {
-            entry.message = "";
-            entry.parsingErrors.push_back({Code::JsonTypeError, "Invalid 'message' field type"});
-        }
-    } else {
-        entry.message = "";
-        entry.parsingErrors.push_back({Code::MissingField, "Missing 'message' field"});
-    }
-
-    auto readOptionalString = [&](const char* name, std::optional<std::string>& field) {
-        if (const auto it = j.find(name); it != j.end()) {
+    auto readString = [&](std::initializer_list<const char*> names, auto& field, bool required = false) {
+        if (const auto it = findField(names); it != j.end()) {
             if (it->is_string()) {
                 field = std::move(it->get_ref<std::string&>());
             } else {
-                entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + std::string(name) + "' field type");
+                entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
             }
+            j.erase(it);
+        } else if (required) {
+            entry.parsingErrors.emplace_back(Code::MissingField, "Missing '" + std::string(*names.begin()) + "' field");
         }
     };
-    readOptionalString("threadId", entry.threadId);
-    readOptionalString("module", entry.module);
-    readOptionalString("host", entry.host);
-    readOptionalString("structuredData", entry.structuredData);
+    readString({"message", "msg"}, entry.message, true);
+    readString({"threadId", "thread", "thread_id"}, entry.threadId);
+    readString({"module"}, entry.module);
+    readString({"host", "hostname"}, entry.host);
+    readString({"structuredData"}, entry.structuredData);
 
-    // Collect custom fields and, when no explicit structuredData was given, build it in one pass.
-    const bool collectStructuredData = !entry.structuredData.has_value();
-    nlohmann::json::object_t otherFields;
-    for (auto it = j.begin(); it != j.end(); ++it) {
-        const auto& key = it.key();
-        if (key == "timestamp" || key == "level" || key == "message" ||
-            key == "threadId" || key == "module" || key == "host" ||
-            key == "structuredData") {
-            continue;
-        }
-        if (!it->is_null()) {
-            entry.customFields[key] = it->is_string() ? it->get<std::string>() : it->dump();
-        }
-        if (collectStructuredData) {
-            otherFields.emplace(key, std::move(it.value()));
+    for (const auto& [key, value] : j.items()) {
+        if (!value.is_null()) {
+            entry.customFields[key] = value.is_string() ? value.get<std::string>() : value.dump();
         }
     }
-    if (collectStructuredData && !otherFields.empty()) {
-        entry.structuredData = nlohmann::json(std::move(otherFields)).dump();
+    if (!entry.structuredData && !j.empty()) {
+        entry.structuredData = j.dump();
     }
 
     if (entry.hasParsingErrors()) {

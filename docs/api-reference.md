@@ -103,8 +103,15 @@ fails to parse, `processLine` returns the error for all actions. Direct
 the original line and the error. Analyzer ingestion methods apply their own
 per-call action and warning limit.
 
-`JsonLogParser` reads one JSON object per line. Its `processLine` and
-`processStream` methods skip empty and whitespace-only lines while preserving
+`JsonLogParser` reads one JSON object per line. Register `JsonLogParserFactory`
+from `core/log/json_parser_factory.h` and call `selectParser("json")` to use
+it with `LogAnalyzer`. It uses the [same keys and aliases as the CLI](cli-reference.md#parsing).
+Only the first present key for a field is consumed, even if its value has the wrong type.
+Numeric timestamps are Unix seconds with an optional fraction or 13-digit milliseconds.
+Numeric levels use their decimal text for lookup in `customLogLevelMappings` before
+the default Pino mappings.
+
+`JsonLogParser::processLine` and `processStream` skip blank lines while preserving
 physical line numbers. In `LogEntry::customFields`, strings contain the decoded
 text, null values are absent, and numbers, booleans, objects and arrays use
 compact JSON text. For example, `"request_id":"abc-123"` matches

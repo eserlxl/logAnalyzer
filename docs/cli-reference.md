@@ -40,11 +40,35 @@ If both paths lead to the same new file, or a link forms a loop, the program exi
 
 | Option | Description | Default |
 | :--- | :--- | :--- |
+| `--input-format [text\|json]` | Read text logs or one JSON object per line from files or standard input. Works in batch and `--stream` mode. | `text` |
 | `--pattern REGEX` | Regex used to parse each log line. Capture groups are assigned by `--field-map`. The built-in pattern matches `YYYY-MM-DD HH:MM:SS LEVEL: message`, and `key=value` pairs inside `message` are extracted as custom fields. | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` |
 | `--multiline-start-pattern REGEX` | Regex matching the start of a new multi-line entry (e.g., `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [A-Z]+:`). Continuation lines are appended to the current entry until the next match or EOF. | `(disabled)` |
 | `--max-multiline-buffer SIZE` | Maximum buffer size for a single multi-line entry. Accepts `B`, `KB`, `MB`, `GB`, `TB`, or raw bytes (e.g., `1048576`). | `10MB` |
 | `--field-map MAPPING` | Maps a 1-based regex capture group to a field: `INDEX=FIELD[:FORMAT]`. Standard names (case-insensitive): `timestamp` (`time`), `level` (`lvl`, `severity`), `message` (`msg`, `text`), `id` (`pid`), `source_file` (`source`, `sourceFile`, `file`, `filename`), `line_number` (`line`, `lineNumber`, `line_no`, `lineno`), `thread_id` (`thread`, `threadId`, `tid`, `thread-id`), `module`, `host`, `structured_field`. Unknown names become custom fields. Repeat for each group. | `1=timestamp:%Y-%m-%d %H:%M:%S`, `2=level`, `3=message` |
-| `--on-parse-error OPT` | Action on parse error. Unparseable lines are never emitted: `skip`/`ignore` drops them silently; `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line (entries with field errors are kept and counted toward the cap); `fail`/`throw` exits with status `1` on the first unparseable line or field error, printing `Error: <file> line <n>: <reason>` to stderr. | `warn` |
+| `--on-parse-error OPT` | `skip`/`ignore` drops unparseable lines silently. `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line. Both keep entries with field errors, which count toward the warning cap. `fail`/`throw` exits with status `1` on the first unparseable line or field error and prints `Error: <file> line <n>: <reason>` to stderr. | `warn` |
+
+With `--input-format json`, blank lines are skipped. Malformed JSON and values such as arrays
+follow `--on-parse-error`. The text layout options `--pattern`, `--field-map` and
+`--multiline-start-pattern` cannot be combined with JSON input. Use `--format` to choose the output.
+
+The first key present in each row supplies the field. Key names are case-sensitive.
+
+| Field | JSON keys in priority order |
+| :--- | :--- |
+| Timestamp | `timestamp`, `time`, `ts`, `@timestamp` |
+| Level | `level`, `lvl`, `severity` |
+| Message | `message`, `msg` |
+| Thread | `threadId`, `thread`, `thread_id` |
+| Host | `host`, `hostname` |
+
+Timestamp, level and message are required. Numeric times use Unix seconds, including fractions,
+or 13-digit milliseconds. Numeric levels use decimal keys for `--map-level` and
+`customLogLevelMappings`. By default, Pino levels `10`, `20`, `30`, `40`, `50` and `60` map to
+`TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` and `FATAL` respectively.
+
+`module` and `structuredData` are optional strings. Other non-null keys, including unused
+aliases, are [custom fields](#expression-filter-reference). Objects and arrays keep their
+compact JSON representation. See [Reading JSON Lines](usage-examples.md#reading-json-lines).
 
 With the built-in pattern, group 1 is the timestamp, group 2 keeps the level's original spelling,
 and group 3 contains every byte after the required space following the colon. Group 3 can be empty.

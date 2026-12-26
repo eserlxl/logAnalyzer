@@ -60,6 +60,7 @@ public:
         std::vector<std::string> jsonFields; // New: Configurable JSON fields
 
         // New parser options
+        std::string inputFormat = "text";
         std::optional<std::string> multilineStartPattern;
         size_t maxMultilineBufferSize = 10 * 1024 * 1024; // Default 10 MiB, avoiding include
         std::vector<std::string> fieldMaps;

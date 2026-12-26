@@ -336,7 +336,9 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
        ->transform(CLI::CheckedTransformer(Config::SortOrderMap, CLI::ignore_case))
        ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast);
 
-    // Output Configuration
+    // Input format
+    app.add_option("--input-format", appOptions.inputFormat, "Input format (text by default, or json for one object per line)")
+       ->transform(CLI::IsMember({"text", "json"}, CLI::ignore_case));
     app.add_option("--pattern", appOptions.lineParsePattern, "Custom regex for parsing log lines");
     app.add_option("--multiline-start-pattern", appOptions.multilineStartPattern, "Regex to identify the start of a multi-line log entry");
     
@@ -536,6 +538,15 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         std::stringstream ss;
         app.exit(e, ss, ss);
         return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, ss.str()));
+    }
+
+    if (appOptions.inputFormat == "json") {
+        for (const auto* option : {"--pattern", "--field-map", "--multiline-start-pattern"}) {
+            if (app.count(option)) {
+                return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption,
+                    std::string(option) + " cannot be used with --input-format json."));
+            }
+        }
     }
 
     appOptions.topMessagesCountSpecified = app.count("--top-n") != 0;

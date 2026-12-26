@@ -79,7 +79,13 @@ For more details, see the [Build Guide](docs/build.md) and [Installation Guide](
 
 ### Quick Start
 
-By default, `logAnalyzer` reads lines formatted as `YYYY-MM-DD HH:MM:SS LEVEL: message` (and extracts `key=value` pairs inside the message as custom fields). Use `--pattern` and `--field-map` for other formats.
+By default, `logAnalyzer` reads `YYYY-MM-DD HH:MM:SS LEVEL: message` and extracts `key=value` pairs from the message. Use `--pattern` and `--field-map` for other text layouts.
+
+For [one JSON object per line](docs/usage-examples.md#reading-json-lines), select JSON input independently of the output format.
+
+```bash
+logAnalyzer app.jsonl --input-format json --level ERROR --format csv
+```
 
 - **Filter by log level**:
   ```bash

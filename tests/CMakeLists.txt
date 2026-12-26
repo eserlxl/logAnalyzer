@@ -130,6 +130,7 @@ set(TEST_SOURCES
     "cli/dedup.cpp"
     "cli/stream_output.cpp"
     "cli/input.cpp"
+    "cli/json_input.cpp"
     "cli/order_and_limit.cpp"
 )
 
