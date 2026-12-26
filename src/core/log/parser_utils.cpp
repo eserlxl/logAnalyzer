@@ -6,6 +6,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <string_view>
 
@@ -82,8 +83,10 @@ bool isBlank(std::string_view text) {
 
 bool readLogLine(std::istream& input, std::string& line, bool firstLine) {
     if (!std::getline(input, line)) {
-        // std::cin reports a read error as the end of the input and leaves the error in stdin.
-        if (&input == &std::cin && std::ferror(stdin) != 0) {
+        // An unopened file buffer and a failed stdin read can both look like EOF.
+        const auto* file = dynamic_cast<const std::filebuf*>(input.rdbuf());
+        if (!input.eof() || (file && !file->is_open()) ||
+            (&input == &std::cin && std::ferror(stdin) != 0)) {
             input.setstate(std::ios::badbit);
         }
         return false;

@@ -245,6 +245,39 @@ struct FailingInputBuffer : std::stringbuf {
     }
 };
 
+TEST_F(GeneratorsTest, StreamAnalyzeDistinguishesFailedReadsFromEndOfInput) {
+    const auto emptyPath = writeLog("");
+    for (auto action : {kIgnore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
+        SCOPED_TRACE(static_cast<int>(action));
+        std::ifstream unopened;
+        std::ifstream missing(emptyPath + ".missing");
+        std::istringstream failed(kLog);
+        failed.setstate(std::ios::failbit);
+        std::istream* inputs[] = {&unopened, &missing, &failed};
+        for (auto* input : inputs) {
+            auto entries = analyzer.streamAnalyze(*input, "broken.log", action);
+            try {
+                (void)entries.begin();
+                ADD_FAILURE() << "Expected a read error";
+            } catch (const ErrorCode::Error& error) {
+                EXPECT_EQ(error, ErrorCode::Error::fileNotReadable("broken.log"));
+            }
+        }
+
+        std::ifstream empty(emptyPath);
+        auto entries = analyzer.streamAnalyze(empty, "empty", action);
+        EXPECT_EQ(entries.begin(), entries.end());
+        for (const char* ending : {"", "\n"}) {
+            std::istringstream input(std::string("2026-02-12 10:00:00 INFO: last") + ending);
+            auto lines = analyzer.streamAnalyze(input, "input", action);
+            auto it = lines.begin();
+            ASSERT_NE(it, lines.end());
+            EXPECT_EQ((*it).message, "last");
+            EXPECT_EQ(++it, lines.end());
+        }
+    }
+}
+
 TEST_F(GeneratorsTest, ReadFailureFollowsYieldedEntriesWithoutReportingCompletion) {
     for (auto action : {kIgnore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
         for (bool exceptions : {false, true}) {

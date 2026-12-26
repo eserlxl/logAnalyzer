@@ -10,6 +10,7 @@
 #include <atomic>
 #include <thread>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <cstdlib>
 #include <unistd.h>
@@ -215,6 +216,47 @@ TEST_F(LogAnalyzerStreamTest, StreamInUpdatesLastReportSnapshot) {
     const auto reportSnapshot = analyzer.getLastReportSnapshot();
     EXPECT_EQ(reportSnapshot.successfulParses, streamResult->successfulParses);
     EXPECT_EQ(reportSnapshot.status, streamResult->status);
+}
+
+TEST_F(LogAnalyzerStreamTest, StreamInPreservesStateOnReadFailure) {
+    ::setenv("TZ", "UTC", 1);
+    analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
+    std::istringstream empty;
+    const auto initial = analyzer.streamIn(empty, "empty", ParserErrorAction::Throw);
+    ASSERT_TRUE(initial);
+    EXPECT_EQ(initial->linesProcessed, 0u);
+    std::istringstream seed("2026-01-01 10:00:00 INFO: first\n2026-01-01 10:00:01 INFO: last");
+    const auto saved = analyzer.streamIn(seed, "seed", ParserErrorAction::Throw);
+    ASSERT_TRUE(saved);
+    ASSERT_EQ(saved->successfulParses, 2u);
+    const auto entries = analyzer.getEntriesSnapshot();
+    const auto stats = analyzer.getAllStatisticReports();
+
+    for (auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
+        SCOPED_TRACE(static_cast<int>(action));
+        const auto checkFailure = [&](const ErrorCode::Result<AnalysisReport>& result) {
+            EXPECT_FALSE(result);
+            if (!result) EXPECT_EQ(result.error(), ErrorCode::Error::fileNotReadable("broken.log"));
+            EXPECT_EQ(analyzer.getEntriesSnapshot(), entries);
+            EXPECT_EQ(analyzer.getAllStatisticReports(), stats);
+            const auto report = analyzer.getLastReportSnapshot();
+            EXPECT_EQ(report.status, saved->status);
+            EXPECT_EQ(report.linesProcessed, saved->linesProcessed);
+            EXPECT_EQ(report.successfulParses, saved->successfulParses);
+            EXPECT_TRUE(report.parseErrors.empty());
+        };
+        std::ifstream unopened;
+        checkFailure(analyzer.streamIn(unopened, "broken.log", action));
+        std::ifstream missing("missing.log");
+        checkFailure(analyzer.streamIn(missing, "broken.log", action));
+        std::istringstream input("2026-01-01 10:00:02 ERROR: partial\n");
+        input.setstate(std::ios::failbit);
+        checkFailure(analyzer.streamIn(input, "broken.log", action));
+        input.clear();
+        checkFailure(analyzer.streamIn(input, "broken.log", action, {}, [&](double, std::string_view message) {
+            if (message == "Parsing line 1") input.setstate(std::ios::failbit);
+        }));
+    }
 }
 
 TEST_F(LogAnalyzerStreamTest, ConcurrentAppendAndFilterIsStable) {

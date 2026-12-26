@@ -191,7 +191,11 @@ std::future<ErrorCode::Result<AnalysisReport>> loadAsync(
 
 `streamIn` appends entries from a stream just as `append` does for a file. They merge
 entries in timestamp order, keeping existing entries first on ties, and update
-statistics and the last report together. A read error leaves all three unchanged.
+statistics and the last report together. A read error returns `Code::FileNotReadable`
+for every parser action and leaves all three unchanged.
+
+Both `streamIn` and `streamAnalyze` treat an unopened file stream or a failed read
+before EOF as a read error. Empty input and a final line without a newline are valid.
 
 Use `analyzeStream(paths, callback, action)` to visit files in order. Return
 `false` from the callback to stop. With `Throw`, the first parse error ends the call.
