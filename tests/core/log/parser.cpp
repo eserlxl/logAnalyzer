@@ -5,6 +5,7 @@
 #include "core/log/parser.h"
 #include "core/log/types.h"
 #include "core/error.h"
+#include "utils/time.h"
 #include <sstream>
 #include <memory>
 #include <iostream> // Already present.
@@ -470,4 +471,73 @@ TEST(LogParserErrorHandling, CompleteFailureActions) {
     ASSERT_EQ(cerrBufferIgnore.str().find("Warning (LogParser)"), std::string::npos); // No warning logged
 
     std::cerr.rdbuf(oldCerrIgnore); // Restore cerr
+}
+
+TEST(LogParserTest, TimestampUsesMappingFormatsWithFallbackAndSkipsBlankFirstFormat) {
+    std::string pattern = R"(^\[([^\]]+)\] (\w+) (.*)$)";
+    std::vector<FieldMapping> mappings = {
+        FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"   ", "%d/%b/%Y:%H:%M:%S"}},
+        FieldMapping{LogEntryField::LEVEL, std::make_optional<size_t>(2), {}},
+        FieldMapping{LogEntryField::MESSAGE, std::make_optional<size_t>(3), {}}
+    };
+
+    auto parserResult = DefaultLogParser::create(
+        pattern, mappings, {}, std::nullopt, std::nullopt,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parserResult.has_value()) << parserResult.error().message;
+    std::unique_ptr<ILogParser> parser = std::move(parserResult.value());
+
+    auto customRes = parser->parseLine("[27/Oct/2023:10:00:00] ERROR boom", 1, "test.log");
+    ASSERT_TRUE(customRes.has_value());
+    ASSERT_TRUE(customRes->timestamp.has_value());
+    EXPECT_EQ(Utils::formatTimestamp(*customRes->timestamp), "2023-10-27 10:00:00");
+    EXPECT_EQ(customRes->level, LogLevel::ERROR);
+    EXPECT_EQ(customRes->message, "boom");
+
+    auto isoRes = parser->parseLine("[2023-10-27T10:00:00Z] INFO fallback", 2, "test.log");
+    ASSERT_TRUE(isoRes.has_value());
+    ASSERT_TRUE(isoRes->timestamp.has_value());
+    EXPECT_EQ(isoRes->level, LogLevel::INFO);
+    EXPECT_EQ(isoRes->message, "fallback");
+}
+
+TEST(LogParserTest, StructuredFieldSkipsBlankFirstFormat) {
+    std::string pattern = R"(^LOG:\s*(.*)$)";
+    std::vector<FieldMapping> mappings = {
+        FieldMapping(LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(1),
+                     std::vector<std::string>{"   \t ", "([\\w.-]+)\\s*:\\s*([^\\s,]+)"})
+    };
+
+    auto parserResult = DefaultLogParser::create(
+        pattern, mappings, {}, std::nullopt, std::nullopt,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parserResult.has_value()) << parserResult.error().message;
+    std::unique_ptr<ILogParser> parser = std::move(parserResult.value());
+
+    auto res = parser->parseLine("LOG: user:alice, role:admin", 1, "test.log");
+    ASSERT_TRUE(res.has_value());
+    ASSERT_EQ(res->customFields.size(), 2u);
+    EXPECT_EQ(res->customFields["user"], "alice");
+    EXPECT_EQ(res->customFields["role"], "admin");
+}
+
+TEST(LogParserTest, DefaultLevelIsUnknownWhenUnmapped) {
+    LogEntry defaultEntry;
+    EXPECT_EQ(defaultEntry.level, LogLevel::UNKNOWN);
+
+    std::string pattern = R"(^(.*)$)";
+    std::vector<FieldMapping> mappings = {
+        FieldMapping{LogEntryField::MESSAGE, std::make_optional<size_t>(1), {}}
+    };
+
+    auto parserResult = DefaultLogParser::create(
+        pattern, mappings, {}, std::nullopt, std::nullopt,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parserResult.has_value()) << parserResult.error().message;
+    std::unique_ptr<ILogParser> parser = std::move(parserResult.value());
+
+    auto res = parser->parseLine("plain message without level", 1, "test.log");
+    ASSERT_TRUE(res.has_value());
+    EXPECT_EQ(res->level, LogLevel::UNKNOWN);
+    EXPECT_EQ(res->message, "plain message without level");
 }

@@ -77,6 +77,8 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
     for (const auto& fm : fieldMappings) {
         if (!fm.groupIndex) {
             errors.push_back("FieldMapping is missing required 'groupIndex'.");
+        } else if (*fm.groupIndex == 0) {
+            errors.push_back("FieldMapping 'groupIndex' cannot be 0 (capture groups start at 1).");
         }
     }
 

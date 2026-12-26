@@ -301,7 +301,7 @@ struct LogEntry {
   std::string sourceFile; // The file from which this entry was read
   std::optional<size_t> sourceLineNumber; // New: Line number in the source file
   std::optional<std::chrono::system_clock::time_point> timestamp;
-  LogLevel level;
+  LogLevel level = LogLevel::UNKNOWN;
   std::string message;
   std::optional<std::string> threadId; // New: Direct member for thread ID
   std::optional<std::string> module;   // New: Direct member for module

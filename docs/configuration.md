@@ -68,7 +68,7 @@ An array of objects that map regular expression capture groups from `lineParsePa
 **Validation Rules (Current Behavior):**
 - `field` must be a non-empty string after trimming whitespace.
 - `field: "CUSTOM"` is rejected (reserved token). Use a concrete custom name, e.g. `"session_id"`.
-- `groupIndex` must be a non-negative integer or `null`.
+- `groupIndex` must be a positive integer (capture groups start at 1).
 - `formats` (if present) must be an array of strings or `null`.
 - For `field: "STRUCTURED_FIELD"`, `formats` must contain at least one non-empty regex pattern.
 - `customFieldType` is allowed only for custom fields (non-standard field names), and when provided it must be a non-empty string (or `null`).

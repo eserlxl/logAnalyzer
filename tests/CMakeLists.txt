@@ -117,6 +117,7 @@ set(TEST_SOURCES
     "config/cli/new_feature.cpp"
     "cli/basics.cpp"
     "cli/output_file.cpp"
+    "cli/field_map.cpp"
 )
 
 # Loop through each test source file
@@ -154,8 +155,14 @@ foreach(TEST_SOURCE IN LISTS TEST_SOURCES)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
     )
 
-    # Pass LOGANALYZER_TEST_DATA_DIR as a compile definition
-    target_compile_definitions(${TEST_NAME} PRIVATE "LOGANALYZER_TEST_DATA_DIR=\"${LOGANALYZER_TEST_DATA_DIR}\"")
+    # Pass LOGANALYZER_TEST_DATA_DIR and executable path as compile definitions
+    target_compile_definitions(${TEST_NAME} PRIVATE
+        "LOGANALYZER_TEST_DATA_DIR=\"${LOGANALYZER_TEST_DATA_DIR}\""
+        "LOGANALYZER_EXECUTABLE=\"$<TARGET_FILE:logAnalyzer>\""
+    )
+    if(TEST_SOURCE MATCHES "^cli/")
+        add_dependencies(${TEST_NAME} logAnalyzer)
+    endif()
 
     if(TEST_SOURCE MATCHES "^cli/")
         add_dependencies(${TEST_NAME} logAnalyzer)

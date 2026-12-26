@@ -35,6 +35,9 @@ namespace ConfigUtils {
         if (result.ec != std::errc() || result.ptr != groupIndexStr.data() + groupIndexStr.size()) {
              return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, std::format("Invalid group index in field map: {}", fieldMapStr)));
         }
+        if (groupIndex == 0) {
+             return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, std::format("Invalid group index 0 in field map (capture groups start at 1): {}", fieldMapStr)));
+        }
 
         std::string_view remainder = trimView(fieldMapStr.substr(eqPos + 1));
         size_t colonPos = remainder.find(':');

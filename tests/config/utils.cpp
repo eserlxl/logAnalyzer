@@ -96,6 +96,13 @@ TEST(ConfigUtilsTest, ParseFieldMappingStrings_MultipleValid) {
     EXPECT_EQ(std::get<LogEntryField>(result->at(1).field), LogEntryField::LEVEL);
 }
 
+TEST(ConfigUtilsTest, ParseFieldMappingString_RejectsGroupIndexZero) {
+    auto result = ConfigUtils::parseFieldMappingString("0=timestamp");
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, ::Code::InvalidArgument);
+    EXPECT_NE(result.error().message.find("start at 1"), std::string::npos);
+}
+
 TEST(ConfigUtilsTest, ParseFieldMappingStrings_OneInvalid) {
     std::vector<std::string> inputs = {"1=timestamp", "invalid"};
     auto result = ConfigUtils::parseFieldMappingStrings(inputs);

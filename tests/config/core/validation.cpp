@@ -48,6 +48,27 @@ TEST_F(ConfigValidationTest, Validate_FieldMappingMissingGroupIndex) {
     EXPECT_THAT(errors[0], testing::HasSubstr("FieldMapping is missing required 'groupIndex'."));
 }
 
+TEST_F(ConfigValidationTest, Validate_FieldMappingGroupIndexZeroRejected) {
+    settings.fieldMappings = {
+        FieldMapping(LogEntryField::TIMESTAMP, std::make_optional<size_t>(0))
+    };
+    errors = settings.validate();
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_THAT(errors[0], testing::HasSubstr("start at 1"));
+}
+
+TEST_F(ConfigValidationTest, FromJson_FieldMappingGroupIndexZeroRejected) {
+    const std::string configJson = R"({
+        "lineParsePattern": "^(.*)$",
+        "fieldMappings": [
+            { "field": "message", "groupIndex": 0 }
+        ]
+    })";
+    auto parsed = LogAnalyzerSettings::fromJson(configJson);
+    ASSERT_FALSE(parsed.has_value());
+    EXPECT_THAT(parsed.error(), testing::Contains(testing::HasSubstr("start at 1")));
+}
+
 TEST_F(ConfigValidationTest, Validate_FilterRuleWithUnknownField) {
     settings.filterRules = {
         FilterRule{LogEntryField::UNKNOWN, FilterOperator::EQUALS, "ERROR"}

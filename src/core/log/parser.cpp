@@ -105,17 +105,20 @@ DefaultLogParser::DefaultLogParser(
     _warningLogger(std::move(warningLogger)),
     _parserErrorAction(errorAction)
 {
-    // Pre-compile Kv patterns for structured fields
+    // Pre-compile Kv patterns for structured fields using the first non-blank format.
     for (auto& mapping : this->fieldMappings) {
         if (std::holds_alternative<LogEntryField>(mapping.field) && std::get<LogEntryField>(mapping.field) == LogEntryField::STRUCTURED_FIELD) {
-            if (!mapping.formats.empty() && !mapping.formats[0].empty()) {
+            auto selectedPatternIt = std::find_if(mapping.formats.begin(), mapping.formats.end(), [](const std::string& pattern) {
+                return pattern.find_first_not_of(" \t\r\n") != std::string::npos;
+            });
+            if (selectedPatternIt != mapping.formats.end()) {
                 try {
-                    mapping.compiledKvPattern = std::make_shared<const std::regex>(mapping.formats[0], std::regex::optimize);
+                    mapping.compiledKvPattern = std::make_shared<const std::regex>(*selectedPatternIt, std::regex::optimize);
                 } catch (const std::regex_error& e) {
                     if (_warningLogger) {
-                        _warningLogger.value()("Warning: Invalid regex pattern for STRUCTURED_FIELD in FieldMapping: " + mapping.formats[0] + " - " + e.what());
+                        _warningLogger.value()("Warning: Invalid regex pattern for STRUCTURED_FIELD in FieldMapping: " + *selectedPatternIt + " - " + e.what());
                     } else {
-                        std::cerr << "Warning: Invalid regex pattern for STRUCTURED_FIELD in FieldMapping: " << mapping.formats[0] << " - " << e.what() << '\n';
+                        std::cerr << "Warning: Invalid regex pattern for STRUCTURED_FIELD in FieldMapping: " << *selectedPatternIt << " - " << e.what() << '\n';
                     }
                     // Continue without the pattern, it will be handled as plain structured data.
                     mapping.compiledKvPattern.reset();
@@ -217,11 +220,39 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                         entry.parsingErrors.emplace_back(ErrorCode::Error(Code::TimestampParsingFailed, "Timestamp field empty (Line: " + std::to_string(lineNumber) + ")"));
                         break;
                     }
-        if (auto result = Utils::parseTime(std::string(extractedValue)); result.has_value()) {
-            entry.timestamp = result.value();
-        } else {
-            entry.parsingErrors.emplace_back(result.error());
-        }
+                    bool hasNonBlankFormat = false;
+                    bool hasBlankFormat = false;
+                    for (const auto& fmt : mapping.formats) {
+                        if (fmt.find_first_not_of(" \t\r\n") != std::string::npos) {
+                            hasNonBlankFormat = true;
+                        } else {
+                            hasBlankFormat = true;
+                        }
+                    }
+                    std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> result =
+                        std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, ""));
+                    if (hasNonBlankFormat) {
+                        if (hasBlankFormat) {
+                            std::vector<std::string> nonBlankFormats;
+                            nonBlankFormats.reserve(mapping.formats.size());
+                            for (const auto& fmt : mapping.formats) {
+                                if (fmt.find_first_not_of(" \t\r\n") != std::string::npos) {
+                                    nonBlankFormats.push_back(fmt);
+                                }
+                            }
+                            result = Utils::parseTimeWithFormats(extractedValue, nonBlankFormats);
+                        } else {
+                            result = Utils::parseTimeWithFormats(extractedValue, mapping.formats);
+                        }
+                    }
+                    if (!result.has_value()) {
+                        result = Utils::parseTime(extractedValue);
+                    }
+                    if (result.has_value()) {
+                        entry.timestamp = result.value();
+                    } else {
+                        entry.parsingErrors.emplace_back(result.error());
+                    }
                     break;
                 }
                 case LogEntryField::LEVEL: {
