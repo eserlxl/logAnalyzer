@@ -243,7 +243,7 @@ ErrorCode::Result<void> LogAnalyzer::exportAsJson(
         j["entries"].push_back(entry.toJson());
     }
 
-    out << j.dump(4);
+    out << dumpLogJson(j, 4);
     return {};
 }
 

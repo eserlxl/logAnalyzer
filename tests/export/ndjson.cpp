@@ -121,3 +121,29 @@ TEST(ExporterNdjsonTest, AbsentOptionalFieldsAreNull) {
     ASSERT_TRUE(parsed.contains("HOST"));
     ASSERT_TRUE(parsed["HOST"].is_null());
 }
+
+TEST(ExporterNdjsonTest, ReplacesMalformedUtf8InCustomKeysAndValues) {
+    const std::vector entries{
+        createLogEntry(1, LogLevel::INFO, "caf\351", std::nullopt,
+                       {{"bad\377key", "na\357ve"}, {"SOURCE_FILE", "custom"}}, "actual.log"),
+        createLogEntry(2, LogLevel::INFO, "next", std::nullopt, {{"other", "value"}}),
+    };
+    std::stringstream output;
+    Exporter exporter;
+    ExportSettings settings;
+    settings.format = ExportFormat::NDJSON;
+    exporter.exportLogEntries(output, entries, settings);
+
+    std::string line;
+    ASSERT_TRUE(std::getline(output, line));
+    const auto first = json::parse(line);
+    EXPECT_EQ(first.at("MESSAGE"), "caf\uFFFD");
+    EXPECT_EQ(first.at("bad\uFFFDkey"), "na\uFFFDve");
+    EXPECT_EQ(first.at("SOURCE_FILE"), "actual.log");
+    EXPECT_FALSE(first.contains("other"));
+    ASSERT_TRUE(std::getline(output, line));
+    const auto second = json::parse(line);
+    EXPECT_EQ(second.at("other"), "value");
+    EXPECT_FALSE(second.contains("bad\uFFFDkey"));
+    EXPECT_FALSE(std::getline(output, line));
+}

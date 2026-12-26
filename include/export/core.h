@@ -89,6 +89,7 @@ struct ExportSettings {
 // --- JSON Conversion for ExportSettings ---
 void to_json(nlohmann::json& j, const ExportSettings& es);
 void from_json(const nlohmann::json& j, ExportSettings& es);
+std::string dumpLogJson(const nlohmann::json& value, int indent = -1);
 
 // Forward declaration of LogAnalyzer to avoid circular dependency if needed for utility methods
 class LogAnalyzer; 
@@ -142,7 +143,10 @@ private:
             const std::string& formatString, 
             bool useColors);
     
-        // Helper to determine the effective fields to export, including discovery of custom fields
+        static std::vector<ExportFieldMapping> defaultExportFieldMappings();
+        static std::vector<ExportFieldMapping> entryExportFieldMappings(const LogEntry& entry);
+
+        // CSV needs the same columns for every entry.
         std::vector<ExportFieldMapping> getEffectiveExportFieldMappings(
             const std::vector<LogEntry>& entries, 
             const ExportSettings& settings);

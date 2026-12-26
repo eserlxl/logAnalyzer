@@ -419,7 +419,7 @@ int main(int argc, char *argv[]) {
                     if (cliOptions.statsInterval && streamMatchCount % *cliOptions.statsInterval == 0) {
                         auto reports = analyzer.getAllStatisticReports();
                         for (const auto& reportPair : reports) {
-                            std::cerr << reportPair.second.dump(jsonIndent) << '\n';
+                            std::cerr << dumpLogJson(reportPair.second, jsonIndent) << '\n';
                         }
                     }
                 }
@@ -468,7 +468,7 @@ int main(int argc, char *argv[]) {
                     return 1;
                 }
                 for (const auto& reportPair : reports) {
-                    statsFile << reportPair.second.dump(jsonIndent) << '\n';
+                    statsFile << dumpLogJson(reportPair.second, jsonIndent) << '\n';
                 }
                 statsFile.flush();
                 if (!statsFile.good()) {
@@ -478,7 +478,7 @@ int main(int argc, char *argv[]) {
             } else {
                 std::cerr << "\n--- Statistics ---\n";
                 for (const auto& reportPair : reports) {
-                    std::cerr << reportPair.second.dump(jsonIndent) << '\n';
+                    std::cerr << dumpLogJson(reportPair.second, jsonIndent) << '\n';
                 }
             }
         }
@@ -548,7 +548,7 @@ int main(int argc, char *argv[]) {
                     return 1;
                 }
                 for (const auto& reportPair : reports) {
-                    statsFile << reportPair.second.dump(jsonIndent) << '\n';
+                    statsFile << dumpLogJson(reportPair.second, jsonIndent) << '\n';
                 }
                 statsFile.flush();
                 if (!statsFile.good()) {
@@ -558,7 +558,7 @@ int main(int argc, char *argv[]) {
             } else {
                 std::cerr << "\n--- Statistics ---\n";
                 for (const auto& reportPair : reports) {
-                    std::cerr << reportPair.second.dump(jsonIndent) << '\n';
+                    std::cerr << dumpLogJson(reportPair.second, jsonIndent) << '\n';
                 }
             }
         }

@@ -167,9 +167,10 @@ void Exporter::exportAsXml(
     os << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" << '\n';
     os << "<log>" << '\n';
 
-    std::vector<ExportFieldMapping> fieldsToConsider = getEffectiveExportFieldMappings(entries, settings);
-
     for (const auto& entry : entries) {
+        const auto defaultFields = settings.fieldsToExport.empty()
+            ? entryExportFieldMappings(entry) : std::vector<ExportFieldMapping>{};
+        const auto& fieldsToConsider = settings.fieldsToExport.empty() ? defaultFields : settings.fieldsToExport;
         os << "  <entry>" << '\n';
         for (const auto& fieldMapping : fieldsToConsider) {
             std::string tagName;

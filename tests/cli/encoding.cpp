@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Eser KUBALI
+
+#include "run_program.h"
+#include "analyzer/core.h"
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+namespace {
+
+using json = nlohmann::json;
+
+const std::string rawValue = "na\357ve";
+const std::string rawMessage = "caf\351 user=" + rawValue;
+const std::string logLine = "2026-01-01 10:00:00 INFO: " + rawMessage + '\n';
+constexpr auto repairedMessage = "caf\uFFFD user=na\uFFFDve";
+constexpr auto repairedValue = "na\uFFFDve";
+const ProgramOptions utcOptions{.env = {"TZ=UTC0"}};
+
+TEST(CliEncodingTest, BatchJsonAndXmlReplaceMalformedUtf8) {
+    TempDir directory;
+    const auto path = directory.write("mixed.log", logLine + "2026-01-01 10:00:01 INFO: next status=ok\n");
+
+    const auto jsonResult = runProgram({path, "--format", "json"}, utcOptions);
+    ASSERT_EQ(jsonResult.exitCode, 0) << jsonResult.err;
+    const auto entries = json::parse(jsonResult.out).at("entries");
+    ASSERT_EQ(entries.size(), 2);
+    EXPECT_EQ(entries.at(0).at("MESSAGE"), repairedMessage);
+    EXPECT_EQ(entries.at(0).at("user"), repairedValue);
+    EXPECT_FALSE(entries.at(0).contains("status"));
+    EXPECT_EQ(entries.at(1).at("status"), "ok");
+    EXPECT_FALSE(entries.at(1).contains("user"));
+
+    const auto xml = runProgram({path, "--format", "xml"}, utcOptions);
+    ASSERT_EQ(xml.exitCode, 0) << xml.err;
+    EXPECT_NO_THROW((void)json(xml.out).dump());
+    EXPECT_NE(xml.out.find(std::string("<MESSAGE>") + repairedMessage + "</MESSAGE>"), std::string::npos);
+    EXPECT_NE(xml.out.find(std::string("<user>") + repairedValue + "</user>"), std::string::npos);
+    EXPECT_NE(xml.out.find("<status>ok</status>"), std::string::npos);
+    EXPECT_EQ(xml.out.find("<status></status>"), std::string::npos);
+    EXPECT_EQ(xml.out.find("<user></user>"), std::string::npos);
+}
+
+TEST(CliEncodingTest, NdjsonRepairsUtf8AndCsvAndTextPreserveBytesInBothModes) {
+    TempDir directory;
+    const auto path = directory.write("mixed.log", logLine);
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{path};
+        if (stream) args.emplace_back("--stream");
+        args.insert(args.end(), {"--format", "ndjson"});
+        const auto ndjson = runProgram(args, utcOptions);
+        ASSERT_EQ(ndjson.exitCode, 0) << ndjson.err;
+        const auto entry = json::parse(ndjson.out);
+        EXPECT_EQ(entry.at("MESSAGE"), repairedMessage);
+        EXPECT_EQ(entry.at("user"), repairedValue);
+
+        args.back() = "text";
+        const auto text = runProgram(args, utcOptions);
+        ASSERT_EQ(text.exitCode, 0) << text.err;
+        EXPECT_EQ(text.out, logLine);
+
+        args.back() = "csv";
+        args.insert(args.end(), {"--csv-fields", "message,user"});
+        const auto csv = runProgram(args, utcOptions);
+        ASSERT_EQ(csv.exitCode, 0) << csv.err;
+        EXPECT_EQ(csv.out, "MESSAGE,user\n" + rawMessage + ',' + rawValue + '\n');
+    }
+}
+
+TEST(CliEncodingTest, StatisticsReplaceMalformedUtf8InBothModes) {
+    TempDir directory;
+    const auto path = directory.write("mixed.log", logLine);
+    const auto statsPath = (directory.path() / "stats.json").string();
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{path, "--stats", "unique_messages"};
+        if (stream) args.emplace_back("--stream");
+        const auto standardError = runProgram(args, utcOptions);
+        ASSERT_EQ(standardError.exitCode, 0) << standardError.err;
+        const auto start = standardError.err.find('{');
+        ASSERT_NE(start, std::string::npos);
+        const auto report = json::parse(standardError.err.substr(start));
+        EXPECT_EQ(report.at("counts"), (json{{repairedMessage, 1}}));
+
+        args.insert(args.end(), {"--stats-output", statsPath});
+        if (stream) args.insert(args.end(), {"--stats-interval", "1"});
+        const auto statsFile = runProgram(args, utcOptions);
+        ASSERT_EQ(statsFile.exitCode, 0) << statsFile.err;
+        std::ifstream file(statsPath);
+        ASSERT_TRUE(file.is_open());
+        EXPECT_EQ(json::parse(file), report);
+        if (stream) EXPECT_EQ(json::parse(statsFile.err), report);
+    }
+}
+
+TEST(AnalyzerEncodingTest, LibraryJsonExportReplacesMalformedUtf8) {
+    TempDir directory;
+    const auto path = directory.write("mixed.log", logLine);
+    LogAnalyzer analyzer;
+    ASSERT_TRUE(analyzer.loadAndReplace(path, ParserErrorAction::Throw));
+    std::stringstream output;
+    ASSERT_TRUE(analyzer.exportAsJson(output, filter::FilterExpression{}));
+    const auto exported = json::parse(output.str()).at("entries").at(0);
+    EXPECT_EQ(exported.at("message"), repairedMessage);
+    EXPECT_EQ(exported.at("customFields").at("user"), repairedValue);
+}
+
+} // namespace

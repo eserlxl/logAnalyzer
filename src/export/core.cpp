@@ -15,6 +15,10 @@
 
 using json = nlohmann::json;
 
+std::string dumpLogJson(const json& value, int indent) {
+    return value.dump(indent, ' ', false, json::error_handler_t::replace);
+}
+
 // Merge implementation for ExportSettings
 void ExportSettings::merge(const ExportSettings& other) {
     if (other.outputPath) outputPath = other.outputPath;
@@ -72,6 +76,19 @@ void Exporter::exportLogEntries(
     }
 }
 
+std::vector<ExportFieldMapping> Exporter::defaultExportFieldMappings() {
+    return {{LogEntryField::ID, "ID"}, {LogEntryField::TIMESTAMP, "TIMESTAMP"},
+            {LogEntryField::LEVEL, "LEVEL"}, {LogEntryField::MESSAGE, "MESSAGE"}};
+}
+
+std::vector<ExportFieldMapping> Exporter::entryExportFieldMappings(const LogEntry& entry) {
+    auto fields = defaultExportFieldMappings();
+    for (const auto& [key, value] : entry.customFields) {
+        fields.emplace_back(key);
+    }
+    return fields;
+}
+
 std::vector<ExportFieldMapping> Exporter::getEffectiveExportFieldMappings(
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
@@ -80,12 +97,7 @@ std::vector<ExportFieldMapping> Exporter::getEffectiveExportFieldMappings(
         return settings.fieldsToExport;
     }
 
-    std::vector<ExportFieldMapping> effectiveFields;
-    effectiveFields.emplace_back(LogEntryField::ID, "ID");
-    effectiveFields.emplace_back(LogEntryField::TIMESTAMP, "TIMESTAMP");
-    effectiveFields.emplace_back(LogEntryField::LEVEL, "LEVEL");
-    effectiveFields.emplace_back(LogEntryField::MESSAGE, "MESSAGE");
-
+    auto effectiveFields = defaultExportFieldMappings();
     std::set<std::string> uniqueCustomFieldNames;
     for (const auto& entry : entries) {
         for (const auto& [key, val] : entry.customFields) {

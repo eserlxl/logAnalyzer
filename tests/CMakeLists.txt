@@ -124,6 +124,7 @@ set(TEST_SOURCES
     "cli/unsupported_options.cpp"
     "cli/config_file.cpp"
     "cli/filter_options.cpp"
+    "cli/encoding.cpp"
 )
 
 # Loop through each test source file

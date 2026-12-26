@@ -6,6 +6,14 @@
 
 nlohmann::json LogEntry::toJson() const {
     nlohmann::json j;
+    const auto jsonOrText = [](const std::string& value) -> nlohmann::json {
+        if (value.size() > 1 && ((value.front() == '{' && value.back() == '}') ||
+                                 (value.front() == '[' && value.back() == ']'))) {
+            auto parsed = nlohmann::json::parse(value, nullptr, false);
+            if (!parsed.is_discarded()) return parsed;
+        }
+        return value;
+    };
 
     if (id) j["id"] = *id;
     j["sourceFile"] = sourceFile;
@@ -20,31 +28,13 @@ nlohmann::json LogEntry::toJson() const {
     if (!customFields.empty()) {
         nlohmann::json custom_json;
         for (const auto& [key, value] : customFields) {
-            // Attempt to parse value as JSON if it looks like one, otherwise keep as string
-            try {
-                if (value.length() > 1 && ((value.front() == '{' && value.back() == '}') || (value.front() == '[' && value.back() == ']'))) {
-                    custom_json[key] = nlohmann::json::parse(value);
-                } else {
-                    custom_json[key] = value;
-                }
-            } catch (const nlohmann::json::parse_error&) {
-                custom_json[key] = value;
-            }
+            custom_json[key] = jsonOrText(value);
         }
         j["customFields"] = custom_json;
     }
 
     if (structuredData) {
-        // Attempt to parse structuredData as JSON if it looks like one
-        try {
-            if (structuredData->length() > 1 && ((structuredData->front() == '{' && structuredData->back() == '}') || (structuredData->front() == '[' && structuredData->back() == ']'))) {
-                j["structuredData"] = nlohmann::json::parse(*structuredData);
-            } else {
-                j["structuredData"] = *structuredData;
-            }
-        } catch (const nlohmann::json::parse_error&) {
-            j["structuredData"] = *structuredData;
-        }
+        j["structuredData"] = jsonOrText(*structuredData);
     }
 
     if (!parsingErrors.empty()) {

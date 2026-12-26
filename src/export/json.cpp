@@ -145,10 +145,9 @@ json buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>
                         break;
                     case LogEntryField::STRUCTURED_FIELD:
                         if (entry.structuredData.has_value()) {
-                            try {
-                                value_json = json::parse(entry.structuredData.value());
-                            } catch (const json::parse_error&) {
-                                value_json = entry.structuredData.value();
+                            value_json = json::parse(*entry.structuredData, nullptr, false);
+                            if (value_json.is_discarded()) {
+                                value_json = *entry.structuredData;
                             }
                         } else {
                             value_json = nullptr;
@@ -179,20 +178,44 @@ void Exporter::exportAsJson(
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
     
-    json j;
-    j["entries"] = json::array();
-    
-    std::vector<ExportFieldMapping> fieldsToExport = getEffectiveExportFieldMappings(entries, settings);
+    const int indent = settings.jsonIndent.value_or(-1);
+    const bool pretty = indent >= 0;
+    const std::string fieldIndent(pretty ? indent : 0, ' ');
+    const std::string entryIndent = fieldIndent + fieldIndent;
+    os << (pretty ? "{\n" : "{") << fieldIndent << (pretty ? "\"entries\": [" : "\"entries\":[");
 
-    for (const auto& entry : entries) {
-        j["entries"].push_back(buildEntryJson(entry, fieldsToExport));
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (i != 0) os << ',';
+        const auto& entry = entries[i];
+        const auto entryJson = settings.fieldsToExport.empty()
+            ? buildEntryJson(entry, entryExportFieldMappings(entry))
+            : buildEntryJson(entry, settings.fieldsToExport);
+        const auto serialized = dumpLogJson(entryJson, indent);
+        if (pretty) {
+            std::string_view lines = serialized;
+            auto end = lines.find('\n');
+            while (end != std::string_view::npos) {
+                os << '\n' << entryIndent << lines.substr(0, end);
+                lines.remove_prefix(end + 1);
+                end = lines.find('\n');
+            }
+            os << '\n' << entryIndent << lines;
+        } else {
+            os << serialized;
+        }
     }
-
+    if (pretty && !entries.empty()) os << '\n' << fieldIndent;
+    os << ']';
     if (settings.includeSummary.value_or(true)) {
-        j["summary"]["count"] = entries.size();
+        if (pretty) {
+            os << ",\n" << fieldIndent << "\"summary\": {\n" << entryIndent << "\"count\": "
+               << std::to_string(entries.size()) << '\n' << fieldIndent << '}';
+        } else {
+            os << ",\"summary\":{\"count\":" << std::to_string(entries.size()) << '}';
+        }
     }
-
-    os << j.dump(settings.jsonIndent.value_or(-1)) << '\n';
+    if (pretty) os << '\n';
+    os << "}\n";
 }
 
 void Exporter::exportAsNdjson(
@@ -200,19 +223,19 @@ void Exporter::exportAsNdjson(
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
 
-    std::vector<ExportFieldMapping> fieldsToExport = getEffectiveExportFieldMappings(entries, settings);
-    // NDJSON default always includes standard fields not in the generic default
-    if (settings.fieldsToExport.empty()) {
-        fieldsToExport.emplace_back(LogEntryField::SOURCE_FILE, "SOURCE_FILE");
-        fieldsToExport.emplace_back(LogEntryField::LINE_NUMBER, "LINE_NUMBER");
-        fieldsToExport.emplace_back(LogEntryField::THREAD_ID, "THREAD_ID");
-        fieldsToExport.emplace_back(LogEntryField::MODULE, "MODULE");
-        fieldsToExport.emplace_back(LogEntryField::HOST, "HOST");
-    }
-
     for (const auto& entry : entries) {
-        // Each entry on its own line, compact (no indent)
-        os << buildEntryJson(entry, fieldsToExport).dump() << '\n';
+        if (settings.fieldsToExport.empty()) {
+            auto fields = entryExportFieldMappings(entry);
+            // Keep the NDJSON metadata authoritative if a custom key collides.
+            fields.emplace_back(LogEntryField::SOURCE_FILE, "SOURCE_FILE");
+            fields.emplace_back(LogEntryField::LINE_NUMBER, "LINE_NUMBER");
+            fields.emplace_back(LogEntryField::THREAD_ID, "THREAD_ID");
+            fields.emplace_back(LogEntryField::MODULE, "MODULE");
+            fields.emplace_back(LogEntryField::HOST, "HOST");
+            os << dumpLogJson(buildEntryJson(entry, fields)) << '\n';
+        } else {
+            os << dumpLogJson(buildEntryJson(entry, settings.fieldsToExport)) << '\n';
+        }
     }
 }
 

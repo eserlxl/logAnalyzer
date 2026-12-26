@@ -3,6 +3,7 @@
 
 #include "helper.h"
 #include "export/core.h"
+#include <algorithm>
 
 using json = nlohmann::json;
 
@@ -280,4 +281,88 @@ TEST(ExporterJsonTest, StructuredFieldInvalidJsonFallsBackToRawString) {
     const json& sf = j["entries"][0]["STRUCTURED_FIELD"];
     ASSERT_TRUE(sf.is_string());
     ASSERT_EQ(sf.get<std::string>(), "{not valid json");
+}
+
+TEST(ExporterJsonTest, PreservesDocumentFormatting) {
+    auto first = createLogEntry(1, LogLevel::INFO, "first\nline");
+    first.structuredData = R"({"nested":[1,{"answer":true}]})";
+    const std::vector entries{first, createLogEntry(2, LogLevel::ERROR, "second")};
+    const json expectedEntries = json::array({
+        {{"MESSAGE", "first\nline"}, {"STRUCTURED_FIELD", json::parse(*first.structuredData)}},
+        {{"MESSAGE", "second"}, {"STRUCTURED_FIELD", nullptr}},
+    });
+    Exporter exporter;
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    settings.fieldsToExport = {{LogEntryField::MESSAGE}, {LogEntryField::STRUCTURED_FIELD}};
+    for (const int indent : {-1, 0, 4}) {
+        for (const bool includeSummary : {false, true}) {
+            for (const bool empty : {false, true}) {
+                SCOPED_TRACE(::testing::Message() << indent << ' ' << includeSummary << ' ' << empty);
+                settings.jsonIndent = indent;
+                settings.includeSummary = includeSummary;
+                json expected{{"entries", empty ? json::array() : expectedEntries}};
+                if (includeSummary) expected["summary"]["count"] = expected.at("entries").size();
+                std::stringstream output;
+                exporter.exportLogEntries(output, empty ? std::vector<LogEntry>{} : entries, settings);
+                EXPECT_EQ(output.str(), expected.dump(indent) + '\n');
+            }
+        }
+    }
+}
+
+TEST(ExporterJsonTest, WritesDistinctCustomFieldsIncrementally) {
+    class RecordingBuffer : public std::stringbuf {
+    public:
+        std::streamsize largestWrite = 0;
+    protected:
+        std::streamsize xsputn(const char* data, std::streamsize count) override {
+            largestWrite = std::max(largestWrite, count);
+            return std::stringbuf::xsputn(data, count);
+        }
+    } buffer;
+    std::vector<LogEntry> entries;
+    for (size_t i = 0; i < 256; ++i) {
+        entries.push_back(createLogEntry(i, LogLevel::INFO, "event", std::nullopt,
+                                        {{"key" + std::to_string(i), "value"}}));
+    }
+    std::ostream output(&buffer);
+    Exporter exporter;
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    exporter.exportLogEntries(output, entries, settings);
+
+    EXPECT_LT(buffer.largestWrite, 256);
+    const auto parsed = json::parse(buffer.str());
+    const auto& exported = parsed.at("entries");
+    ASSERT_EQ(exported.size(), entries.size());
+    for (size_t i = 0; i < entries.size(); ++i) {
+        EXPECT_EQ(exported[i].size(), 5);
+        EXPECT_EQ(exported[i].at("key" + std::to_string(i)), "value");
+    }
+}
+
+TEST(ExporterJsonTest, StructuredFieldWithOverflowingNumberIsText) {
+    auto entry = createLogEntry(1, LogLevel::INFO, "msg");
+    entry.structuredData = R"({"number":1e309})";
+    entry.customFields = {{"payload", "[1e309]"}};
+
+    const auto entryJson = entry.toJson();
+    EXPECT_EQ(entryJson.at("structuredData"), *entry.structuredData);
+    EXPECT_EQ(entryJson.at("customFields").at("payload"), "[1e309]");
+
+    Exporter exporter;
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    settings.fieldsToExport = {{LogEntryField::STRUCTURED_FIELD}, {"payload"}};
+    std::stringstream output;
+    exporter.exportLogEntries(output, {entry}, settings);
+    const auto exported = json::parse(output.str()).at("entries").at(0);
+    EXPECT_EQ(exported.at("STRUCTURED_FIELD"), *entry.structuredData);
+    EXPECT_EQ(exported.at("payload"), "[1e309]");
+
+    settings.format = ExportFormat::XML;
+    std::stringstream xml;
+    exporter.exportLogEntries(xml, {entry}, settings);
+    EXPECT_NE(xml.str().find("{&quot;number&quot;:1e309}"), std::string::npos);
 }
