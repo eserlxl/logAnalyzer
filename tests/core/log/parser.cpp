@@ -606,3 +606,80 @@ TEST(LogParserTest, MultiLineDefaultDotStarAppendsContinuationsAndFlushReturnsEr
     EXPECT_EQ(flushed[0].error().code, Code::MalformedLogEntry);
     EXPECT_EQ(flushed[0].error().jsonPath, "3");
 }
+
+TEST(LogParserTest, ClonedParserProducesSameEntriesAndReusesCompiledStructuredRegex) {
+    ::setenv("TZ", "UTC0", 1);
+    const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([a-z]+): ([^|]+) \| ([\s\S]*)$)";
+    const std::vector<FieldMapping> mappings = {
+        FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"%Y-%m-%d %H:%M:%S"}},
+        FieldMapping{LogEntryField::LEVEL, std::make_optional<size_t>(2), {}},
+        FieldMapping{LogEntryField::MESSAGE, std::make_optional<size_t>(3), {}},
+        FieldMapping{LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(4),
+                     {R"kv(([\w.-]+)\s*=\s*(?:"([^"]*)"|([^\s,]+)))kv"}}
+    };
+    const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> customLevels = {
+        {"NOTICE", LogLevel::INFO}
+    };
+    const std::optional<std::string> startPattern = R"(^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})";
+
+    auto parserResult = DefaultLogParser::create(
+        pattern, mappings, customLevels, startPattern, /*caseSensitive=*/false,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parserResult.has_value()) << parserResult.error().message;
+    std::unique_ptr<ILogParser> original = std::move(*parserResult);
+    std::unique_ptr<ILogParser> cloned = original->clone();
+    ASSERT_NE(cloned, nullptr);
+
+    // Structured field regex must be reused rather than recompiled on clone.
+    ASSERT_EQ(original->getFieldMappings().size(), cloned->getFieldMappings().size());
+    ASSERT_NE(original->getFieldMappings()[3].compiledKvPattern, nullptr);
+    EXPECT_EQ(original->getFieldMappings()[3].compiledKvPattern.get(),
+              cloned->getFieldMappings()[3].compiledKvPattern.get());
+
+    const std::string input =
+        "2023-10-27 10:00:00 NOTICE: started | user=\"alice\", retries=2\n"
+        "  detail=continued\n"
+        "2023-10-27 10:00:01 ERROR: failed | code=500\n";
+
+    auto parseAll = [&](ILogParser& parser) {
+        std::vector<LogEntry> entries;
+        std::istringstream iss(input);
+        parser.processStream(iss, [&](Result<LogEntry> res) {
+            ASSERT_TRUE(res.has_value()) << res.error().message;
+            entries.push_back(std::move(*res));
+        }, "clone_test.log");
+        return entries;
+    };
+
+    const auto origEntries = parseAll(*original);
+    const auto clonedEntries = parseAll(*cloned);
+    ASSERT_EQ(origEntries.size(), 2u);
+    EXPECT_EQ(clonedEntries, origEntries);
+    EXPECT_EQ(clonedEntries[0].level, LogLevel::INFO);
+    EXPECT_EQ(clonedEntries[0].customFields.at("user"), "alice");
+    EXPECT_EQ(clonedEntries[0].customFields.at("retries"), "2");
+    EXPECT_EQ(clonedEntries[0].customFields.at("detail"), "continued");
+    EXPECT_EQ(clonedEntries[1].level, LogLevel::ERROR);
+    EXPECT_EQ(clonedEntries[1].customFields.at("code"), "500");
+}
+
+TEST(LogParserTest, ParseLineHandlesSubSliceStringViewWithoutNullTermination) {
+    ::setenv("TZ", "UTC0", 1);
+    const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)";
+    const std::vector<FieldMapping> mappings = {
+        FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"%Y-%m-%d %H:%M:%S"}},
+        FieldMapping{LogEntryField::LEVEL, std::make_optional<size_t>(2), {}},
+        FieldMapping{LogEntryField::MESSAGE, std::make_optional<size_t>(3), {}}
+    };
+    auto parserResult = DefaultLogParser::create(
+        pattern, mappings, {}, std::nullopt, true,
+        ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parserResult.has_value()) << parserResult.error().message;
+
+    const std::string buffer = "PREFIX|2023-10-27 10:00:00 INFO: sliced message|SUFFIX";
+    const std::string_view slice(buffer.data() + 7, 40);
+    auto result = (*parserResult)->parseLine(slice, 1, "slice.log");
+    ASSERT_TRUE(result.has_value()) << result.error().message;
+    EXPECT_EQ(result->level, LogLevel::INFO);
+    EXPECT_EQ(result->message, "sliced message");
+}

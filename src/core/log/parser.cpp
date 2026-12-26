@@ -108,6 +108,9 @@ DefaultLogParser::DefaultLogParser(
     // Pre-compile Kv patterns for structured fields using the first non-blank format.
     for (auto& mapping : this->fieldMappings) {
         if (std::holds_alternative<LogEntryField>(mapping.field) && std::get<LogEntryField>(mapping.field) == LogEntryField::STRUCTURED_FIELD) {
+            if (mapping.compiledKvPattern) {
+                continue;
+            }
             auto selectedPatternIt = std::ranges::find_if_not(mapping.formats, Utils::isBlank);
             if (selectedPatternIt != mapping.formats.end()) {
                 try {
@@ -128,53 +131,34 @@ DefaultLogParser::DefaultLogParser(
 
 // Clone method implementation
 std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
-    // Use the factory method to recreate a new parser instance
-    // This handles potential errors during regex compilation if patterns were invalid.
-    auto result = DefaultLogParser::create(
+    auto newParser = std::make_unique<DefaultLogParser>(
         patternString,
+        logPattern,
         fieldMappings,
         customLevelMappings,
-        logEntryStartPatternString, // Pass the original string pattern for start regex
+        logEntryStartRegex,
+        logEntryStartPatternString,
         caseSensitive,
         _parserErrorAction,
         _maxMultiLineBufferSize,
         _enableMessageKvParsing,
         _warningLogger
     );
-
-    if (result) {
-        // Transfer internal state if cloning is for multi-line parsing in a new context
-        // For simple cloning, this might not be strictly necessary if the clone starts fresh.
-        // However, if the intent is to resume parsing from a buffered state, then that state
-        // needs to be copied/moved. For now, assume a fresh parser.
-        auto newParser = std::move(result.value());
-        newParser->currentLogEntryBuffer = currentLogEntryBuffer;
-        newParser->currentLogEntrySourceFile = currentLogEntrySourceFile;
-        newParser->currentLogEntryStartLineNumber = currentLogEntryStartLineNumber;
-        newParser->lastProcessedLineNumber = lastProcessedLineNumber;
-        newParser->currentLogEntryTruncated = currentLogEntryTruncated;
-        newParser->bufferedLineNumbers = bufferedLineNumbers; // Copy buffered line numbers
-        return newParser;
-    } else {
-        // Handle error during cloning, e.g., log it or throw an exception
-        // For now, let's just return a nullptr or rethrow for simplicity if `create` throws.
-        // Given `create` returns Result, we should handle the error case.
-        if (_warningLogger) {
-             _warningLogger.value()("Error during cloning DefaultLogParser: " + result.error().message);
-        } else {
-            std::cerr << "Error during cloning DefaultLogParser: " << result.error().message << '\n';
-        }
-        return nullptr; // Or throw an exception if appropriate for cloning failures
-    }
+    newParser->currentLogEntryBuffer = currentLogEntryBuffer;
+    newParser->currentLogEntrySourceFile = currentLogEntrySourceFile;
+    newParser->currentLogEntryStartLineNumber = currentLogEntryStartLineNumber;
+    newParser->lastProcessedLineNumber = lastProcessedLineNumber;
+    newParser->currentLogEntryTruncated = currentLogEntryTruncated;
+    newParser->bufferedLineNumbers = bufferedLineNumbers;
+    return newParser;
 }
 
 
 // Internal parsing logic
 ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
-    std::smatch matches;
-    std::string s_line(line); // Convert string_view to string for std::regex_match
+    std::match_results<std::string_view::const_iterator> matches;
 
-    if (!std::regex_match(s_line, matches, logPattern)) {
+    if (!std::regex_match(line.begin(), line.end(), matches, logPattern)) {
         return std::unexpected(ErrorCode::Error(
             Code::MalformedLogEntry,
             "Line does not match log pattern: " + Utils::formatErrorPreview(line),
@@ -246,19 +230,19 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
                 }
                 case LogEntryField::MESSAGE:
-                    entry.message = std::string(extractedValue);
+                    entry.message = std::move(extractedValue);
                     if (_enableMessageKvParsing) {
                         Utils::parseLegacyStructuredData(entry.message, entry.customFields);
                     }
                     break;
                 case LogEntryField::THREAD_ID:
-                    entry.threadId = std::string(extractedValue);
+                    entry.threadId = std::move(extractedValue);
                     break;
                 case LogEntryField::SOURCE_FILE:
                     // Note: This mapping is only for extracting from regex, typically sourceFile is set directly.
                     // We'll prioritize the direct sourceFile over regex extraction here if both are present.
                     if (sourceFile == "stream" || sourceFile == "stdin") { // Only overwrite if source is not a real file
-                        entry.sourceFile = std::string(extractedValue);
+                        entry.sourceFile = std::move(extractedValue);
                     }
                     break;
                 case LogEntryField::LINE_NUMBER: {
@@ -278,13 +262,13 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
                 }
                 case LogEntryField::MODULE:
-                    entry.module = std::string(extractedValue);
+                    entry.module = std::move(extractedValue);
                     break;
                 case LogEntryField::HOST:
-                    entry.host = std::string(extractedValue);
+                    entry.host = std::move(extractedValue);
                     break;
                 case LogEntryField::STRUCTURED_FIELD: {
-                    entry.structuredData = std::string(extractedValue);
+                    entry.structuredData = std::move(extractedValue);
                     if (mapping.compiledKvPattern) {
                         Utils::parseStructuredData(entry.structuredData.value(), entry.customFields, *mapping.compiledKvPattern);
                     } else {
@@ -318,7 +302,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
             }
         } else { // std::holds_alternative<std::string>(mapping.field)
-            entry.customFields[std::get<std::string>(mapping.field)] = std::string(extractedValue);
+            entry.customFields[std::get<std::string>(mapping.field)] = std::move(extractedValue);
         }
     }
     

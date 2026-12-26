@@ -298,6 +298,15 @@ std::vector<LogEntry> LogAnalyzer::getEntriesSnapshot() const {
     return entries_;
 }
 
+std::vector<LogEntry> LogAnalyzer::takeEntries() {
+    std::unique_lock<std::shared_mutex> lock(stateMutex_);
+    std::vector<LogEntry> taken = std::move(entries_);
+    entries_.clear();
+    resetStatisticCollectors_NoLock();
+    lastReport = {};
+    return taken;
+}
+
 std::unique_ptr<ILogParser> LogAnalyzer::cloneParser() const {
     std::shared_lock lock(stateMutex_);
     return currentParser_ ? currentParser_->clone() : nullptr;
@@ -372,7 +381,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWith
     if (!parser) {
         report.status = ParseError::UNKNOWN_ERROR;
         report.parseErrors.emplace_back(ParseError::UNKNOWN_ERROR, "No parser initialized", 0);
-        return {parsedEntries, report};
+        return {std::move(parsedEntries), std::move(report)};
     }
 
     const auto* token = cancellationToken.value_or(nullptr);
@@ -440,7 +449,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWith
         report.status = ParseError::FILE_ERROR;
         report.parseErrors.emplace_back(
             ErrorCode::Error::fileNotReadable(sourceIdentifier), lineNumber);
-        return {parsedEntries, report};
+        return {std::move(parsedEntries), std::move(report)};
     }
 
     if (!cancelled()) {
@@ -469,7 +478,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReportWith
         report.status = ParseError::PARTIAL_FAILURE;
     }
     
-    return {parsedEntries, report};
+    return {std::move(parsedEntries), std::move(report)};
 }
 
 void LogAnalyzer::setDefaultFieldMappings(LogAnalyzerSettings& settings)

@@ -167,26 +167,63 @@ void Exporter::exportAsXml(
     os << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" << '\n';
     os << "<log>" << '\n';
 
+    if (settings.fieldsToExport.empty()) {
+        for (const auto& entry : entries) {
+            os << "  <entry>" << '\n';
+            os << "    <ID>" << xmlEscape(standardFieldValue(entry, LogEntryField::ID, std::nullopt)) << "</ID>" << '\n';
+            os << "    <TIMESTAMP>" << xmlEscape(standardFieldValue(entry, LogEntryField::TIMESTAMP, std::nullopt)) << "</TIMESTAMP>" << '\n';
+            os << "    <LEVEL>" << xmlEscape(standardFieldValue(entry, LogEntryField::LEVEL, std::nullopt)) << "</LEVEL>" << '\n';
+            os << "    <MESSAGE>" << xmlEscape(standardFieldValue(entry, LogEntryField::MESSAGE, std::nullopt)) << "</MESSAGE>" << '\n';
+            for (const auto& [key, value] : entry.customFields) {
+                if (key.empty()) {
+                    continue;
+                }
+                const std::string xmlTag = sanitizeXmlName(
+                    isDefaultStandardFieldName(key, false)
+                        ? disambiguateCustomKey(entry.customFields, key)
+                        : key);
+                os << "    <" << xmlTag << ">" << xmlEscape(value) << "</" << xmlTag << ">" << '\n';
+            }
+            os << "  </entry>" << '\n';
+        }
+        os << "</log>" << '\n';
+        return;
+    }
+
+    const auto fieldsToConsider = resolveExportFieldMappings(settings.fieldsToExport);
+    std::vector<std::string> xmlTags;
+    xmlTags.reserve(fieldsToConsider.size());
+    for (const auto& fieldMapping : fieldsToConsider) {
+        std::string tagName;
+        std::visit([&](auto&& arg) {
+            using T = std::decay_t<decltype(arg)>;
+            if constexpr (std::is_same_v<T, std::string>) {
+                tagName = fieldMapping.customHeader.empty() ? arg : fieldMapping.customHeader;
+            } else if constexpr (std::is_same_v<T, LogEntryField>) {
+                tagName = fieldMapping.customHeader.empty() ? Utils::logEntryFieldToString(arg) : fieldMapping.customHeader;
+            }
+        }, fieldMapping.field);
+        xmlTags.push_back(tagName.empty() ? std::string{} : sanitizeXmlName(tagName));
+    }
+
     for (const auto& entry : entries) {
-        const auto defaultFields = settings.fieldsToExport.empty()
-            ? entryExportFieldMappings(entry) : std::vector<ExportFieldMapping>{};
-        const auto fieldsToConsider = resolveExportFieldMappings(
-            settings.fieldsToExport.empty() ? defaultFields : settings.fieldsToExport);
         os << "  <entry>" << '\n';
-        for (const auto& fieldMapping : fieldsToConsider) {
-            std::string tagName;
+        for (size_t i = 0; i < fieldsToConsider.size(); ++i) {
+            const std::string& xmlTag = xmlTags[i];
+            if (xmlTag.empty()) {
+                continue;
+            }
+            const auto& fieldMapping = fieldsToConsider[i];
             std::string value;
             bool isStructured = false;
 
             std::visit([&](auto&& arg) {
                 using T = std::decay_t<decltype(arg)>;
                 if constexpr (std::is_same_v<T, std::string>) {
-                    tagName = fieldMapping.customHeader.empty() ? arg : fieldMapping.customHeader;
-                    if (entry.customFields.count(arg)) {
-                        value = entry.customFields.at(arg);
+                    if (auto it = entry.customFields.find(arg); it != entry.customFields.end()) {
+                        value = it->second;
                     }
                 } else if constexpr (std::is_same_v<T, LogEntryField>) {
-                    tagName = fieldMapping.customHeader.empty() ? Utils::logEntryFieldToString(arg) : fieldMapping.customHeader;
                     if (arg == LogEntryField::STRUCTURED_FIELD) {
                         // XML expands structured data into nested elements rather than
                         // emitting the raw string, so keep this case local.
@@ -198,25 +235,22 @@ void Exporter::exportAsXml(
                 }
             }, fieldMapping.field);
 
-            if (!tagName.empty()) {
-                const std::string xmlTag = sanitizeXmlName(tagName);
-                os << "    <" << xmlTag << ">";
-                if (isStructured) {
-                    const json structuredJson = json::parse(value, nullptr, false);
-                    if (structuredJson.is_discarded()) {
-                        os << xmlEscape(value);
-                    } else if (structuredJson.is_structured()) {
-                        os << '\n';
-                        jsonToXml(structuredJson, os, 3);
-                        os << "    ";
-                    } else {
-                        os << jsonPrimitiveToXmlText(structuredJson);
-                    }
-                } else {
+            os << "    <" << xmlTag << ">";
+            if (isStructured) {
+                const json structuredJson = json::parse(value, nullptr, false);
+                if (structuredJson.is_discarded()) {
                     os << xmlEscape(value);
+                } else if (structuredJson.is_structured()) {
+                    os << '\n';
+                    jsonToXml(structuredJson, os, 3);
+                    os << "    ";
+                } else {
+                    os << jsonPrimitiveToXmlText(structuredJson);
                 }
-                os << "</" << xmlTag << ">" << '\n';
+            } else {
+                os << xmlEscape(value);
             }
+            os << "</" << xmlTag << ">" << '\n';
         }
         os << "  </entry>" << '\n';
     }

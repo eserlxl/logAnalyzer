@@ -47,9 +47,9 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     entry.id = Utils::generateLogEntryId(sourceFile, lineNumber, line);
 
     // Timestamp
-    if (j.contains("timestamp")) {
-        if (j["timestamp"].is_string()) {
-            auto tsRes = Utils::parseTime(j["timestamp"].get<std::string>());
+    if (const auto it = j.find("timestamp"); it != j.end()) {
+        if (it->is_string()) {
+            auto tsRes = Utils::parseTime(it->get_ref<const std::string&>());
             if (tsRes) {
                 entry.timestamp = *tsRes;
             } else {
@@ -63,9 +63,9 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     }
 
     // Level
-    if (j.contains("level")) {
-        if (j["level"].is_string()) {
-            entry.level = Utils::stringToLogLevel(j["level"].get<std::string>(), customLevelMappings_);
+    if (const auto it = j.find("level"); it != j.end()) {
+        if (it->is_string()) {
+            entry.level = Utils::stringToLogLevel(it->get_ref<const std::string&>(), customLevelMappings_);
         } else {
             entry.level = LogLevel::UNKNOWN;
             entry.parsingErrors.push_back({Code::JsonTypeError, "Invalid 'level' field type"});
@@ -76,9 +76,9 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     }
 
     // Message
-    if (j.contains("message")) {
-        if (j["message"].is_string()) {
-            entry.message = j["message"].get<std::string>();
+    if (const auto it = j.find("message"); it != j.end()) {
+        if (it->is_string()) {
+            entry.message = std::move(it->get_ref<std::string&>());
         } else {
             entry.message = "";
             entry.parsingErrors.push_back({Code::JsonTypeError, "Invalid 'message' field type"});
@@ -91,7 +91,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     auto readOptionalString = [&](const char* name, std::optional<std::string>& field) {
         if (const auto it = j.find(name); it != j.end()) {
             if (it->is_string()) {
-                field = it->get<std::string>();
+                field = std::move(it->get_ref<std::string&>());
             } else {
                 entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + std::string(name) + "' field type");
             }
@@ -102,27 +102,23 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     readOptionalString("host", entry.host);
     readOptionalString("structuredData", entry.structuredData);
 
-    if (!entry.structuredData) {
-        nlohmann::json::object_t otherFields;
-        for (auto it = j.begin(); it != j.end(); ++it) {
-            if (it.key() != "timestamp" && it.key() != "level" && it.key() != "message" &&
-                it.key() != "threadId" && it.key() != "module" && it.key() != "host" &&
-                it.key() != "structuredData") {
-                otherFields[it.key()] = it.value();
-            }
+    // Collect custom fields and, when no explicit structuredData was given, build it in one pass.
+    const bool collectStructuredData = !entry.structuredData.has_value();
+    nlohmann::json::object_t otherFields;
+    for (auto it = j.begin(); it != j.end(); ++it) {
+        const auto& key = it.key();
+        if (key == "timestamp" || key == "level" || key == "message" ||
+            key == "threadId" || key == "module" || key == "host" ||
+            key == "structuredData") {
+            continue;
         }
-        if (!otherFields.empty()) {
-            entry.structuredData = nlohmann::json(otherFields).dump();
+        entry.customFields[key] = it.value().dump();
+        if (collectStructuredData) {
+            otherFields.emplace(key, std::move(it.value()));
         }
     }
-
-    // Custom fields - iterate over remaining fields in JSON object
-    for (auto it = j.begin(); it != j.end(); ++it) {
-        if (it.key() != "timestamp" && it.key() != "level" && it.key() != "message" &&
-            it.key() != "threadId" && it.key() != "module" && it.key() != "host" &&
-            it.key() != "structuredData") {
-            entry.customFields[it.key()] = it.value().dump();
-        }
+    if (collectStructuredData && !otherFields.empty()) {
+        entry.structuredData = nlohmann::json(std::move(otherFields)).dump();
     }
 
     return entry;

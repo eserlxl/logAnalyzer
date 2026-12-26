@@ -129,6 +129,8 @@ change the analyzer. `getEntries()`, `getEntriesView()` and `getLastReport()`
 are for single-threaded use. The view and report reference are valid until the
 next change. `replaceEntries()` sorts by timestamp, preserves the order of equal
 timestamps and rebuilds statistics from the replacement entries.
+`takeEntries()` moves the entries out without a copy and leaves the analyzer empty,
+with its statistics and last report reset.
 
 ```cpp
 ErrorCode::Result<AnalysisReport> streamIn(

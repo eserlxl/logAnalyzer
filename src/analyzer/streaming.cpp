@@ -157,9 +157,9 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
             }
 
             if (parseResultOpt) {
-                const auto& result = *parseResultOpt;
+                auto& result = *parseResultOpt;
                 if (result) {
-                    LogEntry entry = *result;
+                    LogEntry entry = std::move(*result);
                     if (entry.sourceFile.empty()) {
                         entry.sourceFile = displaySource;
                     }
@@ -202,9 +202,9 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
                 emitWarning(lineNumber, e.what());
                 flushResults.clear();
             }
-            for (const auto& result : flushResults) {
+            for (auto& result : flushResults) {
                 if (result) {
-                    LogEntry entry = *result;
+                    LogEntry entry = std::move(*result);
                     if (entry.sourceFile.empty()) {
                         entry.sourceFile = displaySource;
                     }

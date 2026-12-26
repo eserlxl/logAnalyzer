@@ -162,7 +162,11 @@ private:
 
     static nlohmann::json buildEntryJson(
         const LogEntry& entry,
-        const std::vector<ExportFieldMapping>& fieldsToExport);
+        const std::vector<ExportFieldMapping>& resolvedFields);
+
+    static nlohmann::json buildDefaultEntryJson(
+        const LogEntry& entry,
+        bool includeExtendedFields);
 
         // Helper to format a single log entry for text output
         std::string formatEntryForText(
@@ -174,6 +178,10 @@ private:
         static std::vector<ExportFieldMapping> entryExportFieldMappings(const LogEntry& entry);
         static std::vector<ExportFieldMapping> resolveExportFieldMappings(
             const std::vector<ExportFieldMapping>& fields);
+        static bool isDefaultStandardFieldName(std::string_view key, bool includeExtendedFields) noexcept;
+        static std::string disambiguateCustomKey(
+            const std::map<std::string, std::string>& customFields,
+            std::string_view key);
 
         // CSV needs the same columns for every entry.
         std::vector<ExportFieldMapping> getEffectiveExportFieldMappings(

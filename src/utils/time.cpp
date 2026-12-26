@@ -132,11 +132,41 @@ std::chrono::system_clock::time_point parse_iso8601(const std::string& time_str)
 }
 
 std::string formatTimestamp(std::chrono::system_clock::time_point tp, std::string_view format) {
-    std::time_t t = std::chrono::system_clock::to_time_t(tp);
-    std::tm tm;
-    std::stringstream ss;
-    std::lock_guard<std::mutex> lock(localtimeMutex);
-    tm = *localtime(&t);
+    const std::time_t t = std::chrono::system_clock::to_time_t(tp);
+    std::tm tm{};
+    {
+        std::lock_guard<std::mutex> lock(localtimeMutex);
+        const std::tm* localPtr = std::localtime(&t);
+        if (!localPtr) {
+            return {};
+        }
+        tm = *localPtr;
+    }
+    // Avoid stringstream and locale overhead for the default format.
+    if (format == "%Y-%m-%d %H:%M:%S") {
+        const int year = tm.tm_year + 1900;
+        if (year >= 0 && year <= 9999) {
+            char buf[19];
+            const auto write2 = [](char* dst, int v) {
+                dst[0] = static_cast<char>('0' + (v / 10));
+                dst[1] = static_cast<char>('0' + (v % 10));
+            };
+            write2(buf + 0, year / 100);
+            write2(buf + 2, year % 100);
+            buf[4] = '-';
+            write2(buf + 5, tm.tm_mon + 1);
+            buf[7] = '-';
+            write2(buf + 8, tm.tm_mday);
+            buf[10] = ' ';
+            write2(buf + 11, tm.tm_hour);
+            buf[13] = ':';
+            write2(buf + 14, tm.tm_min);
+            buf[16] = ':';
+            write2(buf + 17, tm.tm_sec);
+            return std::string(buf, sizeof(buf));
+        }
+    }
+    std::ostringstream ss;
     ss << std::put_time(&tm, std::string(format).c_str());
     return ss.str();
 }

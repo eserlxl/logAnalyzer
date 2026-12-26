@@ -83,10 +83,8 @@ void from_json(const nlohmann::json& j, ExportFieldMapping& efm) {
 }
 
 // Build the per-entry JSON object shared by the JSON and NDJSON exporters.
-// Emits typed values (numeric id/lineNumber, parsed STRUCTURED_FIELD) and applies
-// the standard-field/non-null inclusion rule.
-json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>& fieldsToExport) {
-    const auto resolvedFields = resolveExportFieldMappings(fieldsToExport);
+// Expects resolvedFields to be pre-resolved via resolveExportFieldMappings.
+json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>& resolvedFields) {
     json entryJson;
     for (const auto& fieldMapping : resolvedFields) {
         std::string key;
@@ -170,6 +168,32 @@ json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFie
     return entryJson;
 }
 
+json Exporter::buildDefaultEntryJson(const LogEntry& entry, bool includeExtendedFields) {
+    json entryJson = json::object();
+    entryJson["ID"] = entry.id ? json(*entry.id) : nullptr;
+    entryJson["TIMESTAMP"] = entry.timestamp ? json(Utils::formatTimestamp(*entry.timestamp)) : nullptr;
+    entryJson["LEVEL"] = Utils::logLevelToString(entry.level);
+    entryJson["MESSAGE"] = entry.message;
+    if (includeExtendedFields) {
+        entryJson["SOURCE_FILE"] = entry.sourceFile;
+        entryJson["LINE_NUMBER"] = entry.sourceLineNumber ? json(*entry.sourceLineNumber) : nullptr;
+        entryJson["THREAD_ID"] = entry.threadId ? json(*entry.threadId) : nullptr;
+        entryJson["MODULE"] = entry.module ? json(*entry.module) : nullptr;
+        entryJson["HOST"] = entry.host ? json(*entry.host) : nullptr;
+    }
+    for (const auto& [key, value] : entry.customFields) {
+        if (key.empty()) {
+            continue;
+        }
+        if (!isDefaultStandardFieldName(key, includeExtendedFields)) {
+            entryJson[key] = value;
+        } else {
+            entryJson[disambiguateCustomKey(entry.customFields, key)] = value;
+        }
+    }
+    return entryJson;
+}
+
 void Exporter::exportAsJson(
     std::ostream& os,
     const std::vector<LogEntry>& entries,
@@ -179,14 +203,17 @@ void Exporter::exportAsJson(
     const bool pretty = indent >= 0;
     const std::string fieldIndent(pretty ? indent : 0, ' ');
     const std::string entryIndent = fieldIndent + fieldIndent;
+    const auto resolvedFields = settings.fieldsToExport.empty()
+        ? std::vector<ExportFieldMapping>{}
+        : resolveExportFieldMappings(settings.fieldsToExport);
     os << (pretty ? "{\n" : "{") << fieldIndent << (pretty ? "\"entries\": [" : "\"entries\":[");
 
     for (size_t i = 0; i < entries.size(); ++i) {
         if (i != 0) os << ',';
         const auto& entry = entries[i];
-        const auto entryJson = settings.fieldsToExport.empty()
-            ? buildEntryJson(entry, entryExportFieldMappings(entry))
-            : buildEntryJson(entry, settings.fieldsToExport);
+        const auto entryJson = resolvedFields.empty()
+            ? buildDefaultEntryJson(entry, false)
+            : buildEntryJson(entry, resolvedFields);
         const auto serialized = dumpLogJson(entryJson, indent);
         if (pretty) {
             std::string_view lines = serialized;
@@ -220,15 +247,9 @@ void Exporter::exportNdjsonEntry(
     const LogEntry& entry,
     const ExportSettings& settings) {
     if (settings.fieldsToExport.empty()) {
-        auto fields = entryExportFieldMappings(entry);
-        fields.emplace_back(LogEntryField::SOURCE_FILE, "SOURCE_FILE");
-        fields.emplace_back(LogEntryField::LINE_NUMBER, "LINE_NUMBER");
-        fields.emplace_back(LogEntryField::THREAD_ID, "THREAD_ID");
-        fields.emplace_back(LogEntryField::MODULE, "MODULE");
-        fields.emplace_back(LogEntryField::HOST, "HOST");
-        os << dumpLogJson(buildEntryJson(entry, fields)) << '\n';
+        os << dumpLogJson(buildDefaultEntryJson(entry, true)) << '\n';
     } else {
-        os << dumpLogJson(buildEntryJson(entry, settings.fieldsToExport)) << '\n';
+        os << dumpLogJson(buildEntryJson(entry, resolveExportFieldMappings(settings.fieldsToExport))) << '\n';
     }
 }
 
@@ -236,10 +257,15 @@ void Exporter::exportAsNdjson(
     std::ostream& os,
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
-    ExportSettings ndjsonSettings = settings;
-    ndjsonSettings.format = ExportFormat::NDJSON;
+    if (settings.fieldsToExport.empty()) {
+        for (const auto& entry : entries) {
+            os << dumpLogJson(buildDefaultEntryJson(entry, true)) << '\n';
+        }
+        return;
+    }
+    const auto resolvedFields = resolveExportFieldMappings(settings.fieldsToExport);
     for (const auto& entry : entries) {
-        exportLogEntry(os, entry, ndjsonSettings);
+        os << dumpLogJson(buildEntryJson(entry, resolvedFields)) << '\n';
     }
 }
 

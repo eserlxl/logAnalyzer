@@ -197,6 +197,13 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    // In batch mode, defer collector creation until after filtering so loading does not count entries twice.
+    std::vector<StatisticConfig> batchStatisticConfigs;
+    if (!cliOptions.streamMode && statisticsEnabled) {
+        batchStatisticConfigs = std::move(analyzerSettings.statisticConfigs);
+        analyzerSettings.statisticConfigs.clear();
+    }
+
     LogAnalyzer analyzer(analyzerSettings); // Construct with settings
     Exporter exporter;
 
@@ -489,13 +496,10 @@ int main(int argc, char *argv[]) {
                 return 1;
             }
         }
-        std::vector<LogEntry> filteredEntries;
-        const auto entriesSnapshot = analyzer.getEntriesSnapshot();
-        for (const auto& entry : entriesSnapshot) {
-            if (rootFilter->matches(entry) && expressionMatches(entry)) {
-                filteredEntries.push_back(entry);
-            }
-        }
+        std::vector<LogEntry> filteredEntries = analyzer.takeEntries();
+        std::erase_if(filteredEntries, [&](const LogEntry& entry) {
+            return !(rootFilter->matches(entry) && expressionMatches(entry));
+        });
 
         if (sortBy != SortBy::TIMESTAMP || sortOrder != SortOrder::ASCENDING) {
             std::stable_sort(filteredEntries.begin(), filteredEntries.end(), [&](const LogEntry& a, const LogEntry& b) {
@@ -522,14 +526,15 @@ int main(int argc, char *argv[]) {
         }
 
         if (statisticsEnabled) {
-            // Collectors are configured via parsed settings; reset them and
-            // run statistics only on the final filtered entry set.
+            // Create collectors only for the final filtered entry set.
             // NOTE: This block runs before --count so that --count + --stats
             // both produce output (the early return below would otherwise skip stats).
-            analyzer.resetStatisticCollectors();
-            for (const auto& entry : filteredEntries) {
-                analyzer.processEntryForStatistics(entry);
+            for (const auto& config : batchStatisticConfigs) {
+                if (auto collector = Statistics::createCollector(config)) {
+                    analyzer.addStatisticCollector(std::move(collector));
+                }
             }
+            analyzer.processEntriesForStatistics(filteredEntries);
 
             auto reports = analyzer.getAllStatisticReports();
             if (!cliOptions.statsOutputPath.empty()) {

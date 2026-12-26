@@ -176,6 +176,7 @@ public:
     // For single-threaded use. Use getEntriesSnapshot() for concurrent access.
     const std::vector<LogEntry>& getEntries() const;
     std::vector<LogEntry> getEntriesSnapshot() const;
+    std::vector<LogEntry> takeEntries();
     // For single-threaded use. The view is valid until the next change.
     std::span<const LogEntry> getEntriesView() const;
     // For single-threaded use. The reference is valid until the next change.

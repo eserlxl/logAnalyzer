@@ -352,3 +352,20 @@ TEST_F(LogAnalyzerTest, ParseErrorsRecordOwnLineNumbersAndPreviewLimitAndCrlfBom
     EXPECT_EQ(entries[0].message, "first");
     EXPECT_EQ(entries[1].message, "second");
 }
+
+TEST_F(LogAnalyzerTest, TakeEntriesMovesEntriesOutAndResetsStatistics) {
+    analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
+    std::stringstream ss;
+    ss << "2023-10-27 10:00:00 INFO: first\n"
+       << "2023-10-27 10:00:01 ERROR: second\n";
+    auto res = analyzer.streamIn(ss, "take_entries.log", ParserErrorAction::Throw);
+    ASSERT_TRUE(res.has_value()) << res.error().toString();
+    ASSERT_EQ(analyzer.getAllStatisticReports().at("log_level_count")["total_entries"], 2);
+
+    auto taken = analyzer.takeEntries();
+    ASSERT_EQ(taken.size(), 2u);
+    EXPECT_EQ(taken[0].message, "first");
+    EXPECT_EQ(taken[1].message, "second");
+    EXPECT_TRUE(analyzer.getEntriesSnapshot().empty());
+    EXPECT_EQ(analyzer.getAllStatisticReports().at("log_level_count")["total_entries"], 0);
+}

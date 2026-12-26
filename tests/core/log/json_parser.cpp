@@ -123,3 +123,41 @@ TEST(JsonLogParserTest, MalformedJsonDiagnosticLimitsTheLogPreview) {
     EXPECT_EQ(result->error().message.find("TAIL"), std::string::npos);
     EXPECT_TRUE(result->error().message.ends_with(std::string(188, 'a') + "..."));
 }
+
+TEST(JsonLogParserTest, PopulatesStructuredDataAndCustomFieldsConsistently) {
+    JsonLogParser parser({}, ParserErrorAction::Throw, std::nullopt);
+
+    // Without explicit structuredData, extra fields populate both structuredData and customFields.
+    const std::string implicitLine =
+        R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":"ok",)"
+        R"("threadId":"t1","module":"auth","host":"h1","code":200,"nested":{"a":true},"tags":["x"]})";
+    auto implicitRes = parser.parseLine(implicitLine, 1, "json.log");
+    ASSERT_TRUE(implicitRes.has_value()) << implicitRes.error().toString();
+    EXPECT_EQ(implicitRes->threadId, "t1");
+    EXPECT_EQ(implicitRes->module, "auth");
+    EXPECT_EQ(implicitRes->host, "h1");
+    ASSERT_TRUE(implicitRes->structuredData.has_value());
+    EXPECT_EQ(*implicitRes->structuredData, R"({"code":200,"nested":{"a":true},"tags":["x"]})");
+    EXPECT_EQ(implicitRes->customFields.size(), 3u);
+    EXPECT_EQ(implicitRes->customFields.at("code"), "200");
+    EXPECT_EQ(implicitRes->customFields.at("nested"), R"({"a":true})");
+    EXPECT_EQ(implicitRes->customFields.at("tags"), R"(["x"])");
+
+    // With explicit structuredData, it is preserved while extra fields still go into customFields.
+    const std::string explicitLine =
+        R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":"ok",)"
+        R"("structuredData":"raw-structured","extra":"val"})";
+    auto explicitRes = parser.parseLine(explicitLine, 2, "json.log");
+    ASSERT_TRUE(explicitRes.has_value()) << explicitRes.error().toString();
+    EXPECT_EQ(explicitRes->structuredData, "raw-structured");
+    EXPECT_EQ(explicitRes->customFields.size(), 1u);
+    EXPECT_EQ(explicitRes->customFields.at("extra"), "\"val\"");
+
+    // With only standard fields, structuredData stays unset and customFields stays empty.
+    const std::string standardOnlyLine =
+        R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":"only standard"})";
+    auto standardRes = parser.parseLine(standardOnlyLine, 3, "json.log");
+    ASSERT_TRUE(standardRes.has_value()) << standardRes.error().toString();
+    EXPECT_FALSE(standardRes->structuredData.has_value());
+    EXPECT_TRUE(standardRes->customFields.empty());
+}

@@ -92,6 +92,52 @@ bool readFormattedTime(const std::string& text, const std::string& format, std::
     return !stream.fail() && stream.peek() == std::char_traits<char>::eof();
 }
 
+// Fast path for common fixed-width formats to avoid istringstream/get_time setup on every line.
+bool parseStandardDateTimeTm(std::string_view text, std::string_view format, std::tm& tm) {
+    char sep = '\0';
+    bool trailingZ = false;
+    if (format == "%Y-%m-%d %H:%M:%S") {
+        sep = ' ';
+    } else if (format == "%Y-%m-%dT%H:%M:%S") {
+        sep = 'T';
+    } else if (format == "%Y-%m-%dT%H:%M:%SZ") {
+        sep = 'T';
+        trailingZ = true;
+    } else {
+        return false;
+    }
+
+    const size_t expectedLen = trailingZ ? 20 : 19;
+    if (text.size() != expectedLen ||
+        text[4] != '-' || text[7] != '-' || text[10] != sep ||
+        text[13] != ':' || text[16] != ':' ||
+        (trailingZ && text[19] != 'Z')) {
+        return false;
+    }
+
+    int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+    if (!parseFixedUnsignedDigits(text.substr(0, 4), year) ||
+        !parseFixedUnsignedDigits(text.substr(5, 2), month) ||
+        !parseFixedUnsignedDigits(text.substr(8, 2), day) ||
+        !parseFixedUnsignedDigits(text.substr(11, 2), hour) ||
+        !parseFixedUnsignedDigits(text.substr(14, 2), minute) ||
+        !parseFixedUnsignedDigits(text.substr(17, 2), second)) {
+        return false;
+    }
+    if (month < 1 || month > 12 || day < 1 || day > 31 ||
+        hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+        return false;
+    }
+
+    tm.tm_year = year - 1900;
+    tm.tm_mon = month - 1;
+    tm.tm_mday = day;
+    tm.tm_hour = hour;
+    tm.tm_min = minute;
+    tm.tm_sec = second;
+    return true;
+}
+
 bool endsWithLiteralZ(std::string_view format) {
     if (!format.ends_with('Z')) {
         return false;
@@ -411,8 +457,14 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Empty time value."));
     }
 
-    if (auto unixTs = parseUnixTimestampStrict(trimmed); unixTs || unixTs.error().code == Code::ConversionError) {
-        return unixTs;
+    std::string_view unixDigits = trimmed;
+    if (unixDigits.starts_with('+') || unixDigits.starts_with('-')) {
+        unixDigits.remove_prefix(1);
+    }
+    if (!unixDigits.empty() && std::ranges::all_of(unixDigits, isAsciiDigit)) {
+        if (auto unixTs = parseUnixTimestampStrict(trimmed); unixTs || unixTs.error().code == Code::ConversionError) {
+            return unixTs;
+        }
     }
 
     const bool iso = trimmed.size() > 10 && (trimmed[10] == 'T' || trimmed[10] == 't');
@@ -440,7 +492,7 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
         std::tm tm{};
         tm.tm_year = 70;
         tm.tm_mday = 1;
-        if (!readFormattedTime(timeStr, fmt, tm)) {
+        if (!parseStandardDateTimeTm(timeStr, fmt, tm) && !readFormattedTime(timeStr, fmt, tm)) {
             continue;
         }
 

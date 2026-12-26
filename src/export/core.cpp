@@ -122,6 +122,27 @@ std::vector<ExportFieldMapping> Exporter::entryExportFieldMappings(const LogEntr
     return fields;
 }
 
+bool Exporter::isDefaultStandardFieldName(std::string_view key, bool includeExtendedFields) noexcept {
+    if (key == "ID" || key == "TIMESTAMP" || key == "LEVEL" || key == "MESSAGE") {
+        return true;
+    }
+    if (!includeExtendedFields) {
+        return false;
+    }
+    return key == "SOURCE_FILE" || key == "LINE_NUMBER" || key == "THREAD_ID" ||
+           key == "MODULE" || key == "HOST";
+}
+
+std::string Exporter::disambiguateCustomKey(
+    const std::map<std::string, std::string>& customFields,
+    std::string_view key) {
+    std::string name(key);
+    do {
+        name.insert(0, "custom.");
+    } while (customFields.contains(name));
+    return name;
+}
+
 std::vector<ExportFieldMapping> Exporter::resolveExportFieldMappings(
     const std::vector<ExportFieldMapping>& fields) {
     auto resolved = fields;
