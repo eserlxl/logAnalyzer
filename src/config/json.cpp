@@ -102,8 +102,11 @@ std::string findUnknownKey(const nlohmann::json& object, const std::string& sect
         if (!keys.contains(key)) {
             continue;
         }
-        // The key is a section itself: one object or an array of objects.
-        const bool isArray = value.is_array();
+        // The key is a section itself: exportSettings is one object, the others are arrays of objects.
+        const bool isArray = key != "exportSettings";
+        if (value.is_array() != isArray) {
+            continue; // The loader reports the wrong type.
+        }
         for (std::size_t i = 0; i < (isArray ? value.size() : 1); ++i) {
             if (auto message = findUnknownKey(isArray ? value[i] : value, key); !message.empty()) {
                 return message;

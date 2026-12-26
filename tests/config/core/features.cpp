@@ -147,6 +147,9 @@ TEST_F(ConfigCoreTest, RejectsUnknownKeysInEachConfigurationSection) {
         {R"({"rootFilterExpression": {"condition": {
             "field": "message", "op": "CONTAINS", "value": "a", "casesensitive": true}}})",
          "Error parsing 'rootFilterExpression': Unknown key 'casesensitive' in FilterCondition."},
+        // A section of the wrong type is reported as such, not by the keys in it.
+        {R"({"filterRules": {"level": "ERROR"}})", "Invalid type for 'filterRules'. Expected array."},
+        {R"({"exportSettings": [{"outputFile": "out.json"}]})", "Invalid type for 'exportSettings'. Expected object."},
     };
     for (const auto& [input, message] : cases) {
         const auto result = LogAnalyzerSettings::fromJson(input);
