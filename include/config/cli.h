@@ -51,6 +51,7 @@ public:
         char csvSeparator = ',';
         std::vector<std::string> csvFields;
         int topMessagesCount = 10;
+        bool topMessagesCountSpecified = false;
         bool streamMode = false;
         CLIConfig::ParserErrorAction parserErrorAction = CLIConfig::ParserErrorAction::Warn; // Default to Warn
         bool tailMode = false;
@@ -78,6 +79,8 @@ public:
         bool dedupKeepLast = false;   // --dedup-keep-last: keep the last (not first) entry per unique FIELD value (batch only)
         bool exitCodeMode = false;    // --exit-code: exit 0 if >=1 entry matched, 1 if none (grep-style, for scripting)
         std::optional<size_t> statsInterval; // --stats-interval N: emit partial stats every N matching entries in stream mode
+
+        void applyTopMessagesCount(LogAnalyzerSettings& settings) const;
     };
 
     // CLI parsing function - now returns a pair of LogAnalyzerSettings and CLIOptions

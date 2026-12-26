@@ -49,24 +49,20 @@ CLI::Validator decimalInteger(T minimum) {
     }, minimum == 0 ? "NONNEGATIVE" : "POSITIVE");
 }
 
-Result<void> applyStatisticsOptions(const CLI::App& app, CLIConfig::CLIOptions& appOptions,
+Result<void> applyStatisticsOptions(CLIConfig::CLIOptions& appOptions,
                                     LogAnalyzerSettings& settings, int statsWindowSec, int gapDurationMs) {
     // Process statistics
     for (const auto& statStr : appOptions.enabledStatistics) {
         auto statConfig = CLIConfigHelpers::parseStatisticConfig(statStr);
         if (statConfig) {
-            // Backward compatibility for top_n
-            if (statConfig->type == StatisticType::TOP_MESSAGES && statConfig->params.find("top_n") == statConfig->params.end()) {
-                if (app.count("--top-n")) {
-                    statConfig->params["top_n"] = std::to_string(appOptions.topMessagesCount);
-                }
-            }
             settings.statisticConfigs.push_back(*statConfig);
         } else {
             return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, "Invalid statistic configuration: " + statStr));
         }
     }
     
+    appOptions.applyTopMessagesCount(settings);
+
     if (statsWindowSec > 0) {
         std::cerr << "Warning: --stats-window is deprecated. Use --stats time_bucket_histogram:"
                   << statsWindowSec << " instead.\n";
@@ -263,6 +259,16 @@ Result<void> syncOptionsToSettings(const CLI::App& app, CLIConfig::CLIOptions& a
 }
 
 } // namespace
+
+void CLIConfig::CLIOptions::applyTopMessagesCount(LogAnalyzerSettings& settings) const {
+    if (!topMessagesCountSpecified) return;
+    const auto count = std::to_string(topMessagesCount);
+    for (auto& config : settings.statisticConfigs) {
+        if (config.type == StatisticType::TOP_MESSAGES) {
+            config.params.try_emplace("top_n", count);
+        }
+    }
+}
 
 // CLI Parsing
 Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCLI(int argc, const char *const *argv) {
@@ -532,12 +538,10 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption, ss.str()));
     }
 
-    // Deprecation warnings
-    if (!appOptions.enabledStatistics.empty()) {
-        if (app.count("--top-n")) {
-            std::cerr << "Warning: --top-n is deprecated. Please use --stats \"type=TOP_MESSAGES,top_n="
-                      << appOptions.topMessagesCount << "\" instead." << '\n';
-        }
+    appOptions.topMessagesCountSpecified = app.count("--top-n") != 0;
+    if (appOptions.topMessagesCountSpecified) {
+        std::cerr << "Warning: --top-n is deprecated. Please use --stats \"type=TOP_MESSAGES,top_n="
+                  << appOptions.topMessagesCount << "\" instead." << '\n';
     }
 
     // Parse --max-multiline-buffer
@@ -558,7 +562,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     }
     settings.fieldMappings = *parsedFieldMapsResult;
 
-    if (auto res = applyStatisticsOptions(app, appOptions, settings, statsWindowSec, gapDurationMs); !res) {
+    if (auto res = applyStatisticsOptions(appOptions, settings, statsWindowSec, gapDurationMs); !res) {
         return std::unexpected(res.error());
     }
 

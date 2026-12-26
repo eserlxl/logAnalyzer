@@ -99,6 +99,28 @@ TEST_F(CLIConfigTest, TopMessagesCount) {
     ASSERT_EQ(settings.statisticConfigs[0].params.at("top_n"), "20");
 }
 
+TEST_F(CLIConfigTest, ExplicitTopNIsRecordedEvenWithoutCommandLineCollectors) {
+    const auto implicit = parse({"log_analyzer", "-", "--config", "app.json"});
+    ASSERT_TRUE(implicit) << implicit.error().message;
+    EXPECT_FALSE(implicit->second.topMessagesCountSpecified);
+
+    const auto explicitDefault = parse({"log_analyzer", "-", "--config", "app.json", "--top-n=10"});
+    ASSERT_TRUE(explicitDefault) << explicitDefault.error().message;
+    EXPECT_TRUE(explicitDefault->second.topMessagesCountSpecified);
+    EXPECT_TRUE(explicitDefault->first.statisticConfigs.empty());
+}
+
+TEST_F(CLIConfigTest, TopNOnlyFillsMissingTopMessageSizes) {
+    const auto result = parse({"log_analyzer", "-", "--top-n", "1", "--stats", "top_messages:2",
+                               "--stats", "top_messages", "--stats", "unique_messages"});
+    ASSERT_TRUE(result) << result.error().message;
+    const auto& configs = result->first.statisticConfigs;
+    ASSERT_EQ(configs.size(), 3u);
+    EXPECT_EQ(configs[0].params.at("top_n"), "2");
+    EXPECT_EQ(configs[1].params.at("top_n"), "1");
+    EXPECT_TRUE(configs[2].params.empty());
+}
+
 TEST_F(CLIConfigTest, StatsWindow) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--stats-window", "300"});
     ASSERT_TRUE(result.has_value());

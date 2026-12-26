@@ -168,6 +168,7 @@ bool loadAndValidateSettings(
         cliSettings.fieldMappings.clear();
     }
     analyzerSettings.merge(cliSettings);
+    cliOptions.applyTopMessagesCount(analyzerSettings);
     if (cliOptions.parsePatternSpecified) {
         analyzerSettings.lineParsePattern = cliSettings.lineParsePattern;
     }

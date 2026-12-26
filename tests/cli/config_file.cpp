@@ -406,6 +406,48 @@ TEST(CliConfigFileTest, FilterRuleMatchesOnlyTheMaximumUnsignedId) {
     EXPECT_EQ(result.out, "18446744073709551615\n");
 }
 
+TEST(CliConfigFileTest, TopNIsAFallbackForConfiguredAndCommandLineCollectors) {
+    TempDir dir;
+    const auto log = dir.write("app.log",
+        "2026-01-01 10:00:00 INFO: x\n"
+        "2026-01-01 10:00:01 INFO: x\n"
+        "2026-01-01 10:00:02 INFO: y\n");
+    const auto single = dir.write("single.json", R"({"statisticConfigs":[{"type":"TOP_MESSAGES"}]})");
+    const auto mixed = dir.write("mixed.json", R"({"statisticConfigs":[
+        {"type":"TOP_MESSAGES"}, {"type":"TOP_MESSAGES","params":{"top_n":"2"}}, {"type":"UNIQUE_MESSAGES"}
+    ]})");
+    const json first = {{"message", "x"}, {"count", 2}};
+    const json second = {{"message", "y"}, {"count", 1}};
+
+    for (const bool stream : {false, true}) {
+        const auto reports = [&](std::vector<std::string> args) {
+            const auto output = dir.write("stats.json", "");
+            args.insert(args.end(), {log, "--top-n", "1", "--stats-output", output});
+            if (stream) args.emplace_back("--stream");
+            SCOPED_TRACE(::testing::PrintToString(args));
+            const auto result = runProgram(args);
+            EXPECT_EQ(result.exitCode, 0) << result.err;
+            std::istringstream lines(readOutput(output));
+            std::vector<json> parsed;
+            for (std::string line; std::getline(lines, line);) parsed.push_back(json::parse(line));
+            return parsed;
+        };
+        const auto cli = reports({"--stats", "top_messages"});
+        ASSERT_EQ(cli.size(), 1u);
+        EXPECT_EQ(cli[0].at("top_n"), 1);
+        EXPECT_EQ(cli[0].at("messages"), json::array({first}));
+        EXPECT_EQ(reports({"--config", single}), cli);
+
+        const auto combined = reports({"--config", mixed, "--stats", "top_messages:3"});
+        ASSERT_EQ(combined.size(), 4u);
+        EXPECT_EQ(combined[0], cli[0]);
+        EXPECT_EQ(combined[1].at("top_n"), 2);
+        EXPECT_EQ(combined[1].at("messages"), json::array({first, second}));
+        EXPECT_EQ(combined[2].at("top_n"), 3);
+        EXPECT_EQ(combined[3].at("total_unique_messages"), 2);
+    }
+}
+
 TEST(CliConfigFileTest, PaddedStatisticsFlagsAgreeWithInlineParameters) {
     TempDir dir;
     const auto path = dir.write("app.log",
