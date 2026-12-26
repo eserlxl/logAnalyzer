@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -568,32 +569,18 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
     const auto sortOrder = exportSettings.sortOrder.value_or(SortOrder::ASCENDING);
 
     const bool hasExpression = !expression.getExpressions().empty();
-    const bool countDirectly = cliOptions.countOnly && !hasExpression &&
-                               statisticConfigs.empty() && cliOptions.dedupField.empty();
+    const bool needsAllMatches = hasExpression || !cliOptions.dedupField.empty();
+    const bool countDirectly = cliOptions.countOnly && !needsAllMatches && statisticConfigs.empty();
+    const auto offset = cliOptions.offset.value_or(0);
+    size_t keep = cliOptions.last.value_or(0);
+    if (cliOptions.limit && *cliOptions.limit <= std::numeric_limits<size_t>::max() - offset) {
+        keep = offset + *cliOptions.limit;
+    }
+    const bool canTrim = keep != 0 && !needsAllMatches;
+
     size_t matchCount = 0;
     std::vector<LogEntry> filteredEntries;
-    for (const auto& path : inputPaths) {
-        auto res = analyzer.visitFile(path, parserErrorAction, [&](LogEntry&& entry) {
-            if (!rootFilter.matches(entry)) return;
-            if (countDirectly) {
-                ++matchCount;
-            } else {
-                filteredEntries.push_back(std::move(entry));
-            }
-        });
-        if (!res) {
-             std::cerr << "Error analyzing file " << path << ": " << res.error().toString() << '\n';
-             return std::nullopt;
-        }
-        if (parserErrorAction == ParserErrorAction::Throw && !res->parseErrors.empty()) {
-            const auto& firstErr = res->parseErrors.front();
-            const std::string displayPath = (path == Utils::STDIN_FILE_PATH ? "stdin" : path);
-            std::cerr << "Error: " << displayPath << " line " << firstErr.lineNumber
-                      << ": " << firstErr.message << '\n';
-            return std::nullopt;
-        }
-    }
-    if (!countDirectly) {
+    const auto filterAndSort = [&] {
         LogAnalyzer::sortByTimestamp(filteredEntries);
         if (hasExpression) {
             // Expression errors must be reported in timestamp order.
@@ -618,14 +605,48 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
                     : LogAnalyzer::lessByField(b, a, sortBy);
             });
         }
+    };
 
+    for (const auto& path : inputPaths) {
+        auto res = analyzer.visitFile(path, parserErrorAction, [&](LogEntry&& entry) {
+            if (!rootFilter.matches(entry)) return;
+            if (countDirectly) {
+                ++matchCount;
+                return;
+            }
+            filteredEntries.push_back(std::move(entry));
+            // Stable sorts keep earlier entries ahead of new ones on ties.
+            if (canTrim && filteredEntries.size() >= 4096 && filteredEntries.size() / 2 >= keep) {
+                filterAndSort();
+                if (cliOptions.last) {
+                    const auto start = filteredEntries.end() - static_cast<std::ptrdiff_t>(keep);
+                    filteredEntries.erase(filteredEntries.begin(), start);
+                } else {
+                    filteredEntries.resize(keep);
+                }
+            }
+        });
+        if (!res) {
+             std::cerr << "Error analyzing file " << path << ": " << res.error().toString() << '\n';
+             return std::nullopt;
+        }
+        if (parserErrorAction == ParserErrorAction::Throw && !res->parseErrors.empty()) {
+            const auto& firstErr = res->parseErrors.front();
+            const std::string displayPath = (path == Utils::STDIN_FILE_PATH ? "stdin" : path);
+            std::cerr << "Error: " << displayPath << " line " << firstErr.lineNumber
+                      << ": " << firstErr.message << '\n';
+            return std::nullopt;
+        }
+    }
+    if (!countDirectly) {
+        filterAndSort();
         Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast,
                                cliOptions.additionalDedupFields);
         matchCount = filteredEntries.size();
     }
 
     const auto skip = cliOptions.last ? matchCount - std::min(matchCount, *cliOptions.last)
-                                      : std::min(matchCount, cliOptions.offset.value_or(0));
+                                      : std::min(matchCount, offset);
     const auto pageSize = std::min(matchCount - skip, cliOptions.limit.value_or(matchCount));
     if (!countDirectly) {
         filteredEntries.resize(skip + pageSize);

@@ -245,8 +245,10 @@ client_ip = "10.0.0.1"
 
 Batch mode reads to EOF even with a limit. A late parse failure can still prevent
 the output file from opening. A plain `--count` with only level, keyword, regex
-or time filters counts without storing entries. Expressions, configuration filter
-rules, statistics and deduplication buffer the entries that pass those filters.
+or time filters counts without storing entries. With `--limit` or `--last`, batch
+mode trims the sorted list to the requested entries plus any `--offset` while it reads.
+Without them, or when an expression, a configuration filter rule or deduplication needs
+the full list, it buffers all entries that pass those filters.
 Expression warnings follow timestamp order.
 
 ### Sorting

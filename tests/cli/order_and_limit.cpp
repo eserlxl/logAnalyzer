@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 #include <chrono>
+#include <limits>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -52,6 +54,87 @@ TEST_F(CliOrderAndLimitTest, CountAndSelectiveOutputFitWithoutStoringAllEntries)
     EXPECT_EQ(run({"--count"}).out, "70001\n");
     EXPECT_EQ(run({"--count", "--last", "2"}).out, "2\n");
     EXPECT_EQ(run({"--keyword", "y", "--text-format", "{message}"}).out, "y\n");
+}
+
+TEST_F(CliOrderAndLimitTest, SmallSortedPagesFitWithinTwentyMiB) {
+#ifdef __has_feature
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    GTEST_SKIP() << "Sanitizer shadow memory exceeds the data limit";
+#endif
+#endif
+    const std::string newest = "2026-01-01 10:00:01 ERROR: newest\n";
+    const auto path = dir.write("many.log", equalTimeLines(0, 199999) + newest);
+    const ProgramOptions options{.env = {"TZ=UTC0"}, .dataLimit = 20 * 1024 * 1024};
+    const auto page = runProgram({path, "--order", "desc", "--limit", "20", "--offset", "10"}, options);
+    ASSERT_EQ(page.exitCode, 0) << page.err;
+    EXPECT_EQ(page.out, equalTimeLines(9, 29));
+
+    const auto last = runProgram({path, "--last", "2", "--stats", "count_by_level"}, options);
+    ASSERT_EQ(last.exitCode, 0) << last.err;
+    EXPECT_EQ(last.out, equalTimeLines(199998, 199999) + newest);
+    EXPECT_EQ(last.err, "\n--- Statistics ---\n"
+                        R"({"counts":{"ERROR":1,"INFO":1},"name":"log_level_count","total_entries":2})" "\n");
+}
+
+TEST_F(CliOrderAndLimitTest, PagesMatchTheFullSortAcrossFilesWithTiesAndMissingTimes) {
+    // A bad date leaves the entry untimed. Put one on each side of the first trim.
+    const std::string untimed = "2026-02-30 10:00:00 ERROR: 2\n";
+    constexpr size_t timedPerFile = 2100;
+    std::string lines;
+    for (size_t i = 0; i < timedPerFile; ++i) {
+        lines += i % 7 ? "2026-01-01 10:00:00 INFO: " : "2026-01-01 10:00:00 ERROR: ";
+        lines += std::to_string(i % 13) + "\n";
+    }
+    const auto first = dir.write("z.log", untimed + lines);
+    const auto second = dir.write("a.log", lines + untimed);
+    for (const auto* key : {"time", "level", "message", "source", "thread", "module", "host", "id", "line", "custom.ms"}) {
+        for (const auto* order : {"asc", "desc"}) {
+            SCOPED_TRACE(::testing::Message() << key << ' ' << order);
+            std::vector<std::string> args{first, second,
+                "--field-map", "1=timestamp", "--field-map", "2=level", "--field-map", "3=id",
+                "--field-map", "3=thread_id", "--field-map", "3=host", "--field-map", "3=module",
+                "--field-map", "3=message", "--field-map", "3=ms", "--on-parse-error", "skip",
+                "--text-format", "{sourceFile} {lineNumber}", "--sort-by", key, "--order", order};
+            const auto full = runProgram(args, {.env = {"TZ=UTC"}});
+            ASSERT_EQ(full.exitCode, 0) << full.err;
+            std::istringstream output(full.out);
+            std::vector<std::string> sorted;
+            for (std::string line; std::getline(output, line);) sorted.push_back(line + "\n");
+            ASSERT_EQ(sorted.size(), 2 * (timedPerFile + 1));
+
+            auto page = args;
+            page.insert(page.end(), {"--offset", "1", "--limit", "2"});
+            expectOutput(page, sorted[1] + sorted[2]);
+            args.insert(args.end(), {"--last", "2"});
+            expectOutput(args, sorted[sorted.size() - 2] + sorted.back());
+        }
+    }
+}
+
+TEST_F(CliOrderAndLimitTest, LargePagesAndLateFiltersKeepAllCandidates) {
+    const std::string repeated = "2026-01-01 10:00:00 INFO: n=0\n";
+    std::string lines;
+    for (int i = 0; i < 5000; ++i) lines += repeated;
+    const std::string final = "2026-01-01 10:00:01 INFO: n=1\n";
+    const auto path = dir.write("all.log", final + lines);
+    const auto maximum = std::to_string(std::numeric_limits<size_t>::max());
+    const auto afterTwo = lines.substr(2 * repeated.size()) + final;
+    expectOutput({path, "--offset", "2", "--limit", maximum}, afterTwo);
+    expectOutput({path, "--last", maximum}, lines + final);
+    expectOutput({path, "--offset", "2"}, afterTwo);
+    expectOutput({path, "--limit", "2", "--dedup-field", "message"}, repeated + final);
+    expectOutput({path, "--limit", "1", "--expression", "n > 0"}, final);
+
+    const auto config = dir.write("filter.json", R"({
+        "rootFilterExpression":{"condition":{"field":"n","op":"GREATER_THAN","value_type":"INT","value":"0"}}
+    })");
+    const auto errors = dir.write("errors.log", "2026-01-01 10:00:02 INFO: n=late\n" + lines +
+                                               "2026-01-01 09:59:59 INFO: n=early\n" + final);
+    const auto page = runProgram({errors, "--config", config, "--limit", "1"}, {.env = {"TZ=UTC0"}});
+    ASSERT_EQ(page.exitCode, 0) << page.err;
+    EXPECT_EQ(page.out, final);
+    const std::string warning = "Warning: Failed to evaluate filter for entry: ConversionError: Field value is not a valid INT: ";
+    EXPECT_EQ(page.err, warning + "early\n" + warning + "late\n");
 }
 
 TEST_F(CliOrderAndLimitTest, EqualTimestampsAndLevelsKeepFileOrder) {
