@@ -143,8 +143,29 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotesRespectBackslashParity) {
 TEST(ParserUtilsTest, ParseLegacyStructuredData_EscapedQuoteWithoutClosingQuote) {
     std::map<std::string, std::string> results;
     Utils::parseLegacyStructuredData(R"(note="open \" user=a)", results);
-    expectEntry(results, "note", R"("open)");
+    expectEntry(results, "note", R"(open \)");
     expectEntry(results, "user", "a");
+}
+
+TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedFolderEndsInBackslash) {
+    for (const char quote : {'"', '\''}) {
+        const std::string q(1, quote);
+        std::map<std::string, std::string> results;
+        Utils::parseLegacyStructuredData("path=" + q + R"(C:\Tmp\)" + q + " user=" + q + "ann b" + q + ", home=" + q +
+                                             R"(C:\Program Files\)" + q, results);
+        ASSERT_EQ(results.size(), 3u);
+        expectEntry(results, "path", R"(C:\Tmp\)");
+        expectEntry(results, "user", "ann b");
+        expectEntry(results, "home", R"(C:\Program Files\)");
+
+        // A quote that ends a word closes the value, whatever stands after it.
+        const std::string note = "say \\" + q + "hi\\" + q + " now";
+        results.clear();
+        Utils::parseLegacyStructuredData("(note=" + q + note + q + ") next=yes", results);
+        ASSERT_EQ(results.size(), 2u);
+        expectEntry(results, "note", note);
+        expectEntry(results, "next", "yes");
+    }
 }
 
 TEST(ParserUtilsTest, ParseLegacyStructuredData_MalformedUnmatchedQuotes) {

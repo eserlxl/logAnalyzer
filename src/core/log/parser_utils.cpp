@@ -203,12 +203,18 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
         if (sv[valStart] == '"' || sv[valStart] == '\'') {
             const char quote = sv[valStart];
             size_t closeQuote = valStart + 1;
+            size_t folderEnd = n; // A Windows folder can end in a backslash: path="C:\Tmp\" user="ann".
             while (closeQuote < n && sv[closeQuote] != quote) {
                 if (sv[closeQuote] == '\\' && closeQuote + 1 < n) {
                     ++closeQuote;
+                    if (folderEnd == n && sv[closeQuote] == quote &&
+                        (closeQuote + 1 == n || sv[closeQuote + 1] == ',' || isWhitespace(static_cast<unsigned char>(sv[closeQuote + 1])))) {
+                        folderEnd = closeQuote;
+                    }
                 }
                 ++closeQuote;
             }
+            if (folderEnd < n && (closeQuote >= n || sv[closeQuote - 1] == '=')) closeQuote = folderEnd;
             if (closeQuote < n) {
                 targetMap.insert_or_assign(
                     std::string(key),
