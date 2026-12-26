@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "filter/concrete_filters.h"
 
 using namespace filter;
 
@@ -397,4 +398,23 @@ TEST_F(FilterTestFixture, EvaluateIsPresentAbsentAllFieldTypes) {
     // CUSTOM field (not present at all)
     EXPECT_FALSE(FilterExpression::create(createCondition(LogEntryField::CUSTOM, FilterOperator::IS_PRESENT, "", FilterValueType::STRING, true, "custom_field_absent")).evaluate(entry_partial).value_or(true));
     EXPECT_TRUE(FilterExpression::create(createCondition(LogEntryField::CUSTOM, FilterOperator::IS_ABSENT, "", FilterValueType::STRING, true, "custom_field_absent")).evaluate(entry_partial).value_or(false));
+}
+
+TEST_F(FilterTestFixture, CompositeIgnoresNullFilters) {
+    auto entry = createLogEntry(LogLevel::INFO, "Message");
+    CompositeFilter all(CompositeFilter::Logic::AND);
+    all.add(nullptr);
+    EXPECT_TRUE(all.matches(entry));
+
+    CompositeFilter any(CompositeFilter::Logic::OR);
+    any.add(nullptr);
+    EXPECT_FALSE(any.matches(entry));
+    any.add(std::make_shared<LevelFilter>(LogLevel::INFO));
+    EXPECT_TRUE(any.matches(entry));
+}
+
+TEST_F(FilterTestFixture, NullExclusionMatchesEveryEntry) {
+    auto entry = createLogEntry(LogLevel::INFO, "Message");
+    ExclusionFilter filter(nullptr);
+    EXPECT_TRUE(filter.matches(entry));
 }

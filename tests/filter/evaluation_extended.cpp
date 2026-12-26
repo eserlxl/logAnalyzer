@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "filter/parser.h"
 
 using namespace filter;
 
@@ -196,4 +197,24 @@ TEST_F(FilterTestFixture, EvaluateInvalidRegexError) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, Code::InvalidRegex);
     EXPECT_THAT(result.error().message, ::testing::HasSubstr("Invalid regex pattern"));
+}
+
+TEST_F(FilterTestFixture, EvaluateRawStructuredField) {
+    LogEntry withData = createLogEntry(LogLevel::INFO, "Message");
+    withData.structuredData = "status=ready";
+    LogEntry withoutData = createLogEntry(LogLevel::INFO, "Message");
+
+    auto present = parseQuery("structured_field is present");
+    auto absent = parseQuery("structured_field is absent");
+    auto contains = parseQuery("structured_field contains 'status=ready'");
+    ASSERT_TRUE(present.has_value());
+    ASSERT_TRUE(absent.has_value());
+    ASSERT_TRUE(contains.has_value());
+
+    EXPECT_TRUE(present->evaluate(withData).value_or(false));
+    EXPECT_FALSE(present->evaluate(withoutData).value_or(true));
+    EXPECT_FALSE(absent->evaluate(withData).value_or(true));
+    EXPECT_TRUE(absent->evaluate(withoutData).value_or(false));
+    EXPECT_TRUE(contains->evaluate(withData).value_or(false));
+    EXPECT_FALSE(contains->evaluate(withoutData).value_or(true));
 }

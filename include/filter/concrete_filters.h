@@ -245,7 +245,7 @@ class ExclusionFilter : public IFilter {
 public:
     explicit ExclusionFilter(std::shared_ptr<IFilter> filter) : filter_(std::move(filter)) {}
     bool matches(const LogEntry &entry) const override {
-        return !filter_->matches(entry);
+        return !filter_ || !filter_->matches(entry);
     }
 private:
     std::shared_ptr<IFilter> filter_;
@@ -256,7 +256,7 @@ public:
     enum class Logic { AND, OR };
     explicit CompositeFilter(Logic logic = Logic::AND) : logic_(logic) {}
     void add(std::shared_ptr<IFilter>&& filter) {
-        filters_.push_back(std::move(filter));
+        if (filter) filters_.push_back(std::move(filter));
     }
     bool matches(const LogEntry &entry) const override;
 private:

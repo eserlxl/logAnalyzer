@@ -41,7 +41,6 @@ class FilterExpression;
 struct FilterCriteria;
 enum class SortBy : uint8_t;
 enum class SortOrder : uint8_t;
-class CompositeFilter;
 }
 
 #include "config/core.h"
@@ -273,9 +272,7 @@ private:
     // The currently active parser factory identifier
     std::string currentParserIdentifier_;
 
-    ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries_NoLock(const filter::FilterCriteria& criteria) const;
     ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries_NoLock(const filter::FilterExpression& expression) const;
-    ErrorCode::Result<std::shared_ptr<filter::CompositeFilter>> createFilterFromCriteria_NoLock(const filter::FilterCriteria& criteria) const;
     
     static std::shared_ptr<IStatisticCollector> createStatisticCollector(const StatisticConfig& config);
 };

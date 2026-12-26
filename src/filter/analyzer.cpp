@@ -4,11 +4,8 @@
 #include "analyzer/core.h"
 #include "core/error.h"
 #include "filter/core.h"
-#include "filter/concrete_filters.h"
 #include "filter/expression.h"
 #include <algorithm>
-#include <chrono>
-#include <memory>
 #include <vector>
 
 namespace {
@@ -24,34 +21,6 @@ void sortEntries(std::vector<LogEntry>& entries, filter::SortBy sortBy, filter::
     std::ranges::sort(entries, sortLambda);
 }
 
-// Helper for creating a composite filter from criteria, extracted to avoid duplication.
-ErrorCode::Result<std::shared_ptr<filter::CompositeFilter>> createFilterFromCriteria(const filter::FilterCriteria& criteria) {
-    auto composite = std::make_shared<filter::CompositeFilter>(filter::CompositeFilter::Logic::AND);
-
-    if (!criteria.levels.empty()) {
-        auto levelSet = std::make_shared<filter::CompositeFilter>(filter::CompositeFilter::Logic::OR);
-        for (auto l : criteria.levels) {
-            levelSet->add(std::make_shared<filter::LevelFilter>(l));
-        }
-        composite->add(levelSet);
-    }
-    if (!criteria.keyword.empty()) {
-        composite->add(std::make_shared<filter::KeywordFilter>(criteria.keyword, criteria.keywordCaseSensitive));
-    }
-    if (!criteria.regexPattern.empty()) {
-        auto regexFilterResult = filter::RegexFilter::create(criteria.regexPattern);
-        if (!regexFilterResult.has_value()) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidRegex, regexFilterResult.error().toString()));
-        }
-        composite->add(regexFilterResult.value());
-    }
-    if (criteria.startTime.has_value() || criteria.endTime.has_value()) {
-        composite->add(std::make_shared<filter::TimeRangeFilter>(
-            criteria.startTime.value_or(std::chrono::system_clock::time_point::min()),
-            criteria.endTime.value_or(std::chrono::system_clock::time_point::max())));
-    }
-    return composite;
-}
 } // namespace
 
 ErrorCode::Result<filter::FilterExpression> LogAnalyzer::createFilterExpressionFromCriteria(const filter::FilterCriteria& criteria) const {
@@ -85,39 +54,36 @@ ErrorCode::Result<filter::FilterExpression> LogAnalyzer::createFilterExpressionF
     }
 
     if (!criteria.regexPattern.empty()) {
-        try {
-            std::regex re(criteria.regexPattern);
-        } catch (const std::regex_error& e) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern: " + criteria.regexPattern));
-        }
-        expressions.emplace_back(filter::FilterCondition(
+        filter::FilterCondition condition(
             LogEntryField::MESSAGE,
             filter::FilterOperator::REGEX,
             criteria.regexPattern,
             filter::FilterValueType::REGEX
+        );
+        if (auto result = condition.compileRegex(); !result) return std::unexpected(result.error());
+        expressions.emplace_back(std::move(condition));
+    }
+
+    if (criteria.startTime) {
+        expressions.emplace_back(filter::FilterCondition(
+            LogEntryField::TIMESTAMP,
+            filter::FilterOperator::GREATER_THAN_OR_EQUAL,
+            *criteria.startTime,
+            filter::FilterValueType::DATETIME,
+            false,
+            filter::detail::timestampFormat
         ));
     }
 
-    if (criteria.startTime.has_value()) {
-        filter::FilterCondition startCond(
+    if (criteria.endTime) {
+        expressions.emplace_back(filter::FilterCondition(
             LogEntryField::TIMESTAMP,
-            filter::FilterOperator::GREATER_THAN_OR_EQUAL,
-            Utils::formatTimestamp(criteria.startTime.value()),
-            filter::FilterValueType::DATETIME
-        );
-        startCond.datetimeFormat = "%Y-%m-%d %H:%M:%S";
-        expressions.emplace_back(std::move(startCond));
-    }
-
-    if (criteria.endTime.has_value()) {
-        filter::FilterCondition endCond(
-            LogEntryField::TIMESTAMP,
-            filter::FilterOperator::LESS_THAN_OR_EQUAL,
-            Utils::formatTimestamp(criteria.endTime.value()),
-            filter::FilterValueType::DATETIME
-        );
-        endCond.datetimeFormat = "%Y-%m-%d %H:%M:%S";
-        expressions.emplace_back(std::move(endCond));
+            filter::FilterOperator::LESS_THAN,
+            *criteria.endTime,
+            filter::FilterValueType::DATETIME,
+            false,
+            filter::detail::timestampFormat
+        ));
     }
 
     if (expressions.empty()) {
@@ -132,24 +98,9 @@ ErrorCode::Result<filter::FilterExpression> LogAnalyzer::createFilterExpressionF
 }
 
 ErrorCode::Result<std::vector<LogEntry>> LogAnalyzer::getFilteredEntries(const filter::FilterCriteria& criteria) const {
-    std::shared_lock<std::shared_mutex> lock(stateMutex_);
-    return getFilteredEntries_NoLock(criteria);
-}
-
-ErrorCode::Result<std::vector<LogEntry>> LogAnalyzer::getFilteredEntries_NoLock(const filter::FilterCriteria& criteria) const {
-    auto filterResult = createFilterFromCriteria(criteria);
-    if (!filterResult.has_value()) {
-        return std::unexpected(filterResult.error());
-    }
-    auto filter = filterResult.value();
-
-    std::vector<LogEntry> filtered;
-    for (const auto& entry : entries_) {
-        if (filter->matches(entry)) {
-            filtered.push_back(entry);
-        }
-    }
-    return filtered;
+    auto expression = createFilterExpressionFromCriteria(criteria);
+    if (!expression) return std::unexpected(expression.error());
+    return getFilteredEntries(*expression);
 }
 
 ErrorCode::Result<std::vector<LogEntry>> LogAnalyzer::getFilteredEntries(const filter::FilterExpression& expression) const {

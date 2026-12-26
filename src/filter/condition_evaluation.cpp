@@ -121,6 +121,7 @@ std::optional<std::string> getFieldValue(const LogEntry& entry, const FilterCond
         case LogEntryField::MESSAGE: return entry.message;
         case LogEntryField::MODULE: return entry.module;
         case LogEntryField::HOST: return entry.host;
+        case LogEntryField::STRUCTURED_FIELD: return entry.structuredData;
         case LogEntryField::CUSTOM:
             if (cond.customField) {
                 auto it = entry.customFields.find(*cond.customField);

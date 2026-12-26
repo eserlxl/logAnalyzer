@@ -4,6 +4,8 @@
 #include "analyzer_test_fixture.h"
 #include "helper.h"
 #include <algorithm>
+#include <cstdlib>
+#include <ctime>
 
 bool compareLogEntryVectors(const std::vector<LogEntry>& vec1, const std::vector<LogEntry>& vec2) {
     if (vec1.size() != vec2.size()) {
@@ -75,9 +77,49 @@ TEST_F(AnalyzerTestFixture, FilterByTimeRangeCriteria) {
     ASSERT_TRUE(exprRes.has_value());
     auto result = analyzer.getFilteredEntries(*exprRes);
     ASSERT_TRUE(result.has_value()) << result.error().toString();
-    EXPECT_EQ(result.value().size(), 3); // Entries 3, 4, 5
-    std::vector<LogEntry> expected_entries = {baseEntries[2], baseEntries[3], baseEntries[4]};
+    EXPECT_EQ(result.value().size(), 2);
+    std::vector<LogEntry> expected_entries = {baseEntries[2], baseEntries[3]};
     EXPECT_TRUE(compareLogEntryVectors(result.value(), expected_entries));
+}
+
+TEST_F(AnalyzerTestFixture, CriteriaCallsSharePreciseTimeBoundaries) {
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    using namespace std::chrono_literals;
+    const auto start = getFixedTimestamp() + 500ms;
+    const auto end = start + 2s;
+    const auto beforeStart = createLogEntry(LogLevel::INFO, "Before start", "times.log", {}, std::nullopt, start - 250ms);
+    const auto atStart = createLogEntry(LogLevel::INFO, "At start", "times.log", {}, std::nullopt, start);
+    const auto beforeEnd = createLogEntry(LogLevel::INFO, "Before end", "times.log", {}, std::nullopt, end - 500ms);
+    const auto atEnd = createLogEntry(LogLevel::INFO, "At end", "times.log", {}, std::nullopt, end);
+    auto missing = createLogEntry(LogLevel::INFO, "No timestamp");
+    missing.timestamp.reset();
+    analyzer.replaceEntries({beforeStart, atStart, beforeEnd, atEnd, missing});
+
+    filter::FilterCriteria criteria;
+    criteria.startTime = start;
+    criteria.endTime = end;
+    auto expression = analyzer.createFilterExpressionFromCriteria(criteria);
+    ASSERT_TRUE(expression.has_value()) << expression.error().toString();
+    auto fromExpression = analyzer.getFilteredEntries(*expression);
+    ASSERT_TRUE(fromExpression.has_value()) << fromExpression.error().toString();
+
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#elifdef __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+    auto fromCriteria = analyzer.getFilteredEntries(criteria);
+#ifdef __clang__
+#pragma clang diagnostic pop
+#elifdef __GNUC__
+#pragma GCC diagnostic pop
+#endif
+    ASSERT_TRUE(fromCriteria.has_value()) << fromCriteria.error().toString();
+    EXPECT_EQ(*fromExpression, (std::vector<LogEntry>{atStart, beforeEnd}));
+    EXPECT_EQ(*fromCriteria, *fromExpression);
 }
 
 TEST_F(AnalyzerTestFixture, FilterByEmptyCriteria) {
