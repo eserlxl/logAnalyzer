@@ -222,3 +222,16 @@ TEST(CliStreamOutputTest, EntriesOfAnOpenPipeAppearAtOnce) {
     written << std::ifstream(outPath).rdbuf();
     EXPECT_EQ(written.str(), line);
 }
+
+TEST(CliStreamOutputTest, XmlPreservesLegalCustomNamesAndReservedSuffixes) {
+    const auto result = runProgram({"-", "--format", "xml"},
+                                   {.input = "2026-01-01 10:00:00 INFO: 1=a _1=b _1_2=c\n", .env = {"TZ=UTC"}});
+    ASSERT_FALSE(result.timedOut);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    const auto tag = result.out.find("<_1>");
+    ASSERT_NE(tag, std::string::npos);
+    EXPECT_EQ(result.out.find("<_1>b</_1>"), tag);
+    EXPECT_EQ(result.out.find("<_1>", tag + 1), std::string::npos);
+    EXPECT_TRUE(result.out.contains("<_1_2>c</_1_2>"));
+    EXPECT_TRUE(result.out.contains("<_1_3>a</_1_3>"));
+}

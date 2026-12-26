@@ -172,6 +172,17 @@ Unprefixed names still resolve to a standard field first, then to a custom field
 | `csv` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus all custom field names found across exported entries | `Timestamp`, `Level`, `Message`, `File` |
 | `xml` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus each entry's custom fields | Not supported |
 
+#### XML tag names
+
+Within each entry or nested object, the first occurrence of each valid output name keeps its tag.
+The exporter replaces bytes outside ASCII letters, digits, `_`, `-` and `.` with `_` and prepends
+`_` if the name starts with a digit, `-` or `.`.
+
+Changed names and repeated aliases take the first available tag in output order, adding
+`_2`, `_3`, and so on when needed. Selected fields follow configuration order. Default custom
+fields and object members follow key order. For example, with `1=a _1=b _1_2=c`, the tag
+`_1` holds `b`, `_1_2` holds `c`, and `_1_3` holds `a`. Array elements always use `item`.
+
 ### Statistics
 
 | Option | Description | Default |

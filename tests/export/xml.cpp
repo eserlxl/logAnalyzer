@@ -486,3 +486,48 @@ TEST(ExportXmlTest, SelectedAliasesPreserveCustomValuesAndExpandOnlyStructuredDa
     EXPECT_TRUE(output.contains("<custom.payload>kept</custom.payload>"));
     EXPECT_TRUE(output.contains("<absent></absent>"));
 }
+
+TEST(ExportXmlTest, DefaultFieldsReserveLegalNamesWithinEachEntry) {
+    ExportSettings settings;
+    settings.format = ExportFormat::XML;
+    LogEntry first, second;
+    first.customFields = {{"1", "a"}, {"_1", "b"}, {"_1_2", "c"}};
+    second.customFields = {{"1", "d"}, {"_1", "e"}};
+
+    const auto output = exportXml({first, second}, settings);
+    EXPECT_TRUE(checkWellFormedXml(output));
+    EXPECT_TRUE(output.contains("    <_1_3>a</_1_3>\n    <_1>b</_1>\n    <_1_2>c</_1_2>\n")) << output;
+    EXPECT_TRUE(output.contains("    <_1_2>d</_1_2>\n    <_1>e</_1>\n")) << output;
+}
+
+TEST(ExportXmlTest, SelectedAliasesSkipReservedSuffixesInColumnOrder) {
+    ExportSettings settings;
+    settings.format = ExportFormat::XML;
+    settings.fieldsToExport = {{"x", "a:b"}, {LogEntryField::ID, "a b"}, {"y", "a_b_2"},
+                               {LogEntryField::MESSAGE, "a_b"}, {LogEntryField::LEVEL, "a_b"}};
+    auto entry = makePlainEntry(7, LogLevel::INFO, "msg");
+    entry.customFields = {{"x", "one"}, {"y", "two"}};
+
+    const auto output = exportXml({entry}, settings);
+    EXPECT_TRUE(checkWellFormedXml(output));
+    EXPECT_TRUE(output.contains("    <a_b_3>one</a_b_3>\n"
+                                "    <a_b_4>7</a_b_4>\n"
+                                "    <a_b_2>two</a_b_2>\n"
+                                "    <a_b>msg</a_b>\n"
+                                "    <a_b_5>INFO</a_b_5>\n")) << output;
+}
+
+TEST(ExportXmlTest, StructuredObjectsHaveIndependentNamesAndKeepArrayItems) {
+    ExportSettings settings;
+    settings.format = ExportFormat::XML;
+    settings.fieldsToExport = {{LogEntryField::STRUCTURED_FIELD, "data"}};
+    LogEntry entry;
+    entry.structuredData = R"({"1":"a","_1":"b","_1_2":"c","list":[{"1":"d","_1":"e"},{"1":"f"}],"x y":1,"x:y":2})";
+
+    const auto output = exportXml({entry}, settings);
+    EXPECT_TRUE(checkWellFormedXml(output));
+    EXPECT_TRUE(output.contains("      <_1_3>a</_1_3>\n      <_1>b</_1>\n      <_1_2>c</_1_2>\n")) << output;
+    EXPECT_TRUE(output.contains("        <item>\n          <_1_2>d</_1_2>\n          <_1>e</_1>\n        </item>\n"
+                                "        <item>\n          <_1>f</_1>\n        </item>\n")) << output;
+    EXPECT_TRUE(output.contains("      <x_y>1</x_y>\n      <x_y_2>2</x_y_2>\n")) << output;
+}

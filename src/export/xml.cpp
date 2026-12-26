@@ -5,6 +5,7 @@
 #include "../utils/log_json.h"
 #include <cstdint>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -121,6 +122,28 @@ namespace {
         return result;
     }
 
+    void assignXmlTags(std::vector<std::string>& names) {
+        std::map<std::string, size_t> nextSuffix;
+        std::vector<size_t> pending;
+
+        // An unchanged name takes priority even when it occurs later in the group.
+        for (size_t i = 0; i < names.size(); ++i) {
+            auto tag = sanitizeXmlName(names[i]);
+            if (tag == names[i] && nextSuffix.try_emplace(tag, 2).second) continue;
+            names[i] = std::move(tag);
+            pending.push_back(i);
+        }
+
+        for (const auto i : pending) {
+            auto& tag = names[i];
+            auto [base, available] = nextSuffix.try_emplace(tag, 2);
+            if (available) continue;
+            do {
+                tag = base->first + "_" + std::to_string(base->second++);
+            } while (!nextSuffix.try_emplace(tag, 2).second);
+        }
+    }
+
     std::string jsonPrimitiveToXmlText(const json& j) {
         if (j.is_string()) {
             return xmlEscape(j.get_ref<const std::string&>());
@@ -131,14 +154,21 @@ namespace {
     void jsonToXml(const json& j, std::ostream& os, int indentLevel) {
         std::string indent(indentLevel * 2, ' ');
         if (j.is_object()) {
+            std::vector<std::string> tags;
+            tags.reserve(j.size());
             for (auto it = j.begin(); it != j.end(); ++it) {
-                const std::string tag = sanitizeXmlName(it.key());
+                tags.push_back(it.key());
+            }
+            assignXmlTags(tags);
+            size_t index = 0;
+            for (const auto& value : j) {
+                const auto& tag = tags[index++];
                 os << indent << "<" << tag << ">";
-                if (it.value().is_primitive() || it.value().is_null()) {
-                    os << jsonPrimitiveToXmlText(it.value());
+                if (value.is_primitive() || value.is_null()) {
+                    os << jsonPrimitiveToXmlText(value);
                 } else {
                     os << '\n';
-                    jsonToXml(it.value(), os, indentLevel + 1);
+                    jsonToXml(value, os, indentLevel + 1);
                     os << indent;
                 }
                 os << "</" << tag << ">" << '\n';
@@ -174,15 +204,20 @@ void Exporter::exportAsXml(
             os << "    <TIMESTAMP>" << xmlEscape(standardFieldValue(entry, LogEntryField::TIMESTAMP, std::nullopt)) << "</TIMESTAMP>" << '\n';
             os << "    <LEVEL>" << xmlEscape(standardFieldValue(entry, LogEntryField::LEVEL, std::nullopt)) << "</LEVEL>" << '\n';
             os << "    <MESSAGE>" << xmlEscape(standardFieldValue(entry, LogEntryField::MESSAGE, std::nullopt)) << "</MESSAGE>" << '\n';
+            std::vector<std::string> tags;
+            tags.reserve(entry.customFields.size());
             for (const auto& [key, value] : entry.customFields) {
-                if (key.empty()) {
-                    continue;
-                }
-                const std::string xmlTag = sanitizeXmlName(
-                    isDefaultStandardFieldName(key, false)
-                        ? disambiguateCustomKey(entry.customFields, key)
-                        : key);
-                os << "    <" << xmlTag << ">" << xmlEscape(value) << "</" << xmlTag << ">" << '\n';
+                if (key.empty()) continue;
+                tags.push_back(isDefaultStandardFieldName(key, false)
+                    ? disambiguateCustomKey(entry.customFields, key)
+                    : key);
+            }
+            assignXmlTags(tags);
+            size_t index = 0;
+            for (const auto& [key, value] : entry.customFields) {
+                if (key.empty()) continue;
+                const auto& tag = tags[index++];
+                os << "    <" << tag << ">" << xmlEscape(value) << "</" << tag << ">" << '\n';
             }
             os << "  </entry>" << '\n';
         }
@@ -190,21 +225,22 @@ void Exporter::exportAsXml(
         return;
     }
 
-    const auto fieldsToConsider = resolveExportFieldMappings(settings.fieldsToExport);
+    auto fieldsToConsider = resolveExportFieldMappings(settings.fieldsToExport);
+    std::erase_if(fieldsToConsider, [](const auto& mapping) {
+        const auto* key = std::get_if<std::string>(&mapping.field);
+        return key && key->empty() && mapping.customHeader.empty();
+    });
     std::vector<std::string> xmlTags;
     xmlTags.reserve(fieldsToConsider.size());
     for (const auto& fieldMapping : fieldsToConsider) {
-        const auto tagName = outputName(fieldMapping);
-        xmlTags.push_back(tagName.empty() ? std::string{} : sanitizeXmlName(tagName));
+        xmlTags.push_back(outputName(fieldMapping));
     }
+    assignXmlTags(xmlTags);
 
     for (const auto& entry : entries) {
         os << "  <entry>" << '\n';
         for (size_t i = 0; i < fieldsToConsider.size(); ++i) {
             const std::string& xmlTag = xmlTags[i];
-            if (xmlTag.empty()) {
-                continue;
-            }
             const auto& fieldMapping = fieldsToConsider[i];
             const auto value = fieldValue(entry, fieldMapping);
             const auto* field = std::get_if<LogEntryField>(&fieldMapping.field);
