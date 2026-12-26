@@ -112,7 +112,10 @@ include(CTest)
 
 # GoogleTest
 if(BUILD_TESTING)
-    find_package(GTest 1.14.0 QUIET CONFIG)
+    # A parent project can bring its own; the installed package refuses to join its targets.
+    if(NOT TARGET GTest::gtest)
+        find_package(GTest 1.14.0 QUIET CONFIG)
+    endif()
     if(NOT TARGET GTest::gtest AND NOT TARGET gtest)
         if(LOGANALYZER_FETCH_DEPS)
             set(_gtest_source_dir "")
