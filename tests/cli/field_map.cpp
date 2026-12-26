@@ -71,6 +71,32 @@ TEST(CliFieldMapTest, CustomTimestampFormatAndIsoFallbackInJsonOutput) {
     EXPECT_EQ(entries[1]["MESSAGE"], "iso-entry");
 }
 
+TEST(CliFieldMapTest, TimestampAndLevelAlternativesWorkInEitherMappingOrder) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const ProgramOptions input{
+        .input = "2026-01-01 10:00:00 ERROR: hi\n[02/Jan/2026:11:12:13] [INFO]: bye\n",
+        .env = {"TZ=UTC0", "HOME=" + tmp.path().string()}};
+    for (bool stream : {false, true}) {
+        for (bool reverse : {false, true}) {
+            for (const char* action : {"warn", "fail"}) {
+                SCOPED_TRACE(::testing::Message() << stream << " " << reverse << " " << action);
+                std::vector<std::string> args{"-", "--on-parse-error", action,
+                    "--pattern", R"(^(?:(\d.{18})|\[([^\]]+)\]) (?:([A-Z]+)|\[([A-Z]+)\]): (.*)$)",
+                    "--field-map", reverse ? "2=timestamp:%d/%b/%Y:%H:%M:%S" : "1=timestamp",
+                    "--field-map", reverse ? "1=timestamp" : "2=timestamp:%d/%b/%Y:%H:%M:%S",
+                    "--field-map", reverse ? "4=level" : "3=level",
+                    "--field-map", reverse ? "3=level" : "4=level", "--field-map", "5=message"};
+                if (stream) args.emplace_back("--stream");
+                const auto result = runProgram(args, input);
+                ASSERT_EQ(result.exitCode, 0) << result.err;
+                EXPECT_EQ(result.out, "2026-01-01 10:00:00 ERROR: hi\n2026-01-02 11:12:13 INFO: bye\n");
+                EXPECT_TRUE(result.err.empty()) << result.err;
+            }
+        }
+    }
+}
+
 TEST(CliFieldMapTest, ConfiguredYearFormatsWorkInEitherOrder) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

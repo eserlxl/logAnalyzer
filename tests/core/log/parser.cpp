@@ -428,6 +428,52 @@ TEST(LogParserTest, OptionalCapturesDistinguishMissingFromEmptyText) {
     EXPECT_EQ((*parser)->parseLine("<line=43> a", 2, "app.log")->sourceLineNumber, 43u);
 }
 
+TEST(LogParserTest, OnlyParticipatingTimestampAndLevelCapturesCount) {
+    ::setenv("TZ", "UTC0", 1);
+    std::vector<std::string> warnings;
+    auto parser = DefaultLogParser::create(
+        R"(^(?:(\S+) (\w+) )?(?:\[([^\]]*)\] \[(\w*)\] )?(.*)$)",
+        {{LogEntryField::TIMESTAMP, std::make_optional(1)}, {LogEntryField::LEVEL, std::make_optional(2)},
+         {LogEntryField::TIMESTAMP, std::make_optional(3), {"%d/%m/%Y"}},
+         {LogEntryField::LEVEL, std::make_optional(4)}, {LogEntryField::MESSAGE, std::make_optional(5)}},
+        {{"NOTICE", LogLevel::UNKNOWN}}, std::nullopt, true, ParserErrorAction::Warn,
+        DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false,
+        [&](const std::string& warning) { warnings.push_back(warning); });
+    ASSERT_TRUE(parser);
+    const auto check = [&](std::string_view line, const char* time, LogLevel level) {
+        SCOPED_TRACE(line);
+        const auto entry = (*parser)->parseLine(line, 7, "app.log");
+        ASSERT_TRUE(entry && entry->timestamp);
+        EXPECT_EQ(Utils::formatTimestamp(*entry->timestamp), time);
+        EXPECT_EQ(entry->level, level);
+        EXPECT_EQ(entry->message, "hi");
+        EXPECT_TRUE(entry->parsingErrors.empty());
+    };
+    check("2026-01-01 ERROR hi", "2026-01-01 00:00:00", LogLevel::ERROR);
+    check("[02/01/2026] [INFO] hi", "2026-01-02 00:00:00", LogLevel::INFO);
+    check("2026-01-01 ERROR [02/01/2026] [INFO] hi", "2026-01-02 00:00:00", LogLevel::INFO);
+    check("2026-01-01 NOTICE hi", "2026-01-01 00:00:00", LogLevel::UNKNOWN);
+    EXPECT_TRUE(warnings.empty());
+
+    const auto missing = (*parser)->parseLine("hi", 8, "app.log");
+    ASSERT_TRUE(missing);
+    EXPECT_EQ(missing->parsingErrors, (std::vector<Error>{
+        {Code::TimestampParsingFailed, "Timestamp field empty (Line: 8)", "8"},
+        {Code::MalformedLogEntry, "Unknown log level:  (Line: 8)", "8"}}));
+    EXPECT_EQ(warnings, std::vector<std::string>{
+        "Warning: Failed to parse line 8 in app.log: Timestamp field empty (Line: 8); Unknown log level:  (Line: 8)"});
+
+    const auto empty = (*parser)->parseLine("2026-01-01 ERROR [] [] hi", 8, "app.log");
+    ASSERT_TRUE(empty);
+    EXPECT_EQ(empty->level, LogLevel::UNKNOWN);
+    EXPECT_EQ(empty->parsingErrors, missing->parsingErrors);
+
+    const auto invalid = (*parser)->parseLine("bad BOGUS hi", 9, "app.log");
+    ASSERT_TRUE(invalid);
+    ASSERT_EQ(invalid->parsingErrors.size(), 2u);
+    EXPECT_EQ(invalid->parsingErrors[1].message, "Unknown log level: BOGUS (Line: 9)");
+}
+
 TEST(LogParserTest, MissingTimestampAndLevelStillReportErrors) {
     auto parser = DefaultLogParser::create(
         R"(^(?:(\S+) (\w+) )?(.*)$)",
@@ -444,6 +490,8 @@ TEST(LogParserTest, MissingTimestampAndLevelStillReportErrors) {
     EXPECT_TRUE(entry->parsingErrors[0].message.contains("Timestamp field empty"));
     EXPECT_EQ(entry->parsingErrors[1].code, Code::MalformedLogEntry);
     EXPECT_TRUE(entry->parsingErrors[1].message.contains("Unknown log level"));
+    EXPECT_EQ(entry->parsingErrors[0].message, "Timestamp field empty (Line: 4)");
+    EXPECT_EQ(entry->parsingErrors[1].message, "Unknown log level:  (Line: 4)");
 }
 
 TEST(LogParserTest, RejectsPartialNumericLineNumberField) {

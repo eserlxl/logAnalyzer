@@ -212,6 +212,16 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     entry.sourceLineNumber = lineNumber;
     std::vector<std::pair<const std::string&, std::string>> namedCaptures;
     const size_t groupCount = fixed ? captures.size() : matches.size() - 1;
+    bool skippedTimestamp = false, skippedLevel = false;
+    bool matchedTimestamp = false, matchedLevel = false;
+    const auto emptyTimestamp = [&] {
+        entry.parsingErrors.emplace_back(Code::TimestampParsingFailed,
+            "Timestamp field empty (Line: " + std::to_string(lineNumber) + ")");
+    };
+    const auto unknownLevel = [&](std::string_view value) {
+        entry.parsingErrors.emplace_back(Code::MalformedLogEntry,
+            "Unknown log level: " + Utils::formatErrorPreview(value) + " (Line: " + std::to_string(lineNumber) + ")");
+    };
 
     for (const auto& mapping : fieldMappings) {
         size_t groupIndex = 0;
@@ -236,10 +246,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         if (mapping.groupIndex.has_value()) {
             if (!fixed && !matches[groupIndex].matched) {
                 const auto* field = std::get_if<LogEntryField>(&mapping.field);
-                // Missing timestamps and levels still need their usual diagnostics.
-                if (!field || (*field != LogEntryField::TIMESTAMP && *field != LogEntryField::LEVEL)) {
-                    continue;
-                }
+                if (field && *field == LogEntryField::TIMESTAMP) skippedTimestamp = true;
+                if (field && *field == LogEntryField::LEVEL) skippedLevel = true;
+                continue;
             }
             if (fixed) {
                 extractedValue = captures[groupIndex - 1];
@@ -252,8 +261,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
             LogEntryField field = std::get<LogEntryField>(mapping.field);
             switch (field) {
                 case LogEntryField::TIMESTAMP: {
-                    if (extractedValue.empty() && mapping.groupIndex.has_value()) { // Only consider empty if it was supposed to be extracted
-                        entry.parsingErrors.emplace_back(ErrorCode::Error(Code::TimestampParsingFailed, "Timestamp field empty (Line: " + std::to_string(lineNumber) + ")"));
+                    matchedTimestamp = true;
+                    if (extractedValue.empty()) {
+                        emptyTimestamp();
                         break;
                     }
                     auto result = Utils::parseTimeWithFormats(extractedValue, mapping.formats);
@@ -268,13 +278,14 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
                 }
                 case LogEntryField::LEVEL: {
+                    matchedLevel = true;
                     const auto mapped = customLevelMappings.find(extractedValue);
                     if (mapped != customLevelMappings.end()) {
                         entry.level = mapped->second;
                     } else {
                         entry.level = Utils::stringToLogLevel(extractedValue);
                         if (entry.level == LogLevel::UNKNOWN) {
-                            entry.parsingErrors.emplace_back(ErrorCode::Error(Code::MalformedLogEntry, "Unknown log level: " + Utils::formatErrorPreview(extractedValue) + " (Line: " + std::to_string(lineNumber) + ")"));
+                            unknownLevel(extractedValue);
                         }
                     }
                     break;
@@ -347,6 +358,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
             namedCaptures.emplace_back(std::get<std::string>(mapping.field), std::move(extractedValue));
         }
     }
+
+    if (skippedTimestamp && !matchedTimestamp) emptyTimestamp();
+    if (skippedLevel && !matchedLevel) unknownLevel("");
 
     if (!continuation.empty()) {
         entry.message.append(continuation);
