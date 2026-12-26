@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -115,9 +116,23 @@ TEST(DocumentedConfigurationTest, AllJsonBlocksParseAndWholeDocumentsLoad) {
         if (isWholeConfigDocument(parsed)) {
             ++wholeDocCount;
             auto loaded = LogAnalyzerSettings::fromJson(blocks[i]);
+            if (parsed.contains("includes")) {
+                ASSERT_FALSE(loaded);
+                const auto dir = std::filesystem::temp_directory_path() /
+                    ("log_analyzer_guide_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+                ASSERT_TRUE(std::filesystem::create_directory(dir));
+                std::ofstream(dir / "common_filters.json") << R"({"filterRules": []})";
+                std::ofstream(dir / "output_settings.json") << R"({"exportSettings": {"format": "csv"}})";
+                std::ofstream(dir / "config.json") << blocks[i];
+                loaded = LogAnalyzerSettings::fromFile(dir / "config.json");
+                std::filesystem::remove_all(dir);
+            }
             ASSERT_TRUE(loaded.has_value())
                 << (loaded ? "" : loaded.error().front());
             EXPECT_TRUE(loaded->validate().empty());
+            if (parsed.contains("includes")) {
+                EXPECT_EQ(loaded->exportSettings.format, ExportFormat::CSV);
+            }
 
             if (isCompleteExample(parsed)) {
                 ++completeExampleCount;

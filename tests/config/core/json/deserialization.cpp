@@ -34,6 +34,38 @@ TEST_F(LogAnalyzerConfigTest, FromJsonValid) {
     ASSERT_EQ(std::get<LogEntryField>(settings.fieldMappings[0].field), LogEntryField::TIMESTAMP);
 }
 
+TEST_F(LogAnalyzerConfigTest, FromJsonDirectsIncludesToFileLoader) {
+    for (const auto* input : {R"({"includes": ["base.json"]})", R"({"includes": []})"}) {
+        const auto result = LogAnalyzerSettings::fromJson(input);
+        ASSERT_FALSE(result);
+        EXPECT_THAT(result.error(), testing::Contains(testing::AllOf(
+            testing::HasSubstr("includes"), testing::HasSubstr("fromFile"))));
+    }
+}
+
+TEST_F(LogAnalyzerConfigTest, FromJsonConvertsStatisticScalarsToText) {
+    const auto result = LogAnalyzerSettings::fromJson(R"({"statisticConfigs": [
+        {"type": "TOP_MESSAGES", "params": {"top_n": 5}},
+        {"type": "PERCENTILE_STATS", "params": {"field": false, "percentiles": 99.9}}
+    ]})");
+    ASSERT_TRUE(result) << result.error().front();
+    ASSERT_EQ(result->statisticConfigs.size(), 2u);
+    EXPECT_EQ(result->statisticConfigs[0].params.at("top_n"), "5");
+    EXPECT_EQ(result->statisticConfigs[1].params.at("field"), "false");
+    EXPECT_EQ(result->statisticConfigs[1].params.at("percentiles"), "99.9");
+}
+
+TEST_F(LogAnalyzerConfigTest, FromJsonNamesInvalidStatisticParameter) {
+    for (const auto& value : {json(nullptr), json::array(), json::object()}) {
+        const json config = {{"statisticConfigs", {{
+            {"type", "PERCENTILE_STATS"}, {"params", {{"field", value}}}
+        }}}};
+        const auto result = LogAnalyzerSettings::fromJson(config.dump());
+        ASSERT_FALSE(result) << value;
+        EXPECT_THAT(result.error(), testing::Contains(testing::HasSubstr("parameter 'field'")));
+    }
+}
+
 TEST_F(LogAnalyzerConfigTest, FromJsonRootFilterExpression) {
     std::string jsonContent = R"({
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]},
@@ -175,7 +207,7 @@ TEST_F(LogAnalyzerConfigTest, FromJsonMalformedInternalStructures) {
     })";
     auto result4b = LogAnalyzerSettings::fromJson(jsonContent4b);
     ASSERT_FALSE(result4b.has_value());
-    ASSERT_THAT(result4b.error(), testing::Contains(testing::HasSubstr("StatisticConfig has an unrecognized type.")));
+    ASSERT_THAT(result4b.error(), testing::Contains(testing::HasSubstr("Unknown parameter 'top_n'")));
 
     std::string jsonContent4c = R"({
         "lineParsePattern": ".*",
@@ -186,7 +218,7 @@ TEST_F(LogAnalyzerConfigTest, FromJsonMalformedInternalStructures) {
     })";
     auto result4c = LogAnalyzerSettings::fromJson(jsonContent4c);
     ASSERT_FALSE(result4c.has_value());
-    ASSERT_THAT(result4c.error(), testing::Contains(testing::HasSubstr("StatisticConfig has an unrecognized type.")));
+    ASSERT_THAT(result4c.error(), testing::Contains(testing::HasSubstr("'params' must be an object")));
 
     std::string jsonContent4d = R"({
         "lineParsePattern": ".*",
@@ -197,7 +229,7 @@ TEST_F(LogAnalyzerConfigTest, FromJsonMalformedInternalStructures) {
     })";
     auto result4d = LogAnalyzerSettings::fromJson(jsonContent4d);
     ASSERT_FALSE(result4d.has_value());
-    ASSERT_THAT(result4d.error(), testing::Contains(testing::HasSubstr("StatisticConfig has an unrecognized type.")));
+    ASSERT_THAT(result4d.error(), testing::Contains(testing::HasSubstr("parameter 'top_n'")));
 
     std::string jsonContent5 = R"({
         "lineParsePattern": ".*",

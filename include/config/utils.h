@@ -26,6 +26,8 @@ namespace ConfigUtils {
      */
     ErrorCode::Result<std::vector<FieldMapping>> parseFieldMappingStrings(const std::vector<std::string>& fieldMapStrings);
 
+    void mergeFieldMappings(std::vector<FieldMapping>& base, const std::vector<FieldMapping>& mappings);
+
 } // namespace ConfigUtils
 
 #endif // CONFIG_UTILS_H

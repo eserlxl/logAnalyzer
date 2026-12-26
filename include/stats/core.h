@@ -69,18 +69,18 @@ inline void from_json(const json& j, StatisticConfig& sc) {
 
     if (auto paramsIt = j.find("params"); paramsIt != j.end()) {
         if (!paramsIt->is_object()) {
-            sc.type = StatisticType::UNKNOWN;
-            return;
+            throw json::type_error::create(302, "'params' must be an object", &*paramsIt);
         }
 
-        for (auto it = paramsIt->begin(); it != paramsIt->end(); ++it) {
-            if (!it.value().is_string()) {
-                // Keep parser no-throw: invalidate the config and let validation report it.
-                sc.type = StatisticType::UNKNOWN;
-                sc.params.clear();
-                return;
+        for (const auto& [name, value] : paramsIt->items()) {
+            if (value.is_string()) {
+                sc.params[name] = value.get<std::string>();
+            } else if (value.is_number() || value.is_boolean()) {
+                sc.params[name] = value.dump();
+            } else {
+                throw json::type_error::create(302, "Statistic parameter '" + name +
+                    "' must be a string, number or boolean", &value);
             }
-            sc.params[it.key()] = it.value().get<std::string>();
         }
     }
 }

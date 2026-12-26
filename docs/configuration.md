@@ -273,20 +273,20 @@ For example, `{"field": "custom.id"}` selects a custom key named `id`, and `{"fi
 
 #### `statisticConfigs`
 
-Each entry is an object with `type` (string, case-insensitive) and optional `params` (object whose values must all be strings). Parameter names must be supported by the selected statistic type.
+Each entry has a case-insensitive `type` string and an optional `params` object. Parameter values can be strings, numbers, or booleans. The loader converts numbers and booleans to text before checking the parameters for the selected statistic. For example, `"top_n": 5` and `"top_n": "5"` both select five messages for `TOP_MESSAGES`. Arrays, objects, and `null` are invalid parameter values.
 
 | `type` | Description | `params` |
 | :--- | :--- | :--- |
 | `LOG_LEVEL_COUNT` (alias `COUNT_BY_LEVEL`) | Counts entries per log level. | None |
 | `UNIQUE_MESSAGES` | Counts occurrences of each unique message. | None |
-| `TOP_MESSAGES` | Finds the most frequent messages. | `top_n` (optional, positive integer string, default `"10"`) |
+| `TOP_MESSAGES` | Finds the most frequent messages. | `top_n` (optional, positive integer, default `10`) |
 | `ENTRY_RATE` | Computes average log entries per second. | None |
 | `FIELD_VALUE_COUNT` | Counts unique values of a field. | `target_field` (required); `custom_field_key` (required non-empty string when `target_field` is `customFields`) |
-| `TOP_N_FIELD_VALUES` | Finds the top N values of a field. | `top_n` (required, positive integer string); `target_field` (required); `custom_field_key` (required non-empty string when `target_field` is `customFields`) |
-| `TIME_BUCKET_HISTOGRAM` | Counts entries per fixed time bucket. | `bucket` (optional, positive integer string in seconds, default `"60"`) |
+| `TOP_N_FIELD_VALUES` | Finds the top N values of a field. | `top_n` (required, positive integer), `target_field` (required), `custom_field_key` (required non-empty string when `target_field` is `customFields`) |
+| `TIME_BUCKET_HISTOGRAM` | Counts entries per fixed time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |
 | `PERCENTILE_STATS` | Computes min, max, mean, stddev, and percentiles for a numeric field (`id`, `lineNumber`, or a custom field key). | `field` (required, non-empty string); `percentiles` (optional, comma- or semicolon-separated numbers in `(0, 100]`, default `"50,95,99"`) |
-| `MOVING_AVERAGE_RATE` | Computes mean, min, and max entries per time bucket. | `bucket` (optional, positive integer string in seconds, default `"60"`) |
-| `FIND_GAPS` | Detects gaps between adjacent timestamps above a threshold. | `threshold_ms` (optional, positive integer string in milliseconds, default `"1000"`) |
+| `MOVING_AVERAGE_RATE` | Computes mean, min, and max entries per time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |
+| `FIND_GAPS` | Detects gaps between adjacent timestamps above a threshold. | `threshold_ms` (optional, positive integer in milliseconds, default `1000`) |
 
 Accepted `target_field` values (case-insensitive): `level`, `message`, `source` (`source_file`, `sourceFile`), `timestamp` (`time`), `line` (`line_number`, `lineNumber`), `thread` (`thread_id`, `threadId`, `tid`), `module`, `host`, `id`, `custom` (`custom_fields`, `customFields`).
 
@@ -304,7 +304,7 @@ When loading a configuration file, `${VAR}` and `$VAR` inside string values are 
 
 ### Configuration Includes
 
-`includes` lists paths to other JSON object files. Paths are resolved relative to the file that declares them, after environment variable expansion. Circular includes are rejected.
+`includes` lists paths to other JSON object files. Paths are resolved relative to the file that declares them, after environment variable expansion. Circular includes are rejected. In C++, use `LogAnalyzerSettings::fromFile` for configurations with `includes`. The string loader `fromJson` rejects this key.
 
 ```json
 {
@@ -316,9 +316,11 @@ When loading a configuration file, `${VAR}` and `$VAR` inside string values are 
 }
 ```
 
-Included files are merged in order, and then the main file is merged on top, using JSON Merge Patch (RFC 7396):
+The loader applies each file as a JSON Merge Patch (RFC 7396) after its own includes, in the listed order. The main file takes precedence.
+
 - JSON objects (`exportSettings`, `customLogLevelMappings`, `rootFilterExpression`) are merged recursively by key.
-- Setting a key to `null` removes the inherited value from earlier files.
+- Level names in `customLogLevelMappings` are case-insensitive. A later `ERR` replaces an earlier `err`.
+- Setting a key to `null` removes the inherited value from earlier files, even when the file that sets `null` has its own includes.
 - JSON arrays (`fieldMappings`, `filterRules`, `statisticConfigs`, `exportSettings.fieldsToExport`) are **replaced**, not appended.
 
 ### Precedence and CLI Merging

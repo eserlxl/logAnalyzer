@@ -27,6 +27,31 @@ TEST(MergeTest, PartialMergeDoesNotOverwriteDefaults) {
     EXPECT_EQ(base.exportSettings.format.value(), ExportFormat::JSON);
 }
 
+TEST(MergeTest, PartialMergePreservesCustomFieldMappings) {
+    LogAnalyzerSettings base;
+    base.clearFieldMappings()
+        .addFieldMapping(LogEntryField::MESSAGE, 1)
+        .addFieldMapping(LogEntryField::TIMESTAMP, 2, "%H:%M")
+        .addFieldMapping("user", 3);
+    LogAnalyzerSettings overlay;
+    overlay.setCaseSensitiveParsing(false);
+
+    base.merge(overlay);
+
+    EXPECT_EQ(base.caseSensitiveParsing, false);
+    ASSERT_EQ(base.fieldMappings.size(), 3u);
+    EXPECT_EQ(base.fieldMappings[0].groupIndex, 1u);
+    EXPECT_EQ(base.fieldMappings[1].groupIndex, 2u);
+    EXPECT_EQ(base.fieldMappings[1].formats, std::vector<std::string>{"%H:%M"});
+    EXPECT_EQ(std::get<std::string>(base.fieldMappings[2].field), "user");
+
+    overlay.addFieldMapping(LogEntryField::TIMESTAMP, 1, "%F");
+    base.merge(overlay);
+    ASSERT_EQ(base.fieldMappings.size(), 4u);
+    EXPECT_EQ(base.fieldMappings[0].groupIndex, 3u);
+    EXPECT_EQ(base.fieldMappings[1].formats, std::vector<std::string>{"%F"});
+}
+
 TEST(MergeTest, CollectionMergeIsAdditive) {
     LogAnalyzerSettings base;
     base.clearFieldMappings();

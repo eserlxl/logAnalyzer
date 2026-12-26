@@ -2,8 +2,19 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "config/core.h"
-#include "config/settings.h"
+#include "config/utils.h"
 #include <algorithm>
+
+void ConfigUtils::mergeFieldMappings(std::vector<FieldMapping>& base, const std::vector<FieldMapping>& mappings) {
+    for (const auto& mapping : mappings) {
+        auto it = std::ranges::find(base, mapping.field, &FieldMapping::field);
+        if (it != base.end()) {
+            *it = mapping;
+        } else {
+            base.push_back(mapping);
+        }
+    }
+}
 
 void LogAnalyzerSettings::merge(const LogAnalyzerSettings& other) {
     // Overwrite simple scalar values if the source has them set to a non-default.
@@ -28,24 +39,15 @@ void LogAnalyzerSettings::merge(const LogAnalyzerSettings& other) {
         parserErrorAction = other.parserErrorAction;
     }
 
-    // For fieldMappings, we implement smart merging (upsert).
-    // Audit Requirement: Collection merging is additive.
-    // Strategy: Append fields from 'other'. If a field (LogEntryField or custom name) already exists in 'this', update it.
-    for (const auto& mapping : other.fieldMappings) {
-        auto it = std::ranges::find_if(fieldMappings, [&](const FieldMapping& m) {
-            // Check if same type and value
-            if (m.field.index() != mapping.field.index()) return false;
-            if (std::holds_alternative<LogEntryField>(m.field)) {
-                return std::get<LogEntryField>(m.field) == std::get<LogEntryField>(mapping.field);
-            }                 return std::get<std::string>(m.field) == std::get<std::string>(mapping.field);
-           
+    // A default-constructed overlay carries mappings even when only a scalar was set.
+    static const auto defaults = LogAnalyzerSettings{}.fieldMappings;
+    const bool defaultMappings = std::ranges::equal(other.fieldMappings, defaults,
+        [](const FieldMapping& a, const FieldMapping& b) {
+            return a.field == b.field && a.groupIndex == b.groupIndex && a.formats == b.formats &&
+                   a.customFieldType == b.customFieldType && a.compiledKvPattern == b.compiledKvPattern;
         });
-
-        if (it != fieldMappings.end()) {
-            *it = mapping; // Overwrite existing
-        } else {
-            fieldMappings.push_back(mapping); // Add new
-        }
+    if (!defaultMappings) {
+        ConfigUtils::mergeFieldMappings(fieldMappings, other.fieldMappings);
     }
 
     if (!other.customLogLevelMappings.empty()) {

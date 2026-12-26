@@ -8,6 +8,7 @@
 #include "utils/string.h"
 #include "config/cli.h"
 #include "config/cli_helpers.h"
+#include "config/utils.h"
 #include "filter/concrete_filters.h"
 #include "filter/legacy.h"
 #include "filter/parser.h"
@@ -109,7 +110,7 @@ struct OutputTarget {
 };
 
 bool loadAndValidateSettings(
-    const LogAnalyzerSettings& cliSettings,
+    LogAnalyzerSettings& cliSettings,
     const CLIConfig::CLIOptions& cliOptions,
     LogAnalyzerSettings& analyzerSettings) {
     if (!cliOptions.configPath.empty()) {
@@ -124,8 +125,13 @@ bool loadAndValidateSettings(
         }
     }
 
-    if (cliOptions.configPath.empty() && !cliOptions.fieldMaps.empty()) {
-        analyzerSettings.fieldMappings.clear();
+    if (!cliOptions.fieldMaps.empty()) {
+        if (cliOptions.configPath.empty()) {
+            analyzerSettings.fieldMappings.clear();
+        }
+        // Explicit --field-map entries take precedence even when they match the built-in mappings.
+        ConfigUtils::mergeFieldMappings(analyzerSettings.fieldMappings, cliSettings.fieldMappings);
+        cliSettings.fieldMappings.clear();
     }
     analyzerSettings.merge(cliSettings);
     if (cliOptions.parsePatternSpecified) {

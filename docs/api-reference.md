@@ -35,8 +35,9 @@ LogAnalyzerSettings makeSettings() {
 
 ### Key Methods
 
-- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true)`: Loads, expands, and validates a JSON configuration file.
-- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)`: Parses and validates a JSON string.
+- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true)` resolves [includes](configuration.md#configuration-includes) relative to each file, optionally expands environment variables, and validates the merged settings.
+- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)` parses and validates a JSON string. It rejects `includes` because the string has no file path. Use `fromFile` to load includes.
+- `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones.
 - `std::string toJson() const`: Serializes settings to JSON.
 - `std::vector<std::string> validate() const`: Returns validation error messages (empty when valid).
 - `setLineParsePattern(std::string p)`: Sets the regex for parsing lines.

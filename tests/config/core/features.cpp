@@ -119,6 +119,50 @@ TEST_F(ConfigCoreTest, FileIncludes) {
     ASSERT_EQ(settings.version, "1.0");
 }
 
+TEST_F(ConfigCoreTest, NestedIncludeRemovesEarlierValues) {
+    createTestFile(testDir / "base.json", R"({
+        "exportSettings": {"format": "csv", "outputPath": "report.csv"},
+        "caseSensitiveParsing": true
+    })");
+    createTestFile(testDir / "empty.json", "{}");
+    createTestFile(testDir / "override.json", R"({
+        "includes": ["empty.json"], "exportSettings": {"format": null}, "caseSensitiveParsing": null
+    })");
+    const auto root = testDir / "root.json";
+    createTestFile(root, R"({"includes": ["base.json", "override.json"]})");
+
+    LogAnalyzerSettings settings;
+    loadAndVerify(root, settings);
+    EXPECT_FALSE(settings.exportSettings.format.has_value());
+    EXPECT_EQ(settings.exportSettings.outputPath, "report.csv");
+    EXPECT_FALSE(settings.caseSensitiveParsing.has_value());
+
+    createTestFile(root, R"({"caseSensitiveParsing": null})");
+    const auto standalone = LogAnalyzerSettings::fromFile(root);
+    ASSERT_FALSE(standalone);
+    EXPECT_THAT(standalone.error(), testing::Contains(testing::HasSubstr("caseSensitiveParsing")));
+}
+
+TEST_F(ConfigCoreTest, LaterFilesOverrideAndRemoveLevelNamesIgnoringCase) {
+    createTestFile(testDir / "base.json", R"({
+        "customLogLevelMappings": {"err": "info", "dbg": "trace", "Warning": "warn", "ok": "info"}
+    })");
+    createTestFile(testDir / "override.json", R"({
+        "customLogLevelMappings": {"Dbg": "debug", "WARNING": null}
+    })");
+    const auto root = testDir / "root.json";
+    createTestFile(root, R"({
+        "includes": ["base.json", "override.json"], "customLogLevelMappings": {"ERR": "error"}
+    })");
+
+    LogAnalyzerSettings settings;
+    loadAndVerify(root, settings);
+    EXPECT_EQ(settings.customLogLevelMappings.at("err"), LogLevel::ERROR);
+    EXPECT_EQ(settings.customLogLevelMappings.at("dbg"), LogLevel::DEBUG);
+    EXPECT_FALSE(settings.customLogLevelMappings.contains("warning"));
+    EXPECT_EQ(settings.customLogLevelMappings.at("OK"), LogLevel::INFO);
+}
+
 TEST_F(ConfigCoreTest, RejectsUnknownKeysBeforeIncludesAreMerged) {
     const auto root = testDir / "root.json";
     const auto included = testDir / "base.json";

@@ -116,33 +116,36 @@ std::string findUnknownKey(const nlohmann::json& object, const std::string& sect
     return {};
 }
 
-nlohmann::json resolveIncludes(
+void resolveIncludes(
     const std::filesystem::path& currentFile,
     nlohmann::json rootJson,
+    nlohmann::json& merged,
     std::set<std::filesystem::path>& visitedFiles,
     std::vector<std::string>& errors,
     bool expandEnv)
 {
     if (!rootJson.is_object()) {
         errors.push_back("Configuration must be a JSON object in file: " + currentFile.string());
-        return rootJson;
+        return;
     }
     if (const auto message = findUnknownKey(rootJson); !message.empty()) {
         errors.push_back(message + " in file: " + currentFile.string());
-        return rootJson;
+        return;
+    }
+    if (visitedFiles.empty() && !rootJson.contains("includes")) {
+        merged = std::move(rootJson);
+        return;
     }
     if (rootJson.contains("includes") && !rootJson.at("includes").is_array()) {
         errors.push_back("'includes' must be an array of strings in file: " + currentFile.string());
-        return rootJson;
+        return;
     }
-    if (visitedFiles.count(currentFile)) {
+    if (!visitedFiles.insert(currentFile).second) {
         errors.push_back("Circular include detected: " + currentFile.string());
-        return rootJson;
+        return;
     }
-    visitedFiles.insert(currentFile);
 
     if (rootJson.contains("includes")) {
-        nlohmann::json mergedIncludes = nlohmann::json::object();
         auto parentDir = currentFile.parent_path();
 
         for (const auto& includeNode : rootJson["includes"]) {
@@ -172,29 +175,32 @@ nlohmann::json resolveIncludes(
             }
 
             try {
-                auto includedJson = nlohmann::json::parse(ifs);
-                const auto errorCount = errors.size();
-                auto resolved = resolveIncludes(includePath, std::move(includedJson), visitedFiles, errors, expandEnv);
-                if (errors.size() == errorCount) {
-                    mergedIncludes.merge_patch(resolved);
-                }
+                resolveIncludes(includePath, nlohmann::json::parse(ifs), merged, visitedFiles, errors, expandEnv);
             } catch (const nlohmann::json::exception& e) {
                 errors.push_back("JSON parsing error in include file " + includePath.string() + ": " + e.what());
             } catch (const std::exception& e) {
                 errors.push_back("Failed to read include file " + includePath.string() + ": " + e.what());
             }
         }
-        
-        // Remove the "includes" key from the root JSON before merging.
         rootJson.erase("includes");
-        // Merge the root object on top of the merged includes.
-        // This ensures that values in the root file have precedence.
-        mergedIncludes.merge_patch(rootJson);
-        rootJson = std::move(mergedIncludes);
     }
 
+    // JSON keys are case-sensitive, but a level name can replace or remove any earlier spelling.
+    auto inherited = merged.find("customLogLevelMappings");
+    auto levels = rootJson.find("customLogLevelMappings");
+    if (inherited != merged.end() && inherited->is_object() && levels != rootJson.end() && levels->is_object()) {
+        std::set<std::string, LogAnalyzerInternal::CaseInsensitiveLess> names;
+        for (const auto& [name, value] : levels->items()) {
+            names.insert(Utils::trim(name));
+        }
+        std::erase_if(inherited->get_ref<nlohmann::json::object_t&>(), [&](const auto& pair) {
+            return names.contains(Utils::trim(pair.first));
+        });
+    }
+
+    // Apply each patch to the full history so nested nulls reach earlier siblings.
+    merged.merge_patch(rootJson);
     visitedFiles.erase(currentFile);
-    return rootJson;
 }
 
 std::string parserErrorActionToString(ParserErrorAction action) {
@@ -412,7 +418,8 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         if (ec) {
             return std::unexpected<std::vector<std::string>>({"Failed to resolve configuration file path: " + filePath.string() + " (Error: " + ec.message() + ")"});
         }
-        auto finalJson = resolveIncludes(absolutePath, std::move(rootJson), visitedFiles, errors, expandEnv);
+        auto finalJson = nlohmann::json::object();
+        resolveIncludes(absolutePath, std::move(rootJson), finalJson, visitedFiles, errors, expandEnv);
 
         if (!errors.empty()) {
             return std::unexpected(errors);
@@ -433,6 +440,9 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
 std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromJson(const std::string& jsonContent) {
     try {
         const auto config = nlohmann::json::parse(jsonContent);
+        if (config.contains("includes")) {
+            return std::unexpected<std::vector<std::string>>({"'includes' requires a file path. Use fromFile instead."});
+        }
         if (auto message = findUnknownKey(config); !message.empty()) {
             return std::unexpected(std::vector{std::move(message)});
         }
