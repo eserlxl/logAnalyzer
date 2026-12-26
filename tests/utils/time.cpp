@@ -400,6 +400,18 @@ TEST(UtilsTime, FormatTimestamp) {
     }
 }
 
+TEST(UtilsTime, LiteralZFormatsRoundTripLocalMidnightInUtc) {
+    const ScopedTimezone tz("Asia/Kathmandu");
+    const auto midnight = createTimePoint(2026, 1, 1, 0, 0, 0);
+    const std::string format = "%Y-%m-%dT%H:%M:%SZ";
+    const auto text = Utils::formatTimestamp(midnight, format);
+    EXPECT_EQ(text, "2025-12-31T18:15:00Z");
+    EXPECT_EQ(Utils::parseTimeWithFormats(text, {format}), midnight);
+    EXPECT_EQ(Utils::formatTimestamp(midnight, "%H:%M %%Z"), "18:15 %Z");
+    EXPECT_EQ(Utils::formatTimestamp(midnight, "%H:%M %z"), "00:00 +0545");
+    EXPECT_TRUE(Utils::formatTimestamp(midnight, "%H:%M %Z").starts_with("00:00 "));
+}
+
 TEST(UtilsTime, ParseUtcStrictDateValidation) {
     auto valid_tp = Utils::parse_utc("2023-10-27 10:30:00 UTC");
     std::tm tm_utc = {};

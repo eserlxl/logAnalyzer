@@ -53,7 +53,7 @@ TEST(CliFieldMapTest, SyslogTimestampPassesStartFilter) {
     using namespace std::chrono;
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
-    const auto logFile = tmp.writeFile("syslog", "Dec 26 12:00:00 host app: x\n");
+    const auto logFile = tmp.write("syslog", "Dec 26 12:00:00 host app: x\n");
     const auto decemberYear = [](system_clock::time_point now) {
         auto year = year_month_day{floor<days>(now)}.year();
         if (sys_days{year/December/26} + 12h > now + 24h) year -= years{1};
@@ -61,17 +61,17 @@ TEST(CliFieldMapTest, SyslogTimestampPassesStartFilter) {
     };
     const auto before = decemberYear(system_clock::now());
 
-    const auto res = runCli(tmp, {
-        logFile.string(),
+    const auto res = runProgram({
+        logFile,
         "--pattern", R"(^(\w{3}\s+\d{1,2} \d\d:\d\d:\d\d) (\S+) ([^:]+): (.*)$)",
         "--field-map", "1=timestamp:%b %d %H:%M:%S",
         "--field-map", "2=host", "--field-map", "3=module", "--field-map", "4=message",
         "--start", before + "-12-01", "--format", "json"
-    }, {{"TZ", "UTC"}, {"HOME", tmp.path().string()}});
+    }, {.env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
 
-    ASSERT_EQ(res.exitCode, 0) << res.stderrStr;
-    const auto entries = nlohmann::json::parse(res.stdoutStr).at("entries");
-    ASSERT_EQ(entries.size(), 1u) << res.stderrStr;
+    ASSERT_EQ(res.exitCode, 0) << res.err;
+    const auto entries = nlohmann::json::parse(res.out).at("entries");
+    ASSERT_EQ(entries.size(), 1u) << res.err;
     const auto after = decemberYear(system_clock::now());
     EXPECT_TRUE(entries[0]["TIMESTAMP"] == before + "-12-26 12:00:00" ||
                 entries[0]["TIMESTAMP"] == after + "-12-26 12:00:00") << entries[0];
@@ -81,19 +81,19 @@ TEST(CliFieldMapTest, SyslogTimestampPassesStartFilter) {
 TEST(CliFieldMapTest, NginxCombinedTimestampUsesNumericOffset) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
-    const auto logFile = tmp.writeFile("access.log",
+    const auto logFile = tmp.write("access.log",
         "192.0.2.1 - - [26/Dec/2026:12:00:00 +0300] \"GET / HTTP/1.1\" 200 123 \"-\" \"client\"\n");
 
-    const auto res = runCli(tmp, {
-        logFile.string(),
+    const auto res = runProgram({
+        logFile,
         "--pattern", R"log(^(\S+) \S+ \S+ \[([^\]]+)\] "([^"]*)" (\d{3}) \S+ ".*" ".*"$)log",
         "--field-map", "1=host", "--field-map", "2=timestamp:%d/%b/%Y:%H:%M:%S %z",
         "--field-map", "3=message", "--field-map", "4=status", "--format", "json"
-    }, {{"TZ", "UTC"}, {"HOME", tmp.path().string()}});
+    }, {.env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
 
-    ASSERT_EQ(res.exitCode, 0) << res.stderrStr;
-    const auto entries = nlohmann::json::parse(res.stdoutStr).at("entries");
-    ASSERT_EQ(entries.size(), 1u) << res.stderrStr;
+    ASSERT_EQ(res.exitCode, 0) << res.err;
+    const auto entries = nlohmann::json::parse(res.out).at("entries");
+    ASSERT_EQ(entries.size(), 1u) << res.err;
     EXPECT_EQ(entries[0]["TIMESTAMP"], "2026-12-26 09:00:00");
     EXPECT_EQ(entries[0]["MESSAGE"], "GET / HTTP/1.1");
     EXPECT_EQ(entries[0]["status"], "200");
@@ -128,41 +128,41 @@ TEST(CliFieldMapTest, GroupIndexZeroRefusedOnCli) {
 TEST(CliFieldMapTest, MissingHostsAreAbsentAndNotDeduplicated) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
-    const auto logFile = tmp.writeFile("app.log", "first\n[web] second\nthird\n");
+    const auto logFile = tmp.write("app.log", "first\n[web] second\nthird\n");
     const std::vector<std::string> args{
-        logFile.string(), "--pattern", R"(^(?:\[(\w+)\] )?(.*)$)",
+        logFile, "--pattern", R"(^(?:\[(\w+)\] )?(.*)$)",
         "--field-map", "1=host", "--field-map", "2=message", "--count"};
 
     auto filtered = args;
     filtered.insert(filtered.end(), {"--expression", "host is present"});
-    const auto present = runCli(tmp, filtered);
-    ASSERT_EQ(present.exitCode, 0) << present.stderrStr;
-    EXPECT_EQ(present.stdoutStr, "1\n");
+    const auto present = runProgram(filtered);
+    ASSERT_EQ(present.exitCode, 0) << present.err;
+    EXPECT_EQ(present.out, "1\n");
 
     auto dedup = args;
     dedup.insert(dedup.end(), {"--dedup-field", "host"});
-    const auto distinct = runCli(tmp, dedup);
-    ASSERT_EQ(distinct.exitCode, 0) << distinct.stderrStr;
-    EXPECT_EQ(distinct.stdoutStr, "3\n");
+    const auto distinct = runProgram(dedup);
+    ASSERT_EQ(distinct.exitCode, 0) << distinct.err;
+    EXPECT_EQ(distinct.out, "3\n");
 }
 
 TEST(CliFieldMapTest, InvalidMappingsFailBeforeParsingInput) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
-    const auto logFile = tmp.writeFile("app.log", "malformed\n");
-    const auto missing = runCli(tmp, {logFile.string(), "--pattern", R"(^(\w+) (.*)$)", "--field-map", "3=user"});
+    const auto logFile = tmp.write("app.log", "malformed\n");
+    const auto missing = runProgram({logFile, "--pattern", R"(^(\w+) (.*)$)", "--field-map", "3=user"});
     EXPECT_EQ(missing.exitCode, 1);
-    EXPECT_TRUE(missing.stdoutStr.empty());
-    EXPECT_TRUE(missing.stderrStr.contains("Configuration error"));
-    EXPECT_TRUE(missing.stderrStr.contains("user"));
-    EXPECT_TRUE(missing.stderrStr.contains("group 3"));
-    EXPECT_TRUE(missing.stderrStr.contains("2 capture groups"));
-    EXPECT_FALSE(missing.stderrStr.contains("malformed"));
+    EXPECT_TRUE(missing.out.empty());
+    EXPECT_TRUE(missing.err.contains("Configuration error"));
+    EXPECT_TRUE(missing.err.contains("user"));
+    EXPECT_TRUE(missing.err.contains("group 3"));
+    EXPECT_TRUE(missing.err.contains("2 capture groups"));
+    EXPECT_FALSE(missing.err.contains("malformed"));
 
-    const auto invalid = runCli(tmp, {logFile.string(), "--field-map", "3=STRUCTURED_FIELD:[invalid"});
+    const auto invalid = runProgram({logFile, "--field-map", "3=STRUCTURED_FIELD:[invalid"});
     EXPECT_EQ(invalid.exitCode, 1);
-    EXPECT_TRUE(invalid.stdoutStr.empty());
-    EXPECT_TRUE(invalid.stderrStr.contains("Invalid regex pattern for STRUCTURED_FIELD"));
-    EXPECT_FALSE(invalid.stderrStr.contains("Warning"));
-    EXPECT_FALSE(invalid.stderrStr.contains("malformed"));
+    EXPECT_TRUE(invalid.out.empty());
+    EXPECT_TRUE(invalid.err.contains("Invalid regex pattern for STRUCTURED_FIELD"));
+    EXPECT_FALSE(invalid.err.contains("Warning"));
+    EXPECT_FALSE(invalid.err.contains("malformed"));
 }

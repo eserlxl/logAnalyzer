@@ -188,19 +188,6 @@ bool parseStandardDateTimeTm(std::string_view text, std::string_view format, std
     return true;
 }
 
-bool endsWithLiteralZ(std::string_view format) {
-    if (!format.ends_with('Z')) {
-        return false;
-    }
-    format.remove_suffix(1);
-    if (format.ends_with('E') || format.ends_with('O')) {
-        format.remove_suffix(1);
-    }
-    const size_t lastLiteral = format.find_last_not_of('%');
-    const size_t percentCount = lastLiteral == std::string_view::npos ? format.size() : format.size() - lastLiteral - 1;
-    return percentCount % 2 == 0;
-}
-
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 localMidnightOffsetDays(std::chrono::system_clock::time_point now, int dayOffset) {
     std::time_t nowT = std::chrono::system_clock::to_time_t(now);
@@ -563,7 +550,7 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
         std::tm tm{};
         tm.tm_year = 70;
         tm.tm_mday = 1;
-        const bool utc = endsWithLiteralZ(fmt);
+        const bool utc = detail::endsWithLiteralZ(fmt);
         bool dateOnly = false;
         if (!parseStandardDateTimeTm(timeStr, fmt, tm)) {
             const bool hasYear = detail::findTimeSpecifier(fmt, "YyCGgDFcxs") != std::string::npos;

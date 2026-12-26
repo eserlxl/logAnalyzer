@@ -270,6 +270,10 @@ For example, `{"field": "custom.id"}` selects a custom key named `id`, and `{"fi
 
 If a custom field shares an output name with a standard field, the exporter adds `custom.` to the custom name until it is unique. The original key still supplies the value, including in CSV without a header.
 
+A final literal `Z` in a timestamp input format or export `datetimeFormat` selects UTC.
+The format `%Y-%m-%dT%H:%M:%SZ` writes midnight on 1 January 2026 in Kathmandu as `2025-12-31T18:15:00Z`.
+Other export formats use local time. Use `%Z` for the local zone name or `%z` for its numeric offset.
+
 **`textFormatString` placeholders:**
 - `{timestamp}`: formatted entry timestamp
 - `{level}`: log level (colorized when `useAnsiColors` is `true`)

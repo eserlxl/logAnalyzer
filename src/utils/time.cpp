@@ -65,6 +65,19 @@ std::chrono::system_clock::time_point parse_utc(const std::string& time_str, con
     return *result;
 }
 
+bool detail::endsWithLiteralZ(std::string_view format) {
+    if (!format.ends_with('Z')) {
+        return false;
+    }
+    format.remove_suffix(1);
+    if (format.ends_with('E') || format.ends_with('O')) {
+        format.remove_suffix(1);
+    }
+    const size_t lastLiteral = format.find_last_not_of('%');
+    const size_t percentCount = lastLiteral == std::string_view::npos ? format.size() : format.size() - lastLiteral - 1;
+    return percentCount % 2 == 0;
+}
+
 size_t detail::findTimeSpecifier(std::string_view fmt, std::string_view specifiers) {
     for (size_t i = 0; i < fmt.size(); ++i) {
         if (fmt[i] != '%') continue;
@@ -136,6 +149,9 @@ std::chrono::system_clock::time_point parse_iso8601(const std::string& time_str)
 }
 
 std::string formatTimestamp(std::chrono::system_clock::time_point tp, std::string_view format) {
+    if (detail::endsWithLiteralZ(format)) {
+        return format_utc(tp, std::string(format));
+    }
     const std::time_t t = std::chrono::system_clock::to_time_t(tp);
     std::tm tm{};
     {

@@ -189,6 +189,22 @@ TEST(CliConfigFileTest, ConfiguredCsvFieldsSeparatorAndHeaderApplyInBothModes) {
     }
 }
 
+TEST(CliConfigFileTest, LiteralZExportsTheSameInstantInUtc) {
+    TempDir dir;
+    const auto config = dir.write("export.json", R"({
+        "exportSettings": {
+            "fieldsToExport": [{"field": "timestamp", "datetimeFormat": "%Y-%m-%dT%H:%M:%SZ"}]
+        }
+    })");
+    const ProgramOptions options{.input = "2026-01-01 00:00:00 INFO: midnight\n", .env = {"TZ=Asia/Kathmandu"}};
+    for (const char* format : {"csv", "json", "ndjson", "xml"}) {
+        SCOPED_TRACE(format);
+        const auto result = runProgram({"-", "--config", config, "--format", format}, options);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_NE(result.out.find("2025-12-31T18:15:00Z"), std::string::npos) << result.out;
+    }
+}
+
 TEST(CliConfigFileTest, ParserErrorActionIsAppliedAndCanBeOverridden) {
     TempDir dir;
     const auto path = dir.write("bad.log", "invalid line\n2026-01-01 10:00:00 INFO: Valid entry\n");

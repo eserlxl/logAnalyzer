@@ -92,19 +92,18 @@ TEST(CliTimeOptionsTest, StartDateIncludesTheFirstEntryAfterSkippedMidnight) {
     };
     for (const auto& [zone, previous, date] : cases) {
         SCOPED_TRACE(zone);
-        const auto logFile = tmp.writeFile("app.log",
+        const auto logFile = tmp.write("app.log",
             std::string(previous) + " 23:59:59 INFO: previous_day\n" +
             date + " 01:00:00 INFO: first_entry\n");
-        const std::vector<std::pair<std::string, std::string>> env{
-            {"TZ", zone}, {"HOME", tmp.path().string()}};
-        const auto res = runCli(tmp, {logFile.string(), "--start", date}, env);
-        ASSERT_EQ(res.exitCode, 0) << res.stderrStr;
-        EXPECT_EQ(res.stdoutStr.find("previous_day"), std::string::npos);
-        EXPECT_NE(res.stdoutStr.find("first_entry"), std::string::npos);
+        const std::vector<std::string> env{std::string("TZ=") + zone, "HOME=" + tmp.path().string()};
+        const auto res = runProgram({logFile, "--start", date}, {.env = env});
+        ASSERT_EQ(res.exitCode, 0) << res.err;
+        EXPECT_EQ(res.out.find("previous_day"), std::string::npos);
+        EXPECT_NE(res.out.find("first_entry"), std::string::npos);
 
-        const auto gap = runCli(tmp, {logFile.string(), "--start", std::string(date) + " 00:30:00"}, env);
+        const auto gap = runProgram({logFile, "--start", std::string(date) + " 00:30:00"}, {.env = env});
         EXPECT_EQ(gap.exitCode, 1);
-        EXPECT_NE(gap.stderrStr.find("Unsupported time format"), std::string::npos) << gap.stderrStr;
+        EXPECT_NE(gap.err.find("Unsupported time format"), std::string::npos) << gap.err;
     }
 }
 

@@ -20,6 +20,7 @@ namespace detail {
 ErrorCode::Result<std::chrono::system_clock::time_point>
 checkedEpochTime(long long wholeSeconds, std::string_view input, std::chrono::nanoseconds fraction = {});
 bool sameDate(const std::tm& original, const std::tm& normalized);
+bool endsWithLiteralZ(std::string_view format);
 size_t findTimeSpecifier(std::string_view format, std::string_view specifiers);
 std::optional<std::chrono::sys_seconds>
 resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
