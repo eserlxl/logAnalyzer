@@ -835,6 +835,44 @@ TEST(LogParserTest, MultiLineDefaultDotStarAppendsContinuationsAndFlushReturnsEr
     EXPECT_EQ(flushed[0].error().jsonPath, "3");
 }
 
+TEST(LogParserTest, NamedCapturesWinInMappingOrderOverMessagePairs) {
+    for (bool messageFirst : {false, true}) {
+        SCOPED_TRACE(messageFirst);
+        std::vector<FieldMapping> mappings{{"a", 3}, {"a", 2}, {"a", 4}};
+        mappings.insert(messageFirst ? mappings.begin() : mappings.end(),
+                        FieldMapping{LogEntryField::MESSAGE, std::make_optional(1)});
+        auto parser = DefaultLogParser::create(
+            R"((.*)\|(\d)\|(\d)(?:\|(\d*))?)", mappings, {}, std::nullopt, true,
+            ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+        ASSERT_TRUE(parser);
+        const auto entry = (*parser)->parseLine("a=1 b=old b=new|2|3", 1, "app.log");
+        ASSERT_TRUE(entry);
+        EXPECT_EQ(entry->customFields.at("a"), "2");
+        EXPECT_EQ(entry->customFields.at("b"), "new");
+
+        const auto empty = (*parser)->parseLine("a=1|2|3|", 2, "app.log");
+        ASSERT_TRUE(empty);
+        EXPECT_EQ(empty->customFields.at("a"), "");
+    }
+}
+
+TEST(LogParserTest, ContinuationsRespectOnlyParticipatingNamedCaptures) {
+    auto parser = DefaultLogParser::create(
+        R"(^X ([^|\n]*)(?:\|(\d))?$)", {{LogEntryField::MESSAGE, std::make_optional(1)}, {"a", 2}},
+        {}, "^X ", true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+    ASSERT_TRUE(parser);
+    std::istringstream input("X a=1 b=old|2\n a=3 b=new\nX a=1\n a=4\n");
+    std::vector<LogEntry> entries;
+    (*parser)->processStream(input, [&](Result<LogEntry> result) {
+        ASSERT_TRUE(result);
+        entries.push_back(std::move(*result));
+    }, "app.log");
+    ASSERT_EQ(entries.size(), 2u);
+    EXPECT_EQ(entries[0].customFields.at("a"), "2");
+    EXPECT_EQ(entries[0].customFields.at("b"), "new");
+    EXPECT_EQ(entries[1].customFields.at("a"), "4");
+}
+
 TEST(LogParserTest, MessagePairsIncludeContinuationsAndUseLastValue) {
     for (const bool enabled : {true, false}) {
         SCOPED_TRACE(enabled);

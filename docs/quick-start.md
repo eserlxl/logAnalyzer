@@ -61,6 +61,11 @@ Output:
 
 Unknown field names in `--field-map` (for example `4=request_id`) are stored as custom fields that can be queried with `--expression` or exported.
 
+A named capture takes priority over a field inferred from the message, including
+continuation lines. With `--pattern '(.*)\|(.)'`, the mappings `--field-map 2=a`
+and `--field-map 1=msg` give `a` the value `2` for `a=1|2` in either order. If several
+captures map to the same name, the last matching one wins, even when it is empty.
+
 ## Basic Syntax
 
 ```bash

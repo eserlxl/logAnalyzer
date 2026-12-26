@@ -10,6 +10,7 @@
 #include <charconv>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 
 namespace LogAnalyzerInternal {
     // Definition of the static member for case-insensitive comparison
@@ -148,17 +149,25 @@ std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
 // Internal parsing logic
 ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
     std::match_results<std::string_view::const_iterator> matches;
+    std::string_view continuation;
 
     if (!std::regex_match(line.begin(), line.end(), matches, logPattern)) {
-        return std::unexpected(ErrorCode::Error(
-            Code::MalformedLogEntry,
-            "Line does not match log pattern: " + Utils::formatErrorPreview(line),
-            std::to_string(lineNumber)));
+        // A single-line pattern can still match the first line of a buffered entry.
+        const auto newline = line.find('\n');
+        if (!logEntryStartRegex || newline == std::string_view::npos ||
+            !std::regex_match(line.begin(), line.begin() + newline, matches, logPattern)) {
+            return std::unexpected(ErrorCode::Error(
+                Code::MalformedLogEntry,
+                "Line does not match log pattern: " + Utils::formatErrorPreview(line),
+                std::to_string(lineNumber)));
+        }
+        continuation = line.substr(newline);
     }
 
     LogEntry entry;
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
+    std::vector<std::pair<const std::string&, std::string>> namedCaptures;
 
     for (const auto& mapping : fieldMappings) {
         size_t groupIndex = 0;
@@ -294,11 +303,21 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     entry.parsingErrors.emplace_back(Code::MalformedLogEntry, "Mapping to UNKNOWN field type");
                     break;
             }
-        } else { // std::holds_alternative<std::string>(mapping.field)
-            entry.customFields[std::get<std::string>(mapping.field)] = std::move(extractedValue);
+        } else {
+            namedCaptures.emplace_back(std::get<std::string>(mapping.field), std::move(extractedValue));
         }
     }
-    
+
+    if (!continuation.empty()) {
+        entry.message.append(continuation);
+        if (_enableMessageKvParsing) {
+            Utils::parseLegacyStructuredData(std::string(continuation.substr(1)), entry.customFields);
+        }
+    }
+    for (auto& [name, value] : namedCaptures) {
+        entry.customFields.insert_or_assign(name, std::move(value));
+    }
+
     if (entry.hasParsingErrors()) {
         const std::string physicalLine = std::to_string(lineNumber);
         for (auto& error : entry.parsingErrors) {
@@ -366,25 +385,6 @@ LogEntry DefaultLogParser::applyParserErrorAction(const ErrorCode::Result<LogEnt
 
 ErrorCode::Result<LogEntry> DefaultLogParser::parseBufferedEntry() const {
     auto res = parseLineInternal(currentLogEntryBuffer, currentLogEntryStartLineNumber, currentLogEntrySourceFile);
-    if (!res.has_value()) {
-        // When a multi-line buffer fails full matching (e.g. '.' does not match '\n'),
-        // parse the first line and append the remaining lines to message.
-        const size_t newlinePos = currentLogEntryBuffer.find('\n');
-        if (newlinePos != std::string::npos) {
-            const std::string_view bufferView(currentLogEntryBuffer);
-            auto firstLineRes = parseLineInternal(
-                bufferView.substr(0, newlinePos),
-                currentLogEntryStartLineNumber,
-                currentLogEntrySourceFile);
-            if (firstLineRes.has_value()) {
-                firstLineRes->message.append(bufferView.substr(newlinePos));
-                if (_enableMessageKvParsing) {
-                    Utils::parseLegacyStructuredData(currentLogEntryBuffer.substr(newlinePos + 1), firstLineRes->customFields);
-                }
-                res = std::move(firstLineRes);
-            }
-        }
-    }
     if (res.has_value() && currentLogEntryTruncated) {
         res->parsingErrors.emplace_back(
             Code::BufferLimitExceeded,

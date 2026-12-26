@@ -151,6 +151,30 @@ TEST(CliFieldMapTest, NginxCombinedTimestampUsesNumericOffset) {
     EXPECT_EQ(entries[0]["status"], "200");
 }
 
+TEST(CliFieldMapTest, NamedCaptureOverridesMessagePairInBothOrdersAndModes) {
+    TempDir tmp;
+    ASSERT_FALSE(tmp.path().empty());
+    const auto mapped = tmp.write("mapped.log", "a=1|2\na=2|1\n");
+    const auto inferred = tmp.write("message.log", "a=1 a=2\n");
+    for (bool stream : {false, true}) {
+        std::vector<std::string> args{"--format", "ndjson", "--json-fields", "line,a", "--expression", "a = 2"};
+        if (stream) args.emplace_back("--stream");
+        for (bool messageFirst : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "stream=" << stream << " messageFirst=" << messageFirst);
+            auto options = args;
+            options.insert(options.end(), {mapped, "--pattern", R"((.*)\|(.))",
+                "--field-map", messageFirst ? "1=msg" : "2=a", "--field-map", messageFirst ? "2=a" : "1=msg"});
+            const auto result = runProgram(options);
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, R"({"LINE_NUMBER":1,"a":"2"})" "\n");
+        }
+        args.insert(args.end(), {inferred, "--pattern", "(.*)", "--field-map", "1=msg"});
+        const auto result = runProgram(args);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, R"({"LINE_NUMBER":1,"a":"2"})" "\n");
+    }
+}
+
 TEST(CliFieldMapTest, GroupIndexZeroRefusedOnCli) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
