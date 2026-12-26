@@ -8,6 +8,12 @@
 
 using namespace filter;
 
+// Without a path the published function returned a plain optional: an old call must not get the new meaning silently.
+template <typename... Args>
+concept ReadsOptionalFlag = requires(Args... args) { FilterJsonUtils::getOptional<bool>(args...); };
+static_assert(!ReadsOptionalFlag<nlohmann::json, std::string>);
+static_assert(ReadsOptionalFlag<nlohmann::json, std::string, std::string>);
+
 // --- from_json Deserialization Failure Tests ---
 
 TEST_F(FilterJsonTest, FromJsonFailureMissingField) {
