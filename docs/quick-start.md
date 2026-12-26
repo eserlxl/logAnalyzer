@@ -66,6 +66,27 @@ continuation lines. With `--pattern '(.*)\|(.)'`, the mappings `--field-map 2=a`
 and `--field-map 1=msg` give `a` the value `2` for `a=1|2` in either order. If several
 captures map to the same name, the last matching one wins, even when it is empty.
 
+### Keeping the input path
+
+Suppose `app.log` contains `db.cpp: connection failed`. Map the filename in the
+line to a custom field such as `origin` to keep both names. Map it to `source`
+to replace the input name.
+
+```bash
+logAnalyzer app.log --pattern '^([^:]+): (.*)$' \
+  --field-map 1=origin --field-map 2=message \
+  --text-format '{sourceFile} {custom.origin}'
+
+logAnalyzer - --pattern '^([^:]+): (.*)$' \
+  --field-map 1=source --field-map 2=message \
+  --text-format '{sourceFile}' < app.log
+```
+
+The first command prints `app.log db.cpp`. Reading from standard input with
+the same mapping gives `stdin db.cpp`. The second command prints `db.cpp`
+whether it reads standard input or a named file. Adding `--stream` leaves
+these results unchanged.
+
 ## Basic Syntax
 
 ```bash

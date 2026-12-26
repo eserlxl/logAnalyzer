@@ -132,6 +132,12 @@ Accepted standard field names (case-insensitive):
 
 To extract a custom field named `session` from capture group 5, set `"field": "session"` directly: `{ "field": "session", "groupIndex": 5 }`.
 
+A matching `SOURCE_FILE` capture replaces the input path or `stdin` in both CLI modes.
+The same rule applies to the C++ parser when the source identifier is `stream`,
+the default for `ILogParser::processStream`. To keep both names, map the captured
+path to `{ "field": "origin", "groupIndex": 1 }` and use
+`"{sourceFile} {custom.origin}"` as the `textFormatString`.
+
 #### `customLogLevelMappings`
 
 Maps log level strings found in input logs to internal log levels. Keys and values are trimmed; matching is case-insensitive.
@@ -296,7 +302,7 @@ Other export formats use local time. Use `%Z` for the local zone name or `%z` fo
 - `{level}`: log level (colorized when `useAnsiColors` is `true`)
 - `{message}`: log message
 - `{id}`: entry ID
-- `{sourceFile}`: source file path
+- `{sourceFile}` gives the input identifier or the value captured by a [source mapping](#fieldmappings)
 - `{lineNumber}`: line number in the source file
 - `{threadId}`: thread ID
 - `{module}`: module name

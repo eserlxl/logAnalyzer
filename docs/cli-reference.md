@@ -61,6 +61,10 @@ that default for filtering, deduplication and output. A group that matches an em
 string sets the source to `""`, distinct from `stdin` in both modes. If an optional
 group does not participate, the default remains. Diagnostics always name the physical input.
 
+To keep the input path, map the captured filename to a custom key such as
+`--field-map 1=origin`. Then `--expression 'origin = "db.cpp"'` selects the
+captured name while `source` still identifies the input. See [both mappings](quick-start.md#keeping-the-input-path).
+
 ### Monitoring
 
 | Option | Description | Default |
