@@ -5,6 +5,10 @@ Command-line options for `logAnalyzer`. Run `logAnalyzer --help` for the built-i
 Every option that takes a value requires nonempty text. Both `--keyword ""` and `--keyword=` are errors.
 Omit an option to keep its default or the value from the configuration file.
 
+Quote filenames and filters that contain brackets so the shell leaves them intact.
+For example, `logAnalyzer '[app]' --regex '[0-9]'` reads the file named `[app]` and selects messages containing a digit.
+Use `--keyword '[app]'` to match the literal text including the brackets.
+
 ### General Options
 
 | Option | Shorthand | Description | Default |

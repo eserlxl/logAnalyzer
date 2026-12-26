@@ -53,6 +53,20 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToInputSameSpelling) {
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
 }
 
+TEST_P(CliOutputFileTest, RefusesToOverwriteBracketedInput) {
+    TempDir dir;
+    const auto log = dir.write("[app]", kSampleLog);
+    dir.write("app", "2026-01-01 10:00:00 INFO: wrong file\n");
+
+    const auto startDir = std::filesystem::current_path();
+    std::filesystem::current_path(dir.path());
+    const auto res = runProgram(withMode({"[app]", "--output", "[app]"}));
+    std::filesystem::current_path(startDir);
+    EXPECT_EQ(res.exitCode, 1);
+    EXPECT_NE(res.err.find("--output cannot overwrite"), std::string::npos) << res.err;
+    EXPECT_EQ(readFileBytes(log), kSampleLog);
+}
+
 TEST_P(CliOutputFileTest, RefusesOutputEqualToInputDotSlashSpelling) {
     TempDir dir;
     const std::string logPath = dir.write("same.log", kSampleLog);

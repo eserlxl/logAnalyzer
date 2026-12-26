@@ -160,6 +160,20 @@ TEST(CliInputTest, PipedStdinMatchesFileInBatchAndStreamModes) {
     }
 }
 
+TEST(CliInputTest, BracketedNamesSelectLiteralFiles) {
+    TempDir dir;
+    dir.write("app", "2026-01-01 10:00:00 INFO: wrong file\n");
+    dir.write("[app]", "2026-01-01 10:00:01 INFO: literal\n");
+    dir.write("[one,two]", "2026-01-01 10:00:02 INFO: comma\n");
+
+    const auto startDir = std::filesystem::current_path();
+    std::filesystem::current_path(dir.path());
+    const auto result = runProgram({"[app]", "--text-format", "{sourceFile} {message}", "--", "[one,two]"});
+    std::filesystem::current_path(startDir);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, "[app] literal\n[one,two] comma\n");
+}
+
 TEST(CliInputTest, RepeatableOptionsLeaveFollowingFilesForInput) {
     TempDir dir;
     const auto log = dir.write("app.log",

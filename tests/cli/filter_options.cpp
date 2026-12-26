@@ -66,6 +66,29 @@ TEST(CliFilterOptionsTest, KeywordsAndRegexShareTheSelectedOperator) {
     EXPECT_EQ(both.out, warningBoth);
 }
 
+TEST(CliFilterOptionsTest, BracketedPatternsAndKeywordsStayIntact) {
+    const std::string digit = "2026-01-01 10:00:00 INFO: 7\n";
+    const std::string tag = "2026-01-01 10:00:01 INFO: [a,b]\n";
+    const std::string plain = "2026-01-01 10:00:02 INFO: a,b\n";
+    const ProgramOptions input{.input = digit + tag + plain};
+
+    for (const bool stream : {false, true}) {
+        const auto check = [&](std::vector<std::string> args, const std::string& expected) {
+            if (stream) args.emplace_back("--stream");
+            SCOPED_TRACE(::testing::PrintToString(args));
+            const auto result = runProgram(args, input);
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, expected);
+        };
+        check({"-", "--regex", "([0-9])"}, digit);
+        check({"-", "--regex", "[0-9]"}, digit);
+        check({"-", "--regex=[0-9]", "--count", "--exit-code"}, "1\n");
+        check({"-", "--exclude-regex=[0-9]"}, tag + plain);
+        check({"-", "--keyword=[a,b]"}, tag);
+        check({"-", "--exclude-keyword", "[a,b]"}, digit + plain);
+    }
+}
+
 TEST(CliFilterOptionsTest, CaseSensitiveAppliesToBothRegexOptions) {
     TempDir dir;
     const std::string uppercase = "2026-01-01 10:00:00 ERROR: Timeout retry\n";

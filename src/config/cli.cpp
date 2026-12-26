@@ -466,21 +466,41 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     }
 
     try {
-        // CLI11 treats --name= as --name and would take the next argument as its value.
-        for (int i = 1; i < argc; ++i) {
-            const std::string_view arg(argv[i]);
-            if (arg == "--") break;
-            if (!arg.starts_with("--")) continue;
-            const auto eq = arg.find('=');
-            const auto* option = app.get_option_no_throw(std::string(arg.substr(0, eq)));
-            if (!option) continue;
-            if (eq == std::string_view::npos) {
-                i += option->get_expected_min();
-            } else if (eq + 1 == arg.size()) {
-                throw CLI::ValidationError(option->get_name(), emptyValue);
+        std::vector<std::string> args(argv + 1, argv + argc);
+        bool positionalOnly = false;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const std::string_view arg(args[i]);
+            std::size_t start = 0;
+            if (arg == "--") positionalOnly = true;
+            if (!positionalOnly && arg.starts_with("--")) {
+                const auto eq = arg.find('=');
+                const auto name = arg.substr(0, eq);
+                const auto* option = app.get_option_no_throw(std::string(name));
+                if (!option) continue;
+                if (eq == std::string_view::npos) {
+                    i += option->get_expected_min();
+                    if (i >= args.size()) break;
+                } else {
+                    // CLI11 treats --name= as --name and would consume the next argument.
+                    start = eq + 1;
+                    if (start == arg.size()) throw CLI::ValidationError(option->get_name(), emptyValue);
+                }
+                if (name != "--keyword" && name != "--exclude-keyword" && name != "--regex" &&
+                    name != "--exclude-regex" && name != "--output" && name != "--stats-output" &&
+                    name != "--config") continue;
+            }
+
+            // CLI11 decodes bracketed lists before validation. Doubling each byte escapes one literal value.
+            const auto value = std::string_view(args[i]).substr(start);
+            if (value.starts_with('[') && value.ends_with(']')) {
+                std::string literal = args[i].substr(0, start);
+                for (char c : value) literal.append(2, c);
+                args[i] = std::move(literal);
             }
         }
-        app.parse(argc, argv);
+        app.name(argv[0]);
+        std::reverse(args.begin(), args.end());
+        app.parse(std::move(args));
     } catch (const CLI::CallForHelp &e) {
         appOptions.exitAfterParse = true;
         std::cout << app.help() << '\n';
