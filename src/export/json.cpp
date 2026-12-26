@@ -86,23 +86,19 @@ void from_json(const nlohmann::json& j, ExportFieldMapping& efm) {
 json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>& resolvedFields) {
     json entryJson = json::object();
     for (const auto& fieldMapping : resolvedFields) {
-        std::string key;
+        const auto key = outputName(fieldMapping);
         json value_json;
 
         std::visit([&](auto&& arg) {
             using T = std::decay_t<decltype(arg)>;
             if constexpr (std::is_same_v<T, std::string>) {
-                key = fieldMapping.customHeader.empty() ? arg : fieldMapping.customHeader;
                 if (auto it = entry.customFields.find(arg); it != entry.customFields.end()) {
                     value_json = it->second;
                 } else {
                     value_json = nullptr;
                 }
             } else if constexpr (std::is_same_v<T, LogEntryField>) {
-                LogEntryField fieldEnum = arg;
-                key = fieldMapping.customHeader.empty() ? Utils::logEntryFieldToString(fieldEnum) : fieldMapping.customHeader;
-
-                switch (fieldEnum) {
+                switch (arg) {
                     case LogEntryField::ID:
                         value_json = entry.id ? json(*entry.id) : nullptr;
                         break;

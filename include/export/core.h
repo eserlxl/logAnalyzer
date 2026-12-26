@@ -176,15 +176,8 @@ private:
             const std::map<std::string, std::string>& customFields,
             std::string_view key);
 
-        // CSV needs the same columns for every entry.
-        std::vector<ExportFieldMapping> getEffectiveExportFieldMappings(
-            const std::vector<LogEntry>& entries, 
-            const ExportSettings& settings);
-    
-        // Single source of truth for the scalar standard-field -> string mapping shared
-        // by the CSV and XML exporters. Returns the string value for the nine scalar
-        // LogEntryField values (STRUCTURED_FIELD yields the raw structuredData string;
-        // XML expands that itself and so does not route STRUCTURED_FIELD through here).
+        static std::string outputName(const ExportFieldMapping& mapping);
+        static std::string fieldValue(const LogEntry& entry, const ExportFieldMapping& mapping);
         static std::string standardFieldValue(
             const LogEntry& entry,
             LogEntryField field,

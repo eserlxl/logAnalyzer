@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "export/core.h"
-#include "utils/string.h"
 #include "../utils/log_json.h"
 #include <cstdint>
 #include <iostream>
@@ -195,15 +194,7 @@ void Exporter::exportAsXml(
     std::vector<std::string> xmlTags;
     xmlTags.reserve(fieldsToConsider.size());
     for (const auto& fieldMapping : fieldsToConsider) {
-        std::string tagName;
-        std::visit([&](auto&& arg) {
-            using T = std::decay_t<decltype(arg)>;
-            if constexpr (std::is_same_v<T, std::string>) {
-                tagName = fieldMapping.customHeader.empty() ? arg : fieldMapping.customHeader;
-            } else if constexpr (std::is_same_v<T, LogEntryField>) {
-                tagName = fieldMapping.customHeader.empty() ? Utils::logEntryFieldToString(arg) : fieldMapping.customHeader;
-            }
-        }, fieldMapping.field);
+        const auto tagName = outputName(fieldMapping);
         xmlTags.push_back(tagName.empty() ? std::string{} : sanitizeXmlName(tagName));
     }
 
@@ -215,29 +206,11 @@ void Exporter::exportAsXml(
                 continue;
             }
             const auto& fieldMapping = fieldsToConsider[i];
-            std::string value;
-            bool isStructured = false;
-
-            std::visit([&](auto&& arg) {
-                using T = std::decay_t<decltype(arg)>;
-                if constexpr (std::is_same_v<T, std::string>) {
-                    if (auto it = entry.customFields.find(arg); it != entry.customFields.end()) {
-                        value = it->second;
-                    }
-                } else if constexpr (std::is_same_v<T, LogEntryField>) {
-                    if (arg == LogEntryField::STRUCTURED_FIELD) {
-                        // XML expands structured data into nested elements rather than
-                        // emitting the raw string, so keep this case local.
-                        isStructured = true;
-                        value = entry.structuredData.value_or("");
-                    } else {
-                        value = standardFieldValue(entry, arg, fieldMapping.datetimeFormat);
-                    }
-                }
-            }, fieldMapping.field);
+            const auto value = fieldValue(entry, fieldMapping);
+            const auto* field = std::get_if<LogEntryField>(&fieldMapping.field);
 
             os << "    <" << xmlTag << ">";
-            if (isStructured) {
+            if (field && *field == LogEntryField::STRUCTURED_FIELD) {
                 const json structuredJson = Utils::parseLogJson(value);
                 if (structuredJson.is_discarded()) {
                     os << xmlEscape(value);

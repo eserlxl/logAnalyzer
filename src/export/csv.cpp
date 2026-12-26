@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "export/core.h"
-#include "utils/string.h"
+#include <set>
+#include <string_view>
 #include <vector>
 #include <string>
 
@@ -15,18 +16,7 @@ void Exporter::exportCsvHeader(
     }
     const auto resolvedFields = resolveExportFieldMappings(fields);
     for (size_t i = 0; i < resolvedFields.size(); ++i) {
-        const auto& fieldMapping = resolvedFields[i];
-        std::string headerName;
-        std::visit([&](auto&& arg) {
-            using T = std::decay_t<decltype(arg)>;
-            if constexpr (std::is_same_v<T, std::string>) {
-                headerName = fieldMapping.customHeader.empty() ? arg : fieldMapping.customHeader;
-            } else if constexpr (std::is_same_v<T, LogEntryField>) {
-                headerName = fieldMapping.customHeader.empty() ? Utils::logEntryFieldToString(arg) : fieldMapping.customHeader;
-            }
-        }, fieldMapping.field);
-
-        os << formatCsvField(headerName, separator);
+        os << formatCsvField(outputName(resolvedFields[i]), separator);
         if (i < resolvedFields.size() - 1) os << separator;
     }
     os << '\n';
@@ -38,20 +28,7 @@ void Exporter::exportCsvRow(
     const std::vector<ExportFieldMapping>& fields,
     char separator) {
     for (size_t i = 0; i < fields.size(); ++i) {
-        const auto& fieldMapping = fields[i];
-        std::string value_str;
-        std::visit([&](auto&& arg) {
-            using T = std::decay_t<decltype(arg)>;
-            if constexpr (std::is_same_v<T, std::string>) {
-                if (auto it = entry.customFields.find(arg); it != entry.customFields.end()) {
-                    value_str = it->second;
-                }
-            } else if constexpr (std::is_same_v<T, LogEntryField>) {
-                value_str = standardFieldValue(entry, arg, fieldMapping.datetimeFormat);
-            }
-        }, fieldMapping.field);
-
-        os << formatCsvField(value_str, separator);
+        os << formatCsvField(fieldValue(entry, fields[i]), separator);
         if (i < fields.size() - 1) os << separator;
     }
     os << '\n';
@@ -63,17 +40,29 @@ void Exporter::exportAsCsv(
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
 
-    std::vector<ExportFieldMapping> fieldsToConsider = getEffectiveExportFieldMappings(entries, settings);
-    const char separator = settings.separator.value_or(',');
+    const bool includeHeader = settings.includeHeader.value_or(true);
+    if (entries.empty() && !includeHeader) return;
 
-    if (settings.includeHeader.value_or(true) && !fieldsToConsider.empty()) {
-        exportCsvHeader(os, fieldsToConsider, separator);
+    std::vector<ExportFieldMapping> defaults;
+    if (settings.fieldsToExport.empty()) {
+        defaults = defaultExportFieldMappings();
+        std::set<std::string_view> keys;
+        for (const auto& entry : entries) {
+            for (const auto& [key, value] : entry.customFields) {
+                keys.insert(key);
+            }
+        }
+        for (const auto key : keys) {
+            defaults.emplace_back(std::string(key));
+        }
     }
 
-    ExportSettings rowSettings = settings;
-    rowSettings.format = ExportFormat::CSV;
-    rowSettings.fieldsToExport = std::move(fieldsToConsider);
+    const auto& fields = settings.fieldsToExport.empty() ? defaults : settings.fieldsToExport;
+    const char separator = settings.separator.value_or(',');
+    if (includeHeader) {
+        exportCsvHeader(os, fields, separator);
+    }
     for (const auto& entry : entries) {
-        exportLogEntry(os, entry, rowSettings);
+        exportCsvRow(os, entry, fields, separator);
     }
 }

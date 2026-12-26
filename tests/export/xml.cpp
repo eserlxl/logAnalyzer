@@ -469,3 +469,20 @@ TEST(ExportXmlTest, KeepsValidNamesAndShortestThreeAndFourByteCharacters) {
     const auto xml = exportXml({entry}, settings);
     EXPECT_NE(xml.find("<part-9>" + value + "</part-9>"), std::string::npos) << xml;
 }
+
+TEST(ExportXmlTest, SelectedAliasesPreserveCustomValuesAndExpandOnlyStructuredData) {
+    ExportSettings settings;
+    settings.format = ExportFormat::XML;
+    settings.fieldsToExport = {{"raw", "payload"}, {LogEntryField::STRUCTURED_FIELD, "payload"},
+                               {"custom.payload"}, {"missing", "absent"}};
+    auto entry = makePlainEntry(7, LogLevel::INFO, "msg");
+    entry.customFields = {{"raw", R"({"n":1})"}, {"custom.payload", "kept"}};
+    entry.structuredData = R"({"n":2})";
+
+    const auto output = exportXml({entry}, settings);
+    EXPECT_TRUE(checkWellFormedXml(output));
+    EXPECT_TRUE(output.contains("<custom.custom.payload>{&quot;n&quot;:1}</custom.custom.payload>"));
+    EXPECT_TRUE(output.contains("<payload>\n      <n>2</n>\n    </payload>"));
+    EXPECT_TRUE(output.contains("<custom.payload>kept</custom.payload>"));
+    EXPECT_TRUE(output.contains("<absent></absent>"));
+}

@@ -258,6 +258,8 @@ Configures output format, destination, sorting, and field selection. Every prope
 
 For example, `{"field": "custom.id"}` selects a custom key named `id`, and `{"field": "custom.custom.x"}` selects a key named `custom.x`.
 
+If a custom field shares an output name with a standard field, the exporter adds `custom.` to the custom name until it is unique. The original key still supplies the value, including in CSV without a header.
+
 **`textFormatString` placeholders:**
 - `{timestamp}`: formatted entry timestamp
 - `{level}`: log level (colorized when `useAnsiColors` is `true`)

@@ -3,6 +3,21 @@
 
 #include "helper.h"
 #include "export/core.h"
+#include <cstdlib>
+#include <new>
+
+namespace {
+thread_local std::size_t allocations = 0;
+}
+
+void* operator new(std::size_t size) {
+    ++allocations;
+    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* ptr) noexcept { std::free(ptr); }
+void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 // =============================================================================================================
 // Exporter::exportAsCsv Tests
@@ -267,6 +282,18 @@ TEST(ExporterCsvTest, CustomFieldCollisionUsesCustomPrefix) {
         "1,\"\",INFO,x LEVEL=ERROR,ERROR,kept\n");
 }
 
+TEST(ExporterCsvTest, HeaderlessDefaultColumnsIncludeKeysFromLaterRows) {
+    ExportSettings settings;
+    settings.format = ExportFormat::CSV;
+    settings.includeHeader = false;
+    const auto first = createLogEntry(1, LogLevel::INFO, "one", std::nullopt, {{"custom.ID", "saved"}});
+    const auto second = createLogEntry(2, LogLevel::INFO, "two", std::nullopt, {{"ID", "other"}});
+
+    std::ostringstream out;
+    Exporter{}.exportLogEntries(out, {first, second}, settings);
+    EXPECT_EQ(out.str(), "1,\"\",INFO,one,\"\",saved\n2,\"\",INFO,two,other,\"\"\n");
+}
+
 TEST(ExporterCsvTest, SingleEntryAndHeaderMatchBatchAndSupportStructuredField) {
     Exporter exporter;
     auto entry = createLogEntry(1, LogLevel::INFO, "msg", std::nullopt, {{"k", "v"}}, "app.log");
@@ -291,4 +318,44 @@ TEST(ExporterCsvTest, SingleEntryAndHeaderMatchBatchAndSupportStructuredField) {
 
     EXPECT_EQ(singleOut.str(), batchOut.str());
     EXPECT_EQ(singleOut.str(), "sev;data;key\nINFO;\"{\"\"a\"\":1}\";v\n");
+}
+
+TEST(ExporterCsvTest, EmptyBatchOnlyAllocatesForTheHeader) {
+    Exporter exporter;
+    ExportSettings settings;
+    settings.format = ExportFormat::CSV;
+    settings.fieldsToExport = {{"transaction_type"}};
+    std::ostringstream header, batch, headerless;
+
+    const auto start = allocations;
+    exporter.exportCsvHeader(header, settings.fieldsToExport);
+    const auto afterHeader = allocations;
+    exporter.exportLogEntries(batch, {}, settings);
+    const auto afterBatch = allocations;
+    settings.includeHeader = false;
+    exporter.exportLogEntries(headerless, {}, settings);
+    settings.fieldsToExport.clear();
+    exporter.exportLogEntries(headerless, {}, settings);
+    const auto afterHeaderless = allocations;
+
+    EXPECT_EQ(afterBatch - afterHeader, afterHeader - start);
+    EXPECT_EQ(afterHeaderless, afterBatch);
+    EXPECT_EQ(batch.str(), "transaction_type\n");
+    EXPECT_EQ(batch.str(), header.str());
+    EXPECT_TRUE(headerless.str().empty());
+}
+
+TEST(ExporterCsvTest, CollidingAliasesKeepOriginalValuesWithAndWithoutHeader) {
+    const auto entry = createLogEntry(7, LogLevel::INFO, "msg", std::nullopt,
+                                      {{"raw", "first"}, {"custom.kind", "second"}, {"kind", "third"}});
+    ExportSettings settings;
+    settings.format = ExportFormat::CSV;
+    settings.fieldsToExport = {{"raw", "kind"}, {LogEntryField::ID, "kind"}, {"custom.kind"}, {"kind"}};
+    const std::string header = "custom.custom.kind,kind,custom.kind,custom.custom.custom.kind\n";
+    for (bool includeHeader : {true, false}) {
+        settings.includeHeader = includeHeader;
+        std::ostringstream out;
+        Exporter{}.exportLogEntries(out, {entry}, settings);
+        EXPECT_EQ(out.str(), (includeHeader ? header : "") + "first,7,second,third\n");
+    }
 }

@@ -130,3 +130,21 @@ TEST(ExportFieldMappingTest, FromJsonGetToResetsPreviousStateWhenKeysMissing) {
     ASSERT_TRUE(efm.customHeader.empty());
     ASSERT_FALSE(efm.datetimeFormat.has_value());
 }
+
+TEST(ExportFieldMappingTest, CustomHeaderCollisionPreservesJsonTypesAndOriginalKey) {
+    const json fields = {
+        {{"field", "ID"}, {"customHeader", "number"}},
+        {{"field", "custom.id"}, {"customHeader", "number"}},
+    };
+    ExportSettings settings;
+    settings.fieldsToExport = fields.get<std::vector<ExportFieldMapping>>();
+    const auto entry = createLogEntry(7, LogLevel::INFO, "msg", std::nullopt, {{"id", "007"}});
+    for (auto format : {ExportFormat::JSON, ExportFormat::NDJSON}) {
+        settings.format = format;
+        std::ostringstream out;
+        Exporter{}.exportLogEntries(out, {entry}, settings);
+        const auto output = json::parse(out.str());
+        const auto& row = format == ExportFormat::JSON ? output.at("entries").at(0) : output;
+        EXPECT_EQ(row, (json{{"number", 7}, {"custom.number", "007"}}));
+    }
+}
