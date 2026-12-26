@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "config/utils.h"
+#include "core/log/parser_utils.h"
 #include "utils/core.h"
 #include <algorithm>
 #include <charconv>
@@ -58,13 +59,13 @@ namespace ConfigUtils {
         
         if (field != LogEntryField::UNKNOWN) {
             std::vector<std::string> formats;
-            if (!format.empty()) {
+            if (!Utils::isBlank(format)) {
                 formats.push_back(std::move(format));
             }
             return FieldMapping(field, std::make_optional(groupIndex), formats);
         }             // Custom field
             std::vector<std::string> formats;
-            if (!format.empty()) formats.push_back(std::move(format));
+            if (!Utils::isBlank(format)) formats.push_back(std::move(format));
             return FieldMapping(std::move(fieldName), std::make_optional(groupIndex), std::move(formats));
        
     }

@@ -440,10 +440,8 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                     return std::unexpected(makeError(Code::InvalidArgument, "DATETIME value_type requires a non-empty 'datetimeFormat'.", current_path, "datetimeFormat"));
                 }
                 auto text = valJson.get<std::string>();
-                const bool utcTimestamp = fc.field == LogEntryField::TIMESTAMP && *fc.datetimeFormat == "%Y-%m-%dT%H:%M:%SZ";
-                auto timestamp = utcTimestamp ? Utils::parseISO8601(text)
-                                              : Utils::parseTimeWithFormats(text, {*fc.datetimeFormat});
-                if (!timestamp || (utcTimestamp && !text.ends_with('Z'))) {
+                auto timestamp = Utils::parseTimeWithFormats(text, {*fc.datetimeFormat});
+                if (!timestamp) {
                     return std::unexpected(makeError(Code::InvalidArgument, "Failed to parse datetime value: " + text, current_path, "value"));
                 }
                 if (fc.field == LogEntryField::TIMESTAMP) fc.value = *timestamp;

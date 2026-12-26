@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "core/log/parser_utils.h"
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <string_view>
 
@@ -17,10 +19,14 @@ bool isKeyChar(unsigned char c) noexcept {
 }
 
 bool isWhitespace(unsigned char c) noexcept {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+    return std::isspace(c) != 0;
 }
 
 } // namespace
+
+bool isBlank(std::string_view text) {
+    return std::ranges::all_of(text, isWhitespace);
+}
 
 bool readLogLine(std::istream& input, std::string& line, bool firstLine) {
     if (!std::getline(input, line)) {
@@ -55,13 +61,21 @@ std::string formatErrorPreview(std::string_view text, size_t maxBytes) {
     const std::string_view slice = truncateUtf8(text, maxBytes);
     std::string preview;
     preview.reserve(slice.size() + (truncated ? 3 : 0));
-    for (char c : slice) {
-        if (c == '\n') {
-            preview += "\\n";
-        } else if (c == '\r') {
-            preview += "\\r";
-        } else {
-            preview.push_back(c);
+    constexpr std::string_view hex = "0123456789abcdef";
+    for (unsigned char c : slice) {
+        switch (c) {
+            case '\n': preview += "\\n"; break;
+            case '\r': preview += "\\r"; break;
+            case '\t': preview += "\\t"; break;
+            default:
+                if (c < 0x20 || c == 0x7f) {
+                    preview += "\\x";
+                    preview.push_back(hex[c >> 4]);
+                    preview.push_back(hex[c & 0xf]);
+                } else {
+                    preview.push_back(static_cast<char>(c));
+                }
+                break;
         }
     }
     if (truncated) {

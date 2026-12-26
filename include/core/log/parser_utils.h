@@ -12,6 +12,8 @@
 #include <string_view>
 
 namespace Utils {
+    bool isBlank(std::string_view text);
+
     // Read one log line, stripping a trailing '\r' and a leading UTF-8 BOM on the first line.
     bool readLogLine(std::istream& input, std::string& line, bool firstLine);
 

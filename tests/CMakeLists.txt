@@ -120,6 +120,7 @@ set(TEST_SOURCES
     "cli/field_map.cpp"
     "cli/time_options.cpp"
     "cli/parse_failures.cpp"
+    "cli/parse_failure_exit.cpp"
 )
 
 # Loop through each test source file

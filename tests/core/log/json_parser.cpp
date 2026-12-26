@@ -85,3 +85,41 @@ TEST(JsonLogParserTest, ProcessLineKeepsParsedFieldsWhenOneFieldMissingOrWrongTy
     ASSERT_EQ(wrongMsg->value().parsingErrors.size(), 1u);
     EXPECT_EQ(wrongMsg->value().parsingErrors[0].code, Code::JsonTypeError);
 }
+
+TEST(JsonLogParserTest, ProcessLineReportsWrongTypesForRecognizedOptionalFields) {
+    JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
+    auto result = parser.processLine(
+        R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":"kept",)"
+        R"("threadId":false,"module":null,"host":0,"structuredData":[],"code":500})",
+        5, "json.log");
+
+    ASSERT_TRUE(result.has_value());
+    ASSERT_TRUE(result->has_value());
+    const auto& entry = **result;
+    EXPECT_EQ(entry.message, "kept");
+    EXPECT_EQ(entry.level, LogLevel::INFO);
+    EXPECT_TRUE(entry.timestamp.has_value());
+    EXPECT_FALSE(entry.threadId.has_value());
+    EXPECT_FALSE(entry.module.has_value());
+    EXPECT_FALSE(entry.host.has_value());
+    EXPECT_EQ(entry.customFields.at("code"), "500");
+    ASSERT_EQ(entry.parsingErrors.size(), 4u);
+    for (const std::string field : {"threadId", "module", "host", "structuredData"}) {
+        EXPECT_TRUE(std::ranges::any_of(entry.parsingErrors, [&](const auto& error) {
+            return error.code == Code::JsonTypeError && error.message.find("'" + field + "'") != std::string::npos;
+        })) << field;
+    }
+}
+
+TEST(JsonLogParserTest, MalformedJsonDiagnosticLimitsTheLogPreview) {
+    JsonLogParser parser({}, ParserErrorAction::Throw, std::nullopt);
+    const std::string line = "{\"message\":\"" + std::string(210, 'a') + "TAIL\t";
+    const auto result = parser.processLine(line, 7, "json.log");
+    ASSERT_TRUE(result.has_value());
+    ASSERT_FALSE(result->has_value());
+
+    EXPECT_EQ(result->error().code, Code::JsonParseError);
+    EXPECT_NE(result->error().message.find("byte " + std::to_string(line.size())), std::string::npos);
+    EXPECT_EQ(result->error().message.find("TAIL"), std::string::npos);
+    EXPECT_TRUE(result->error().message.ends_with(std::string(188, 'a') + "..."));
+}

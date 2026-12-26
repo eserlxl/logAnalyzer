@@ -327,18 +327,39 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
     constexpr size_t MAX_WARNINGS_PER_INPUT = 10;
     size_t warningCount = 0;
     size_t suppressedWarnings = 0;
+    auto emitWarning = [&](size_t errLine, const std::string& message) {
+        if (errorAction != ParserErrorAction::Warn) {
+            return;
+        }
+        if (warningCount < MAX_WARNINGS_PER_INPUT) {
+            std::cerr << "Warning: Failed to parse line " << errLine
+                      << " in " << sourceIdentifier << ": " << message << '\n';
+            ++warningCount;
+        } else {
+            ++suppressedWarnings;
+        }
+    };
     auto recordParseError = [&](const ErrorCode::Error& err, size_t fallbackLine) {
         const size_t errLine = Utils::extractErrorLineNumber(err, fallbackLine);
-        if (errorAction == ParserErrorAction::Warn) {
-            if (warningCount < MAX_WARNINGS_PER_INPUT) {
-                std::cerr << "Warning: Failed to parse line " << errLine
-                          << " in " << sourceIdentifier << ": " << err.message << '\n';
-                ++warningCount;
-            } else {
-                ++suppressedWarnings;
-            }
-        }
+        emitWarning(errLine, err.message);
         report.parseErrors.emplace_back(ParseError::PARTIAL_FAILURE, err.message, errLine, err);
+    };
+    auto handleParsedEntry = [&](LogEntry&& entry, size_t fallbackLine) {
+        if (entry.hasParsingErrors()) {
+            const size_t errLine = Utils::extractErrorLineNumber(entry.parsingErrors.front(), fallbackLine);
+            const std::string errSummary = entry.getParsingErrorsAsString();
+            if (errorAction == ParserErrorAction::Throw) {
+                report.parseErrors.emplace_back(
+                    ParseError::PARTIAL_FAILURE,
+                    errSummary,
+                    errLine,
+                    entry.parsingErrors.front());
+                return;
+            }
+            emitWarning(errLine, errSummary);
+        }
+        parsedEntries.push_back(std::move(entry));
+        report.successfulParses++;
     };
 
     std::string line;
@@ -354,9 +375,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
         auto resOpt = parser->processLine(line, lineNumber, sourceIdentifier);
         if (resOpt) {
             if (resOpt->has_value()) {
-                LogEntry entry = std::move(**resOpt);
-                parsedEntries.push_back(std::move(entry));
-                report.successfulParses++;
+                handleParsedEntry(std::move(**resOpt), lineNumber);
             } else {
                 recordParseError(resOpt->error(), lineNumber);
             }
@@ -383,9 +402,7 @@ std::pair<std::vector<LogEntry>, AnalysisReport> LogAnalyzer::parseAndReport(
         auto flushResults = parser->flushRemaining();
         for (auto& result : flushResults) {
             if (result.has_value()) {
-                LogEntry entry = std::move(*result);
-                parsedEntries.push_back(std::move(entry));
-                report.successfulParses++;
+                handleParsedEntry(std::move(*result), lineNumber);
             } else {
                 recordParseError(result.error(), lineNumber);
             }

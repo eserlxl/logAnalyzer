@@ -141,3 +141,39 @@ TEST(QueryValues, NonDecimalAndNonFiniteValuesRemainText) {
                                      NumericComparisonFilter::Operator::EQ);
     EXPECT_FALSE(infinite.matches(entry));
 }
+
+TEST(QueryValues, FormattedDatetimeConditionsAgreeWithEntryTimestamps) {
+    setenv("TZ", "Europe/Istanbul", 1);
+    tzset();
+    const auto utc = Utils::parseTime("2023-10-27T10:00:00Z").value();
+    const auto local = Utils::parseTime("2023-10-27T07:00:00Z").value();
+
+    for (const bool hasZ : {true, false}) {
+        SCOPED_TRACE(hasZ);
+        const std::string value = hasZ ? "27/10/2023 10:00:00Z" : "27/10/2023 10:00:00";
+        const std::string format = hasZ ? "%d/%m/%Y %H:%M:%SZ" : "%d/%m/%Y %H:%M:%S";
+        const auto expected = hasZ ? utc : local;
+        const auto other = hasZ ? local : utc;
+        const nlohmann::json json = {
+            {"field", "timestamp"}, {"op", "EQUALS"}, {"value", value},
+            {"value_type", "DATETIME"}, {"datetimeFormat", format}
+        };
+        FilterCondition condition;
+        auto parsed = from_json(json, condition);
+        ASSERT_TRUE(parsed.has_value()) << parsed.error().message;
+        ASSERT_TRUE(std::holds_alternative<std::chrono::system_clock::time_point>(condition.value));
+        EXPECT_EQ(std::get<std::chrono::system_clock::time_point>(condition.value), expected);
+
+        auto created = FilterCondition::createDatetime(
+            LogEntryField::TIMESTAMP, FilterOperator::EQUALS, value, format);
+        ASSERT_TRUE(created.has_value()) << created.error().message;
+        for (const auto& cond : {condition, *created}) {
+            auto expression = FilterExpression::makeCondition(cond);
+            LogEntry entry;
+            entry.timestamp = expected;
+            EXPECT_EQ(expression.evaluate(entry), true);
+            entry.timestamp = other;
+            EXPECT_EQ(expression.evaluate(entry), false);
+        }
+    }
+}

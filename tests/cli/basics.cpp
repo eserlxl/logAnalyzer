@@ -210,3 +210,112 @@ TEST(CliBasicsTest, TempDirRemovesDirectoryOnDestruction) {
     }
     EXPECT_FALSE(std::filesystem::exists(createdPath));
 }
+
+TEST(CliBasicsTest, TimestampFieldMapRejectsOverflowAndFallsBackForIncompleteDate) {
+    TempDir dir;
+    const auto overflow = dir.write("overflow.log", "[12/Apr/2262:00:00:00] ERROR x\n");
+    const auto yearOnly = dir.write("year.log", "[2023] ERROR x\n");
+    ProgramOptions opts;
+    opts.env = {"TZ=UTC0"};
+
+    const auto outOfRange = runProgram(
+        {overflow, "--pattern", R"(^\[([^\]]+)\] (\w+) (.*)$)",
+         "--field-map", "1=timestamp:%d/%b/%Y:%H:%M:%S", "--field-map", "2=level",
+         "--field-map", "3=message", "--on-parse-error", "fail"}, opts);
+    EXPECT_EQ(outOfRange.exitCode, 1);
+    EXPECT_TRUE(outOfRange.out.empty());
+    EXPECT_NE(outOfRange.err.find("out of range"), std::string::npos) << outOfRange.err;
+
+    const auto fallback = runProgram(
+        {yearOnly, "--pattern", R"(^\[([^\]]+)\] (\w+) (.*)$)",
+         "--field-map", "1=timestamp:%Y-%m-%d", "--field-map", "2=level",
+         "--field-map", "3=message", "--on-parse-error", "fail"}, opts);
+    EXPECT_EQ(fallback.exitCode, 0) << fallback.err;
+    EXPECT_EQ(fallback.out, "1970-01-01 00:33:43 ERROR: x\n");
+}
+
+TEST(CliBasicsTest, LevelMappedToUnknownIsAcceptedInFailMode) {
+    TempDir dir;
+    const auto path = dir.write("alias.log", "2023-10-27 10:00:00 ALIAS: x\n");
+    ProgramOptions opts;
+    opts.env = {"TZ=UTC0"};
+    const auto res = runProgram({path, "--map-level", "ALIAS=UNKNOWN", "--on-parse-error", "fail"}, opts);
+
+    EXPECT_EQ(res.exitCode, 0) << res.err;
+    EXPECT_EQ(res.out, "2023-10-27 10:00:00 UNKNOWN: x\n");
+    EXPECT_TRUE(res.err.empty());
+}
+
+TEST(CliBasicsTest, DiagnosticsUsePhysicalLineAndOutputKeepsMappedLine) {
+    TempDir dir;
+    ProgramOptions opts;
+    opts.input = "0 BAD x\ncontinuation\n42 INFO y\ncontinuation\n";
+    const auto path = dir.write("mapped.log", opts.input);
+    const std::vector<std::string> mapping{
+        "--pattern", R"(^(\d+) (\w+) (.*)$)", "--field-map", "1=line_number",
+        "--field-map", "2=level", "--field-map", "3=message"};
+    for (bool stream : {false, true}) {
+        for (bool multiline : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "stream=" << stream << " multiline=" << multiline);
+            std::vector<std::string> args{stream ? "-" : path};
+            args.insert(args.end(), mapping.begin(), mapping.end());
+            if (stream) args.push_back("--stream");
+            if (multiline) {
+                args.insert(args.end(), {"--multiline-start-pattern", R"(^\d+)"});
+            }
+            args.insert(args.end(), {"--on-parse-error", "fail"});
+            const auto res = runProgram(args, opts);
+            EXPECT_EQ(res.exitCode, 1);
+            EXPECT_NE(res.err.find("Error: " + (stream ? std::string("stdin") : path) + " line 1:"),
+                      std::string::npos) << res.err;
+        }
+    }
+
+    std::vector<std::string> args{"-"};
+    args.insert(args.end(), mapping.begin(), mapping.end());
+    args.insert(args.end(), {"--stream", "--format", "ndjson", "--on-parse-error", "warn",
+                             "--multiline-start-pattern", R"(^\d+)"});
+    opts.input = "0 BAD x\ncontinuation\n";
+    const auto res = runProgram(args, opts);
+    ASSERT_EQ(res.exitCode, 0) << res.err;
+    EXPECT_EQ(nlohmann::json::parse(res.out).at("LINE_NUMBER"), 0);
+    EXPECT_NE(res.err.find("Failed to parse line 1 in stdin"), std::string::npos) << res.err;
+}
+
+TEST(CliBasicsTest, MultilineDiagnosticsEscapeAndLimitThePreview) {
+    TempDir dir;
+    const auto path = dir.write("controls.log", "bad\t\x1b\n" + std::string(210, 'a') + "TAIL\n");
+    const auto preview = "bad\\t\\x1b\\n" + std::string(194, 'a') + "...\n";
+    for (bool stream : {false, true}) {
+        for (const std::string action : {"fail", "warn"}) {
+            SCOPED_TRACE(::testing::Message() << "stream=" << stream << " action=" << action);
+            std::vector<std::string> args{
+                path, "--multiline-start-pattern", "^bad", "--on-parse-error", action};
+            if (stream) args.push_back("--stream");
+            const auto res = runProgram(args);
+            EXPECT_TRUE(res.err.ends_with(preview)) << res.err;
+            EXPECT_EQ(splitLines(res.err).size(), 1u);
+            EXPECT_EQ(res.err.find_first_of("\t\x1b"), std::string::npos);
+        }
+    }
+}
+
+TEST(CliBasicsTest, BlankLinesAreCountedWithMultilineStartPattern) {
+    ProgramOptions opts;
+    opts.input = "\n";
+    const std::vector<std::string> args{"-", "--stream", "--pattern", "^()()()$", "--count"};
+    const auto singleLine = runProgram(args, opts);
+    ASSERT_EQ(singleLine.exitCode, 0) << singleLine.err;
+    EXPECT_EQ(singleLine.out, "1\n");
+
+    auto multilineArgs = args;
+    multilineArgs.insert(multilineArgs.end(), {"--multiline-start-pattern", "^$"});
+    const auto atEof = runProgram(multilineArgs, opts);
+    ASSERT_EQ(atEof.exitCode, 0) << atEof.err;
+    EXPECT_EQ(atEof.out, "1\n");
+
+    opts.input = "\n\n";
+    const auto consecutive = runProgram(multilineArgs, opts);
+    ASSERT_EQ(consecutive.exitCode, 0) << consecutive.err;
+    EXPECT_EQ(consecutive.out, "2\n");
+}

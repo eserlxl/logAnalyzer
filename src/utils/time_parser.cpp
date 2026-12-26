@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/time.h"
+#include "core/log/parser_utils.h"
 #include "utils/string.h"
 #include <algorithm>
 #include <charconv>
 #include <iomanip>
-#include <limits>
 #include <mutex>
 #include <regex>
 #include <sstream>
@@ -35,41 +35,74 @@ bool parseFixedUnsignedDigits(std::string_view sv, int& out) {
     return ec == std::errc{} && ptr == sv.data() + sv.size();
 }
 
-std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseUnixTimestampStrict(std::string_view input) {
-    if (input.empty()) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Empty Unix timestamp."));
+ErrorCode::Result<std::chrono::system_clock::time_point>
+checkedEpochTime(long long wholeSeconds, std::string_view input, std::chrono::nanoseconds fraction = {}) {
+    using namespace std::chrono;
+    using ClockDuration = system_clock::duration;
+    constexpr auto minSeconds = duration_cast<seconds>(ClockDuration::min()).count();
+    constexpr auto maxSeconds = duration_cast<seconds>(ClockDuration::max()).count();
+
+    // Round negative times toward zero so the whole seconds fit at the lower bound.
+    if (wholeSeconds < 0 && fraction > nanoseconds::zero()) {
+        ++wholeSeconds;
+        fraction -= seconds(1);
+    }
+    if (wholeSeconds < minSeconds || wholeSeconds > maxSeconds ||
+        (wholeSeconds == minSeconds && fraction < ClockDuration::min() % seconds(1)) ||
+        (wholeSeconds == maxSeconds && fraction > ClockDuration::max() % seconds(1))) {
+        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Timestamp out of range: " + formatErrorPreview(input)));
+    }
+    return system_clock::time_point(seconds(wholeSeconds) + duration_cast<ClockDuration>(fraction));
+}
+
+ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStrict(std::string_view input) {
+    using namespace std::chrono;
+
+    auto digits = input;
+    if (digits.starts_with('+') || digits.starts_with('-')) {
+        digits.remove_prefix(1);
+    }
+    if (digits.empty() || !std::ranges::all_of(digits, isAsciiDigit)) {
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid Unix timestamp: " + formatErrorPreview(input)));
     }
 
     long long value = 0;
-    const auto [ptr, ec] = std::from_chars(input.data(), input.data() + input.size(), value);
+    const char* begin = input.starts_with('+') ? digits.data() : input.data();
+    const auto [ptr, ec] = std::from_chars(begin, input.data() + input.size(), value);
+    if (ec == std::errc::result_out_of_range) {
+        return std::unexpected(ErrorCode::Error(Code::ConversionError, "Unix timestamp out of range: " + formatErrorPreview(input)));
+    }
     if (ec != std::errc{} || ptr != input.data() + input.size()) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid Unix timestamp: " + std::string(input)));
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid Unix timestamp: " + formatErrorPreview(input)));
     }
 
-    // Exactly 13 unsigned digits represent an epoch timestamp in milliseconds.
-    const bool isMillisEpoch = (input.size() == 13) &&
-        std::all_of(input.begin(), input.end(), isAsciiDigit);
-
-    if (isMillisEpoch) {
-        const auto minMillis = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::time_point::min().time_since_epoch()).count();
-        const auto maxMillis = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::time_point::max().time_since_epoch()).count();
-        if (value < minMillis || value > maxMillis) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Unix timestamp out of range: " + std::string(input)));
-        }
-        return std::chrono::system_clock::time_point(std::chrono::milliseconds(value));
+    if (digits.size() == 13) {
+        const auto millis = milliseconds(value);
+        const auto whole = floor<seconds>(millis);
+        return checkedEpochTime(whole.count(), input, millis - whole);
     }
+    return checkedEpochTime(value, input);
+}
 
-    const auto minSecs = std::chrono::duration_cast<std::chrono::seconds>(
-        std::chrono::system_clock::time_point::min().time_since_epoch()).count();
-    const auto maxSecs = std::chrono::duration_cast<std::chrono::seconds>(
-        std::chrono::system_clock::time_point::max().time_since_epoch()).count();
-    if (value < minSecs || value > maxSecs) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Unix timestamp out of range: " + std::string(input)));
+bool readFormattedTime(const std::string& text, const std::string& format, std::tm& tm) {
+    // A trailing literal forces get_time to finish matching before it reaches EOF.
+    constexpr char sentinel = '\x01';
+    std::istringstream stream(text + sentinel);
+    stream >> std::get_time(&tm, (format + " " + sentinel).c_str());
+    return !stream.fail() && stream.peek() == std::char_traits<char>::eof();
+}
+
+bool endsWithLiteralZ(std::string_view format) {
+    if (!format.ends_with('Z')) {
+        return false;
     }
-
-    return std::chrono::system_clock::time_point(std::chrono::seconds(value));
+    format.remove_suffix(1);
+    if (format.ends_with('E') || format.ends_with('O')) {
+        format.remove_suffix(1);
+    }
+    const size_t lastLiteral = format.find_last_not_of('%');
+    const size_t percentCount = lastLiteral == std::string_view::npos ? format.size() : format.size() - lastLiteral - 1;
+    return percentCount % 2 == 0;
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
@@ -95,27 +128,19 @@ localMidnightOffsetDays(std::chrono::system_clock::time_point now, int dayOffset
     if (midnightT == static_cast<std::time_t>(-1) && tm.tm_wday == -1) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to compute local midnight."));
     }
-    return std::chrono::system_clock::from_time_t(midnightT);
+    return checkedEpochTime(midnightT, "local midnight");
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
-parseFixedDateTime(std::string_view input, bool allowT, bool allowSpace) {
+parseFixedDateTime(std::string_view input, bool iso) {
     // Fixed prefix: YYYY-MM-DD[T|t| ]HH:MM:SS (19 characters)
     if (input.size() < 19 || input[4] != '-' || input[7] != '-' || input[13] != ':' || input[16] != ':') {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date/time format: " + std::string(input)));
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date/time format: " + formatErrorPreview(input)));
     }
 
     const char sep = input[10];
-    if (sep == 'T' || sep == 't') {
-        if (!allowT) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date/time separator: " + std::string(input)));
-        }
-    } else if (sep == ' ') {
-        if (!allowSpace) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date/time separator: " + std::string(input)));
-        }
-    } else {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date/time separator: " + std::string(input)));
+    if (iso ? (sep != 'T' && sep != 't') : sep != ' ') {
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date/time separator: " + formatErrorPreview(input)));
     }
 
     int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
@@ -125,12 +150,12 @@ parseFixedDateTime(std::string_view input, bool allowT, bool allowSpace) {
         !parseFixedUnsignedDigits(input.substr(11, 2), hour) ||
         !parseFixedUnsignedDigits(input.substr(14, 2), minute) ||
         !parseFixedUnsignedDigits(input.substr(17, 2), second)) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid numeric fields in timestamp: " + std::string(input)));
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid numeric fields in timestamp: " + formatErrorPreview(input)));
     }
 
     if (month < 1 || month > 12 || day < 1 || day > 31 ||
         hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Date/time component out of range: " + std::string(input)));
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Date/time component out of range: " + formatErrorPreview(input)));
     }
 
     size_t pos = 19;
@@ -143,12 +168,12 @@ parseFixedDateTime(std::string_view input, bool allowT, bool allowSpace) {
         }
         const size_t fracLen = pos - fracStart;
         if (fracLen == 0 || fracLen > 9) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid fractional seconds in timestamp: " + std::string(input)));
+            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid fractional seconds in timestamp: " + formatErrorPreview(input)));
         }
         long long fracVal = 0;
         const auto [fptr, fec] = std::from_chars(input.data() + fracStart, input.data() + pos, fracVal);
         if (fec != std::errc{} || fptr != input.data() + pos) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid fractional seconds in timestamp: " + std::string(input)));
+            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid fractional seconds in timestamp: " + formatErrorPreview(input)));
         }
         for (size_t i = fracLen; i < 9; ++i) {
             fracVal *= 10;
@@ -171,28 +196,28 @@ parseFixedDateTime(std::string_view input, bool allowT, bool allowSpace) {
             if (tz.size() == 6 && tz[3] == ':') {
                 if (!parseFixedUnsignedDigits(tz.substr(1, 2), offsetHours) ||
                     !parseFixedUnsignedDigits(tz.substr(4, 2), offsetMinutes)) {
-                    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + std::string(input)));
+                    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + formatErrorPreview(input)));
                 }
             } else if (tz.size() == 5) {
                 if (!parseFixedUnsignedDigits(tz.substr(1, 2), offsetHours) ||
                     !parseFixedUnsignedDigits(tz.substr(3, 2), offsetMinutes)) {
-                    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + std::string(input)));
+                    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + formatErrorPreview(input)));
                 }
             } else if (tz.size() == 3) {
                 if (!parseFixedUnsignedDigits(tz.substr(1, 2), offsetHours)) {
-                    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + std::string(input)));
+                    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + formatErrorPreview(input)));
                 }
             } else {
-                return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid timezone offset format: " + std::string(input)));
+                return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid timezone offset format: " + formatErrorPreview(input)));
             }
 
             if (offsetHours > 23 || offsetMinutes > 59) {
-                return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Offset hours must be < 24 and minutes < 60: " + std::string(input)));
+                return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Offset hours must be < 24 and minutes < 60: " + formatErrorPreview(input)));
             }
             offsetSeconds = sign * ((offsetHours * 3600) + (offsetMinutes * 60));
             tzMode = TzMode::Offset;
         } else {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Trailing characters in timestamp: " + std::string(input)));
+            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Trailing characters in timestamp: " + formatErrorPreview(input)));
         }
     }
 
@@ -218,36 +243,10 @@ parseFixedDateTime(std::string_view input, bool allowT, bool allowSpace) {
     }
 
     if ((time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) || !isTmValid(tm_orig, tm)) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to convert to time_t or invalid date: " + std::string(input)));
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to convert to time_t or invalid date: " + formatErrorPreview(input)));
     }
 
-    using SysDur = std::chrono::system_clock::duration;
-    constexpr long long minSecs = std::chrono::duration_cast<std::chrono::seconds>(
-        std::chrono::system_clock::time_point::min().time_since_epoch()).count();
-    constexpr long long maxSecs = std::chrono::duration_cast<std::chrono::seconds>(
-        std::chrono::system_clock::time_point::max().time_since_epoch()).count();
-
-    long long totalSecs = static_cast<long long>(time);
-    if (tzMode == TzMode::Offset) {
-        if ((offsetSeconds > 0 && totalSecs < minSecs + offsetSeconds) ||
-            (offsetSeconds < 0 && totalSecs > maxSecs + offsetSeconds)) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Timestamp out of range: " + std::string(input)));
-        }
-        totalSecs -= offsetSeconds;
-    }
-    if (totalSecs < minSecs || totalSecs > maxSecs) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Timestamp out of range: " + std::string(input)));
-    }
-
-    const auto baseTp = std::chrono::system_clock::time_point(std::chrono::seconds(totalSecs));
-    if (frac.count() != 0) {
-        const auto fracSys = std::chrono::duration_cast<SysDur>(frac);
-        if (baseTp.time_since_epoch().count() > SysDur::max().count() - fracSys.count()) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Timestamp out of range: " + std::string(input)));
-        }
-        return baseTp + fracSys;
-    }
-    return baseTp;
+    return checkedEpochTime(static_cast<long long>(time) - offsetSeconds, input, frac);
 }
 
 } // namespace
@@ -390,11 +389,20 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseRela
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseAbsoluteTime(const std::string& timeStr) {
-    return parseFixedDateTime(timeStr, /*allowT=*/false, /*allowSpace=*/true);
+    auto fixed = parseFixedDateTime(timeStr, /*iso=*/false);
+    if (fixed || fixed.error().code == Code::ConversionError) {
+        return fixed;
+    }
+    static const std::vector<std::string> localFormats{"%Y-%m-%d %H:%M:%S", "%Y-%m-%d"};
+    auto local = parseTimeWithFormats(timeStr, localFormats);
+    if (local || local.error().code == Code::ConversionError) {
+        return local;
+    }
+    return fixed;
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseISO8601(const std::string& timeStr) {
-    return parseFixedDateTime(timeStr, /*allowT=*/true, /*allowSpace=*/false);
+    return parseFixedDateTime(timeStr, /*iso=*/true);
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime(const std::string& timeStr) {
@@ -403,19 +411,21 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Empty time value."));
     }
 
-    if (auto unixTs = parseUnixTimestampStrict(trimmed); unixTs) {
-        return *unixTs;
+    if (auto unixTs = parseUnixTimestampStrict(trimmed); unixTs || unixTs.error().code == Code::ConversionError) {
+        return unixTs;
     }
 
-    if (auto fixed = parseFixedDateTime(trimmed, /*allowT=*/true, /*allowSpace=*/true); fixed) {
-        return fixed;
+    const bool iso = trimmed.size() > 10 && (trimmed[10] == 'T' || trimmed[10] == 't');
+    auto absolute = iso ? parseISO8601(trimmed) : parseAbsoluteTime(trimmed);
+    if (absolute || absolute.error().code == Code::ConversionError) {
+        return absolute;
     }
 
     if (auto res_rel = parseRelativeTime(trimmed); res_rel) {
         return res_rel;
     }
 
-    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Unsupported time format: " + trimmed));
+    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Unsupported time format: " + formatErrorPreview(trimmed)));
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
@@ -423,33 +433,32 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
     if (formats.empty()) return parseTime(timeStr);
 
     for (const auto& fmt : formats) {
-        // Initialize from 1970-01-01 so formats omitting date fields still yield a valid date.
-        std::tm tm = {};
+        if (isBlank(fmt)) {
+            continue;
+        }
+        // Formats omitting date fields start at the Unix epoch.
+        std::tm tm{};
         tm.tm_year = 70;
-        tm.tm_mon = 0;
         tm.tm_mday = 1;
-        std::stringstream ss(timeStr);
-        ss.clear();
-        ss >> std::get_time(&tm, fmt.c_str());
+        if (!readFormattedTime(timeStr, fmt, tm)) {
+            continue;
+        }
 
-        if (!ss.fail()) {
-            ss >> std::ws;
-            if (ss.eof()) {
-                std::tm tm_orig = tm;
-                tm.tm_isdst = -1;
-                tm.tm_wday = -1;
-                std::time_t t;
-                {
-                    std::lock_guard<std::mutex> lock(localtimeMutex);
-                    t = std::mktime(&tm);
-                }
-                if (!(t == static_cast<std::time_t>(-1) && tm.tm_wday == -1) && isTmValid(tm_orig, tm)) {
-                    return std::chrono::system_clock::from_time_t(t);
-                }
-            }
+        const std::tm tm_orig = tm;
+        tm.tm_wday = -1;
+        std::time_t t;
+        if (endsWithLiteralZ(fmt)) {
+            t = portable_timegm(&tm);
+        } else {
+            tm.tm_isdst = -1;
+            std::lock_guard<std::mutex> lock(localtimeMutex);
+            t = std::mktime(&tm);
+        }
+        if (!(t == static_cast<std::time_t>(-1) && tm.tm_wday == -1) && isTmValid(tm_orig, tm)) {
+            return checkedEpochTime(t, timeStr);
         }
     }
-    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to parse time with provided formats: " + timeStr));
+    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to parse time with provided formats: " + formatErrorPreview(timeStr)));
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> validateTimestampCliOption(const std::string &tsStr) {
@@ -462,9 +471,7 @@ parseDayRange(const std::string& dateString) {
 
     for (const auto& format : formats) {
         std::tm tm = {};
-        std::stringstream ss(dateString);
-        ss >> std::get_time(&tm, format.c_str());
-        if (!ss.fail() && ss.eof()) {
+        if (readFormattedTime(dateString, format, tm)) {
             tm.tm_hour = 0;
             tm.tm_min = 0;
             tm.tm_sec = 0;
@@ -487,14 +494,20 @@ parseDayRange(const std::string& dateString) {
             if (!(start_time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) &&
                 !(end_time == static_cast<std::time_t>(-1) && end_tm.tm_wday == -1) &&
                 isTmValid(tm_orig, tm)) {
-                auto start_tp = std::chrono::system_clock::from_time_t(start_time);
-                auto end_tp = std::chrono::system_clock::from_time_t(end_time);
-                return std::make_pair(start_tp, end_tp);
+                auto start_tp = checkedEpochTime(start_time, dateString);
+                if (!start_tp) {
+                    return std::unexpected(start_tp.error());
+                }
+                auto end_tp = checkedEpochTime(end_time, dateString);
+                if (!end_tp) {
+                    return std::unexpected(end_tp.error());
+                }
+                return std::make_pair(*start_tp, *end_tp);
             }
         }
     }
 
-    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date format: " + dateString));
+    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date format: " + formatErrorPreview(dateString)));
 }
 
 } // namespace Utils

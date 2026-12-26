@@ -130,6 +130,13 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
             }
         };
 
+        auto makeStreamParseError = [&](Code code, size_t errLine, const std::string& reason) {
+            return ErrorCode::Error(
+                code,
+                displaySource + " line " + std::to_string(errLine) + ": " + reason,
+                std::to_string(errLine));
+        };
+
         std::string line;
         size_t lineNumber = 0;
         bool shouldContinue = true;
@@ -140,8 +147,7 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
                 parseResultOpt = streamParser->processLine(line, lineNumber, displaySource);
             } catch (const std::exception& e) {
                 if (errorAction == ParserErrorAction::Throw) {
-                    return std::unexpected(ErrorCode::Error::unexpected(
-                        "Exception while parsing line " + std::to_string(lineNumber) + " in " + filePath + ": " + e.what()));
+                    return std::unexpected(makeStreamParseError(Code::Unexpected, lineNumber, e.what()));
                 }
                 emitWarning(lineNumber, e.what());
                 continue;
@@ -152,12 +158,25 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
                 if (result) {
                     LogEntry entry = *result;
                     entry.sourceFile = displaySource;
+                    if (entry.hasParsingErrors()) {
+                        const size_t errLine = Utils::extractErrorLineNumber(entry.parsingErrors.front(), lineNumber);
+                        const std::string errSummary = entry.getParsingErrorsAsString();
+                        if (errorAction == ParserErrorAction::Throw) {
+                            return std::unexpected(makeStreamParseError(
+                                entry.parsingErrors.front().code, errLine, errSummary));
+                        }
+                        emitWarning(errLine, errSummary);
+                    }
                     if (!entryCallback(entry)) {
                         shouldContinue = false;
                         break;
                     }
                 } else {
                     const size_t errLine = Utils::extractErrorLineNumber(result.error(), lineNumber);
+                    if (errorAction == ParserErrorAction::Throw) {
+                        return std::unexpected(makeStreamParseError(
+                            result.error().code, errLine, result.error().message));
+                    }
                     emitWarning(errLine, result.error().message);
                 }
             }
@@ -170,8 +189,7 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
                 flushResults = streamParser->flushRemaining();
             } catch (const std::exception& e) {
                 if (errorAction == ParserErrorAction::Throw) {
-                    return std::unexpected(ErrorCode::Error::unexpected(
-                        "Exception while flushing parser buffer for " + filePath + ": " + e.what()));
+                    return std::unexpected(makeStreamParseError(Code::Unexpected, lineNumber, e.what()));
                 }
                 emitWarning(lineNumber, e.what());
                 flushResults.clear();
@@ -180,12 +198,25 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
                 if (result) {
                     LogEntry entry = *result;
                     entry.sourceFile = displaySource;
+                    if (entry.hasParsingErrors()) {
+                        const size_t errLine = Utils::extractErrorLineNumber(entry.parsingErrors.front(), lineNumber);
+                        const std::string errSummary = entry.getParsingErrorsAsString();
+                        if (errorAction == ParserErrorAction::Throw) {
+                            return std::unexpected(makeStreamParseError(
+                                entry.parsingErrors.front().code, errLine, errSummary));
+                        }
+                        emitWarning(errLine, errSummary);
+                    }
                     if (!entryCallback(entry)) {
                         shouldContinue = false;
                         break;
                     }
                 } else {
                     const size_t errLine = Utils::extractErrorLineNumber(result.error(), lineNumber);
+                    if (errorAction == ParserErrorAction::Throw) {
+                        return std::unexpected(makeStreamParseError(
+                            result.error().code, errLine, result.error().message));
+                    }
                     emitWarning(errLine, result.error().message);
                 }
                 if (!shouldContinue) break;

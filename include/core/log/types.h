@@ -17,6 +17,7 @@
 #include <variant> // Required for std::variant
 #include <nlohmann/json.hpp> // Required for JSON serialization
 #include "core/error.h" // New: For Error struct and Result alias
+#include "core/log/parser_utils.h"
 #include "core/CaseInsensitiveLess.h" // Include the new header for CaseInsensitiveLess comparator
 
 // Enum for different pattern matching types
@@ -214,9 +215,7 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
 
     // Handle regex compilation for structured fields
     if (std::holds_alternative<LogEntryField>(fm.field) && std::get<LogEntryField>(fm.field) == LogEntryField::STRUCTURED_FIELD) {
-        auto selectedPatternIt = std::find_if(fm.formats.begin(), fm.formats.end(), [](const std::string& pattern) {
-            return pattern.find_first_not_of(" \t") != std::string::npos;
-        });
+        auto selectedPatternIt = std::ranges::find_if_not(fm.formats, Utils::isBlank);
         if (selectedPatternIt != fm.formats.end()) {
             try {
                 fm.compiledKvPattern = std::make_shared<const std::regex>(*selectedPatternIt, std::regex::optimize);

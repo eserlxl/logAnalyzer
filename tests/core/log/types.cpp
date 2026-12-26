@@ -230,7 +230,7 @@ TEST_F(FieldMappingTest, FromJson_StructuredFieldUsesFirstNonEmptyRegexPattern) 
     nlohmann::json j = {
         {"field", "STRUCTURED_FIELD"},
         {"groupIndex", 3},
-        {"formats", {"   ", R"((key)=(\w+))"}}
+        {"formats", {"   ", "\v", R"((key)=(\w+))"}}
     };
     FieldMapping fm = j.get<FieldMapping>();
     ASSERT_TRUE(fm.compiledKvPattern != nullptr);

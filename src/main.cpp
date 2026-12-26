@@ -143,6 +143,9 @@ int main(int argc, char *argv[]) {
     LogAnalyzer analyzer(analyzerSettings); // Construct with settings
     LogWriter logWriter(analyzer); // New: Create LogWriter instance
 
+    const ParserErrorAction effectiveErrorAction =
+        analyzerSettings.parserErrorAction.value_or(cliOptions.parserErrorAction);
+
     std::ofstream outFile;
     std::ostream *outputStream = &std::cout;
     bool outputOpened = cliOptions.outputPath.empty();
@@ -451,8 +454,8 @@ int main(int argc, char *argv[]) {
             return true;
         };
 
-        if(auto res = analyzer.analyzeStream(inputPaths, streamEntryCallback, cliOptions.parserErrorAction); !res) {
-            std::cerr << "Error during stream analysis: " << res.error().toString() << '\n';
+        if (auto res = analyzer.analyzeStream(inputPaths, streamEntryCallback, effectiveErrorAction); !res) {
+            std::cerr << "Error: " << res.error().message << '\n';
             return 1;
         }
         if (outputOpenFailed) {
@@ -495,9 +498,17 @@ int main(int argc, char *argv[]) {
 
     } else {
         for (const auto& path : inputPaths) {
-            if(auto res = analyzer.append(path, cliOptions.parserErrorAction); !res) {
+            auto res = analyzer.append(path, effectiveErrorAction);
+            if (!res) {
                  std::cerr << "Error analyzing file " << path << ": " << res.error().toString() << '\n';
                  return 1;
+            }
+            if (effectiveErrorAction == ParserErrorAction::Throw && !res->parseErrors.empty()) {
+                const auto& firstErr = res->parseErrors.front();
+                const std::string displayPath = (path == Utils::STDIN_FILE_PATH ? "stdin" : path);
+                std::cerr << "Error: " << displayPath << " line " << firstErr.lineNumber
+                          << ": " << firstErr.message << '\n';
+                return 1;
             }
         }
         std::vector<LogEntry> filteredEntries;

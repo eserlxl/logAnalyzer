@@ -505,7 +505,7 @@ TEST(LogParserTest, StructuredFieldSkipsBlankFirstFormat) {
     std::string pattern = R"(^LOG:\s*(.*)$)";
     std::vector<FieldMapping> mappings = {
         FieldMapping(LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(1),
-                     std::vector<std::string>{"   \t ", "([\\w.-]+)\\s*:\\s*([^\\s,]+)"})
+                     std::vector<std::string>{"   \t ", "\v", "([\\w.-]+)\\s*:\\s*([^\\s,]+)"})
     };
 
     auto parserResult = DefaultLogParser::create(

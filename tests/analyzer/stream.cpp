@@ -326,6 +326,6 @@ TEST_F(LogAnalyzerStreamTest, AnalyzeStreamDoesNotThrowWhenParserConfiguredToThr
     });
     std::remove(filePath.c_str());
 
-    ASSERT_TRUE(streamResult.has_value()) << streamResult.error().toString();
-    EXPECT_EQ(callbackCount, 1u);
+    ASSERT_FALSE(streamResult.has_value());
+    EXPECT_EQ(callbackCount, 0u);
 }

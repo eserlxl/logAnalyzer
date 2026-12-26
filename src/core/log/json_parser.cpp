@@ -3,11 +3,9 @@
 
 #include "core/log/json_parser.h"
 #include "core/log/parser_utils.h"
-#include "utils/time.h" // For Utils::parseTimestamp
-#include "utils/string.h" // For Utils::contains
+#include "utils/time.h"
 #include "utils/core.h" // For Utils::generateLogEntryId
 #include <iostream> // For std::cerr
-#include <sstream> // For std::stringstream
 
 // For nlohmann::json_object_t
 #include <nlohmann/json.hpp>
@@ -27,12 +25,12 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     } catch (const nlohmann::json::parse_error& e) {
         return std::unexpected(ErrorCode::Error(
             Code::JsonParseError,
-            std::string("JSON parse error: ") + e.what() + " (" + Utils::formatErrorPreview(line) + ")",
+            "JSON parse error at byte " + std::to_string(e.byte) + ": " + Utils::formatErrorPreview(line),
             std::to_string(lineNumber)));
     } catch (const nlohmann::json::exception& e) {
         return std::unexpected(ErrorCode::Error(
             Code::UnknownJsonError,
-            std::string("JSON error: ") + e.what() + " (" + Utils::formatErrorPreview(line) + ")",
+            "JSON error " + std::to_string(e.id) + ": " + Utils::formatErrorPreview(line),
             std::to_string(lineNumber)));
     }
 
@@ -90,19 +88,21 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         entry.parsingErrors.push_back({Code::MissingField, "Missing 'message' field"});
     }
 
-    // Optional fields
-    if (j.contains("threadId") && j["threadId"].is_string()) {
-        entry.threadId = j["threadId"].get<std::string>();
-    }
-    if (j.contains("module") && j["module"].is_string()) {
-        entry.module = j["module"].get<std::string>();
-    }
-    if (j.contains("host") && j["host"].is_string()) {
-        entry.host = j["host"].get<std::string>();
-    }
-    if (j.contains("structuredData") && j["structuredData"].is_string()) {
-        entry.structuredData = j["structuredData"].get<std::string>();
-    } else {
+    auto readOptionalString = [&](const char* name, std::optional<std::string>& field) {
+        if (const auto it = j.find(name); it != j.end()) {
+            if (it->is_string()) {
+                field = it->get<std::string>();
+            } else {
+                entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + std::string(name) + "' field type");
+            }
+        }
+    };
+    readOptionalString("threadId", entry.threadId);
+    readOptionalString("module", entry.module);
+    readOptionalString("host", entry.host);
+    readOptionalString("structuredData", entry.structuredData);
+
+    if (!entry.structuredData) {
         nlohmann::json::object_t otherFields;
         for (auto it = j.begin(); it != j.end(); ++it) {
             if (it.key() != "timestamp" && it.key() != "level" && it.key() != "message" &&
@@ -201,7 +201,7 @@ LogEntry JsonLogParser::applyParserErrorAction(const ErrorCode::Result<LogEntry>
         }
         case ParserErrorAction::Warn: {
             if (warningLogger_) {
-                (*warningLogger_)(errorMessage + " Line content: " + std::string(originalLine));
+                (*warningLogger_)(errorMessage + " Line content: " + Utils::formatErrorPreview(originalLine));
             } else {
                 // Fallback warning to stderr if no logger provided
                 std::cerr << "Warning: " << errorMessage << '\n';

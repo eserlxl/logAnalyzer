@@ -108,3 +108,9 @@ TEST(ConfigUtilsTest, ParseFieldMappingStrings_OneInvalid) {
     auto result = ConfigUtils::parseFieldMappingStrings(inputs);
     EXPECT_FALSE(result.has_value());
 }
+
+TEST(ConfigUtilsTest, WhitespaceOnlyTimestampFormatIsOmitted) {
+    const auto result = ConfigUtils::parseFieldMappingString("1=timestamp:\v\f");
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->formats.empty());
+}

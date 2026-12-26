@@ -526,3 +526,40 @@ TEST(UtilsTime, RelativeTimeAndCheckedShiftRejectOverflow) {
     ASSERT_FALSE(directOverflow.has_value());
     EXPECT_EQ(directOverflow.error().code, Code::TimestampParsingFailed);
 }
+
+TEST(UtilsTime, CliTimeAcceptsDateOnlyAndUnpaddedLocalTimes) {
+    const ScopedTimezone tz("UTC-3");
+    const auto midnight = std::chrono::sys_days{std::chrono::year{2023}/10/27};
+    const auto january = std::chrono::sys_days{std::chrono::year{2023}/1/1};
+    EXPECT_EQ(Utils::validateTimestampCliOption("2023-10-27"), midnight - std::chrono::hours(3));
+    EXPECT_EQ(Utils::validateTimestampCliOption("2023-1-01 10:00:00"), january + std::chrono::hours(7));
+}
+
+TEST(UtilsTime, SignedEpochCountsOnlyDigitsForTheUnit) {
+    using namespace std::chrono;
+    EXPECT_EQ(Utils::parseTime("-1000000000000"), system_clock::time_point(seconds(-1000000000)));
+    EXPECT_EQ(Utils::parseTime("+1000000000000"), system_clock::time_point(seconds(1000000000)));
+    EXPECT_EQ(Utils::parseTime("+1"), system_clock::time_point(seconds(1)));
+    EXPECT_FALSE(Utils::parseTime("+-1").has_value());
+}
+
+TEST(UtilsTime, FractionAndOffsetAreIncludedInClockRangeCheck) {
+    using std::chrono::system_clock;
+    EXPECT_EQ(Utils::validateTimestampCliOption("1677-09-21T00:12:43.145224192Z"),
+              system_clock::time_point::min());
+    EXPECT_EQ(Utils::parseISO8601("1677-09-21T01:12:43.145224192+01:00"),
+              system_clock::time_point::min());
+    const auto tooEarly = Utils::parseISO8601("1677-09-21T00:12:43.145224191Z");
+    ASSERT_FALSE(tooEarly.has_value());
+    EXPECT_NE(tooEarly.error().message.find("out of range"), std::string::npos);
+    EXPECT_EQ(Utils::parseISO8601("2262-04-11T23:47:16.854775807Z"),
+              system_clock::time_point::max());
+    EXPECT_FALSE(Utils::parseISO8601("2262-04-11T23:47:16.854775808Z").has_value());
+}
+
+TEST(UtilsTime, DayRangeRejectsAnUnrepresentableEnd) {
+    const ScopedTimezone tz("UTC0");
+    const auto result = Utils::parseDayRange("2262-04-11");
+    ASSERT_FALSE(result.has_value());
+    EXPECT_NE(result.error().message.find("out of range"), std::string::npos);
+}

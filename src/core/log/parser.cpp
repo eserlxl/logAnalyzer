@@ -108,9 +108,7 @@ DefaultLogParser::DefaultLogParser(
     // Pre-compile Kv patterns for structured fields using the first non-blank format.
     for (auto& mapping : this->fieldMappings) {
         if (std::holds_alternative<LogEntryField>(mapping.field) && std::get<LogEntryField>(mapping.field) == LogEntryField::STRUCTURED_FIELD) {
-            auto selectedPatternIt = std::find_if(mapping.formats.begin(), mapping.formats.end(), [](const std::string& pattern) {
-                return pattern.find_first_not_of(" \t\r\n") != std::string::npos;
-            });
+            auto selectedPatternIt = std::ranges::find_if_not(mapping.formats, Utils::isBlank);
             if (selectedPatternIt != mapping.formats.end()) {
                 try {
                     mapping.compiledKvPattern = std::make_shared<const std::regex>(*selectedPatternIt, std::regex::optimize);
@@ -224,32 +222,8 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                         entry.parsingErrors.emplace_back(ErrorCode::Error(Code::TimestampParsingFailed, "Timestamp field empty (Line: " + std::to_string(lineNumber) + ")"));
                         break;
                     }
-                    bool hasNonBlankFormat = false;
-                    bool hasBlankFormat = false;
-                    for (const auto& fmt : mapping.formats) {
-                        if (fmt.find_first_not_of(" \t\r\n") != std::string::npos) {
-                            hasNonBlankFormat = true;
-                        } else {
-                            hasBlankFormat = true;
-                        }
-                    }
-                    std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> result =
-                        std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, ""));
-                    if (hasNonBlankFormat) {
-                        if (hasBlankFormat) {
-                            std::vector<std::string> nonBlankFormats;
-                            nonBlankFormats.reserve(mapping.formats.size());
-                            for (const auto& fmt : mapping.formats) {
-                                if (fmt.find_first_not_of(" \t\r\n") != std::string::npos) {
-                                    nonBlankFormats.push_back(fmt);
-                                }
-                            }
-                            result = Utils::parseTimeWithFormats(extractedValue, nonBlankFormats);
-                        } else {
-                            result = Utils::parseTimeWithFormats(extractedValue, mapping.formats);
-                        }
-                    }
-                    if (!result.has_value()) {
+                    auto result = Utils::parseTimeWithFormats(extractedValue, mapping.formats);
+                    if (!result && result.error().code != Code::ConversionError && !mapping.formats.empty()) {
                         result = Utils::parseTime(extractedValue);
                     }
                     if (result.has_value()) {
@@ -260,9 +234,14 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
                 }
                 case LogEntryField::LEVEL: {
-                    entry.level = Utils::stringToLogLevel(std::string(extractedValue), customLevelMappings);
-                    if (entry.level == LogLevel::UNKNOWN) {
-                        entry.parsingErrors.emplace_back(ErrorCode::Error(Code::MalformedLogEntry, "Unknown log level: " + std::string(extractedValue) + " (Line: " + std::to_string(lineNumber) + ")"));
+                    const auto mapped = customLevelMappings.find(extractedValue);
+                    if (mapped != customLevelMappings.end()) {
+                        entry.level = mapped->second;
+                    } else {
+                        entry.level = Utils::stringToLogLevel(extractedValue);
+                        if (entry.level == LogLevel::UNKNOWN) {
+                            entry.parsingErrors.emplace_back(ErrorCode::Error(Code::MalformedLogEntry, "Unknown log level: " + Utils::formatErrorPreview(extractedValue) + " (Line: " + std::to_string(lineNumber) + ")"));
+                        }
                     }
                     break;
                 }
@@ -291,10 +270,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                         if (ec == std::errc{} && ptr == end) {
                             entry.sourceLineNumber = parsedLineNumber;
                         } else {
-                            entry.parsingErrors.emplace_back(ErrorCode::Error(
+                            entry.parsingErrors.emplace_back(
                                 Code::ConversionError,
-                                "Failed to convert line number to unsigned integer: '" + std::string(extractedValue) + "'",
-                                std::to_string(lineNumber)));
+                                "Failed to convert line number to unsigned integer: '" + Utils::formatErrorPreview(extractedValue) + "'");
                         }
                     }
                     break;
@@ -325,10 +303,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                         if (ec == std::errc{} && ptr == end) {
                             entry.id = parsedId;
                         } else {
-                             entry.parsingErrors.emplace_back(ErrorCode::Error(
+                            entry.parsingErrors.emplace_back(
                                 Code::ConversionError,
-                                "Failed to convert ID to unsigned integer: '" + std::string(extractedValue) + "'",
-                                std::to_string(lineNumber)));
+                                "Failed to convert ID to unsigned integer: '" + Utils::formatErrorPreview(extractedValue) + "'");
                         }
                     }
                     break;
@@ -337,7 +314,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     // they should be handled by the std::string alternative.
                     break;
                 case LogEntryField::UNKNOWN:
-                    entry.parsingErrors.emplace_back(ErrorCode::Error(Code::MalformedLogEntry, "Mapping to UNKNOWN field type", std::to_string(lineNumber)));
+                    entry.parsingErrors.emplace_back(Code::MalformedLogEntry, "Mapping to UNKNOWN field type");
                     break;
             }
         } else { // std::holds_alternative<std::string>(mapping.field)
@@ -345,6 +322,12 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         }
     }
     
+    if (entry.hasParsingErrors()) {
+        const std::string physicalLine = std::to_string(lineNumber);
+        for (auto& error : entry.parsingErrors) {
+            error.jsonPath = physicalLine;
+        }
+    }
     return entry;
 }
 
@@ -440,7 +423,7 @@ std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::st
     std::optional<ErrorCode::Result<LogEntry>> result;
     const bool isNewEntryStart = std::regex_search(line.begin(), line.end(), *logEntryStartRegex);
 
-    if (isNewEntryStart && !currentLogEntryBuffer.empty()) {
+    if (isNewEntryStart && !bufferedLineNumbers.empty()) {
         result = parseBufferedEntry();
         currentLogEntryBuffer.clear();
         bufferedLineNumbers.clear();
@@ -449,7 +432,7 @@ std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::st
         currentLogEntryTruncated = false;
     }
 
-    if (currentLogEntryBuffer.empty()) {
+    if (bufferedLineNumbers.empty()) {
         // Keep the start line whole regardless of _maxMultiLineBufferSize.
         currentLogEntryBuffer = std::string(line);
         bufferedLineNumbers.push_back(lineNumber);
@@ -482,7 +465,7 @@ std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::st
 
 std::vector<ErrorCode::Result<LogEntry>> DefaultLogParser::flushRemaining() {
     std::vector<ErrorCode::Result<LogEntry>> flushedEntries;
-    if (!currentLogEntryBuffer.empty()) {
+    if (!bufferedLineNumbers.empty()) {
         flushedEntries.push_back(parseBufferedEntry());
         currentLogEntryBuffer.clear();
         bufferedLineNumbers.clear();

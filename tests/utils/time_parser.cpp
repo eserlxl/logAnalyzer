@@ -93,3 +93,8 @@ TEST(TimeParserWithFormats, FormatWithoutDayStartsFrom19700101) {
 }
 
 } // namespace
+
+TEST(TimeParserWithFormats, RejectsInputThatOmitsPartOfTheFormat) {
+    EXPECT_FALSE(Utils::parseTimeWithFormats("2023", {"%Y-%m-%d"}).has_value());
+    EXPECT_FALSE(Utils::parseTimeWithFormats("2023-06-20", {"%Y-%m-%d %H:%M:%S"}).has_value());
+}
