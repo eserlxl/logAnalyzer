@@ -208,7 +208,6 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::appendStream(
         if (entries_.empty()) {
             entries_ = std::move(newEntries);
         } else if (entries_.back().timestamp <= newEntries.front().timestamp) {
-            entries_.reserve(entries_.size() + newEntries.size());
             entries_.insert(entries_.end(),
                             std::make_move_iterator(newEntries.begin()),
                             std::make_move_iterator(newEntries.end()));

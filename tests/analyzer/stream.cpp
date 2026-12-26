@@ -83,6 +83,42 @@ TEST_F(LogAnalyzerStreamTest, AppendAndStreamInMoveProgressAndMergeIdentically) 
     EXPECT_EQ(stats.at("log_level_count")["total_entries"], 3);
 }
 
+TEST_F(LogAnalyzerStreamTest, SmallAppendsReuseCapacityAndKeepInputOrderOnTies) {
+    ::setenv("TZ", "UTC", 1);
+    auto settings = analyzer.getSettings();
+    settings.lineParsePattern = R"(^\[(.{19})\] (\w+): (.*)$)";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
+
+    const std::string path = std::string(LOGANALYZER_TEST_DATA_DIR) + "/test2.log";
+    const auto action = ParserErrorAction::Throw;
+    constexpr size_t count = 2048;
+    size_t capacityChanges = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const auto capacity = analyzer.getEntries().capacity();
+        std::istringstream input("[2023-10-27 10:00:01] ERROR: " + std::to_string(i) + '\n');
+        const auto result = i % 2 == 0 ? analyzer.streamIn(input, "live", action) : analyzer.append(path, action);
+        ASSERT_TRUE(result) << result.error().toString();
+        if (analyzer.getEntries().capacity() != capacity) ++capacityChanges;
+        for (const auto& report : {*result, analyzer.getLastReportSnapshot()}) {
+            EXPECT_EQ(report.status, ParseError::SUCCESS);
+            EXPECT_EQ(report.linesProcessed, 1u);
+            EXPECT_EQ(report.successfulParses, 1u);
+            EXPECT_TRUE(report.parseErrors.empty());
+        }
+    }
+    EXPECT_LT(capacityChanges, 30u);
+    const auto& entries = analyzer.getEntries();
+    ASSERT_EQ(entries.size(), count);
+    for (size_t i = 0; i < count; ++i) {
+        EXPECT_EQ(entries[i].message, i % 2 == 0 ? std::to_string(i) : "Message 2 from file 2") << i;
+    }
+    const auto stats = analyzer.getAllStatisticReports().at("log_level_count");
+    EXPECT_EQ(stats.at("total_entries"), count);
+    EXPECT_EQ(stats.at("counts").at("ERROR"), count / 2);
+    EXPECT_EQ(stats.at("counts").at("INFO"), count / 2);
+}
+
 TEST_F(LogAnalyzerStreamTest, VisitFilesInInputOrderAndSortOnlyAnInterleavedBatch) {
     ::setenv("TZ", "UTC", 1);
     auto settings = analyzer.getSettings();
