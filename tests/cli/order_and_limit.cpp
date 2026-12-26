@@ -36,6 +36,23 @@ protected:
     }
 };
 
+TEST_F(CliOrderAndLimitTest, CountAndSelectiveOutputFitWithoutStoringAllEntries) {
+#ifdef __has_feature
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    GTEST_SKIP() << "Sanitizer shadow memory exceeds the data limit";
+#endif
+#endif
+    std::string lines;
+    for (int i = 0; i < 70000; ++i) lines += "x\n";
+    const auto path = dir.write("many.log", lines + "y\n");
+    const auto run = [&](std::vector<std::string> args) {
+        args.insert(args.end(), {path, "--pattern", "^(.)$", "--field-map", "1=message"});
+        return runProgram(args, {.dataLimit = 32 * 1024 * 1024});
+    };
+    EXPECT_EQ(run({"--count"}).out, "70001\n");
+    EXPECT_EQ(run({"--keyword", "y", "--text-format", "{message}"}).out, "y\n");
+}
+
 TEST_F(CliOrderAndLimitTest, EqualTimestampsAndLevelsKeepFileOrder) {
     const auto lines = equalTimeLines(0, 50);
     const auto path = dir.write("equal.log", lines);

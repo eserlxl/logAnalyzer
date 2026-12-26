@@ -7,6 +7,25 @@
 
 namespace {
 
+TEST(CliDedupTest, BatchCountAppliesDeduplicationBeforePagination) {
+    TempDir dir;
+    const auto first = dir.write("first.log",
+        "2026-01-01 10:00:02 INFO: later user=a\n"
+        "2026-01-01 10:00:03 INFO: distinct user=b\n");
+    const auto second = dir.write("second.log",
+        "2026-01-01 10:00:00 INFO: earlier user=a\n"
+        "2026-01-01 10:00:01 DEBUG: excluded user=c\n");
+    std::vector<std::string> args{first, second, "--count", "--level", "INFO",
+                                  "--dedup-field", "user", "--offset", "1"};
+    for (bool keepLast : {false, true}) {
+        if (keepLast) args.push_back("--dedup-keep-last");
+        const auto result = runProgram(args, {.env = {"HOME=" + dir.path().string()}});
+        EXPECT_EQ(result.exitCode, 0);
+        EXPECT_EQ(result.out, "1\n");
+        EXPECT_TRUE(result.err.empty()) << result.err;
+    }
+}
+
 TEST(CliDedupTest, MissingFieldsAndLiteralValuesAreDistinctInBothModes) {
     TempDir directory;
     const auto path = directory.write("app.log",

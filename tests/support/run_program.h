@@ -33,6 +33,7 @@ struct ProgramOptions {
     std::chrono::seconds limit{20};
     bool keepStdinOpen = false;
     bool failFileWrites = false;
+    rlim_t dataLimit = 0; // Bytes of memory the program may request; 0 sets no limit.
 };
 
 struct ProgramResult {
@@ -330,6 +331,12 @@ inline ProgramResult runProgram(const std::vector<std::string>& args, const Prog
             // Keep pipes usable but make regular file writes fail after a successful open.
             const rlimit limit{0, 0};
             if (::signal(SIGXFSZ, SIG_IGN) == SIG_ERR || ::setrlimit(RLIMIT_FSIZE, &limit) != 0) {
+                ::_exit(126);
+            }
+        }
+        if (options.dataLimit != 0) {
+            const rlimit limit{options.dataLimit, options.dataLimit};
+            if (::setrlimit(RLIMIT_DATA, &limit) != 0) {
                 ::_exit(126);
             }
         }

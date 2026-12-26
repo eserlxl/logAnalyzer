@@ -523,10 +523,19 @@ std::optional<std::size_t> runBatchMode(const RunContext& run) {
     const auto sortBy = exportSettings.sortBy.value_or(SortBy::TIMESTAMP);
     const auto sortOrder = exportSettings.sortOrder.value_or(SortOrder::ASCENDING);
 
+    const bool hasExpression = !expression.getExpressions().empty();
+    const bool countDirectly = cliOptions.countOnly && !hasExpression &&
+                               statisticConfigs.empty() && cliOptions.dedupField.empty();
+    size_t matchCount = 0;
     std::vector<LogEntry> filteredEntries;
     for (const auto& path : inputPaths) {
         auto res = analyzer.visitFile(path, parserErrorAction, [&](LogEntry&& entry) {
-            filteredEntries.push_back(std::move(entry));
+            if (!rootFilter.matches(entry)) return;
+            if (countDirectly) {
+                ++matchCount;
+            } else {
+                filteredEntries.push_back(std::move(entry));
+            }
         });
         if (!res) {
              std::cerr << "Error analyzing file " << path << ": " << res.error().toString() << '\n';
@@ -540,40 +549,39 @@ std::optional<std::size_t> runBatchMode(const RunContext& run) {
             return std::nullopt;
         }
     }
-    LogAnalyzer::sortByTimestamp(filteredEntries);
-    std::erase_if(filteredEntries, [&](const LogEntry& entry) {
-        return !(rootFilter.matches(entry) && expressionMatches(expression, entry));
-    });
-
-    if (sortBy == SortBy::TIMESTAMP && sortOrder == SortOrder::DESCENDING) {
-        // Reverse timestamp groups without reversing file and line order within ties.
-        std::ranges::reverse(filteredEntries);
-        const auto tied = [](const LogEntry& a, const LogEntry& b) { return a.timestamp == b.timestamp; };
-        for (auto group : filteredEntries | std::views::chunk_by(tied)) {
-            std::ranges::reverse(group);
+    if (!countDirectly) {
+        LogAnalyzer::sortByTimestamp(filteredEntries);
+        if (hasExpression) {
+            // Expression errors must be reported in timestamp order.
+            std::erase_if(filteredEntries, [&](const LogEntry& entry) {
+                return !expressionMatches(expression, entry);
+            });
         }
-    } else if (sortBy != SortBy::TIMESTAMP) {
-        std::stable_sort(filteredEntries.begin(), filteredEntries.end(), [&](const LogEntry& a, const LogEntry& b) {
-            // Single source of truth: delegate to the library comparator, reversing
-            // argument order for descending (as src/filter/analyzer.cpp:sortEntries does).
-            return sortOrder == SortOrder::ASCENDING
-                ? LogAnalyzer::lessByField(a, b, sortBy)
-                : LogAnalyzer::lessByField(b, a, sortBy);
-        });
+
+        if (sortBy == SortBy::TIMESTAMP && sortOrder == SortOrder::DESCENDING) {
+            // Reverse timestamp groups without reversing file and line order within ties.
+            std::ranges::reverse(filteredEntries);
+            const auto tied = [](const LogEntry& a, const LogEntry& b) { return a.timestamp == b.timestamp; };
+            for (auto group : filteredEntries | std::views::chunk_by(tied)) {
+                std::ranges::reverse(group);
+            }
+        } else if (sortBy != SortBy::TIMESTAMP) {
+            std::stable_sort(filteredEntries.begin(), filteredEntries.end(), [&](const LogEntry& a, const LogEntry& b) {
+                return sortOrder == SortOrder::ASCENDING
+                    ? LogAnalyzer::lessByField(a, b, sortBy)
+                    : LogAnalyzer::lessByField(b, a, sortBy);
+            });
+        }
+
+        Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast);
+        matchCount = filteredEntries.size();
     }
 
-    // Apply --dedup-field: keep first (or, with --dedup-keep-last, last) entry per unique field value
-    Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast);
-
-    // Apply --offset: skip first N matching entries
-    if (cliOptions.offset && *cliOptions.offset > 0) {
-        size_t skip = std::min(*cliOptions.offset, filteredEntries.size());
+    const auto skip = std::min(matchCount, cliOptions.offset.value_or(0));
+    const auto pageSize = std::min(matchCount - skip, cliOptions.limit.value_or(matchCount));
+    if (!countDirectly) {
+        filteredEntries.resize(skip + pageSize);
         filteredEntries.erase(filteredEntries.begin(), filteredEntries.begin() + static_cast<std::ptrdiff_t>(skip));
-    }
-
-    // Apply --limit: cap filtered entries
-    if (cliOptions.limit && filteredEntries.size() > *cliOptions.limit) {
-        filteredEntries.resize(*cliOptions.limit);
     }
 
     if (!output.ensureOpen()) {
@@ -589,8 +597,8 @@ std::optional<std::size_t> runBatchMode(const RunContext& run) {
     }
 
     if (cliOptions.countOnly) {
-        *output.outputStream << filteredEntries.size() << '\n';
-        return filteredEntries.size();
+        *output.outputStream << pageSize << '\n';
+        return pageSize;
     }
 
     try {
@@ -600,7 +608,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run) {
         return std::nullopt;
     }
 
-    return filteredEntries.size();
+    return pageSize;
 }
 } // namespace
 

@@ -5,6 +5,7 @@
 #include "utils/time.h"
 
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace {
 
@@ -12,6 +13,60 @@ const std::string warningTimeout = "2026-01-01 10:00:00 WARNING: connection time
 const std::string errorRefused = "2026-01-01 10:00:01 ERROR: connection refused\n";
 const std::string infoTimeout = "2026-01-01 10:00:02 INFO: earlier timeout\n";
 const std::string warningOther = "2026-01-01 10:00:03 WARNING: closing connection\n";
+
+TEST(CliFilterOptionsTest, CountUsesTheSamePageAndExitCodeWithOrWithoutAnExpression) {
+    TempDir dir;
+    const auto first = dir.write("first.log", warningOther + errorRefused);
+    const auto second = dir.write("second.log", infoTimeout + warningTimeout);
+    const ProgramOptions options{.env = {"HOME=" + dir.path().string()}};
+    for (bool expression : {false, true}) {
+        std::vector<std::string> args{first, second, "--min-level", "WARNING", "--count", "--exit-code",
+                                      "--sort-by", "message", "--limit", "3"};
+        if (expression) args.insert(args.end(), {"--expression", "level >= WARNING"});
+        args.insert(args.end(), {"--offset", "1"});
+        auto page = runProgram(args, options);
+        EXPECT_EQ(page.exitCode, 0);
+        EXPECT_EQ(page.out, "2\n");
+        EXPECT_TRUE(page.err.empty()) << page.err;
+
+        args.back() = std::to_string(std::numeric_limits<size_t>::max());
+        auto empty = runProgram(args, options);
+        EXPECT_EQ(empty.exitCode, 1);
+        EXPECT_EQ(empty.out, "0\n");
+        EXPECT_TRUE(empty.err.empty()) << empty.err;
+    }
+}
+
+TEST(CliFilterOptionsTest, CountReportsOnlyEligibleExpressionErrorsInTimestampOrder) {
+    TempDir dir;
+    const auto config = dir.write("filter.json", R"({
+        "rootFilterExpression":{"condition":{"field":"n","op":"GREATER_THAN","value_type":"INT","value":"0"}}
+    })");
+    const auto first = dir.write("later.log",
+        "2026-01-01 10:00:02 INFO: n=late\n"
+        "2026-01-01 10:00:01 ERROR: n=hidden\n");
+    const auto second = dir.write("earlier.log",
+        "2026-01-01 10:00:00 INFO: n=early\n"
+        "2026-01-01 10:00:03 INFO: n=2\n");
+    const auto result = runProgram({first, second, "--config", config, "--level", "INFO",
+                                    "--count", "--order", "desc"}, {.env = {"HOME=" + dir.path().string()}});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(result.out, "1\n");
+    const std::string warning = "Warning: Failed to evaluate filter for entry: ConversionError: Field value is not a valid INT: ";
+    EXPECT_EQ(result.err, warning + "early\n" + warning + "late\n");
+}
+
+TEST(CliFilterOptionsTest, CountStatisticsDescribeTheSortedPage) {
+    TempDir dir;
+    const auto path = dir.write("access.log", warningOther + warningTimeout + infoTimeout + errorRefused);
+    const auto result = runProgram({path, "--count", "--stats", "count_by_level",
+                                    "--min-level", "WARNING", "--offset", "1", "--limit", "1"},
+                                   {.env = {"HOME=" + dir.path().string()}});
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(result.out, "1\n");
+    EXPECT_EQ(result.err, "\n--- Statistics ---\n"
+                          R"({"counts":{"ERROR":1},"name":"log_level_count","total_entries":1})" "\n");
+}
 
 TEST(CliFilterOptionsTest, DocumentedLevelsAndEitherKeyword) {
     TempDir dir;

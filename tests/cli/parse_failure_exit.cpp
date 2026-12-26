@@ -9,6 +9,34 @@
 #include <string>
 #include <vector>
 
+TEST(CliParseFailureExitTest, BatchCountReadsPastLimitBeforeOpeningOutput) {
+    TempDir tmp;
+    const auto first = tmp.write("first.log",
+        "2026-01-01 10:00:00 INFO: match\n2026-01-01 10:00:01 INFO: match\n");
+    const auto second = tmp.write("second.log", "2026-01-01 10:00:02 DEBUG: excluded\nbad late line\n");
+    const auto output = tmp.write("count.txt", "original\n");
+    const auto written = [&output] {
+        std::ostringstream text;
+        text << std::ifstream(output).rdbuf();
+        return text.str();
+    };
+    std::vector<std::string> args{first, second, "--level", "INFO", "--limit", "1",
+                                  "--count", "--output", output, "--on-parse-error", "fail"};
+    const auto failed = runProgram(args);
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_TRUE(failed.out.empty());
+    EXPECT_EQ(failed.err, "Error: " + second + " line 2: Line does not match log pattern: bad late line\n");
+    EXPECT_EQ(written(), "original\n");
+
+    args.back() = "warn";
+    const auto warned = runProgram(args);
+    EXPECT_EQ(warned.exitCode, 0);
+    EXPECT_TRUE(warned.out.empty());
+    EXPECT_EQ(warned.err, "Warning: Failed to parse line 2 in " + second +
+                          ": Line does not match log pattern: bad late line\n");
+    EXPECT_EQ(written(), "1\n");
+}
+
 TEST(CliParseFailureExitTest, FailWithBadLineInMiddleBatchAndStream) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

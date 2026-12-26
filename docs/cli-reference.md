@@ -162,9 +162,9 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 | `--json-fields "FIELDS"` | | Comma-separated list of fields for `json` and `ndjson` output, with optional `as Alias` keys (e.g., `timestamp as time, level as severity, message`). | `json`: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `ndjson`: `ID, TIMESTAMP, LEVEL, MESSAGE, SOURCE_FILE, LINE_NUMBER, THREAD_ID, MODULE, HOST` + custom fields |
 | `--pretty` | | Pretty-prints `json` output and statistics JSON with 4-space indentation. | `false` |
 | `--include-summary` | | Includes `"summary": {"count": N}` in `json` output. Pass `--include-summary=false` to omit it. | `true` |
-| `--limit N` | | Stops after `N` matching entries (`N > 0`). Works in batch and `--stream` mode. | `(unlimited)` |
+| `--limit N` | | Returns at most `N` matching entries (`N > 0`). Only `--stream` stops reading when the limit is reached. | `(unlimited)` |
 | `--offset N` | | Skips the first `N` matching entries (`N >= 0`). Combine with `--limit` for pagination. Works in batch and `--stream` mode. | `0` |
-| `--count` | | Prints only the number of matching entries and exits. Works in batch and `--stream` mode. | `false` |
+| `--count` | | Prints the number of matches after deduplication, offset and limit. Statistics and `--exit-code` use the same page. | `false` |
 | `--dedup-field FIELD` | | Keeps only the first entry per unique value of `FIELD`. Standard names (case-insensitive): `level`, `message`, `sourceFile` (`source`, `source_file`), `id`, `lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host`, `timestamp` (`time`). Custom keys are case-sensitive; prefix with `custom.` if a custom key shares a standard name. Entries missing `FIELD` are always kept. Applied before `--offset` and `--limit`. | `(disabled)` |
 | `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per unique value instead of the first, preserving original order. Batch mode only; ignored with a warning under `--stream`. | `false` |
 
@@ -173,6 +173,13 @@ In `--text-format`, placeholders can repeat. Braces in field values and unknown 
 Whole-second timestamps display the start of the second containing the event, even before the Unix epoch.
 In UTC, `1969-12-31T23:59:59.5Z` displays as `1969-12-31 23:59:59` and falls in the one-second bucket starting at `-1`.
 Time filters still use the full timestamp.
+
+Batch mode applies level, keyword, regex and time filters while reading each input.
+With `--count` alone or with those filters, it counts matches without storing entries.
+Expressions, configuration filter rules, statistics and deduplication require buffering
+the entries that pass the initial filters. Expression warnings follow timestamp order.
+Batch mode reads through the end of each file even with a limit, so late parse failures
+can still prevent the output file from opening.
 
 In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are required. The alias keeps its spelling.
 For example, `level` produces `LEVEL` and `level as level` produces `level`.
