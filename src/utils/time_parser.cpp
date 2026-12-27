@@ -82,16 +82,24 @@ void readTimeFields(std::istream& stream, std::string format, std::tm& tm) {
     const auto year = detail::findTimeSpecifier(format, "y");
     if (year == std::string::npos || format[year - 1] != '%' || !format.substr(year + 1).starts_with('%')) {
         stream >> std::get_time(&tm, format.c_str());
-        return;
-    }
-    stream >> std::get_time(&tm, format.substr(0, year - 1).c_str());
-    char digits[2];
-    if (stream.read(digits, 2) && isAsciiDigit(digits[0]) && isAsciiDigit(digits[1])) {
-        const int value = (digits[0] - '0') * 10 + digits[1] - '0';
-        tm.tm_year = value < 69 ? value + 100 : value;
-        stream >> std::noskipws >> std::get_time(&tm, format.substr(year + 1).c_str());
     } else {
-        stream.setstate(std::ios::failbit);
+        stream >> std::get_time(&tm, format.substr(0, year - 1).c_str());
+        char digits[2];
+        if (stream.read(digits, 2) && isAsciiDigit(digits[0]) && isAsciiDigit(digits[1])) {
+            const int value = (digits[0] - '0') * 10 + digits[1] - '0';
+            tm.tm_year = value < 69 ? value + 100 : value;
+            stream >> std::noskipws >> std::get_time(&tm, format.substr(year + 1).c_str());
+        } else {
+            stream.setstate(std::ios::failbit);
+        }
+    }
+    if (detail::findTimeSpecifier(format, "j") != std::string::npos) {
+        // get_time derives the date from %j only when it reads the year in the same call.
+        const std::chrono::year fullYear(tm.tm_year + 1900);
+        const std::chrono::year_month_day date(std::chrono::sys_days(fullYear / 1 / 1) + std::chrono::days(tm.tm_yday));
+        if (date.year() != fullYear) stream.setstate(std::ios::failbit);
+        tm.tm_mon = static_cast<int>(static_cast<unsigned>(date.month())) - 1;
+        tm.tm_mday = static_cast<int>(static_cast<unsigned>(date.day()));
     }
 }
 

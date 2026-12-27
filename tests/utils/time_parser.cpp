@@ -87,6 +87,18 @@ TEST(TimeParserWithFormats, TwoDigitYearsCanTouchOtherDigits) {
     }
 }
 
+TEST(TimeParserWithFormats, DayOfTheYearGivesTheDateWithOrWithoutATouchingYear) {
+    const auto march = Utils::parseTime("2026-03-01 12:00:00").value();
+    EXPECT_EQ(Utils::parseTimeWithFormats("26060 12:00:00", {"%y%j %H:%M:%S"}), march);
+    EXPECT_EQ(Utils::parseTimeWithFormats("26060 12:00:00.5", {"%y%j %H:%M:%S"}), march + std::chrono::milliseconds(500));
+    EXPECT_EQ(Utils::parseTimeWithFormats("060 26 12:00:00", {"%j %y %H:%M:%S"}), march);
+    EXPECT_EQ(Utils::parseTimeWithFormats("2026060 12:00:00", {"%Y%j %H:%M:%S"}), march);
+    EXPECT_EQ(Utils::parseTimeWithFormats("24366", {"%y%j"}), Utils::parseTime("2024-12-31").value());
+    EXPECT_EQ(Utils::parseTimeWithFormats("060", {"%j"}), Utils::parseTime("1970-03-01").value());
+    EXPECT_FALSE(Utils::parseTimeWithFormats("26366", {"%y%j"}));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("26000", {"%y%j"}));
+}
+
 TEST(TimeParserWithFormats, YearlessDatesUseLocalYearAndAllowOneDayAhead) {
     using namespace std::chrono;
     setenv("TZ", "UTC-3", 1);
