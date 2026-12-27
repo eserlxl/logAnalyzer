@@ -52,6 +52,17 @@ TEST(TimeParserWithFormats, ABlankInAFormatMatchesAnyNumberOfBlanks) {
     EXPECT_EQ(Utils::parseTimeWithFormats("2026-12-05 12:00:00+03:00", {"%Y-%m-%d %H:%M:%S %z"}), noon - 3h);
 }
 
+TEST(TimeParserWithFormats, FractionBeforeAmOrPmAndAnOffset) {
+    const std::vector<std::string> formats{"%Y-%m-%d %I:%M:%S %p %z"};
+    for (const auto& [text, expected] : {std::pair{"2026-01-01 02:30:00.123 PM +03:00", "2026-01-01T11:30:00.123Z"},
+                                         std::pair{"2026-01-01 12:00:00,5 AM +0000", "2026-01-01T00:00:00.5Z"}}) {
+        const auto parsed = Utils::parseTimeWithFormats(text, formats);
+        ASSERT_TRUE(parsed) << text;
+        EXPECT_EQ(parsed, Utils::parseTime(expected)) << text;
+    }
+    EXPECT_FALSE(Utils::parseTimeWithFormats("2026-01-01 14:30:00.123 PM +03:00", formats));
+}
+
 TEST(TimeParserWithFormats, TwoDigitYearsCanTouchOtherDigits) {
     const auto hdfs = Utils::parseTime("2008-11-09 20:35:18").value();
     EXPECT_EQ(Utils::parseTimeWithFormats("081109 203518", {"%y%m%d %H%M%S"}), hdfs);

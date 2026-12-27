@@ -145,6 +145,8 @@ std::optional<std::string> withoutFraction(const std::string& text, const std::s
         std::tm tm{};
         readTimeFields(stream, prefix, tm);
     } else {
+        // from_stream refuses %I without %p, which can stand behind the seconds.
+        if (const auto hour = detail::findTimeSpecifier(prefix, "I"); hour != std::string::npos) prefix[hour] = 'H';
         std::chrono::seconds elapsed{};
         std::chrono::from_stream(stream, prefix.c_str(), elapsed);
         if (stream.fail() && zone < seconds && prefix[zone - 1] == '%') {
