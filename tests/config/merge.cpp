@@ -28,6 +28,27 @@ TEST(MergeTest, PartialMergeDoesNotOverwriteDefaults) {
     EXPECT_EQ(base.exportSettings.format.value(), ExportFormat::JSON);
 }
 
+TEST(MergeTest, AnEmptyOverlayKeepsEverySettingAndAFullOneSetsEach) {
+    const auto full = LogAnalyzerSettings::fromJson(R"({
+        "lineParsePattern": "^(.+) (.+): (.*)$", "logEntryStartPattern": "^INFO", "caseSensitiveParsing": false,
+        "maxMultilineBufferSize": 4096, "parserErrorAction": "Throw", "customLogLevelMappings": {"NOTICE": "INFO"},
+        "fieldMappings": [{"field": "timestamp", "groupIndex": 1, "formats": ["%F"]},
+                          {"field": "level", "groupIndex": 3}, {"field": "message", "groupIndex": 2}],
+        "filterRules": [{"field": "message", "op": "CONTAINS", "value": "x"}],
+        "rootFilterExpression": {"condition": {"field": "level", "op": "EQUALS", "value": "INFO"}},
+        "statisticConfigs": [{"type": "UNIQUE_MESSAGES"}],
+        "exportSettings": {"outputPath": "a.csv", "format": "CSV", "fieldsToExport": [{"field": "level"}],
+                           "includeHeader": false, "jsonIndent": 1, "separator": ";", "textFormatString": "{level}",
+                           "useAnsiColors": true, "sortBy": "level", "sortOrder": "desc", "includeSummary": false}
+    })").value();
+    auto kept = full;
+    kept.merge(LogAnalyzerSettings{});
+    EXPECT_EQ(kept.toJson(), full.toJson());
+    LogAnalyzerSettings filled;
+    filled.merge(full);
+    EXPECT_EQ(filled.toJson(), full.toJson());
+}
+
 TEST(MergeTest, AnEmptyStartPatternReplacesTheInheritedOne) {
     auto settings = LogAnalyzerSettings::fromJson(R"({"logEntryStartPattern": "^INFO"})").value();
     settings.merge(LogAnalyzerSettings::fromJson(R"({"logEntryStartPattern": ""})").value());

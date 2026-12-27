@@ -91,7 +91,8 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
 
     std::string jsonContent = R"({
         "lineParsePattern": "^${LOG_ANALYZER_TEST_VAR} (.+) ([A-Z]+): (.*)$",
-        "exportSettings": {"textFormatString": "\\$LOG_ANALYZER_TEST_VAR|\\\\$LOG_ANALYZER_TEST_VAR"}
+        "exportSettings": {"textFormatString": "\\$LOG_ANALYZER_TEST_VAR|\\\\$LOG_ANALYZER_TEST_VAR"},
+        "filterRules": [{"field": "message", "op": "CONTAINS", "value": "${LOG_ANALYZER_TEST_VAR}"}]
     })";
     auto configPath = testDir / "config.json";
     createTestFile(configPath, jsonContent);
@@ -106,6 +107,8 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
 #endif
     ASSERT_EQ(settings.lineParsePattern, "^expanded_value (.+) ([A-Z]+): (.*)$");
     EXPECT_EQ(settings.exportSettings.textFormatString, R"($LOG_ANALYZER_TEST_VAR|\\expanded_value)");
+    ASSERT_EQ(settings.filterRules.size(), 1u);
+    EXPECT_EQ(settings.filterRules[0].value, "expanded_value");
 
     createTestFile(configPath, R"({"exportSettings": {"textFormatString": "$LOG_ANALYZER_TEST_VAR"}})");
     const auto unexpanded = LogAnalyzerSettings::fromFile(configPath, false);

@@ -311,6 +311,7 @@ TEST_F(StatisticsTest, CreateCollectorFactory) {
     auto topNCollector = Statistics::createCollector(topNConfig);
     ASSERT_NE(topNCollector, nullptr);
     EXPECT_EQ(topNCollector->getName(), "top_n_field_values_message");
+    EXPECT_EQ(topNCollector->generateReport()["top_n"], 5);
 
     StatisticConfig aliasConfig;
     aliasConfig.type = StatisticType::FIELD_VALUE_COUNT;
