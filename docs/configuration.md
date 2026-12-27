@@ -157,7 +157,7 @@ Supported internal levels: `TRACE`, `DEBUG`, `INFO`, `WARNING` (alias `WARN`), `
 
 #### Multi-line Parsing and Parse Errors
 
-When `logEntryStartPattern` is unset, each line is parsed on its own with no buffering. When set, lines are buffered until the next start line. The start line is always kept whole.
+When `logEntryStartPattern` is unset or empty, each line is parsed on its own with no buffering. When set, lines are buffered until the next start line. The start line is always kept whole.
 
 Each continuation uses one byte for the separating newline, even for a blank line.
 At `maxMultilineBufferSize`, the parser keeps as much as fits without splitting a

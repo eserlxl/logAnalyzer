@@ -296,7 +296,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
         }
 
         if (j.contains("logEntryStartPattern") && j.at("logEntryStartPattern").is_string()) {
-            settings.logEntryStartPattern = j.at("logEntryStartPattern").get<std::string>();
+            settings.setLogEntryStartPattern(j.at("logEntryStartPattern").get<std::string>());
         } else if (j.contains("logEntryStartPattern") && !j.at("logEntryStartPattern").is_null()) {
             errors.push_back("Invalid type for 'logEntryStartPattern'. Expected string or null.");
         } else if (j.contains("logEntryStartPattern") && j.at("logEntryStartPattern").is_null()) {
