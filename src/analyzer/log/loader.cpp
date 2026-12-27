@@ -202,30 +202,14 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::appendStream(
 
         if (entries_.empty()) {
             entries_ = std::move(newEntries);
-        } else if (entries_.back().timestamp <= newEntries.front().timestamp) {
+        } else {
+            // Entries mostly arrive in order, so only those later than the first new one take part in the merge.
+            const auto start = std::ranges::upper_bound(entries_, newEntries.front().timestamp, {}, &LogEntry::timestamp) - entries_.begin();
+            const auto middle = std::ssize(entries_);
             entries_.insert(entries_.end(),
                             std::make_move_iterator(newEntries.begin()),
                             std::make_move_iterator(newEntries.end()));
-        } else if (newEntries.back().timestamp < entries_.front().timestamp) {
-            std::vector<LogEntry> mergedEntries;
-            mergedEntries.reserve(entries_.size() + newEntries.size());
-            mergedEntries.insert(mergedEntries.end(),
-                                 std::make_move_iterator(newEntries.begin()),
-                                 std::make_move_iterator(newEntries.end()));
-            mergedEntries.insert(mergedEntries.end(),
-                                 std::make_move_iterator(entries_.begin()),
-                                 std::make_move_iterator(entries_.end()));
-            entries_.swap(mergedEntries);
-        } else {
-            std::vector<LogEntry> mergedEntries;
-            mergedEntries.reserve(entries_.size() + newEntries.size());
-            std::merge(std::make_move_iterator(entries_.begin()), std::make_move_iterator(entries_.end()),
-                       std::make_move_iterator(newEntries.begin()), std::make_move_iterator(newEntries.end()),
-                       std::back_inserter(mergedEntries),
-                       [](const LogEntry& a, const LogEntry& b) {
-                           return a.timestamp < b.timestamp;
-                       });
-            entries_.swap(mergedEntries);
+            std::ranges::inplace_merge(entries_.begin() + start, entries_.begin() + middle, entries_.end(), {}, &LogEntry::timestamp);
         }
     }
     lastReport = report;

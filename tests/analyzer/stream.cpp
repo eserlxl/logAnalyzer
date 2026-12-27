@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include "analyzer/core.h"
 #include <algorithm>
+#include <format>
 #include <fstream>
 #include <filesystem>
 #include <chrono>
@@ -619,6 +620,26 @@ TEST_F(LogAnalyzerStreamTest, EveryFileHasItsOwnEntriesLineNumbersAndWarnings) {
     for (const auto& file : files) {
         EXPECT_NE(warnings.find("Warning: 2 more parse warning(s) suppressed for " + file + ".\n"), std::string::npos) << warnings;
     }
+}
+
+TEST_F(LogAnalyzerStreamTest, LateLinesReuseCapacityAndLandInOrder) {
+    ::setenv("TZ", "UTC", 1);
+    // The lines of two sources arrive one by one, those of the second source five seconds late.
+    const auto second = [](int line) { return line % 2 == 0 ? line : std::max(line - 5, 0); };
+    std::vector<int> expected;
+    size_t capacityChanges = 0;
+    for (int line = 0; line < 600; ++line) {
+        const auto capacity = analyzer.getEntries().capacity();
+        std::istringstream input(std::format("2026-01-01 10:{:02}:{:02} INFO: {}\n", second(line) / 60, second(line) % 60, line));
+        ASSERT_TRUE(analyzer.streamIn(input, "live", ParserErrorAction::Throw));
+        if (analyzer.getEntries().capacity() != capacity) ++capacityChanges;
+        expected.push_back(line);
+    }
+    EXPECT_LT(capacityChanges, 30u);
+    std::ranges::stable_sort(expected, {}, second);
+    std::vector<int> lines;
+    for (const auto& entry : analyzer.getEntries()) lines.push_back(std::stoi(entry.message));
+    EXPECT_EQ(lines, expected);
 }
 
 TEST_F(LogAnalyzerStreamTest, StreamInKeepsOrderWithinAndAcrossOverlappingBatches) {
