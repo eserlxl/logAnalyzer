@@ -78,6 +78,12 @@ bool isWindowsFolder(std::string_view text) noexcept {
            ((drive || text.starts_with("\\\\")) && !std::string_view(" =:\\").contains(text[text.size() - 2]));
 }
 
+// "status == 200" compares and "a => b" points somewhere. A mail header such as subject==?utf-8?Q?hi?= does assign.
+bool isAssignment(std::string_view text, size_t equals) noexcept {
+    const auto next = text.substr(equals + 1, 2);
+    return next == "=?" || !(next.starts_with('=') || next.starts_with('>'));
+}
+
 bool startsPair(std::string_view text) noexcept {
     size_t pos = 0;
     while (const size_t length = keyCharLength(text.substr(pos))) {
@@ -228,7 +234,7 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
             keyStart = prev;
         }
 
-        if (keyStart == keyEnd) {
+        if (keyStart == keyEnd || !isAssignment(sv, eq)) {
             i = eq + 1;
             continue;
         }

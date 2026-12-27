@@ -103,6 +103,8 @@ before parsing. You can remap any of these groups with `--field-map` alone.
 Message keys accept ASCII letters, digits, `_`, `.`, `-` and valid non-ASCII characters
 other than whitespace. A no-break space separates `user=bob` from preceding text.
 Keys such as `größe` and `用户` keep their spelling. The last pair for each key wins.
+Comparisons and arrows, as in `status == 200` and `a => b`, are not pairs. Encoded mail headers
+such as `subject==?utf-8?Q?hi?=` are.
 
 Use single or double quotes for values with spaces or commas. Escaped quotes and
 backslashes stay in the value. In `user=a note="say \"hi\" user=b now" next=yes`,

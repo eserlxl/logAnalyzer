@@ -323,6 +323,25 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_PairsEndWithTheirLine) {
         {"rows", "3"}, {"empty", ""}, {"step", ""}, {"last", "word"}, {"note", "two\nlines"}}));
 }
 
+TEST(ParserUtilsTest, ParseLegacyStructuredData_ComparisonsAndArrowsAreNoPairs) {
+    using Pairs = std::map<std::string, std::string>;
+    const std::vector<std::pair<std::string, Pairs>> cases{
+        {R"(status="500" check: status == 200)", {{"status", "500"}}},
+        {"assert count == 0", {}},
+        {"if (a==b) c=1, x===y", {{"c", "1"}}},
+        {R"(Basic dXNlcjpwYXNz== user="bob")", {{"user", "bob"}}},
+        {"state => done id=7 :name=>x", {{"id", "7"}}},
+        {R"(token=YWJj== rule="a == b" flag=c==d)", {{"token", "YWJj=="}, {"rule", "a == b"}, {"flag", "c==d"}}},
+        {"a=1\u00a0x==2", {{"a", "1"}}},
+        {"subject==?utf-8?Q?hi?= last=", {{"subject", "=?utf-8?Q?hi?="}, {"last", ""}}},
+    };
+    for (const auto& [message, expected] : cases) {
+        Pairs results;
+        Utils::parseLegacyStructuredData(message, results);
+        EXPECT_EQ(results, expected) << message;
+    }
+}
+
 TEST(ParserUtilsTest, ParseLegacyStructuredData_EmptyQuotedValue) {
     std::string log = "key1=\"\" key2=''";
     std::map<std::string, std::string> results;
