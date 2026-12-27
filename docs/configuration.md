@@ -233,7 +233,7 @@ if any. Negation preserves errors.
 | `value` | string, number, boolean, or array | conditional | Required except for `IS_PRESENT`, `IS_ABSENT`, `IS_NULL`, `IS_NOT_NULL`. Must be a JSON array for `IN` and `NOT_IN`. |
 | `value_type` | string or integer | no | Value type: `AUTO` (default), `STRING`, `INT`, `DOUBLE` (`FLOAT`), `BOOL`, `DATETIME`, `VERSION`, `IP_ADDRESS`, `REGEX`, `LOG_LEVEL`. |
 | `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
-| `datetimeFormat` | string | conditional | Required non-empty timestamp format when `value_type` is `DATETIME`. |
+| `datetimeFormat` | string | conditional | Required non-empty timestamp format when `value_type` is `DATETIME`. Without a `value_type` it selects `DATETIME`. |
 
 In a JSON filter condition, `"field": "custom.x"` matches only the literal key `custom.x`.
 The equivalent [CLI expression](cli-reference.md#expression-filter-reference) uses `custom.custom.x`.

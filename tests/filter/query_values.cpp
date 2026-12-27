@@ -108,6 +108,21 @@ TEST(QueryValues, TimestampFromJsonUsesItsFormatForTheConstant) {
     EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
 }
 
+TEST(QueryValues, ATimeFormatWithoutAValueTypeSelectsDatetime) {
+    LogEntry february;
+    february.timestamp = Utils::parseTime("2026-02-01").value();
+    february.customFields = {{"created", "01/02/2026"}, {"day", "01022026"}};
+    for (const auto& [field, value, format] : std::vector<std::tuple<std::string, nlohmann::json, std::string>>{
+             {"timestamp", "10/01/2026", "%d/%m/%Y"}, {"created", "10/01/2026", "%d/%m/%Y"}, {"day", 10012026, "%d%m%Y"}}) {
+        FilterCondition condition;
+        const auto loaded = from_json({{"field", field}, {"op", "GREATER_THAN"}, {"value", value}, {"datetimeFormat", format}}, condition);
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(FilterExpression::makeCondition(condition).evaluate(february), true) << field;
+        condition.valueType = FilterValueType::AUTO; // As in a condition built in code.
+        EXPECT_EQ(FilterExpression::makeCondition(condition).evaluate(february), true) << field;
+    }
+}
+
 TEST(QueryValues, TimestampEqualitySurvivesSavingInTokyoAndLoadingInUtc) {
     using namespace std::chrono;
     setenv("TZ", "Asia/Tokyo", 1);

@@ -390,6 +390,8 @@ TEST_F(FilterTestFixture, AutomaticTimestampComparisonsUseTimes) {
     EXPECT_TRUE(condition.validate());
     condition.value = "12:00";
     condition.op = FilterOperator::CONTAINS;
+    EXPECT_FALSE(condition.validate()); // The format still asks for a time.
+    condition.datetimeFormat.reset();
     EXPECT_TRUE(condition.validate());
     EXPECT_EQ(evaluateCondition(condition, entry), true);
 }

@@ -267,6 +267,7 @@ struct FilterCondition {
     FilterValueType comparisonType() const {
         // The JSON reader and the query parser store the type here; a condition built in code can hold AUTO.
         if (valueType != FilterValueType::AUTO) return valueType;
+        if (datetimeFormat) return FilterValueType::DATETIME; // Only times have a format.
         if (detail::isLevelComparison(field, op)) return FilterValueType::LOG_LEVEL;
         return field == LogEntryField::TIMESTAMP && detail::isRelationalOperator(op) ? FilterValueType::DATETIME : valueType;
     }
@@ -489,9 +490,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     const bool wideInteger = valJson.is_number_unsigned() &&
                              valJson.get<uint64_t>() > static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
 
-    if (fc.valueType == FilterValueType::AUTO && detail::isLevelComparison(fc.field, fc.op)) {
-        fc.valueType = FilterValueType::LOG_LEVEL;
-    }
+    if (fc.datetimeFormat || detail::isLevelComparison(fc.field, fc.op)) fc.valueType = fc.comparisonType();
 
     // --- Pre-computation and Type-safe Value Parsing ---
     FilterValueType targetType = fc.valueType;
@@ -547,11 +546,13 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 }
                 break;
             case FilterValueType::DATETIME: {
-                if (!valJson.is_string()) return std::unexpected(makeError(Code::InvalidArgument, "Type mismatch: value for DATETIME must be a string.", current_path, "value"));
+                if (!valJson.is_string() && !valJson.is_number_integer()) {
+                    return std::unexpected(makeError(Code::InvalidArgument, "Type mismatch: value for DATETIME must be a string or integer.", current_path, "value"));
+                }
                 if (!fc.datetimeFormat || fc.datetimeFormat->empty()) {
                     return std::unexpected(makeError(Code::InvalidArgument, "DATETIME value_type requires a non-empty 'datetimeFormat'.", current_path, "datetimeFormat"));
                 }
-                auto text = valJson.get<std::string>();
+                auto text = valJson.is_string() ? valJson.get<std::string>() : valJson.dump();
                 if (fc.field == LogEntryField::TIMESTAMP) {
                     auto timestamp = Utils::parseTimeWithFormats(text, {*fc.datetimeFormat});
                     if (!timestamp) {
