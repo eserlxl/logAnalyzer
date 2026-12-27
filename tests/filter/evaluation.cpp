@@ -867,3 +867,17 @@ TEST_F(FilterTestFixture, ParseSemanticVersionFastRejectsNonVersionStrings) {
     ASSERT_TRUE(Utils::parseSemanticVersion("0.0.0").has_value());
     ASSERT_TRUE(Utils::parseSemanticVersion("1.2.3-rc.1+build.4").has_value());
 }
+
+TEST_F(FilterTestFixture, ErrorsShowTheBeginningOfALongFieldOnOneLine) {
+    LogEntry entry;
+    entry.customFields["trace"] = "first line\nsecond line" + std::string(5000, '.');
+    for (const auto& [type, value] : {std::pair{FilterValueType::INT, "1"}, {FilterValueType::DOUBLE, "1"}, {FilterValueType::BOOL, "true"},
+                                      {FilterValueType::VERSION, "1.2.3"}, {FilterValueType::IP_ADDRESS, "1.2.3.4"}}) {
+        const auto condition = FilterCondition::createCustomTyped("trace", FilterOperator::EQUALS, value, type);
+        ASSERT_TRUE(condition) << toString(type);
+        const auto result = evaluateCondition(*condition, entry);
+        ASSERT_FALSE(result) << toString(type);
+        EXPECT_TRUE(result.error().message.contains(R"(: first line\nsecond line.)")) << result.error().message;
+        EXPECT_LT(result.error().message.size(), 300u);
+    }
+}

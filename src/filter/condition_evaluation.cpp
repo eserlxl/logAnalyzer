@@ -3,6 +3,7 @@
 
 #include "filter/condition_evaluation.h"
 #include "core/CaseInsensitiveLess.h"
+#include "core/log/parser_utils.h"
 #include "filter/expression.h"
 #include "filter/enum_string_conversions.h"
 #include "utils/core.h"
@@ -280,7 +281,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
 
     const auto invalidField = [&] {
         return std::unexpected(ErrorCode::Error(Code::ConversionError,
-            "Field value is not a valid " + toString(cond.valueType) + ": " + fieldValue));
+            "Field value is not a valid " + toString(cond.valueType) + ": " + Utils::formatErrorPreview(fieldValue)));
     };
 
     const auto parseNumber = cond.valueType == FilterValueType::INT
@@ -355,7 +356,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
 
                 case FilterValueType::IP_ADDRESS: {
                     auto fieldIp = Utils::parseIpAddress(fieldValue);
-                    if (!fieldIp) return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field value is not a valid IP address: " + fieldValue));
+                    if (!fieldIp) return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field value is not a valid IP address: " + Utils::formatErrorPreview(fieldValue)));
                     const auto condIp = prepared ? prepared->ipAddress : Utils::parseIpAddress(condValue);
                     if (!condIp) return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Condition value is not a valid IP address: " + condValue));
                     return compareValues(*fieldIp, *condIp, cond.op);
@@ -364,7 +365,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                 case FilterValueType::VERSION: {
                     auto fieldVer = Utils::parseSemanticVersion(fieldValue);
                     if (!fieldVer) {
-                        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field value is not a valid Semantic Version: " + fieldValue));
+                        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Field value is not a valid Semantic Version: " + Utils::formatErrorPreview(fieldValue)));
                     }
                     const auto condVer = prepared ? prepared->version : Utils::parseSemanticVersion(condValue);
                     if (!condVer) {
