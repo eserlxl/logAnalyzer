@@ -1274,6 +1274,14 @@ TEST(LogParserTest, WithoutStartPatternProcessesImmediatelyAndDoesNotBuffer) {
     EXPECT_TRUE(parser->flushRemaining().empty());
 }
 
+TEST(LogParserTest, AnEmptyStartPatternMeansNone) {
+    auto parser = DefaultLogParser::create("(.*)", {FieldMapping{LogEntryField::MESSAGE, std::optional<size_t>(1)}}, {}, "", std::nullopt,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false).value();
+    const auto entry = parser->processLine("one", 1, "app.log");
+    ASSERT_TRUE(entry && *entry);
+    EXPECT_EQ((**entry).message, "one");
+}
+
 TEST(LogParserTest, MultiLineDefaultDotStarAppendsContinuationsAndFlushReturnsError) {
     std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)";
     std::vector<FieldMapping> mappings = {

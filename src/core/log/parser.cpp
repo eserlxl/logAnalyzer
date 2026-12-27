@@ -86,6 +86,8 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
     }
 
     std::optional<std::regex> compiledLogEntryStartRegex;
+    // An empty pattern would match every line and hold each entry back until the next line.
+    if (logEntryStartPattern == "") logEntryStartPattern.reset();
     if (logEntryStartPattern) {
         try {
             std::regex::flag_type startFlags = std::regex::optimize;

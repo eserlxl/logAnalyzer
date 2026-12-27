@@ -28,6 +28,12 @@ TEST(MergeTest, PartialMergeDoesNotOverwriteDefaults) {
     EXPECT_EQ(base.exportSettings.format.value(), ExportFormat::JSON);
 }
 
+TEST(MergeTest, AnEmptyStartPatternReplacesTheInheritedOne) {
+    auto settings = LogAnalyzerSettings::fromJson(R"({"logEntryStartPattern": "^INFO"})").value();
+    settings.merge(LogAnalyzerSettings::fromJson(R"({"logEntryStartPattern": ""})").value());
+    EXPECT_EQ(settings.logEntryStartPattern, "");
+}
+
 TEST(MergeTest, PartialMergePreservesCustomFieldMappings) {
     LogAnalyzerSettings base;
     base.clearFieldMappings()

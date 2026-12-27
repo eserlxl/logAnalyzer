@@ -148,11 +148,9 @@ TEST_F(LogAnalyzerConfigTest, FromJsonOptionalFields) {
     ASSERT_TRUE(result1.value().logEntryStartPattern.has_value());
     ASSERT_EQ(result1.value().logEntryStartPattern.value(), "^START");
 
-    for (const std::string none : {"null", R"("")"}) {
-        auto result2 = LogAnalyzerSettings::fromJson(R"({"logEntryStartPattern": )" + none + "}");
-        ASSERT_TRUE(result2.has_value()) << none;
-        EXPECT_FALSE(result2.value().logEntryStartPattern.has_value()) << none;
-    }
+    auto result2 = LogAnalyzerSettings::fromJson(R"({"logEntryStartPattern": null})");
+    ASSERT_TRUE(result2.has_value());
+    EXPECT_FALSE(result2.value().logEntryStartPattern.has_value());
 
     std::string jsonContent3 = R"({
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
