@@ -256,7 +256,8 @@ the comparison. Omit `value_type` or use `AUTO` to keep type inference.
 
 An operator that does not fit the stated type prevents startup. `INT`, `DOUBLE`, `DATETIME`,
 `VERSION`, `IP_ADDRESS` and `LOG_LEVEL` take the equality and ordering operators, `BOOL` takes
-`EQUALS` and `NOT_EQUALS`, and `LOG_LEVEL` also takes `EQUALS_I` and `NOT_EQUALS_I`. With an
+`EQUALS` and `NOT_EQUALS`, and `LOG_LEVEL` also takes `EQUALS_I` and `NOT_EQUALS_I`. Except on
+`LEVEL`, `IN` and `NOT_IN` compare text with every type: `7` does not match `007`. With an
 inferred type, `CONTAINS` and the other text operators compare a number or boolean `value` as text,
 but `REGEX` requires a string.
 
