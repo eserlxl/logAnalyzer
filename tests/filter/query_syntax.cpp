@@ -112,6 +112,8 @@ TEST(QuerySyntax, CustomFieldCanShareAStandardName) {
     expectQuery("custom.level is present", entry, true);
     expectQuery("custom.level is not null", entry, true);
     expectQuery("custom.other is not null", entry, false);
+    expectQuery("custom.level is null", entry, false);
+    expectQuery("custom.other is null", entry, true);
 }
 
 TEST(QuerySyntax, InListsUseTextCaseAndLevelAliases) {

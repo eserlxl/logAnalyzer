@@ -143,6 +143,8 @@ TEST_F(StatisticsTest, RepairedLabelsAreGroupedBeforeRanking) {
     EXPECT_EQ(fields.generateReport().at("total_unique_values"), 2);
     EXPECT_EQ(topMessages.generateReport().at("messages"), (json{{{"message", "\uFFFD"}, {"count", 5}}}));
     EXPECT_EQ(topFields.generateReport().at("values"), (json{{{"value", "\uFFFD"}, {"count", 5}}}));
+    EXPECT_EQ(topFields.generateReport().at("custom_field_key"), "user");
+    EXPECT_FALSE(TopNFieldValuesCollector(1, "message").generateReport().contains("custom_field_key"));
 }
 
 TEST_F(StatisticsTest, MessageLabelsKeepEscapesAndReplaceIncompleteSequences) {
@@ -1269,12 +1271,15 @@ TEST_F(StatisticsTest, GapDetectorRoundTrip) {
 TEST_F(StatisticsTest, CreateCollectorFactoryGapDetectorThresholdParam) {
     StatisticConfig config;
     config.type = StatisticType::FIND_GAPS;
-    config.params["threshold_ms"] = "200";
-    auto collector = Statistics::createCollector(config);
-    ASSERT_NE(collector, nullptr);
-    ASSERT_EQ(collector->getName(), "gap_detector");
-    const json report = collector->generateReport();
-    ASSERT_EQ(report["threshold_ms"], 200);
+    // The second threshold, 35 days, does not fit into an int.
+    for (const long long threshold : {200LL, 3'000'000'000LL}) {
+        config.params["threshold_ms"] = std::to_string(threshold);
+        auto collector = Statistics::createCollector(config);
+        ASSERT_NE(collector, nullptr);
+        ASSERT_EQ(collector->getName(), "gap_detector");
+        const json report = collector->generateReport();
+        ASSERT_EQ(report["threshold_ms"], threshold);
+    }
 }
 
 TEST_F(StatisticsTest, EntryRateCollectorBasic) {

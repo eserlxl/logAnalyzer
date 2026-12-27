@@ -83,6 +83,16 @@ TEST(JsonLogParserTest, CanonicalKeysTakePrecedenceEvenWithAnInvalidValue) {
         {"time", "1"}, {"lvl", "info"}, {"msg", "other"}, {"thread", "b"}, {"hostname", "worker"}}));
 }
 
+TEST(JsonLogParserTest, NamesOfTheExportAreTriedLast) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const auto entry = parser.parseLine(
+        R"({"TIMESTAMP":"x","@timestamp":0,"LEVEL":"x","severity":"INFO","MESSAGE":"x","msg":"a","THREAD_ID":"x","thread_id":"b",)"
+        R"("MODULE":"x","module":"c","HOST":"x","hostname":"d"})", 1, "app.jsonl");
+    ASSERT_TRUE(entry) << entry.error().toString();
+    EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{
+        {"TIMESTAMP", "x"}, {"LEVEL", "x"}, {"MESSAGE", "x"}, {"THREAD_ID", "x"}, {"MODULE", "x"}, {"HOST", "x"}}));
+}
+
 TEST(JsonLogParserTest, SourceLineNumberAndIdNeedTheTypeOfTheExport) {
     JsonLogParser parser({}, ParserErrorAction::Throw);
     const std::string start = R"({"ts":0,"level":"INFO","msg":"a",)";

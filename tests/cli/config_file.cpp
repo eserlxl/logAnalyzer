@@ -185,6 +185,19 @@ TEST(CliConfigFileTest, BuiltInPatternCanBeAnExplicitOverride) {
     EXPECT_EQ(result.out, line);
 }
 
+TEST(CliConfigFileTest, CaseInsensitiveParsingCoversBothPatterns) {
+    TempDir dir;
+    const auto config = dir.write("case.json", R"({"caseSensitiveParsing":false,"logEntryStartPattern":"^\\S+ \\S+ [A-Z]+:"})");
+    const ProgramOptions input{.input = "2026-01-01 10:00:00 INFO: a\n  more\n2026-01-01 10:00:01 error: b\n"};
+    for (const bool stream : {false, true}) {
+        std::vector<std::string> args{"-", "--config", config, "--level", "ERROR"};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, input);
+        EXPECT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "2026-01-01 10:00:01 ERROR: b\n");
+    }
+}
+
 TEST(CliConfigFileTest, CustomSortPreservesKeySpellingAndCommandLineOverrides) {
     TempDir dir;
     const auto log = dir.write("requests.log",
@@ -267,8 +280,10 @@ TEST(CliConfigFileTest, JsonIndentBoundaryForEntriesAndStatistics) {
     EXPECT_EQ(output, report.dump(1024) + '\n');
 
     for (const bool stream : {false, true}) {
-        std::vector<std::string> args{"-", "--config", config, "--format", "ndjson", "--json-fields", "message"};
+        std::vector<std::string> args{"-", "--config", config, "--format", "ndjson"};
         if (stream) args.emplace_back("--stream");
+        EXPECT_EQ(std::ranges::count(runProgram(args, input).out, '\n'), 2);
+        args.insert(args.end(), {"--json-fields", "message"});
         const auto lines = runProgram(args, input);
         ASSERT_EQ(lines.exitCode, 0) << lines.err;
         EXPECT_EQ(lines.out, R"({"MESSAGE":"first"})" "\n" R"({"MESSAGE":"second"})" "\n");

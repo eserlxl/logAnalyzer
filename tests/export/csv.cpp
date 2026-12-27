@@ -43,6 +43,11 @@ TEST(ExporterCsvTest, CustomSeparator) {
     std::string expectedHeader = "ID;TIMESTAMP;LEVEL;MESSAGE\n";
     std::string expectedRow1 = "1;\"\";INFO;Message 1\n";
     ASSERT_EQ(ss.str(), expectedHeader + expectedRow1);
+
+    ss.str("");
+    settings.fieldsToExport = {ExportFieldMapping(LogEntryField::LEVEL, "Level; name"), ExportFieldMapping(LogEntryField::MESSAGE, "a,b")};
+    exporter.exportLogEntries(ss, entries, settings);
+    EXPECT_EQ(ss.str(), "\"Level; name\";a,b\nINFO;Message 1\n");
 }
 
 TEST(ExporterCsvTest, NoHeader) {

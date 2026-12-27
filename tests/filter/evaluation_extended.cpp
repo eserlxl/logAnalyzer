@@ -304,6 +304,23 @@ TEST_F(FilterTestFixture, IntegerConstantsRemainExactAcrossNumericTypes) {
         entry.customFields["count"] = "9007199254740992";
         EXPECT_EQ(expression.evaluate(entry), false);
     }
+    const auto negative = createExprFromJson({{"field", "count"}, {"op", "EQUALS"}, {"value", -9007199254740994.0}});
+    entry.customFields["count"] = "-9007199254740994";
+    EXPECT_EQ(negative.evaluate(entry), true);
+    entry.customFields["count"] = "-9007199254740993";
+    EXPECT_EQ(negative.evaluate(entry), false);
+}
+
+TEST_F(FilterTestFixture, JsonTextEqualityIgnoresCaseByDefault) {
+    LogEntry entry;
+    entry.message = "OK";
+    for (const bool sensitive : {false, true}) {
+        nlohmann::json condition{{"field", "message"}, {"op", "EQUALS"}, {"value", "ok"}};
+        if (sensitive) condition["caseSensitive"] = true;
+        EXPECT_EQ(createExprFromJson(condition).evaluate(entry), !sensitive);
+        condition["op"] = "NOT_EQUALS";
+        EXPECT_EQ(createExprFromJson(condition).evaluate(entry), sensitive);
+    }
 }
 
 TEST_F(FilterTestFixture, ExplicitStringBoundsAlwaysCompareText) {

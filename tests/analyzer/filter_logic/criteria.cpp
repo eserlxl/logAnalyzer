@@ -46,6 +46,14 @@ TEST_F(AnalyzerTestFixture, FilterByKeywordCriteria) {
     EXPECT_TRUE(std::all_of(result.value().begin(), result.value().end(), [](const LogEntry& e){
         return e.message.find("User") != std::string::npos;
     }));
+
+    for (const bool caseSensitive : {false, true}) {
+        criteria.keyword = "uSER";
+        criteria.keywordCaseSensitive = caseSensitive;
+        const auto expression = analyzer.createFilterExpressionFromCriteria(criteria);
+        ASSERT_TRUE(expression);
+        EXPECT_EQ(analyzer.getFilteredEntries(*expression)->size(), caseSensitive ? 0 : 2);
+    }
 }
 
 TEST_F(AnalyzerTestFixture, FilterByRegexCriteriaValid) {

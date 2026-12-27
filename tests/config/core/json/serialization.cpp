@@ -54,6 +54,12 @@ TEST_F(LogAnalyzerConfigTest, ToJsonComprehensive) {
     ASSERT_EQ(j["rootFilterExpression"]["operator"], "OR");
     ASSERT_EQ(j["rootFilterExpression"]["operands"].size(), 2);
 
+    for (const auto& [action, name] : {std::pair{ParserErrorAction::Ignore, "ignore"}, std::pair{ParserErrorAction::Warn, "warn"},
+                                       std::pair{ParserErrorAction::Throw, "throw"}}) {
+        settings.parserErrorAction = action;
+        EXPECT_EQ(nlohmann::json::parse(settings.toJson()).at("parserErrorAction"), name);
+    }
+
     settings.logEntryStartPattern = std::nullopt;
     jsonString = settings.toJson();
     j = nlohmann::json::parse(jsonString);
