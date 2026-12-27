@@ -296,6 +296,16 @@ TEST(CliInputTest, LoaderMissingFileReturnsFileNotFoundAndReadErrorReturnsFileNo
     std::istream badStream2(&failingBuf2);
     auto [parsed, report] = analyzer.parseAndReport(badStream2, "broken.log", ParserErrorAction::Warn);
     EXPECT_EQ(report.status, ParseError::FILE_ERROR);
+
+    FailingStreambuf failingInput("2026-01-01 10:00:00 INFO: ok\n");
+    auto* const standardInput = std::cin.rdbuf(&failingInput);
+    std::size_t visited = 0;
+    const auto visitRes = analyzer.visitFile("-", ParserErrorAction::Warn, [&](LogEntry&&) { ++visited; });
+    std::cin.rdbuf(standardInput);
+    std::cin.clear();
+    EXPECT_EQ(visited, 1u);
+    ASSERT_FALSE(visitRes.has_value());
+    EXPECT_EQ(visitRes.error().code, Code::FileNotReadable);
     ASSERT_FALSE(report.parseErrors.empty());
 
     // The valid prefix of a failed replacement must not displace the previous entries.

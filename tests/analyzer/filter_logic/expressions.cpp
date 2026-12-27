@@ -20,6 +20,14 @@ TEST_F(AnalyzerTestFixture, FilterByExpressionValidationFailure) {
 }
 
 TEST_F(AnalyzerTestFixture, FilterByExpressionEvaluationFailure) {
+    auto cond = FilterCondition::createTyped(LogEntryField::MESSAGE, FilterOperator::GREATER_THAN, "1", FilterValueType::INT);
+    ASSERT_TRUE(cond.has_value());
+    auto result = analyzer.getFilteredEntries(FilterExpression(*cond));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, Code::ConversionError);
+}
+
+TEST_F(AnalyzerTestFixture, FilterByExpressionWithInvalidRegex) {
     auto cond = FilterCondition::createString(LogEntryField::MESSAGE, FilterOperator::REGEX, "[");
     ASSERT_TRUE(cond.has_value()); 
     FilterExpression expression(*cond);

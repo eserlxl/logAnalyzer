@@ -80,6 +80,13 @@ TEST_F(AnalyzerTestFixture, FilterByTimeRangeCriteria) {
     EXPECT_EQ(result.value().size(), 2);
     std::vector<LogEntry> expected_entries = {baseEntries[2], baseEntries[3]};
     EXPECT_TRUE(compareLogEntryVectors(result.value(), expected_entries));
+
+    criteria.startTime.reset();
+    exprRes = analyzer.createFilterExpressionFromCriteria(criteria);
+    ASSERT_TRUE(exprRes.has_value());
+    result = analyzer.getFilteredEntries(*exprRes);
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    EXPECT_TRUE(compareLogEntryVectors(result.value(), {baseEntries.begin(), baseEntries.begin() + 4}));
 }
 
 TEST_F(AnalyzerTestFixture, CriteriaCallsSharePreciseTimeBoundaries) {

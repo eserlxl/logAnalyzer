@@ -19,11 +19,17 @@ protected:
     LogAnalyzer analyzer;
 };
 
-TEST_F(LogAnalyzerExportTest, ExportAsCsvEdgeCases) {
-    std::stringstream ss;
-    FilterExpression expression;
-    (void)analyzer.exportAsCsv(ss, expression, true);
-    ASSERT_FALSE(ss.str().empty());
+TEST_F(LogAnalyzerExportTest, TheCsvHeaderIsOptional) {
+    LogEntry entry;
+    entry.message = "one, two";
+    entry.sourceFile = "app.log";
+    analyzer.replaceEntries({entry});
+    const std::string row = "0,N/A,UNKNOWN,\"one, two\",app.log\n";
+    for (const bool header : {false, true}) {
+        std::ostringstream out;
+        ASSERT_TRUE(analyzer.exportAsCsv(out, FilterExpression{}, header));
+        EXPECT_EQ(out.str(), (header ? "id,timestamp,level,message,source_file\n" : "") + row);
+    }
 }
 
 TEST_F(LogAnalyzerExportTest, ExportAsJsonEdgeCases) {

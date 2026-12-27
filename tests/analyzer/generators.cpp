@@ -223,16 +223,20 @@ TEST_F(GeneratorsTest, GeneratorOwnsSourceAndReportsProgress) {
     EXPECT_EQ((*it).sourceFile, std::string(120, 's'));
 }
 
-TEST_F(GeneratorsTest, StreamAnalyzeAppliesFilterExpression) {
+TEST_F(GeneratorsTest, StreamAnalyzeFiltersBeforeItTransforms) {
     auto condition = filter::FilterCondition::createString(
         LogEntryField::MESSAGE, filter::FilterOperator::EQUALS, "second");
     ASSERT_TRUE(condition.has_value());
     std::istringstream input(kLog);
     std::vector<std::string> messages;
-    for (const auto& entry : analyzer.streamAnalyze(input, "input", kIgnore, filter::FilterExpression(*condition))) {
+    const auto addMark = [](LogEntry entry) {
+        entry.message += "!";
+        return entry;
+    };
+    for (const auto& entry : analyzer.streamAnalyze(input, "input", kIgnore, filter::FilterExpression(*condition), addMark)) {
         messages.push_back(entry.message);
     }
-    EXPECT_EQ(messages, std::vector<std::string>{"second"});
+    EXPECT_EQ(messages, std::vector<std::string>{"second!"});
 }
 
 struct FailingInputBuffer : std::stringbuf {

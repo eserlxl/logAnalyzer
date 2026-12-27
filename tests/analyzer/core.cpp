@@ -354,6 +354,11 @@ TEST(LogAnalyzerCtorTest, InvalidRegexSettingsFallsBackInConstructor) {
     std::unique_ptr<LogAnalyzer> localAnalyzer;
     EXPECT_NO_THROW({ localAnalyzer = std::make_unique<LogAnalyzer>(settings); });
     ASSERT_NE(localAnalyzer, nullptr);
+    std::istringstream input("2026-01-01 10:00:00 INFO: built-in format\n");
+    ASSERT_TRUE(localAnalyzer->streamIn(input, "app.log", ParserErrorAction::Ignore));
+    const auto entries = localAnalyzer->getEntriesSnapshot();
+    ASSERT_EQ(entries.size(), 1u);
+    EXPECT_EQ(entries[0].message, "built-in format");
 }
 
 TEST_F(LogAnalyzerTest, ParseErrorsRecordOwnLineNumbersAndPreviewLimitAndCrlfBom) {

@@ -679,6 +679,22 @@ TEST(LogParserTest, MultiLineSingleEntryFile) {
     ASSERT_EQ(flushed[0].value().sourceFile, "single_entry.log");
 }
 
+TEST(LogParserTest, TheLetterCaseSettingAppliesToTheStartPattern) {
+    for (const bool caseSensitive : {false, true}) {
+        auto parser = DefaultLogParser::create(
+            R"(^entry ([\s\S]*)$)", {{LogEntryField::MESSAGE, std::make_optional(1)}}, {}, "^entry ", caseSensitive,
+            ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+        ASSERT_TRUE(parser);
+        EXPECT_FALSE((*parser)->processLine("entry one", 1, "app.log"));
+        const auto first = (*parser)->processLine("ENTRY two", 2, "app.log");
+        const auto rest = (*parser)->flushRemaining();
+        ASSERT_EQ(first.has_value(), !caseSensitive);
+        if (first) EXPECT_EQ(first->value().message, "one");
+        ASSERT_EQ(rest.size(), 1u);
+        EXPECT_EQ(rest[0].value().message, caseSensitive ? "one\nENTRY two" : "two");
+    }
+}
+
 // Test 2: A log file where the last entry requires flushRemaining. (Covered by MultiLineSingleEntryFile and MultiLineBasic)
 
 // Test 3: Multi-line entries containing blank lines or lines that might look like a logEntryStartPattern but aren't
