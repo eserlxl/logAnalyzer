@@ -40,7 +40,8 @@ If both paths lead to the same new file, or a link forms a loop, the program exi
 
 After checking options, paths and inputs, `--stream` opens and truncates the output file
 before reading the first line. It flushes the CSV header immediately when enabled, even
-if no entries match. Batch mode waits until analysis succeeds before opening the file.
+if no entries match. If the run fails later, the rows written so far stay in the file. Batch mode
+waits until analysis succeeds before opening the file.
 
 ### Parsing
 
@@ -118,7 +119,8 @@ Other zone abbreviations can be ambiguous. Use `%z` for a numeric offset such as
 The source defaults to the file path or `stdin`. A matching `source` capture overrides
 that default for filtering, deduplication and output. A group that matches an empty
 string sets the source to `""`, distinct from `stdin` in both modes. If an optional
-group does not participate, the default remains. Diagnostics always name the physical input.
+group does not participate, the default remains. Parse warnings name the physical input, filter
+warnings the source of the entry.
 
 To keep the input path, map the captured filename to a custom key such as
 `--field-map 1=origin`. Then `--expression 'origin = "db.cpp"'` selects the
@@ -192,7 +194,8 @@ Use `2026-10-25T02:00:00+01:00` to select the occurrence one hour later.
 
 Any other name looks up a custom field key (exact case).
 In `--expression`, the first `custom.` is part of the syntax. Use `custom.level` for the custom key `level`
-and `custom.custom.x` for the literal key `custom.x`. Text placeholders work the same way,
+and `custom.custom.x` for the literal key `custom.x`. A key that is a word of the syntax needs
+the prefix too, such as `custom.not`. Text placeholders work the same way,
 so `{custom.x}` always reads `x`.
 
 **Operators:** Operator keywords are case-insensitive.
@@ -203,16 +206,16 @@ so `{custom.x}` always reads `x`.
 | Equality (case-insensitive) | `equals_i`, `not_equals_i` | | Ignores letter case. |
 | Relational | `<`, `>`, `<=`, `>=` | `lt`, `less_than`, `gt`, `greater_than`, `lte`, `less_than_or_equal`, `less_than_or_equals`, `gte`, `greater_than_or_equal`, `greater_than_or_equals` | Compares instants for `timestamp`, severities for `level`, and auto-typed values for other fields. |
 | Substring (case-sensitive) | `contains`, `not contains`, `starts_with`, `ends_with` | `ct`, `not_contains`, `nct`, `sw`, `ew` | Respects letter case. |
-| Substring (case-insensitive) | `contains_i`, `not_contains_i`, `starts_with_i`, `ends_with_i` | `cti`, `ncti`, `swi`, `ewi` | Ignores letter case. Use `not_contains_i` (with underscore), not `not contains_i`. |
+| Substring (case-insensitive) | `contains_i`, `not_contains_i`, `starts_with_i`, `ends_with_i` | `cti`, `ncti`, `swi`, `ewi` | Ignores the case of ASCII letters. Use `not_contains_i` (with underscore), not `not contains_i`. |
 | Regular expression | `regex` | `regex_match`, `rx` | Case-sensitive ECMAScript regex search. |
-| Set membership | `in (v1, v2, ...)`, `not in (v1, v2, ...)` | `not_in (...)` | Comma-separated values in parentheses. Respects letter case for text; for `level`, level names and aliases (e.g., `warn`) match case-insensitively. |
+| Set membership | `in (v1, v2, ...)`, `not in (v1, v2, ...)` | `not_in (...)` | Comma-separated values in parentheses. Compares text and respects its letter case, so `7` does not match `007`; for `level`, level names and aliases (e.g., `warn`) match case-insensitively. |
 | Presence / null | `is present`, `is absent`, `is null`, `is not null` | `is_present`, `present`, `exists`, `is_absent`, `absent`, `missing`, `is_null`, `null`, `is_not_null`, `not_null`, `non_null` | Unary (no value). `is present` and `is not null` match when the field exists; `is absent` and `is null` match when it is missing. |
 
 **Case sensitivity and automatic type inference:**
 - `=` and `in` respect letter case on text fields (use `equals_i` for case-insensitive equality). On the standard `level` field, `=`, `!=`, `equals_i`, `not_equals_i`, `in` and `not in` treat `WARN` and `WARNING` as the same severity in any case. On `custom.level`, `equals_i` ignores case but keeps those spellings distinct.
 - There are no cast functions. For relational operators (`=`, `!=`, `<`, `>`, `<=`, `>=`) on non-`timestamp`/non-`level` fields, the value type is inferred automatically in this order: semantic version (`X.Y.Z`), IPv4/IPv6 address, decimal number, boolean (`true`/`false`), then plain text.
 - Semantic versions compare major, minor and patch components numerically, even beyond the native integer range. For example, `1.0.4294967296` follows `1.0.4294967295`. Ordering ignores build metadata (`+build`), while `=` and `!=` include it.
-- IP comparisons require the entire field to be a valid IPv4 or IPv6 address. An embedded zero byte invalidates the address. Compressed and expanded forms of the same IPv6 address compare equal.
+- IP comparisons require the entire field to be a valid IPv4 or IPv6 address. An embedded zero byte invalidates the address. Compressed and expanded forms of the same IPv6 address compare equal. IPv4 addresses sort before IPv6 addresses.
 - Quoting a number or boolean with `=` or `!=` (for example, `code = "007"` or `flag = "true"`) forces an exact case-sensitive text comparison.
 - Inside single or double quotes, a backslash escapes either quote character or another backslash and stays literal before any other character, as in `msg regex "\d+"`.
 - Integers compare exactly across the signed and unsigned 64-bit ranges. Floating-point comparisons allow a relative difference of four times double precision epsilon (about `8.9e-16`). Only zero compares equal to zero.
@@ -276,7 +279,7 @@ order. Empty strings, `NaN`, `inf` and `12ms` count as text.
 | `--text-format FORMAT_STRING` | | The `text` template accepts `{timestamp}`, `{timestamp:FORMAT}`, `{level}`, `{message}`, `{raw}`, `{id}`, `{sourceFile}`, `{lineNumber}`, `{threadId}`, `{module}`, `{host}`, `{customFields}`, and `{custom.KEY}` (empty when `KEY` is absent). | `{timestamp} {level}: {message}` |
 | `--csv-sep CHAR` | | One single-byte character for `csv` output. Double quotes, carriage returns, line feeds and NUL are invalid. | `,` |
 | `--csv-fields "FIELDS"` | | Comma-separated list of fields for `csv` output, with optional `as Alias` headers (e.g., `timestamp as Time, level, message`). | Batch: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `--stream`: `Timestamp, Level, Message, File` |
-| `--json-fields "FIELDS"` | | Comma-separated list of fields for `json` and `ndjson` output, with optional `as Alias` keys (e.g., `timestamp as time, level as severity, message`). | `json`: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `ndjson`: `ID, TIMESTAMP, LEVEL, MESSAGE, SOURCE_FILE, LINE_NUMBER, THREAD_ID, MODULE, HOST` + custom fields |
+| `--json-fields "FIELDS"` | | Comma-separated list of fields for `json` and `ndjson` output, with optional `as Alias` keys (e.g., `timestamp as time, level as severity, message`). If two fields share a key, the last one wins. | `json`: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `ndjson`: `ID, TIMESTAMP, LEVEL, MESSAGE, SOURCE_FILE, LINE_NUMBER, THREAD_ID, MODULE, HOST` + custom fields |
 | `--pretty` | | Pretty-prints `json` output and statistics JSON with 4-space indentation. | `false` |
 | `--include-summary` | | Includes `"summary": {"count": N}` in `json` output. Pass `--include-summary=false` to omit it. | `true` |
 | `--limit N` | | Returns at most `N` entries after the offset (`N > 0`). Only `--stream` stops reading at that point. | `(unlimited)` |
@@ -395,7 +398,7 @@ Use a short name or a [parameter list](configuration.md#statisticconfigs). Unkno
 - `time_bucket_histogram[:BUCKET_SECONDS]`, `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`
 - `type=FIELD_VALUE_COUNT,target_field=level` or `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`
 - `percentile_stats:FIELD` reports count, min, max, mean, population standard deviation and P50/P95/P99.
-  Quote a custom list in the shell, for example `--stats 'type=PERCENTILE_STATS,field=latency,percentiles=50;90;99.9'`.
+  Separate a custom list with semicolons and quote it in the shell, for example `--stats 'type=PERCENTILE_STATS,field=latency,percentiles=50;90;99.9'`.
 
 Percentile statistics read `id` and `lineNumber` (aliases `line`, `line_number`) directly.
 Write `custom.KEY` to skip the standard field of that name.

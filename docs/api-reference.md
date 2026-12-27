@@ -92,6 +92,7 @@ Use `setDefaultFieldMappings(settings)` to restore the three built-in capture ma
 Register a factory with `registerParserFactory()` and activate it with
 `selectParser()`. Both `setSettings()` and `setCustomLogLevelMapping()` rebuild
 the selected parser. A failed rebuild preserves the previous parser and settings.
+An exception from your `createParser()` reaches the caller.
 `getSelectedParserIdentifier()` returns a `std::string` copy that remains valid
 across concurrent parser changes. It is empty before the first selection.
 
@@ -209,6 +210,8 @@ incomplete entry and skips the `Complete` progress notification.
 A missing or null cancellation token leaves parsing enabled. Cancellation is checked between
 lines. Cancelling `streamAnalyze` ends iteration without reporting a read error.
 A cancelled load waiting on a pipe can finish when the next line arrives or the pipe closes.
+Its report has the status `CANCELLED`. The entries read so far are stored, and `load` replaces the
+earlier entries with them.
 
 #### Stored entries and reports
 
@@ -251,8 +254,8 @@ std::generator<const LogEntry&> streamAnalyze(
 Use `filter::parseQuery` from `filter/parser.h` for a [CLI expression](cli-reference.md#expression-filter-reference).
 For a [JSON filter tree](configuration.md#rootfilterexpression), call `filter::from_json(json, expression)`
 and check the result. Save the tree with `nlohmann::json saved = expression`.
-To build a tree in C++, combine `FilterExpression::makeCondition` leaves with
-`makeAnd`, `makeOr` and `makeNot` in namespace `filter`. For existing `FilterCriteria`,
+To build a tree in C++, combine `filter::FilterExpression::makeCondition` leaves with
+`makeAnd`, `makeOr` and `makeNot` of the same class. For existing `FilterCriteria`,
 use `createFilterExpressionFromCriteria()`.
 
 The query generators own their filters and projections from the time of the call.
