@@ -593,6 +593,8 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
         keep = offset + *cliOptions.limit;
     }
     const bool deduplicate = !cliOptions.dedupField.empty();
+    // With repeated keys the cut is safe only when each key keeps its entry nearest to the end the page is taken from.
+    const bool cutPage = keep != 0 && (!deduplicate || cliOptions.last.has_value() == cliOptions.dedupKeepLast);
     size_t kept = deduplicate ? 0 : keep;
     // Statistics cover the page of results. Without them, or with a page of all entries, no entry has to be kept.
     const bool countDirectly = cliOptions.countOnly &&
@@ -637,14 +639,12 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
             // Stable sorts keep earlier entries ahead of new ones on ties, so a cut while reading changes no result.
             if ((deduplicate || keep != 0) && filteredEntries.size() >= 4096 && filteredEntries.size() / 2 >= kept) {
                 sortAndDeduplicate();
-                if (deduplicate) {
-                    kept = filteredEntries.size();
-                } else if (cliOptions.last) {
-                    const auto start = filteredEntries.end() - static_cast<std::ptrdiff_t>(keep);
-                    filteredEntries.erase(filteredEntries.begin(), start);
-                } else {
-                    filteredEntries.resize(keep);
+                if (cutPage && filteredEntries.size() > keep) {
+                    const auto surplus = static_cast<std::ptrdiff_t>(filteredEntries.size() - keep);
+                    const auto start = cliOptions.last ? filteredEntries.begin() : filteredEntries.end() - surplus;
+                    filteredEntries.erase(start, start + surplus);
                 }
+                kept = filteredEntries.size();
             }
         });
         if (!res) {

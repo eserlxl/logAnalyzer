@@ -253,8 +253,9 @@ Batch mode reads to EOF even with a limit. A late parse failure can still preven
 the output file from opening. It buffers only entries that pass every filter, and
 drops repeated ones while reading. `--count` stores none unless statistics cover a
 page or deduplicated entries. With `--limit` or `--last`, the sorted list is trimmed
-to the requested entries plus any `--offset` while reading, except when deduplication
-needs one entry of every key.
+to the requested entries plus any `--offset` while reading. With `--dedup-field`, a run
+still needs one entry of every key when `--last` stands without `--dedup-keep-last`, or
+`--limit` with it.
 
 ### Sorting
 

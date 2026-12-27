@@ -78,6 +78,17 @@ TEST_F(CliOrderAndLimitTest, SmallSortedPagesFitWithinTwentyMiB) {
     EXPECT_EQ(last.out, equalTimeLines(199998, 199999) + newest);
     EXPECT_EQ(last.err, "\n--- Statistics ---\n"
                         R"({"counts":{"ERROR":1,"INFO":1},"name":"log_level_count","total_entries":2})" "\n");
+
+    const auto distinct = runProgram({path, "--dedup-field", "message", "--limit", "20", "--offset", "10"}, options);
+    EXPECT_EQ(distinct.out, equalTimeLines(10, 30)) << distinct.err;
+    const auto lastDistinct = runProgram({path, "--dedup-field", "message", "--dedup-keep-last", "--last", "2"}, options);
+    EXPECT_EQ(lastDistinct.out, equalTimeLines(199998, 199999) + newest) << lastDistinct.err;
+}
+
+TEST_F(CliOrderAndLimitTest, ARepeatedKeyKeepsItsPlaceInALongInput) {
+    const auto path = dir.write("repeated.log", equalTimeLines(0, 10000) + equalTimeLines(0, 1));
+    expectOutput({path, "--dedup-field", "message", "--last", "1"}, equalTimeLines(9999, 10000));
+    expectOutput({path, "--dedup-field", "message", "--dedup-keep-last", "--limit", "1"}, equalTimeLines(1, 2));
 }
 
 TEST_F(CliOrderAndLimitTest, PagesMatchTheFullSortAcrossFilesWithTiesAndMissingTimes) {
