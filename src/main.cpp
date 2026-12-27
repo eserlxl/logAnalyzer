@@ -781,6 +781,9 @@ int main(int argc, char *argv[]) {
     }
 
     const auto& statisticConfigs = analyzerSettings.statisticConfigs;
+    if (statisticConfigs.empty() && (!cliOptions.statsOutputPath.empty() || cliOptions.statsInterval)) {
+        std::cerr << "Warning: --stats-output and --stats-interval have no effect without --stats.\n";
+    }
 
     LogAnalyzer analyzer(analyzerSettings);
     if (cliOptions.inputFormat == "json") {

@@ -77,6 +77,20 @@ TEST(CliUnsupportedOptionsTest, PositiveIntegerOptionsReportClearMinimumAndKeepH
     }
 }
 
+TEST(CliUnsupportedOptionsTest, StatisticsOptionsWithoutAStatisticWarn) {
+    TempDir directory;
+    const ProgramOptions options{.input = "2026-01-01 10:00:00 INFO: x\n"};
+    for (std::vector<std::string> args : {std::vector<std::string>{"-", "--stats-output", (directory.path() / "s.json").string()},
+                                          std::vector<std::string>{"-", "--stream", "--stats-interval", "1"}}) {
+        SCOPED_TRACE(args.back());
+        const auto alone = runProgram(args, options);
+        EXPECT_EQ(alone.exitCode, 0);
+        EXPECT_EQ(alone.err, "Warning: --stats-output and --stats-interval have no effect without --stats.\n");
+        args.insert(args.end(), {"--stats", "entry_rate"});
+        EXPECT_FALSE(runProgram(args, options).err.contains("no effect"));
+    }
+}
+
 TEST(CliUnsupportedOptionsTest, StreamWarnsAndKeepsInputOrderWhenSortingIsRequested) {
     const ProgramOptions options{
         .input = "2026-01-01 10:00:00 INFO: z\n2026-01-01 10:00:01 INFO: a\n",
