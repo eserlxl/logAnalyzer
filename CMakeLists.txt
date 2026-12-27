@@ -236,6 +236,8 @@ if(MSVC)
 else()
     target_compile_options(LogAnalyzerLib PRIVATE -Wall -Wextra -Wpedantic -Werror -Wno-uninitialized)
 endif()
+# GCC prints a note about long double for every file that includes filter/condition.h.
+target_compile_options(LogAnalyzerLib PUBLIC $<$<CXX_COMPILER_ID:GNU>:-Wno-psabi>)
 
 # Main executable
 add_executable(logAnalyzer src/main.cpp)
