@@ -38,6 +38,7 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string
 ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
     const std::vector<std::string>& filePaths, const std::function<bool(const LogEntry&)>& entryCallback,
     ParserErrorAction errorAction, ILogParser& parser) {
+    if (!entryCallback) return std::unexpected(ErrorCode::Error::invalidArgument("entryCallback"));
     // The default parser sets the source before applying captures, which can be empty.
     const bool useSourceFallback = dynamic_cast<DefaultLogParser*>(&parser) == nullptr;
     for (const auto& filePath : filePaths) {
@@ -137,6 +138,7 @@ std::expected<void, LogParseError> LogAnalyzer::analyzeStream(const std::vector<
 }
 
 std::generator<const LogEntry&> LogAnalyzer::streamFilteredEntries(filter::FilterExpression expression) const {
+    if (!expression.validate()) co_return;
     std::vector<LogEntry> matching;
     {
         std::shared_lock lock(stateMutex_);
@@ -183,7 +185,7 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
     std::optional<ProgressCallback> progressCallback) const {
     const auto* token = cancellationToken.value_or(nullptr);
     auto cancelled = [token] { return token && token->isCancelled(); };
-    if (cancelled()) co_return;
+    if (cancelled() || (filter && !filter->validate())) co_return;
 
     auto parser = cloneParser();
     if (!parser) co_return;
@@ -220,7 +222,7 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
             auto eval = filter->evaluate(*result);
             if (!eval || !*eval) return false;
         }
-        if (transform) {
+        if (transform && *transform) {
             *result = (*transform)(std::move(*result));
         }
         return true;
@@ -258,6 +260,7 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
 }
 
 std::generator<const LogEntry&> LogAnalyzer::filter(std::generator<const LogEntry&> input, filter::FilterExpression expression) const {
+    if (!expression.validate()) co_return;
     for (const auto& entry : input) {
         auto evalResult = expression.evaluate(entry);
         if (evalResult && *evalResult) {
@@ -268,7 +271,7 @@ std::generator<const LogEntry&> LogAnalyzer::filter(std::generator<const LogEntr
 
 std::generator<LogEntry> LogAnalyzer::transform(std::generator<const LogEntry&> input, std::function<LogEntry(LogEntry)> transformer) const {
     for (const auto& entry : input) {
-        co_yield transformer(entry);
+        co_yield transformer ? transformer(entry) : entry;
     }
 }
 

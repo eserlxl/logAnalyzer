@@ -245,6 +245,22 @@ struct FailingInputBuffer : std::stringbuf {
     }
 };
 
+TEST_F(GeneratorsTest, AnInvalidFilterYieldsNoEntries) {
+    std::istringstream input(kLog);
+    ASSERT_TRUE(analyzer.streamIn(input, "input", kIgnore));
+    const auto count = [](std::generator<const LogEntry&> entries) { return std::ranges::distance(entries); };
+    for (const bool negated : {false, true}) {
+        // Without operands AND is true and OR is false, so both of these would match every entry.
+        const filter::FilterExpression invalid(
+            negated ? filter::FilterLogicalOperator::OR : filter::FilterLogicalOperator::AND, {}, negated);
+        ASSERT_FALSE(invalid.validate());
+        EXPECT_EQ(count(analyzer.streamFilteredEntries(invalid)), 0);
+        EXPECT_EQ(count(analyzer.filter(analyzer.streamFilteredEntries(all), invalid)), 0);
+        std::istringstream lines(kLog);
+        EXPECT_EQ(count(analyzer.streamAnalyze(lines, "input", kIgnore, invalid)), 0);
+    }
+}
+
 TEST_F(GeneratorsTest, StreamAnalyzeDistinguishesFailedReadsFromEndOfInput) {
     const auto emptyPath = writeLog("");
     for (auto action : {kIgnore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
@@ -614,6 +630,20 @@ TEST_F(GeneratorsTest, ProgressCallbackMayHoldTheLastReferenceToTheAnalyzer) {
 }
 
 #pragma GCC diagnostic pop
+
+TEST_F(GeneratorsTest, EmptyEntryCallbacksAreNotCalled) {
+    const auto refused = analyzer.analyzeStream({writeLog(kLog)}, nullptr, kIgnore);
+    ASSERT_FALSE(refused);
+    EXPECT_EQ(refused.error().code, Code::InvalidArgument);
+
+    std::istringstream input(kLog);
+    const std::function<LogEntry(LogEntry)> none;
+    std::string messages;
+    for (const auto& entry : analyzer.transform(analyzer.streamAnalyze(input, "input", kIgnore, std::nullopt, none), none)) {
+        messages += entry.message + ' ';
+    }
+    EXPECT_EQ(messages, "first second ");
+}
 
 TEST_F(GeneratorsTest, EmptyProgressCallbackIsIgnored) {
     std::istringstream input("2026-01-01 10:00:00 INFO: a\n");

@@ -264,7 +264,8 @@ Pass the names to include in `FieldProjection::fieldsToInclude`. Missing fields 
 
 The sorted queries reorder only the matching entries in their own result. Equal keys retain
 their input order in both directions. If filtering fails, `getSortedFilteredEntries` returns
-the filter error and `streamSortedFilteredEntries` yields no entries. Use `LogAnalyzer::lessByField`
+the filter error and `streamSortedFilteredEntries` yields no entries. The other generators also yield
+none for an invalid filter, such as an `AND` without operands. Use `LogAnalyzer::lessByField`
 for the same ascending comparison in your own sort.
 
 ```cpp
