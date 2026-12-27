@@ -98,15 +98,16 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     entry.sourceLineNumber = lineNumber;
     entry.id = Utils::generateLogEntryId(sourceFile, lineNumber, line);
 
-    // Remove only the key we consume so any other aliases remain available to filters.
+    // Remove only the key we consume so any other aliases remain available to filters. A null value counts as a missing key.
+    // The names in capitals are those that --format ndjson writes.
     auto findField = [&](std::initializer_list<const char*> names) {
         for (const auto* name : names) {
-            if (auto it = j.find(name); it != j.end()) return it;
+            if (auto it = j.find(name); it != j.end() && !it->is_null()) return it;
         }
         return j.end();
     };
 
-    if (const auto it = findField({"timestamp", "time", "ts", "@timestamp"}); it != j.end()) {
+    if (const auto it = findField({"timestamp", "time", "ts", "@timestamp", "TIMESTAMP"}); it != j.end()) {
         if (it->is_string() || it->is_number()) {
             auto tsRes = parseJsonTime(*it);
             if (tsRes) {
@@ -122,7 +123,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'timestamp' field");
     }
 
-    if (const auto it = findField({"level", "lvl", "severity"}); it != j.end()) {
+    if (const auto it = findField({"level", "lvl", "severity", "LEVEL"}); it != j.end()) {
         const bool numeric = it->is_number();
         if (numeric || it->is_string()) {
             static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> pinoLevels{
@@ -163,10 +164,10 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         }
         return found;
     };
-    readString({"message", "msg"}, entry.message, true);
-    readString({"threadId", "thread", "thread_id"}, entry.threadId);
-    readString({"module"}, entry.module);
-    readString({"host", "hostname"}, entry.host);
+    readString({"message", "msg", "MESSAGE"}, entry.message, true);
+    readString({"threadId", "thread", "thread_id", "THREAD_ID"}, entry.threadId);
+    readString({"module", "MODULE"}, entry.module);
+    readString({"host", "hostname", "HOST"}, entry.host);
     // A value of the wrong type is an error, not a reason to describe the other keys here.
     if (!readString({"structuredData"}, entry.structuredData) && !j.empty()) {
         entry.structuredData = j.dump();

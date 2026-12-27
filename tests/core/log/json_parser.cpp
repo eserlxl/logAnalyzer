@@ -70,7 +70,7 @@ TEST(JsonLogParserTest, CanonicalKeysTakePrecedenceEvenWithAnInvalidValue) {
     JsonLogParser parser({}, ParserErrorAction::Ignore);
     const auto entry = parser.parseLine(
         R"({"timestamp":0,"time":1,"level":"ERROR","lvl":"info","message":"kept","msg":"other",)"
-        R"("threadId":"a","thread":"b","host":null,"hostname":"worker"})", 2, "app.jsonl");
+        R"("threadId":"a","thread":"b","host":5,"hostname":"worker"})", 2, "app.jsonl");
     ASSERT_TRUE(entry);
     EXPECT_EQ(entry->timestamp, std::chrono::system_clock::time_point{});
     EXPECT_EQ(entry->level, LogLevel::ERROR);
@@ -280,7 +280,7 @@ TEST(JsonLogParserTest, ProcessLineReportsWrongTypesForRecognizedOptionalFields)
     JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
     auto result = parser.processLine(
         R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":"kept",)"
-        R"("threadId":false,"module":null,"host":0,"structuredData":[],"code":500})",
+        R"("threadId":false,"module":1.5,"host":0,"structuredData":[],"code":500})",
         5, "json.log");
 
     ASSERT_TRUE(result.has_value());

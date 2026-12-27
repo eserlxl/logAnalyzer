@@ -41,6 +41,32 @@ TEST(CliJsonInputTest, FiltersCommonJsonLogFormatsInBatchAndStream) {
     EXPECT_TRUE(stream.err.empty()) << stream.err;
 }
 
+TEST(CliJsonInputTest, ReadsTheNdjsonThatTheProgramWrites) {
+    TempDir dir;
+    std::vector<std::string> args{
+        dir.write("app.log", "2026-01-01 10:00:00 ERROR t1 disk/web1: full user=bob\n2026-01-01 10:00:01 INFO t2 web2: ready\n"),
+        "--pattern", R"(^(\S+ \S+) (\w+) (\w+) (?:(\w+)/)?(\w+): (.*)$)", "--field-map", "1=timestamp", "--field-map", "2=level",
+        "--field-map", "3=thread", "--field-map", "4=module", "--field-map", "5=host", "--field-map", "6=message", "--format", "ndjson"};
+    const ProgramOptions written{.input = runProgram(args).out};
+    ASSERT_TRUE(written.input.contains(R"("MODULE":null)")) << written.input;
+
+    const std::string fields = "timestamp,level,message,thread_id,module,host";
+    const auto read = runProgram({"-", "--input-format", "json", "--format", "ndjson", "--json-fields", fields}, written);
+    EXPECT_EQ(read.exitCode, 0);
+    EXPECT_TRUE(read.err.empty()) << read.err;
+    args.insert(args.end(), {"--json-fields", fields});
+    EXPECT_EQ(read.out, runProgram(args).out);
+}
+
+TEST(CliJsonInputTest, NullCountsAsAMissingKey) {
+    const ProgramOptions options{.input = R"({"time":null,"ts":0,"level":null,"severity":"INFO","msg":"a","host":null,"thread":null})" "\n"
+                                          R"({"ts":1,"level":null,"msg":"b"})" "\n"};
+    const auto result = runProgram({"-", "--input-format", "json"}, options);
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(result.out, "1970-01-01 00:00:00 INFO: a\n1970-01-01 00:00:01 UNKNOWN: b\n");
+    EXPECT_EQ(result.err, "Warning: Failed to parse line 2 in stdin: Missing 'level' field\n");
+}
+
 TEST(CliJsonInputTest, StdinSupportsMappingsTimeBoundsAndCustomFieldExpressions) {
     TempDir dir;
     const auto config = dir.write("levels.json", R"({"customLogLevelMappings":{"30":"DEBUG","50":"FATAL"}})");

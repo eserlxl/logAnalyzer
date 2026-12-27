@@ -115,7 +115,7 @@ source for `ILogParser::processStream` is `stream`. A source capture overrides i
 `JsonLogParser` reads one JSON object per line. Register `JsonLogParserFactory`
 from `core/log/json_parser_factory.h` and call `selectParser("json")` to use
 it with `LogAnalyzer`. It uses the [same keys and aliases as the CLI](cli-reference.md#parsing).
-Only the first present key for a field is consumed, even if its value has the wrong type.
+Only the first key for a field whose value is not null is consumed, even if the value has the wrong type.
 Numeric timestamps are Unix seconds with an optional fraction or 13-digit milliseconds.
 Numeric levels use their decimal text for lookup in `customLogLevelMappings` before
 the default Pino mappings.

@@ -60,7 +60,9 @@ With `--input-format json`, blank lines are skipped. Malformed JSON and values s
 follow `--on-parse-error`. The text layout options `--pattern`, `--field-map` and
 `--multiline-start-pattern` cannot be combined with JSON input. Use `--format` to choose the output.
 
-The first key present in each row supplies the field. Key names are case-sensitive.
+The first key in each row that is present and not `null` supplies the field. Key names are case-sensitive.
+The names that `--format ndjson` writes, such as `TIMESTAMP` and `THREAD_ID`, are tried after these keys,
+so `logAnalyzer errors.ndjson --input-format json` reads an earlier result again.
 
 | Field | JSON keys in priority order |
 | :--- | :--- |
