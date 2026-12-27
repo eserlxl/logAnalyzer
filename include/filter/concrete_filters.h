@@ -117,10 +117,10 @@ private:
 ///
 class FieldValueFilter : public IFilter {
 public:
-    explicit FieldValueFilter(std::string fieldKey,
-                              std::string valuePattern,
-                              PatternType type = PatternType::Literal,
-                              bool caseSensitive = false);
+    FieldValueFilter(std::string fieldKey,
+                     std::string valuePattern,
+                     PatternType type = PatternType::Literal,
+                     bool caseSensitive = false);
     bool matches(const LogEntry &entry) const override;
 protected:
     std::string fieldKey_;

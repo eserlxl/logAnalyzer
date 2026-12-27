@@ -227,7 +227,7 @@ TEST_F(FilterTest, DottedKeyBoolFilter) {
 
 TEST_F(FilterTest, DottedKeyFieldValueFilter) {
     // Literal, case-insensitive
-    DottedKeyFieldValueFilter filter_literal("user.role", "admin", PatternType::Literal, false);
+    const DottedKeyFieldValueFilter filter_literal = {"user.role", "admin"};
     auto entry_match = createLogEntry(1, LogLevel::INFO, "User role", now, {{"user.role", "Admin"}}, "user.log");
     auto entry_mismatch = createLogEntry(2, LogLevel::INFO, "User role", now, {{"user.role", "user"}}, "user.log");
     auto entry_nested_mismatch = createLogEntry(3, LogLevel::INFO, "User role", now, {{"account.role", "Admin"}}, "user.log");
