@@ -526,8 +526,14 @@ TEST(UtilsTime, ParseZoneChecksTheAdjustedInstantAgainstTheClockRange) {
             EXPECT_EQ(error.what(), std::string("Timestamp out of range: ") + text);
         }
     }
-    EXPECT_THROW(Utils::parse_zone("2262-04-11 23:00:00 -0100", utc, "%F %T %z"), std::runtime_error);
-    EXPECT_THROW(Utils::parse_zone("1677-09-21 01:00:00 +01:00", utc, "%F %T %Ez"), std::runtime_error);
+    // The local time and the instant both have to be inside the range.
+    EXPECT_NO_THROW(Utils::parse_zone("2262-04-10 23:00:00 +0000", utc, "%F %T %z"));
+    EXPECT_NO_THROW(Utils::parse_zone("1677-09-22 01:00:00 +00:00", utc, "%F %T %Ez"));
+    for (const auto* text : {"2262-04-10 23:00:00 -0100", "2262-04-10 23:00:00 -2500", "1677-09-22 01:00:00 +2500",
+                             "2262-04-12 23:00:00 +5000"}) {
+        SCOPED_TRACE(text);
+        EXPECT_THROW(Utils::parse_zone(text, utc, "%F %T %z"), std::runtime_error);
+    }
     EXPECT_THROW(Utils::parse_zone("2262-04-11 23:00:00", locate_zone("America/New_York"), "%F %T"),
                  std::runtime_error);
 }

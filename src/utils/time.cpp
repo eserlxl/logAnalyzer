@@ -3,6 +3,7 @@
 
 #include "utils/time.h"
 #include "utils/string.h"
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <format>
@@ -155,10 +156,11 @@ std::chrono::system_clock::time_point parse_zone(const std::string& time_str, co
         if (!ss.eof()) throw std::runtime_error("Trailing characters in time string: " + time_str);
     };
     // The integers of the clock overflow on a date outside its range, floating-point numbers do not.
-    // One day at each end is left for the offset.
+    // One day at each end is left for the rounding and for the zone.
     std::chrono::local_time<std::chrono::duration<double, std::nano>> approximate;
     read(approximate);
-    if (std::chrono::abs(approximate.time_since_epoch()) > Clock::duration::max() - std::chrono::days{1}) {
+    const auto local = approximate.time_since_epoch();
+    if (std::max(std::chrono::abs(local), std::chrono::abs(local - offset)) > Clock::duration::max() - std::chrono::days{1}) {
         throw std::runtime_error("Timestamp out of range: " + time_str);
     }
     std::chrono::local_time<Clock::duration> local_tp;
