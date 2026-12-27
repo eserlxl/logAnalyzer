@@ -18,11 +18,9 @@ namespace fs = std::filesystem;
 class ConfigCoreTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        auto now = std::chrono::system_clock::now();
-        auto duration = now.time_since_epoch();
-        auto nanos = std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count();
-        testDir = fs::temp_directory_path() / ("log_analyzer_tests_" + std::to_string(nanos));
-        fs::create_directories(testDir);
+        std::string path = (fs::temp_directory_path() / "log_analyzer_tests_XXXXXX").string();
+        ASSERT_NE(::mkdtemp(path.data()), nullptr);
+        testDir = path;
     }
 
     void TearDown() override {
@@ -99,14 +97,14 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
 
     LogAnalyzerSettings settings;
     loadAndVerify(configPath, settings, true);
-    ASSERT_EQ(settings.lineParsePattern, "^expanded_value (.+) ([A-Z]+): (.*)$");
-    EXPECT_EQ(settings.exportSettings.textFormatString, R"($LOG_ANALYZER_TEST_VAR|\\expanded_value)");
-
+    // Before the checks, because a failed one leaves the test.
 #ifdef _WIN32
     _putenv("LOG_ANALYZER_TEST_VAR=");
 #else
     unsetenv("LOG_ANALYZER_TEST_VAR");
 #endif
+    ASSERT_EQ(settings.lineParsePattern, "^expanded_value (.+) ([A-Z]+): (.*)$");
+    EXPECT_EQ(settings.exportSettings.textFormatString, R"($LOG_ANALYZER_TEST_VAR|\\expanded_value)");
 }
 
 TEST_F(ConfigCoreTest, EnvVarExpansionHandlesLongBackslashRuns) {

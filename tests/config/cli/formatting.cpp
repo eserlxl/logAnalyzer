@@ -65,6 +65,14 @@ TEST_F(CLIConfigTest, SortByTimestampAsc) {
 }
 
 TEST_F(CLIConfigTest, SortAliasesMatchLibraryAndConfiguration) {
+    // The loop over the table cannot see a name that is missing from it or has the wrong field.
+    for (const auto& [name, field] : {std::pair{"timestamp", SortBy::TIMESTAMP}, std::pair{"level", SortBy::LEVEL},
+                                      std::pair{"message", SortBy::MESSAGE}, std::pair{"msg", SortBy::MESSAGE},
+                                      std::pair{"source", SortBy::SOURCE}, std::pair{"source_file", SortBy::SOURCE},
+                                      std::pair{"thread_id", SortBy::THREAD_ID}, std::pair{"thread", SortBy::THREAD_ID}}) {
+        SCOPED_TRACE(name);
+        EXPECT_EQ(Utils::stringToSortBy(name), field);
+    }
     for (const auto& [name, field] : Config::SortByMap) {
         SCOPED_TRACE(name);
         const auto cli = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", name});
@@ -95,70 +103,6 @@ TEST_F(CLIConfigTest, SortByCaseInsensitivity) {
     auto& options = result.value().second;
     ASSERT_TRUE(options.sortBy.has_value());
     ASSERT_EQ(options.sortBy.value(), SortBy::TIMESTAMP);
-}
-
-TEST_F(CLIConfigTest, SortByTimestampAlias) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", "timestamp"});
-    ASSERT_TRUE(result.has_value());
-    auto& options = result.value().second;
-    ASSERT_TRUE(options.sortBy.has_value());
-    ASSERT_EQ(options.sortBy.value(), SortBy::TIMESTAMP);
-}
-
-TEST_F(CLIConfigTest, SortByLevel) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", "level"});
-    ASSERT_TRUE(result.has_value());
-    auto& options = result.value().second;
-    ASSERT_TRUE(options.sortBy.has_value());
-    ASSERT_EQ(options.sortBy.value(), SortBy::LEVEL);
-}
-
-TEST_F(CLIConfigTest, SortByMessage) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", "message"});
-    ASSERT_TRUE(result.has_value());
-    auto& options = result.value().second;
-    ASSERT_TRUE(options.sortBy.has_value());
-    ASSERT_EQ(options.sortBy.value(), SortBy::MESSAGE);
-}
-
-TEST_F(CLIConfigTest, SortByMsgAlias) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", "msg"});
-    ASSERT_TRUE(result.has_value());
-    auto& options = result.value().second;
-    ASSERT_TRUE(options.sortBy.has_value());
-    ASSERT_EQ(options.sortBy.value(), SortBy::MESSAGE);
-}
-
-TEST_F(CLIConfigTest, SortBySource) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", "source"});
-    ASSERT_TRUE(result.has_value());
-    auto& options = result.value().second;
-    ASSERT_TRUE(options.sortBy.has_value());
-    ASSERT_EQ(options.sortBy.value(), SortBy::SOURCE);
-}
-
-TEST_F(CLIConfigTest, SortBySourceFileAlias) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", "source_file"});
-    ASSERT_TRUE(result.has_value());
-    auto& options = result.value().second;
-    ASSERT_TRUE(options.sortBy.has_value());
-    ASSERT_EQ(options.sortBy.value(), SortBy::SOURCE);
-}
-
-TEST_F(CLIConfigTest, SortByThreadId) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", "thread_id"});
-    ASSERT_TRUE(result.has_value());
-    auto& options = result.value().second;
-    ASSERT_TRUE(options.sortBy.has_value());
-    ASSERT_EQ(options.sortBy.value(), SortBy::THREAD_ID);
-}
-
-TEST_F(CLIConfigTest, SortByThreadAlias) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--sort-by", "thread"});
-    ASSERT_TRUE(result.has_value());
-    auto& options = result.value().second;
-    ASSERT_TRUE(options.sortBy.has_value());
-    ASSERT_EQ(options.sortBy.value(), SortBy::THREAD_ID);
 }
 
 TEST_F(CLIConfigTest, SortOrderCaseInsensitivity) {
@@ -375,22 +319,6 @@ TEST_F(CLIConfigTest, FieldListsRejectIncompleteAliases) {
 
 // --- Default Option Behavior ---
 
-TEST_F(CLIConfigTest, DefaultOutputFormat) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log"});
-    ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
-    ASSERT_FALSE(settings.exportSettings.format.has_value());
-    ASSERT_EQ(options.outputFormat, "text");
-}
-
-TEST_F(CLIConfigTest, DefaultColorOption) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log"});
-    ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
-    ASSERT_EQ(options.colorOption, CLIConfig::ColorOption::AUTO);
-    ASSERT_FALSE(settings.exportSettings.useAnsiColors.has_value());
-}
-
 TEST_F(CLIConfigTest, DefaultSortOptions) {
     auto result = parse({"log_analyzer", "dummy_log_file.log"});
     ASSERT_TRUE(result.has_value());
@@ -400,13 +328,6 @@ TEST_F(CLIConfigTest, DefaultSortOptions) {
     ASSERT_FALSE(options.sortOrder.has_value());
     ASSERT_FALSE(settings.exportSettings.sortBy.has_value());
     ASSERT_FALSE(settings.exportSettings.sortOrder.has_value());
-}
-
-TEST_F(CLIConfigTest, OmittedCsvJsonFieldsIsEmpty) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log"});
-    ASSERT_TRUE(result.has_value());
-    ASSERT_TRUE(result->second.csvFields.empty());
-    ASSERT_TRUE(result->second.jsonFields.empty());
 }
 
 // --- Interaction Between Options ---

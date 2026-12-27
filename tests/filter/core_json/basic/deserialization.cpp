@@ -121,7 +121,7 @@ TEST_F(FilterJsonTest, FilterConditionFromJsonInvalidValueTypeString) {
     auto result = from_json(j, fc, "/");
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, Code::InvalidArgument);
-    EXPECT_NE(result.error().message.find("Unrecognized value_type"), std::string::npos);
+    EXPECT_EQ(result.error().message, "Unrecognized value_type: BAD_TYPE");
     EXPECT_EQ(result.error().jsonPath, "/value_type"); // Verify jsonPath
 }
 
@@ -159,7 +159,7 @@ TEST_F(FilterJsonTest, FilterConditionFromJsonDatetimeMissingFormat) {
     auto result = from_json(j, fc, "/");
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, Code::InvalidArgument);
-    EXPECT_NE(result.error().message.find("DATETIME value_type requires a non-empty 'datetimeFormat'"), std::string::npos);
+    EXPECT_EQ(result.error().message, "DATETIME value_type requires a non-empty 'datetimeFormat'.");
     EXPECT_EQ(result.error().jsonPath, "/datetimeFormat"); // Verify jsonPath
 }
 

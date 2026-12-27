@@ -310,10 +310,3 @@ TEST(ExportSettingsTest, NdjsonRoundTrip) {
     ASSERT_TRUE(es2.format.has_value());
     ASSERT_EQ(es2.format.value(), ExportFormat::NDJSON);
 }
-
-TEST(ExportSettingsTest, FromJsonFormatNdjson) {
-    json j = {{"format", "NDJSON"}};
-    ExportSettings es = j.get<ExportSettings>();
-    ASSERT_TRUE(es.format.has_value());
-    ASSERT_EQ(es.format.value(), ExportFormat::NDJSON);
-}

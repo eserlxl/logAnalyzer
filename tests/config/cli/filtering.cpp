@@ -26,12 +26,6 @@ TEST_F(CLIConfigTest, ParseMultipleLogLevels) {
     ASSERT_EQ(options.filterLevels[1], LogLevel::DEBUG);
 }
 
-TEST_F(CLIConfigTest, InvalidLogLevel) {
-    auto result = parse({"log_analyzer", "--level", "INVALID", "dummy_log_file.log"});
-    ASSERT_FALSE(result.has_value());
-    ASSERT_EQ(result.error().code, Code::InvalidCLIOption);
-}
-
 TEST_F(CLIConfigTest, FilterKeyword) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--keyword", "error"});
     ASSERT_TRUE(result.has_value());

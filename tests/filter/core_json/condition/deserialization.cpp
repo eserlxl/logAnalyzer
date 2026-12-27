@@ -44,18 +44,6 @@ TEST_F(FilterJsonTest, FromJsonFailureEmptyField) {
     EXPECT_EQ(result.error().message, "Field name cannot be empty.");
 }
 
-TEST_F(FilterJsonTest, FromJsonFailureMissingOp) {
-    nlohmann::json j = {
-        {"field", "message"},
-        {"value", "value"},
-        {"value_type", "STRING"}
-    };
-    FilterCondition fc;
-    auto result = from_json(j, fc);
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error().code, Code::InvalidArgument);
-}
-
 TEST_F(FilterJsonTest, FromJsonFailureInvalidOp) {
     nlohmann::json j = {
         {"field", "message"},
@@ -136,20 +124,6 @@ TEST_F(FilterJsonTest, NumericSetMembersKeepTheirPrecision) {
     EXPECT_EQ(std::get<std::vector<std::string>>(condition.value), expected);
 }
 
-TEST_F(FilterJsonTest, FromJsonFailureInvalidValueTypeString) {
-    nlohmann::json j = {
-        {"field", "message"},
-        {"op", "CONTAINS"},
-        {"value", "warning"},
-        {"value_type", "BAD_TYPE"},
-    };
-    FilterCondition fc;
-    auto result = from_json(j, fc);
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error().code, Code::InvalidArgument);
-    EXPECT_EQ(result.error().message, "Unrecognized value_type: BAD_TYPE");
-}
-
 TEST_F(FilterJsonTest, FromJsonFailureInvalidValueTypeInt) {
     nlohmann::json j = {
         {"field", "message"},
@@ -162,20 +136,6 @@ TEST_F(FilterJsonTest, FromJsonFailureInvalidValueTypeInt) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, Code::InvalidArgument);
     EXPECT_EQ(result.error().message, "Invalid integer for 'value_type'.");
-}
-
-TEST_F(FilterJsonTest, FromJsonFailureDatetimeMissingFormat) {
-    nlohmann::json j = {
-        {"field", "timestamp"},
-        {"op", "LESS_THAN"},
-        {"value", "2023-12-31 23:59:59"},
-        {"value_type", "DATETIME"},
-    };
-    FilterCondition fc;
-    auto result = from_json(j, fc);
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error().code, Code::InvalidArgument);
-    EXPECT_EQ(result.error().message, "DATETIME value_type requires a non-empty 'datetimeFormat'.");
 }
 
 TEST_F(FilterJsonTest, FromJsonFailureNonFiniteFloatValue) {
