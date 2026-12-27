@@ -372,6 +372,9 @@ TEST(TimeParserWithFormats, YesterdayStartsAtTheEarlierOfTwoMidnights) {
     EXPECT_EQ(Utils::parseRelativeTime("yesterday"), yesterday - 1h);
     EXPECT_EQ(Utils::parseTime(std::format("{:%F}", yesterday)), yesterday - 1h);
     EXPECT_EQ(Utils::parseRelativeTime("today"), today);
+    // In this zone a day of another year can have two midnights as well, which later tests do not expect.
+    setenv("TZ", "UTC0", 1);
+    tzset();
 }
 
 TEST(TimeParserWithFormats, SkippedMidnightIsValidOnlyForADate) {
