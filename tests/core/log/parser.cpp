@@ -1453,6 +1453,24 @@ TEST(LogParserTest, ClonedParserProducesSameEntries) {
     EXPECT_EQ(clonedEntries[1].customFields.at("code"), "500");
 }
 
+TEST(LogParserTest, StreamAfterAnExceptionInTheCallbackStartsEmpty) {
+    const LogAnalyzerSettings settings;
+    std::vector<std::string> warnings;
+    auto parser = DefaultLogParser::create(settings.lineParsePattern, settings.fieldMappings, {}, R"(^\d{4}-)", true,
+                                           ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false,
+                                           [&](const std::string& warning) { warnings.push_back(warning); });
+    ASSERT_TRUE(parser) << parser.error().message;
+    std::istringstream first("2026-01-01 10:00:00 INFO: a\n2026-01-01 10:00:01 OTHER: b\n2026-01-01 10:00:02 INFO: c\n");
+    EXPECT_THROW((*parser)->processStream(first, [](const auto&) { throw std::runtime_error("enough"); }, "first.log"), std::runtime_error);
+    EXPECT_TRUE(warnings.empty());
+    EXPECT_TRUE((*parser)->getCurrentBufferedContent().empty());
+
+    std::istringstream second("2026-01-02 10:00:00 INFO: d\n");
+    std::vector<std::string> messages;
+    (*parser)->processStream(second, [&](const auto& entry) { messages.push_back(entry.value().message); }, "second.log");
+    EXPECT_EQ(messages, std::vector<std::string>{"d"});
+}
+
 TEST(LogParserTest, ReadErrorsReachTheCallbackOfProcessStream) {
     // Breaks off like a failing device.
     struct BrokenBuffer : std::stringbuf {

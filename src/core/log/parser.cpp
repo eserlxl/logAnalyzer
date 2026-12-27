@@ -476,7 +476,14 @@ void DefaultLogParser::processStream(
         lineNumber++;
         auto optionalResult = processLine(line, lineNumber, sourceFile);
         if (optionalResult) {
-            onEntry(*optionalResult);
+            try {
+                onEntry(*optionalResult);
+            } catch (...) {
+                // The next stream must not begin with an entry of this one.
+                currentLogEntryBuffer.clear();
+                bufferedLineCount = 0;
+                throw;
+            }
         }
     }
     const auto remaining = flushRemaining();

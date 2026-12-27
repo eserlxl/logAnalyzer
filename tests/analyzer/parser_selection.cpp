@@ -51,6 +51,26 @@ private:
     std::filesystem::path dir;
 };
 
+TEST_F(ParserSelectionTest, LoadingLeavesOutTheEntryThatWaitsInTheParser) {
+    auto settings = analyzer.getSettings();
+    settings.logEntryStartPattern = R"(^\d{4}-)";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    auto* parser = analyzer.getCurrentParser();
+    ASSERT_FALSE(parser->processLine("2026-01-01 10:00:00 LIVE: live", 7, "live"));
+
+    testing::internal::CaptureStderr();
+    const auto report = analyzer.load(writeLog(" more\n2026-01-01 10:00:01 INFO: file\n"), kIgnore);
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+    ASSERT_TRUE(report);
+    EXPECT_EQ(report->successfulParses, 1u);
+    const auto entries = analyzer.getEntriesSnapshot();
+    ASSERT_EQ(entries.size(), 1u);
+    EXPECT_EQ(entries[0].message, "file");
+    const auto waiting = parser->flushRemaining();
+    ASSERT_EQ(waiting.size(), 1u);
+    EXPECT_EQ(waiting[0].value().message, "live");
+}
+
 TEST_F(ParserSelectionTest, IdentifierSnapshotSurvivesConcurrentParserSelections) {
     EXPECT_TRUE(analyzer.getSelectedParserIdentifier().empty());
     auto factory = std::make_shared<JsonLogParserFactory>();

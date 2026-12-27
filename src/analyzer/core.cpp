@@ -3,6 +3,7 @@
 
 #include "analyzer/core.h"
 #include "parser_calls.h"
+#include "core/CaseInsensitiveLess.h"
 #include "core/log/json_parser.h"
 #include "core/log/parser.h"
 #include "core/log/parser_utils.h"
@@ -334,12 +335,15 @@ std::vector<LogEntry> LogAnalyzer::takeEntries() {
 std::unique_ptr<ILogParser> LogAnalyzer::cloneParser() const {
     std::shared_lock lock(stateMutex_);
     auto parser = currentParser_ ? currentParser_->clone() : nullptr;
+    lock.unlock();
     // Ingestion applies the call's error action and warning limit to each partial entry.
     if (auto* regex = dynamic_cast<DefaultLogParser*>(parser.get())) {
         regex->_parserErrorAction = ParserErrorAction::Ignore;
     } else if (auto* json = dynamic_cast<JsonLogParser*>(parser.get())) {
         json->parserErrorAction_ = ParserErrorAction::Ignore;
     }
+    // An entry that waits in the analyzer's parser for more lines is not part of the input.
+    if (parser) (void)LogAnalyzerInternal::flushRemaining(*parser);
     return parser;
 }
 
