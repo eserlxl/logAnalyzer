@@ -24,6 +24,9 @@ memory as the stream grows.
 | `percentile_stats` | Every accepted numeric sample. |
 | `find_gaps` | Every timestamp. |
 
+A report also needs memory for each line that it lists, about 700 bytes for a gap and 400 bytes for a time bucket.
+Set the threshold of `find_gaps` above the usual distance between two entries.
+
 Without `--stream`, all matching entries stay in memory until they are sorted and
 written. These runs keep less: `--count`, also with statistics of all entries; a page
 that `--limit` or `--last` cuts; and `--dedup-field`, which keeps the entries of the
@@ -32,7 +35,7 @@ distinct keys.
 `--stats-interval N` prints cumulative reports. It leaves all counts, keys,
 samples and timestamps in place, and computes every report from all of them again.
 Choose a larger `N` for a longer input: `percentile_stats` on 1,000,000 lines takes
-about 36 seconds with `N` = 500 and 2 seconds with `N` = 10,000.
+about 20 seconds with `N` = 500 and 2 seconds with `N` = 10,000.
 See the [statistics options](cli-reference.md#statistics).
 
 ### Advanced Filtering and Querying

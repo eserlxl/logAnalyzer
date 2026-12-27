@@ -15,6 +15,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <utility>
 #include <vector>
 
 using stats::detail::normalizeTargetFieldName;
@@ -220,7 +221,7 @@ json TimeBucketHistogramCollector::generateReport() const {
     return {
         {"name", "time_bucket_histogram"},
         {"bucket_seconds", _bucketSeconds},
-        {"buckets", buckets}
+        {"buckets", std::move(buckets)}
     };
 }
 
@@ -363,7 +364,7 @@ json GapDetectorCollector::generateReport() const {
         }
     }
     report["gap_count"] = gaps.size();
-    report["gaps"] = gaps;
+    report["gaps"] = std::move(gaps);
     return report;
 }
 
