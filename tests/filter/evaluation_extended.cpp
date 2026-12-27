@@ -262,8 +262,10 @@ TEST_F(FilterTestFixture, TextOperatorsTakeNumbersAndBooleansAsText) {
     EXPECT_EQ(matches("CONTAINS", true), true);
     EXPECT_EQ(matches("NOT_CONTAINS", true), false);
     EXPECT_EQ(matches("EQUALS_I", 42), false);
-    FilterCondition pattern;
-    EXPECT_FALSE(from_json({{"field", "message"}, {"op", "REGEX"}, {"value", 42.5}}, pattern));
+    for (const auto& number : {nlohmann::json(42.5), nlohmann::json(UINT64_MAX)}) {
+        FilterCondition pattern;
+        EXPECT_FALSE(from_json({{"field", "message"}, {"op", "REGEX"}, {"value", number}}, pattern)) << number;
+    }
 }
 
 TEST_F(FilterTestFixture, OnlyDeclaredIntegersRequireIntegerSyntax) {

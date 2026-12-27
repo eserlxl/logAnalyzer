@@ -569,8 +569,9 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                     fc.value = *timestamp;
                 } else if (valJson.is_boolean() && detail::isRelationalOperator(fc.op)) {
                     fc.value = valJson.get<bool>();
-                } else if (wideInteger || (!detail::isRelationalOperator(fc.op) && fc.op != FilterOperator::REGEX &&
-                                           (valJson.is_number() || valJson.is_boolean()))) {
+                } else if (fc.op != FilterOperator::REGEX &&
+                           (wideInteger || (!detail::isRelationalOperator(fc.op) &&
+                                            (valJson.is_number() || valJson.is_boolean())))) {
                     // Text operators compare text, and no alternative of the variant holds a wide integer.
                     // A number is no pattern: the dot of 4.5 would match any character.
                     fc.value = valJson.dump();
