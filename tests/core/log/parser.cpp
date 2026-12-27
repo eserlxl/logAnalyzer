@@ -1211,7 +1211,7 @@ TEST(LogParserTest, StructuredPatternsStopAtTheFirstPairEvenWhenReplacingAKey) {
         std::vector<std::string> formats{"(a)=..", "(x)?a=(..)", " ", "(a)=(.)", "(a)=.(.)"};
         if (reverse) std::swap(formats[3], formats[4]);
         auto parser = DefaultLogParser::create(
-            R"((.*)\|(.*))", {{LogEntryField::MESSAGE, std::make_optional(1)},
+            R"((.*)\|(.*))", {{LogEntryField::STRUCTURED_FIELD, std::make_optional(1), formats},
                                {LogEntryField::STRUCTURED_FIELD, std::make_optional(2), formats}},
             {}, std::nullopt, true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
         ASSERT_TRUE(parser);
