@@ -261,8 +261,9 @@ TEST_F(FilterTestFixture, TextOperatorsTakeNumbersAndBooleansAsText) {
     EXPECT_EQ(matches("CONTAINS", 43), false);
     EXPECT_EQ(matches("CONTAINS", true), true);
     EXPECT_EQ(matches("NOT_CONTAINS", true), false);
-    EXPECT_EQ(matches("REGEX", 42), true);
     EXPECT_EQ(matches("EQUALS_I", 42), false);
+    FilterCondition pattern;
+    EXPECT_FALSE(from_json({{"field", "message"}, {"op", "REGEX"}, {"value", 42.5}}, pattern));
 }
 
 TEST_F(FilterTestFixture, OnlyDeclaredIntegersRequireIntegerSyntax) {
