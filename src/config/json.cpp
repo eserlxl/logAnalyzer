@@ -258,12 +258,12 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
                     continue;
                 }
                 if (levelVal.is_string()) {
-                    const std::string normalizedValue = Utils::trim(levelVal.get<std::string>());
-                    LogLevel parsedLevel = Utils::stringToLogLevel(normalizedValue);
-                    if (parsedLevel == LogLevel::UNKNOWN) {
+                    const auto level = Config::LogLevelMap.find(Utils::trim(levelVal.get<std::string>()));
+                    if (level == Config::LogLevelMap.end()) {
                         errors.push_back("Invalid custom log level string '" + levelVal.get<std::string>() + "' for key '" + levelStr + "'.");
+                    } else {
+                        settings.customLogLevelMappings[normalizedKey] = level->second;
                     }
-                    settings.customLogLevelMappings[normalizedKey] = parsedLevel;
                 } else {
                     errors.push_back("Invalid type for customLogLevelMapping value for key '" + levelStr + "'. Expected string.");
                 }
@@ -322,11 +322,11 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
         }
 
         if (j.contains("maxMultilineBufferSize") && j.at("maxMultilineBufferSize").is_number_integer()) {
-            const auto rawSize = j.at("maxMultilineBufferSize").get<long long>();
-            if (rawSize < 0) {
+            const auto& size = j.at("maxMultilineBufferSize");
+            if (!size.is_number_unsigned() && size.get<long long>() < 0) {
                 errors.push_back("Invalid value for 'maxMultilineBufferSize'. Expected non-negative integer or size string.");
             } else {
-                settings.maxMultilineBufferSize = static_cast<size_t>(rawSize);
+                settings.maxMultilineBufferSize = size.get<size_t>();
             }
         } else if (j.contains("maxMultilineBufferSize") && j.at("maxMultilineBufferSize").is_string()) {
             auto sizeRes = Utils::parseHumanReadableSize(j.at("maxMultilineBufferSize").get<std::string>());

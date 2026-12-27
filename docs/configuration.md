@@ -152,7 +152,7 @@ path to `{ "field": "origin", "groupIndex": 1 }` and use
 
 Maps log level strings found in input logs to internal log levels. Keys and values are trimmed; matching is case-insensitive.
 
-Supported internal levels: `TRACE`, `DEBUG`, `INFO`, `WARNING` (alias `WARN`), `ERROR`, `CRITICAL`, `FATAL`.
+Supported internal levels: `TRACE`, `DEBUG`, `INFO`, `WARNING` (alias `WARN`), `ERROR`, `CRITICAL`, `FATAL`, `UNKNOWN`.
 
 #### Multi-line Parsing and Parse Errors
 

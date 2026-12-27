@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <cstdlib>
 #include <chrono>
+#include <limits>
 
 using namespace filter;
 
@@ -260,6 +261,16 @@ TEST_F(ConfigCoreTest, CompactExportSettingsRoundTrip) {
     EXPECT_EQ(restored->exportSettings.jsonIndent.value_or(-1), -1);
     ASSERT_EQ(restored->exportSettings.fieldsToExport.size(), 1u);
     EXPECT_EQ(restored->exportSettings.fieldsToExport[0].field, settings.exportSettings.fieldsToExport[0].field);
+}
+
+TEST_F(ConfigCoreTest, WrittenLevelsAndSizesCanBeReadBack) {
+    LogAnalyzerSettings settings;
+    settings.customLogLevelMappings = {{"mark", LogLevel::UNKNOWN}, {"err", LogLevel::ERROR}};
+    settings.maxMultilineBufferSize = std::numeric_limits<size_t>::max();
+    const auto restored = LogAnalyzerSettings::fromJson(settings.toJson());
+    ASSERT_TRUE(restored.has_value()) << ::testing::PrintToString(restored.error());
+    EXPECT_EQ(restored->customLogLevelMappings, settings.customLogLevelMappings);
+    EXPECT_EQ(restored->maxMultilineBufferSize, settings.maxMultilineBufferSize);
 }
 
 TEST_F(ConfigCoreTest, RootOverridesInclude) {
