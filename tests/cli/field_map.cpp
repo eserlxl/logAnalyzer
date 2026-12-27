@@ -384,4 +384,10 @@ TEST(CliFieldMapTest, InvalidMappingsFailBeforeParsingInput) {
     EXPECT_TRUE(invalid.err.contains("Invalid regex pattern for STRUCTURED_FIELD"));
     EXPECT_FALSE(invalid.err.contains("Warning"));
     EXPECT_FALSE(invalid.err.contains("malformed"));
+
+    for (const std::string list : {"1=timestamp,2=level,3=message", "1=timestamp:%Y-%m-%d %H:%M:%S, 2 =level"}) {
+        const auto refused = runProgram({logFile, "--field-map", list});
+        EXPECT_EQ(refused.exitCode, 1);
+        EXPECT_EQ(refused.err, "Invalid field map '" + list + "'. Repeat --field-map for each group.\n");
+    }
 }

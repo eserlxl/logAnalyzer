@@ -66,6 +66,12 @@ TEST(ConfigUtilsTest, ParseFieldMappingString_InvalidFormat_NonNumericIndex) {
     EXPECT_EQ(result.error().code, ::Code::InvalidArgument);
 }
 
+TEST(ConfigUtilsTest, ParseFieldMappingString_KeepsCommasThatStartNoOtherMapping) {
+    const auto result = ConfigUtils::parseFieldMappingString(R"(3=structured_field:(\w{1,3})=(\d),)");
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->formats, (std::vector<std::string>{R"((\w{1,3})=(\d),)"}));
+}
+
 TEST(ConfigUtilsTest, ParseFieldMappingString_InvalidFormat_EmptyField) {
     auto result = ConfigUtils::parseFieldMappingString("1=");
     ASSERT_FALSE(result.has_value());

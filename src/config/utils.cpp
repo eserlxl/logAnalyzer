@@ -6,6 +6,7 @@
 #include "utils/core.h"
 #include <algorithm>
 #include <charconv>
+#include <regex>
 #include <string>
 #include <format>
 
@@ -28,6 +29,11 @@ namespace ConfigUtils {
         size_t eqPos = fieldMapStr.find('=');
         if (eqPos == std::string_view::npos) {
              return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, std::format("Invalid field map format. Expected 'INDEX=FIELD[:FORMAT]', got: {}", fieldMapStr)));
+        }
+
+        static const std::regex nextMapping(R"(,\s*\d+\s*=)");
+        if (std::regex_search(fieldMapStr.begin(), fieldMapStr.end(), nextMapping)) {
+             return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, std::format("Invalid field map '{}'. Repeat --field-map for each group.", fieldMapStr)));
         }
 
         size_t groupIndex = 0;
