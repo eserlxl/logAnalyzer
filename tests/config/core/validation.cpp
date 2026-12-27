@@ -640,6 +640,18 @@ TEST_F(ConfigValidationTest, ValidateStatisticConfig_BlankCustomFieldKeyRejected
     EXPECT_THAT(errors[0], testing::HasSubstr("custom_field_key"));
 }
 
+TEST_F(ConfigValidationTest, ValidateStatisticConfig_CustomFieldKeyNeedsCustomFields) {
+    for (const auto type : {StatisticType::FIELD_VALUE_COUNT, StatisticType::TOP_N_FIELD_VALUES}) {
+        StatisticConfig config{type, {{std::string(config_keys::TARGET_FIELD), "message"},
+                                      {std::string(config_keys::CUSTOM_FIELD_KEY), "user"}}};
+        if (type == StatisticType::TOP_N_FIELD_VALUES) config.params[std::string(config_keys::TOP_N)] = "3";
+        settings.statisticConfigs = {config};
+        errors = settings.validate();
+        ASSERT_EQ(errors.size(), 1u);
+        EXPECT_THAT(errors[0], testing::HasSubstr("'custom_field_key' needs the target_field 'customFields', not 'message'"));
+    }
+}
+
 TEST_F(ConfigValidationTest, ValidateRootFilterExpression) {
     settings.rootFilterExpression = FilterExpression(FilterLogicalOperator::AND, {});
     errors = settings.validate();

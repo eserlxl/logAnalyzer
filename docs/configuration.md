@@ -400,8 +400,8 @@ Each entry has a case-insensitive `type` string and an optional `params` object.
 | `UNIQUE_MESSAGES` | Counts occurrences of each unique message. | None |
 | `TOP_MESSAGES` | Finds the most frequent messages. | `top_n` (optional, positive integer, default `10`) |
 | `ENTRY_RATE` | Computes average log entries per second. | None |
-| `FIELD_VALUE_COUNT` | Counts unique values of a field. | `target_field` (required); `custom_field_key` (required non-empty string when `target_field` is `customFields`) |
-| `TOP_N_FIELD_VALUES` | Finds the top N values of a field. | `top_n` (required, positive integer), `target_field` (required), `custom_field_key` (required non-empty string when `target_field` is `customFields`) |
+| `FIELD_VALUE_COUNT` | Counts unique values of a field. | `target_field` (required); `custom_field_key` (required non-empty string when `target_field` is `customFields`, otherwise refused) |
+| `TOP_N_FIELD_VALUES` | Finds the top N values of a field. | `top_n` (required, positive integer), `target_field` (required), `custom_field_key` (required non-empty string when `target_field` is `customFields`, otherwise refused) |
 | `TIME_BUCKET_HISTOGRAM` | Counts entries per fixed time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |
 | `PERCENTILE_STATS` | Computes min, max, mean, stddev, and percentiles for numeric samples. | `field` (required, non-empty string), `percentiles` (optional, comma- or semicolon-separated numbers in `(0, 100]`, default `"50,95,99"`) |
 | `MOVING_AVERAGE_RATE` | Computes mean, min, and max entries per time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |

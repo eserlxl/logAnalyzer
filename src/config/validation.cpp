@@ -154,6 +154,8 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
                             errors.push_back("Statistic '" + typeStr + "': 'custom_field_key' parameter cannot be empty. Got '" + it_custom_field_key->second + "'.");
                         }
                     }
+                } else if (sc.params.contains(std::string(config_keys::CUSTOM_FIELD_KEY))) {
+                    errors.push_back("Statistic '" + typeStr + "': 'custom_field_key' needs the target_field 'customFields', not '" + targetField + "'.");
                 }
             }
         }
