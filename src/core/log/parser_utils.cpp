@@ -250,7 +250,12 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
             if (folderEnd < n) {
                 size_t prev = closeQuote - 1;
                 while (prev > folderEnd && isAsciiSpace(data[prev])) --prev;
-                if (closeQuote == n || (sv[prev] == '=' && !endsValue(closeQuote + 1))) {
+                const auto opensValue = [&] {
+                    const size_t next = sv.find(quote, closeQuote + 1);
+                    return !endsValue(closeQuote + 1) ||
+                           (next != std::string_view::npos && sv[next - 1] != '=' && endsValue(next + 1));
+                };
+                if (closeQuote == n || (sv[prev] == '=' && opensValue())) {
                     closeQuote = folderEnd;
                 }
             }

@@ -159,19 +159,27 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedTokenEndsInEquals) {
             expectEntry(results, "msg", msg);
             if (!suffix.empty()) expectEntry(results, "next", "yes");
         }
+        // A quoted text behind the value does not make its closing quote an opening one.
+        for (const std::string& rest : {" next=" + q + " yes" + q, " said " + q + "yes" + q}) {
+            std::map<std::string, std::string> results;
+            Utils::parseLegacyStructuredData("msg=" + q + msg + q + rest, results);
+            expectEntry(results, "msg", msg);
+        }
     }
 }
 
 TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedFolderBeforeSpacedAssignment) {
     for (const std::string q : {"\"", "'"}) {
         for (const std::string separator : {" user = ", ",user =  \t"}) {
-            const std::string line = "path=" + q + R"(C:\Tmp\)" + q + separator + q + "ann" + q;
-            SCOPED_TRACE(line);
-            std::map<std::string, std::string> results;
-            Utils::parseLegacyStructuredData(line, results);
-            EXPECT_EQ(results.size(), 2u);
-            expectEntry(results, "path", R"(C:\Tmp\)");
-            expectEntry(results, "user", "ann");
+            for (const std::string user : {"ann", " ann", ", ann"}) {
+                const std::string line = "path=" + q + R"(C:\Tmp\)" + q + separator + q + user + q;
+                SCOPED_TRACE(line);
+                std::map<std::string, std::string> results;
+                Utils::parseLegacyStructuredData(line, results);
+                EXPECT_EQ(results.size(), 2u);
+                expectEntry(results, "path", R"(C:\Tmp\)");
+                expectEntry(results, "user", user);
+            }
         }
     }
 }
