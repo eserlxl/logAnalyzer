@@ -1338,6 +1338,35 @@ TEST(LogParserTest, MessagePairsIncludeContinuationsAndUseLastValue) {
     }
 }
 
+TEST(LogParserTest, ContinuationsAreReadTogetherWithTheMessage) {
+    const auto read = [](std::string pattern, std::vector<FieldMapping> mappings, const std::string& text) {
+        auto parser = DefaultLogParser::create(std::move(pattern), std::move(mappings), {}, "^X ", true,
+                                               ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+        std::istringstream input(text);
+        LogEntry entry;
+        parser.value()->processStream(input, [&](Result<LogEntry> result) { entry = std::move(result).value(); }, "app.log");
+        return entry;
+    };
+    using Fields = std::map<std::string, std::string>;
+    const FieldMapping message{LogEntryField::MESSAGE, std::make_optional<size_t>(1)};
+
+    // A quoted value can end on a later line, and its text holds no pair of its own.
+    const auto quoted = read("^X (.*)$", {message}, "X note=\"line1\nuser=fake\" real=ok\n");
+    EXPECT_EQ(quoted.message, "note=\"line1\nuser=fake\" real=ok");
+    EXPECT_EQ(quoted.customFields, (Fields{{"note", "line1\nuser=fake"}, {"real", "ok"}}));
+
+    // A mapping behind the message wins over every pair of the entry, as on a single line.
+    const FieldMapping structured{LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(2), {R"((\w+)=(\w+))"}};
+    const auto mapped = read(R"(^X (.*)\|(.*)$)", {message, structured}, "X k=message|k=field\n k=later\n");
+    EXPECT_EQ(mapped.message, "k=message\n k=later");
+    EXPECT_EQ(mapped.customFields, (Fields{{"k", "field"}}));
+
+    // Without a message mapping the later lines are still kept.
+    const auto unmapped = read("^X (.*)$", {{"first", 1}}, "X a\n b=2\n");
+    EXPECT_EQ(unmapped.message, "\n b=2");
+    EXPECT_EQ(unmapped.customFields, (Fields{{"b", "2"}, {"first", "a"}}));
+}
+
 TEST(LogParserTest, ClonedParserProducesSameEntries) {
     ::setenv("TZ", "UTC0", 1);
     const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([a-z]+): ([^|]+) \| ([\s\S]*)$)";

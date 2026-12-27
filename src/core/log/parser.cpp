@@ -217,7 +217,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     std::vector<std::pair<const std::string&, std::string>> namedCaptures;
     const size_t groupCount = useDefaultLayout ? captures.size() : matches.size() - 1;
     bool skippedTimestamp = false, skippedLevel = false;
-    bool matchedTimestamp = false, matchedLevel = false;
+    bool matchedTimestamp = false, matchedLevel = false, matchedMessage = false;
     const auto emptyTimestamp = [&] {
         entry.parsingErrors.emplace_back(Code::TimestampParsingFailed,
             "Timestamp field empty (Line: " + std::to_string(lineNumber) + ")");
@@ -279,7 +279,10 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
                 }
                 case LogEntryField::MESSAGE:
+                    // Join first: a quoted value can span lines, and a later mapping wins over every pair in the message.
+                    matchedMessage = true;
                     entry.message = std::move(extractedValue);
+                    entry.message.append(continuation);
                     if (_enableMessageKvParsing) {
                         Utils::parseLegacyStructuredData(entry.message, entry.customFields);
                     }
@@ -354,10 +357,10 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         else if (skippedLevel) unknownLevel("");
     }
 
-    if (!continuation.empty()) {
-        entry.message.append(continuation);
+    if (!matchedMessage && !continuation.empty()) {
+        entry.message.assign(continuation);
         if (_enableMessageKvParsing) {
-            Utils::parseLegacyStructuredData(std::string(continuation.substr(1)), entry.customFields);
+            Utils::parseLegacyStructuredData(entry.message, entry.customFields);
         }
     }
     for (auto& [name, value] : namedCaptures) {
