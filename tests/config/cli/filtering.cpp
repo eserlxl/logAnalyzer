@@ -173,6 +173,15 @@ TEST_F(CLIConfigTest, CustomLogLevelMappingTrimsWhitespace) {
     ASSERT_EQ(settings.customLogLevelMappings.at("CRITICAL"), LogLevel::FATAL);
 }
 
+TEST_F(CLIConfigTest, OnlyAnExplicitEmptyLevelNameCanBeMapped) {
+    const auto result = parse({"log_analyzer", "dummy_log_file.log", "--map-level", "=info"});
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result.value().first.customLogLevelMappings.at(""), LogLevel::INFO);
+    for (const auto* mapping : {" =INFO", "=", "WRN="}) {
+        EXPECT_FALSE(parse({"log_analyzer", "dummy_log_file.log", "--map-level", mapping}).has_value()) << mapping;
+    }
+}
+
 TEST_F(CLIConfigTest, LimitOption) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--limit", "2"});
     ASSERT_TRUE(result.has_value());

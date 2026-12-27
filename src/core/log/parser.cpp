@@ -348,10 +348,10 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     }
 
     if (skippedTimestamp && !matchedTimestamp) emptyTimestamp();
-    if (skippedLevel && !matchedLevel) {
+    if (!matchedLevel) {
         const auto mapped = customLevelMappings.find("");
         if (mapped != customLevelMappings.end()) entry.level = mapped->second;
-        else unknownLevel("");
+        else if (skippedLevel) unknownLevel("");
     }
 
     if (!continuation.empty()) {

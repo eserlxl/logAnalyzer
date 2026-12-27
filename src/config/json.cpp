@@ -253,8 +253,8 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
             settings.customLogLevelMappings.clear(); // Clear defaults before adding new ones
             for (auto const& [levelStr, levelVal] : j.at("customLogLevelMappings").items()) {
                 const std::string normalizedKey = Utils::trim(levelStr);
-                if (normalizedKey.empty()) {
-                    errors.push_back("Invalid customLogLevelMappings key: key cannot be empty.");
+                if (normalizedKey.empty() && !levelStr.empty()) {
+                    errors.push_back("Invalid customLogLevelMappings key: key cannot be blank.");
                     continue;
                 }
                 if (levelVal.is_string()) {

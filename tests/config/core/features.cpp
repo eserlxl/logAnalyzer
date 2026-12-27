@@ -265,7 +265,7 @@ TEST_F(ConfigCoreTest, CompactExportSettingsRoundTrip) {
 
 TEST_F(ConfigCoreTest, WrittenLevelsAndSizesCanBeReadBack) {
     LogAnalyzerSettings settings;
-    settings.customLogLevelMappings = {{"mark", LogLevel::UNKNOWN}, {"err", LogLevel::ERROR}};
+    settings.customLogLevelMappings = {{"", LogLevel::INFO}, {"mark", LogLevel::UNKNOWN}, {"err", LogLevel::ERROR}};
     settings.maxMultilineBufferSize = std::numeric_limits<size_t>::max();
     const auto restored = LogAnalyzerSettings::fromJson(settings.toJson());
     ASSERT_TRUE(restored.has_value()) << ::testing::PrintToString(restored.error());

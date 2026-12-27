@@ -419,15 +419,15 @@ TEST_F(LogAnalyzerConfigTest, FromJsonMaxMultilineBufferSizeAcceptsNull) {
     ASSERT_FALSE(result.value().maxMultilineBufferSize.has_value());
 }
 
-TEST_F(LogAnalyzerConfigTest, FromJsonRejectsEmptyCustomLogLevelMappingKey) {
+TEST_F(LogAnalyzerConfigTest, FromJsonRejectsBlankCustomLogLevelMappingKey) {
     std::string jsonContent = R"({
         "lineParsePattern": ".*",
-        "customLogLevelMappings": {"": "DEBUG"},
+        "customLogLevelMappings": {" ": "DEBUG"},
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
     auto result = LogAnalyzerSettings::fromJson(jsonContent);
     ASSERT_FALSE(result.has_value());
-    ASSERT_THAT(result.error(), testing::Contains(testing::HasSubstr("Invalid customLogLevelMappings key: key cannot be empty.")));
+    ASSERT_THAT(result.error(), testing::Contains(testing::HasSubstr("Invalid customLogLevelMappings key: key cannot be blank.")));
 }
 
 TEST_F(LogAnalyzerConfigTest, FromJsonCustomLogLevelMappingValueIsTrimmed) {

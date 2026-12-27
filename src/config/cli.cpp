@@ -445,7 +445,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
             std::string to = s.substr(pos + 1);
             CLIConfigHelpers::trimInPlace(from);
             CLIConfigHelpers::trimInPlace(to);
-            if (from.empty() || to.empty()) {
+            if (to.empty() || (from.empty() && pos != 0)) {
                 throw CLI::ValidationError("Invalid KEY=VALUE format for --map-level");
             }
             if(Config::LogLevelMap.count(to)) {
@@ -454,7 +454,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
                 throw CLI::ValidationError("Invalid log level in --map-level: " + to);
             }
         }
-    }, "Map custom log levels (KEY=LEVEL)");
+    }, "Map custom log levels (KEY=LEVEL); =LEVEL is for entries without a level");
 
     // Stats (Legacy options)
     int statsWindowSec = 0;

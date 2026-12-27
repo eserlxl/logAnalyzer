@@ -269,6 +269,13 @@ TEST(JsonLogParserTest, ProcessLineDistinguishesMissingAndMistypedRequiredFields
     }
 }
 
+TEST(JsonLogParserTest, TheEmptyLevelNameCoversAMissingLevel) {
+    JsonLogParser parser({{"", LogLevel::DEBUG}}, ParserErrorAction::Throw);
+    const auto parsed = parser.processLine(R"({"timestamp":"2026-01-01T10:00:00Z","message":"ok"})", 1, "events.jsonl");
+    ASSERT_TRUE(parsed && *parsed);
+    EXPECT_EQ((**parsed).level, LogLevel::DEBUG);
+}
+
 TEST(JsonLogParserTest, ProcessLineReportsWrongTypesForRecognizedOptionalFields) {
     JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
     auto result = parser.processLine(

@@ -142,6 +142,8 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
             entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
         }
         j.erase(it);
+    } else if (const auto mapped = customLevelMappings_.find(""); mapped != customLevelMappings_.end()) {
+        entry.level = mapped->second;
     } else {
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'level' field");
     }

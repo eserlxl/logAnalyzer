@@ -554,6 +554,13 @@ TEST(LogParserTest, TheEmptyLevelNameCanBeMapped) {
         ASSERT_TRUE(entry) << entry.error().toString();
         EXPECT_EQ(entry->level, level);
     }
+
+    // The pattern need not have a group for the level.
+    parser = DefaultLogParser::create(
+        R"(^(.*)$)", {{LogEntryField::MESSAGE, std::make_optional(1)}},
+        {{"", LogLevel::INFO}}, std::nullopt, true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+    ASSERT_TRUE(parser);
+    EXPECT_EQ((*parser)->parseLine("hello", 1, "app.log").value().level, LogLevel::INFO);
 }
 
 TEST(LogParserTest, OnlyMisspeltLevelsAreReported) {
