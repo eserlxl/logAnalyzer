@@ -584,7 +584,8 @@ TEST_P(CliOutputFileTest, NormalRunWritesSameBytesAsStdout) {
     ASSERT_FALSE(stdoutRes.timedOut);
     ASSERT_EQ(stdoutRes.exitCode, 0) << stdoutRes.err;
 
-    const auto fileRes = runProgram(withMode({logPath, "--output", outPath}));
+    // Colors for the terminal do not get into the file.
+    const auto fileRes = runProgram(withMode({logPath, "--output", outPath}), {.terminalOutput = true});
     ASSERT_FALSE(fileRes.timedOut);
     ASSERT_EQ(fileRes.exitCode, 0) << fileRes.err;
     EXPECT_TRUE(fileRes.out.empty());

@@ -612,16 +612,18 @@ TEST(LogParserTest, RejectsPartialNumericLineNumberField) {
     ASSERT_TRUE(parserResult.has_value()) << parserResult.error().message;
     std::unique_ptr<ILogParser> parser = std::move(parserResult.value());
 
-    auto result = parser->parseLine(
-        "2023-01-01 10:00:00 INFO: Sample payload [line=12abc]",
-        999,
-        "line_number_partial.log");
-    ASSERT_TRUE(result.has_value());
-    const auto& entry = result.value();
-    ASSERT_TRUE(entry.sourceLineNumber.has_value());
-    EXPECT_EQ(entry.sourceLineNumber.value(), 999u);
-    ASSERT_TRUE(entry.hasParsingErrors());
-    EXPECT_EQ(entry.parsingErrors.back().code, Code::ConversionError);
+    for (const std::string number : {"12abc", "99999999999999999999999"}) {
+        auto result = parser->parseLine(
+            "2023-01-01 10:00:00 INFO: Sample payload [line=" + number + "]",
+            999,
+            "line_number_partial.log");
+        ASSERT_TRUE(result.has_value());
+        const auto& entry = result.value();
+        ASSERT_TRUE(entry.sourceLineNumber.has_value());
+        EXPECT_EQ(entry.sourceLineNumber.value(), 999u);
+        ASSERT_TRUE(entry.hasParsingErrors());
+        EXPECT_EQ(entry.parsingErrors.back().code, Code::ConversionError);
+    }
 }
 
 TEST(LogParserTest, RejectsPartialNumericIdField) {
@@ -639,15 +641,17 @@ TEST(LogParserTest, RejectsPartialNumericIdField) {
     ASSERT_TRUE(parserResult.has_value()) << parserResult.error().message;
     std::unique_ptr<ILogParser> parser = std::move(parserResult.value());
 
-    auto result = parser->parseLine(
-        "2023-01-01 10:00:00 INFO: Sample payload [id=12abc]",
-        999,
-        "id_partial.log");
-    ASSERT_TRUE(result.has_value());
-    const auto& entry = result.value();
-    EXPECT_FALSE(entry.id.has_value());
-    ASSERT_TRUE(entry.hasParsingErrors());
-    EXPECT_EQ(entry.parsingErrors.back().code, Code::ConversionError);
+    for (const std::string number : {"12abc", "99999999999999999999999"}) {
+        auto result = parser->parseLine(
+            "2023-01-01 10:00:00 INFO: Sample payload [id=" + number + "]",
+            999,
+            "id_partial.log");
+        ASSERT_TRUE(result.has_value());
+        const auto& entry = result.value();
+        EXPECT_FALSE(entry.id.has_value());
+        ASSERT_TRUE(entry.hasParsingErrors());
+        EXPECT_EQ(entry.parsingErrors.back().code, Code::ConversionError);
+    }
 }
 
 // Comprehensive Multi-line Log Entry Scenarios
@@ -935,6 +939,16 @@ TEST(LogParserTest, BufferLimitExceeded) {
     EXPECT_TRUE(flushed[0]->parsingErrors.empty());
     EXPECT_EQ(parser->getCurrentBufferedLineCount(), 0u);
     EXPECT_TRUE(parser->flushRemaining().empty());
+
+    // Not even the separator fits behind a start line of 22 bytes.
+    EXPECT_FALSE(parser->processLine("2023-01-04 first line!", 7, "buffer_test.log"));
+    EXPECT_FALSE(parser->processLine("more", 8, "buffer_test.log"));
+    flushed = parser->flushRemaining();
+    ASSERT_EQ(flushed.size(), 1u);
+    ASSERT_TRUE(flushed[0]);
+    EXPECT_EQ(flushed[0]->message, "first line!");
+    ASSERT_EQ(flushed[0]->parsingErrors.size(), 1u);
+    EXPECT_EQ(flushed[0]->parsingErrors[0].code, Code::BufferLimitExceeded);
 }
 
 TEST(LogParserTest, TruncatedEntriesFollowTheErrorAction) {
@@ -1311,6 +1325,19 @@ TEST(LogParserTest, MultiLineDefaultDotStarAppendsContinuationsAndFlushReturnsEr
     ASSERT_FALSE(flushed[0].has_value());
     EXPECT_EQ(flushed[0].error().code, Code::MalformedLogEntry);
     EXPECT_EQ(flushed[0].error().jsonPath, "3");
+}
+
+TEST(LogParserTest, ContinuationLinesAreTheMessageWhenNoGroupIsMappedToIt) {
+    auto parser = DefaultLogParser::create(R"(^(\w+) web$)", {{LogEntryField::LEVEL, std::make_optional(1)}},
+                                           {}, "^[A-Z]", true, ParserErrorAction::Ignore, 1024, true);
+    ASSERT_TRUE(parser);
+    EXPECT_FALSE((*parser)->processLine("ERROR web", 1, "app.log"));
+    EXPECT_FALSE((*parser)->processLine("  cause=timeout", 2, "app.log"));
+    const auto entries = (*parser)->flushRemaining();
+    ASSERT_EQ(entries.size(), 1u);
+    ASSERT_TRUE(entries.front());
+    EXPECT_EQ(entries.front()->message, "\n  cause=timeout");
+    EXPECT_EQ(entries.front()->customFields.at("cause"), "timeout");
 }
 
 TEST(LogParserTest, NamedCapturesWinInMappingOrderOverMessagePairs) {

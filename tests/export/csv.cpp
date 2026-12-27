@@ -309,6 +309,11 @@ TEST(ExporterCsvTest, SingleEntryAndHeaderMatchBatchAndSupportStructuredField) {
 
     EXPECT_EQ(singleOut.str(), batchOut.str());
     EXPECT_EQ(singleOut.str(), "sev;data;key\nINFO;\"{\"\"a\"\":1}\";v\n");
+
+    settings.fieldsToExport.clear();
+    singleOut.str("");
+    exporter.exportLogEntry(singleOut, entry, settings);
+    EXPECT_EQ(singleOut.str(), "1;\"\";INFO;msg;v\n");
 }
 
 TEST(ExporterCsvTest, EmptyBatchOnlyAllocatesForTheHeader) {

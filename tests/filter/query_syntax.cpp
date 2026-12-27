@@ -124,6 +124,9 @@ TEST(QuerySyntax, InListsUseTextCaseAndLevelAliases) {
     expectQuery("user in ('Alice')", entry, false);
     expectQuery("user not in ('Alice')", entry, true);
     expectQuery("user = 'Alice'", entry, false);
+    entry.customFields["status"] = "502";
+    expectQuery("status in (500,502)", entry, true);
+    expectQuery("status not in (500, 502)", entry, false);
 
     entry.level = LogLevel::WARNING;
     expectQuery("level in ('warn', 'error')", entry, true);

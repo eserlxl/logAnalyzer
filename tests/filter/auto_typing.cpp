@@ -119,7 +119,7 @@ TEST(AutoTyping, TextOrderingRespectsTheEqualityBoundary) {
 TEST(AutoTyping, NumericQueriesAndConfiguredConditionsAgree) {
     LogEntry entry;
     entry.customFields = {{"ts", "1700000001.5"}, {"dt", "0.0000000005"}, {"price", "12345.67"},
-                          {"status", "abc"}, {"sum", "0.30000000000000004"}, {"rate", "0.1"},
+                          {"status", "abc"}, {"sum", "0.30000000000000004"}, {"rate", "0.1"}, {"drift", "-0.30000000000000004"},
                           {"large", "1234567890.123456"}, {"count", "18446744073709551615"}};
     const auto check = [&](const char* query, const char* field, const char* op, const nlohmann::json& value, bool expected) {
         SCOPED_TRACE(query);
@@ -138,6 +138,7 @@ TEST(AutoTyping, NumericQueriesAndConfiguredConditionsAgree) {
     check("dt = 0", "dt", "EQUALS", 0, false);
     check("dt > 0", "dt", "GREATER_THAN", 0, true);
     check("sum = 0.3", "sum", "EQUALS", 0.3, true);
+    check("drift = -0.3", "drift", "EQUALS", -0.3, true);
     check("rate = 0.1", "rate", "EQUALS", 0.1, true);
     check("large = 1234567890.123457", "large", "EQUALS", 1234567890.123457, true);
     check("large < 1234567890.1234572", "large", "LESS_THAN", 1234567890.1234572, true);

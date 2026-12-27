@@ -88,6 +88,9 @@ TEST(ExporterNdjsonTest, DefaultExportIncludesSourceFile) {
     Exporter exporter;
     std::vector<LogEntry> entries;
     entries.push_back(createLogEntry(1, LogLevel::INFO, "msg", std::nullopt, {}, "server.cpp", 42));
+    entries.front().threadId = "t9";
+    entries.front().module = "net";
+    entries.front().host = "web";
 
     std::stringstream ss;
     ExportSettings settings;
@@ -104,6 +107,9 @@ TEST(ExporterNdjsonTest, DefaultExportIncludesSourceFile) {
     ASSERT_EQ(parsed["SOURCE_FILE"], "server.cpp");
     ASSERT_TRUE(parsed.contains("LINE_NUMBER"));
     ASSERT_EQ(parsed["LINE_NUMBER"], 42);
+    EXPECT_EQ(parsed["THREAD_ID"], "t9");
+    EXPECT_EQ(parsed["MODULE"], "net");
+    EXPECT_EQ(parsed["HOST"], "web");
 }
 
 TEST(ExporterNdjsonTest, AbsentOptionalFieldsAreNull) {
