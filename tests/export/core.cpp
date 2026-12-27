@@ -221,7 +221,7 @@ TEST(ExporterXmlTest, StructuredFieldExpandsToNestedXml) {
 }
 
 // Structured data that is not valid JSON falls back to XML-escaped text.
-TEST(ExporterXmlTest, StructuredFieldInvalidJsonUsesCdata) {
+TEST(ExporterXmlTest, StructuredFieldWithInvalidJsonIsEscapedText) {
     Exporter exporter;
     std::vector<LogEntry> entries;
     LogEntry entry = createLogEntry(1, LogLevel::INFO, "msg");

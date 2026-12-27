@@ -193,12 +193,10 @@ TEST_F(CLIConfigTest, LevelOptionInvalidValue) {
 
 // Test for invalid duration format
 TEST_F(CLIConfigTest, DurationInvalidFormat) {
-    // Test with an invalid format for the --duration option.
-    // The existing DurationWithoutTimeBoundariesError test covers duration alone being an error.
-    // This test covers an invalid string format for duration.
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--duration", "invalid-time-format"});
+    // Without --start, the missing boundary would be the error.
+    auto result = parse({"log_analyzer", "dummy_log_file.log", "--start", "2026-01-01", "--duration", "invalid-time-format"});
     ASSERT_FALSE(result.has_value());
-    ASSERT_EQ(result.error().code, Code::InvalidArgument); // Following the pattern of DurationWithoutTimeBoundariesError
+    EXPECT_TRUE(result.error().message.contains("invalid-time-format")) << result.error().message;
 }
 
 TEST_F(CLIConfigTest, TailIntervalMustBePositive) {

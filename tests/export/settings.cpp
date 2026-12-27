@@ -109,7 +109,7 @@ TEST(ExportSettingsTest, FromJsonValid) {
     ASSERT_EQ(es.jsonIndent.value(), 3);
     ASSERT_EQ(es.separator, '|');
     ASSERT_EQ(es.textFormatString, "{message}");
-    ASSERT_TRUE(es.useAnsiColors);
+    ASSERT_EQ(es.useAnsiColors, true);
     EXPECT_EQ(es.sortBy, filter::SortBy::SOURCE);
     EXPECT_EQ(es.sortOrder, filter::SortOrder::ASCENDING);
     EXPECT_EQ(es.includeSummary, false);

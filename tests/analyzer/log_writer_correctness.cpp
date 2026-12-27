@@ -124,17 +124,12 @@ TEST(LogWriterTest, FormatEntry_EmptyOptionalFields) {
     entry.level = LogLevel::DEBUG;
     entry.message = "Minimal entry.";
     FormattingOptions options = getDefaultFormattingOptions();
-    options.overallFormat = "{timestamp} [{level}] {message} {id} {sourceFile} {lineNumber} {threadId} {module} {host} {customFields}";
+    options.overallFormat = "{timestamp} [{level}] {message} {id}|{sourceFile}|{lineNumber}|{threadId}|{module}|{host}|{customFields}|";
     options.includeStructuredFields = true; // Ensure custom fields logic is tested even if empty
 
     std::string formatted = writer.formatEntry(entry, options);
 
-    // Check that missing optional fields are represented by empty strings or "N/A" where applicable
-    ASSERT_NE(formatted.find("N/A"), std::string::npos); // for timestamp
-    ASSERT_NE(formatted.find("[DEBUG]"), std::string::npos);
-    ASSERT_NE(formatted.find("Minimal entry."), std::string::npos);
-    ASSERT_NE(formatted.find("  "), std::string::npos); // Empty string for id, sourceLineNumber, threadId, module, host
-    ASSERT_NE(formatted.find(""), std::string::npos); // customFields will be empty
+    EXPECT_EQ(formatted, "N/A [DEBUG] Minimal entry. |||||||");
 }
 
 TEST(LogWriterTest, FormatEntry_WithCustomFields) {

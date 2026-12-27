@@ -147,29 +147,28 @@ TEST(UtilsTime, ParseDuration) {
     EXPECT_FALSE(parseDuration("1w", false).has_value());
 }
 
+void expectOffset(const std::string& text, std::chrono::milliseconds offset) {
+    const auto before = std::chrono::system_clock::now();
+    const auto time = Utils::parseRelativeTime(text);
+    const auto after = std::chrono::system_clock::now();
+    ASSERT_TRUE(time) << text;
+    EXPECT_GE(*time, before + offset) << text;
+    EXPECT_LE(*time, after + offset) << text;
+}
+
 TEST(UtilsTime, ParseRelativeTime) {
     using namespace Utils;
+    using namespace std::chrono;
 
-    auto now = std::chrono::system_clock::now();
-
-    // Test "X units ago"
-    EXPECT_LE((parseRelativeTime("10s ago").value() - now).count(), -10);
-    EXPECT_LE((parseRelativeTime("5m ago").value() - now).count(), -300);
-    EXPECT_LE((parseRelativeTime("2h ago").value() - now).count(), -7200);
-    EXPECT_LE((parseRelativeTime("1d ago").value() - now).count(), -86400);
-    
-    // Test "in X units"
-    EXPECT_GE((parseRelativeTime("in 10s").value() - now).count(), 10);
-    EXPECT_GE((parseRelativeTime("in 5m").value() - now).count(), 300);
-    EXPECT_GE((parseRelativeTime("in 2h").value() - now).count(), 7200);
-    EXPECT_GE((parseRelativeTime("in 1d").value() - now).count(), 86400);
-
-    const auto beforeMs = std::chrono::system_clock::now();
-    const auto in500ms = parseRelativeTime("in 500ms");
-    const auto afterMs = std::chrono::system_clock::now();
-    ASSERT_TRUE(in500ms.has_value());
-    EXPECT_GE(*in500ms, beforeMs + std::chrono::milliseconds(500));
-    EXPECT_LE(*in500ms, afterMs + std::chrono::milliseconds(500));
+    expectOffset("10s ago", -seconds(10));
+    expectOffset("5m ago", -minutes(5));
+    expectOffset("2h ago", -hours(2));
+    expectOffset("1d ago", -hours(24));
+    expectOffset("in 10s", seconds(10));
+    expectOffset("in 5m", minutes(5));
+    expectOffset("in 2h", hours(2));
+    expectOffset("in 1d", hours(24));
+    expectOffset("in 500ms", milliseconds(500));
 
     // Helper to compute local midnight offset by dayOffset days from now.
     auto localMidnight = [](int dayOffset) {
@@ -201,10 +200,8 @@ TEST(UtilsTime, ParseRelativeTime) {
     EXPECT_FALSE(parseRelativeTime("last week").has_value());
 }
 
-TEST(UtilsTime, ParseRelativeTimeCaseInsensitiveKeywordsAndUnits) {
+TEST(UtilsTime, ParseRelativeTimeIgnoresLetterCaseOfKeywords) {
     using namespace Utils;
-
-    auto now = std::chrono::system_clock::now();
 
     auto localMidnight = [](int dayOffset) {
         std::time_t nowT = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -229,13 +226,8 @@ TEST(UtilsTime, ParseRelativeTimeCaseInsensitiveKeywordsAndUnits) {
     ASSERT_TRUE(tomorrow.has_value());
     EXPECT_EQ(*tomorrow, localMidnight(1));
 
-    auto inUpper = parseRelativeTime("IN 10s");
-    ASSERT_TRUE(inUpper.has_value());
-    EXPECT_GE((inUpper.value() - now).count(), 10);
-
-    auto agoUpper = parseRelativeTime("10s AGO");
-    ASSERT_TRUE(agoUpper.has_value());
-    EXPECT_LE((agoUpper.value() - now).count(), -10);
+    expectOffset("IN 10s", std::chrono::seconds(10));
+    expectOffset("10s AGO", -std::chrono::seconds(10));
 }
 
 TEST(UtilsTime, ParseAbsoluteTime) {
@@ -626,8 +618,7 @@ TEST(HighResTimerTest, RunningTimerAccumulates) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     const double second = timer.elapsedMilliseconds();
 
-    EXPECT_GE(second, first);
-    EXPECT_GT(second, 0.0);
+    EXPECT_GT(second, first);
 }
 
 TEST(UtilsTime, ParseFractionalSecondsAndCompactOffsets) {

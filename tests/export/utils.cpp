@@ -133,20 +133,3 @@ TEST(ExportTestUtilsTest, CreateLogEntry_DifferentLogLevels) {
     LogEntry entry_fatal = createLogEntry(10, LogLevel::FATAL, "Fatal level");
     EXPECT_EQ(entry_fatal.level, LogLevel::FATAL);
 }
-
-// Test to ensure [[nodiscard]] works (compiler warning, not runtime check)
-// This test case is more conceptual. A compiler will warn if the return value is ignored.
-// We can't directly test [[nodiscard]] with a runtime assertion easily.
-// However, we can ensure the function signature has it. The previous replace operation handled this.
-// This test could be a placeholder to document that the [[nodiscard]] attribute was added.
-TEST(ExportTestUtilsTest, CreateLogEntry_NodiscardAttributeUsage) {
-    // This test does not require any runtime assertions for [[nodiscard]] itself.
-    // The presence of [[nodiscard]] in the function signature (applied in ExportTestUtils.h)
-    // instructs the compiler to issue a warning if the return value is ignored.
-    // We demonstrate using the return value here.
-    LogEntry entry = createLogEntry(11, LogLevel::INFO, "Nodiscard test");
-    EXPECT_EQ(entry.id, 11);
-
-    // To demonstrate a potential ignored return (which would cause a compiler warning):
-    // createLogEntry(12, LogLevel::DEBUG, "Ignored return"); // This line would trigger a [[nodiscard]] warning if uncommented.
-}

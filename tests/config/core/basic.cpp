@@ -57,7 +57,7 @@ TEST_F(LogAnalyzerConfigTest, FluentApiForCoreParsingSettings) {
             .setLogEntryStartPattern("start_line_pattern");
 
     ASSERT_EQ(settings.lineParsePattern, "new_pattern");
-    ASSERT_TRUE(settings.caseSensitiveParsing);
+    ASSERT_EQ(settings.caseSensitiveParsing, true);
     ASSERT_TRUE(settings.logEntryStartPattern.has_value());
     ASSERT_EQ(settings.logEntryStartPattern.value(), "start_line_pattern");
 }

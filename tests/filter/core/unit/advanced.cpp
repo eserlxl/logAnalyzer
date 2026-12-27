@@ -110,10 +110,10 @@ TEST_F(FilterTest, NumericComparisonFilter) {
     NumericComparisonFilter eq_filter("status_code", 200, NumericComparisonFilter::Operator::EQ);
     auto entry_eq_match = createLogEntry(1, LogLevel::INFO, "Success", now, {{"status_code", "200"}}, "web.log");
     auto entry_eq_mismatch = createLogEntry(2, LogLevel::INFO, "Not found", now, {{"status_code", "404"}}, "web.log");
-    auto entry_eq_double = createLogEntry(3, LogLevel::INFO, "Partial OK", now, {{"response_time", "250.75"}}, "web.log");
+    auto entry_eq_double = createLogEntry(3, LogLevel::INFO, "Partial OK", now, {{"status_code", "200.75"}, {"response_time", "250.75"}}, "web.log");
     EXPECT_TRUE(eq_filter.matches(entry_eq_match));
     EXPECT_FALSE(eq_filter.matches(entry_eq_mismatch));
-    EXPECT_FALSE(eq_filter.matches(entry_eq_double)); // Comparing double with int
+    EXPECT_FALSE(eq_filter.matches(entry_eq_double));
 
     // NEQ
     NumericComparisonFilter neq_filter("status_code", 200, NumericComparisonFilter::Operator::NEQ);

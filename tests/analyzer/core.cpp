@@ -150,7 +150,7 @@ TEST_F(LogAnalyzerTest, CancellationStatusTakesPrecedenceOverParseErrors) {
     EXPECT_TRUE(cancelIssued);
 }
 
-TEST_F(LogAnalyzerTest, AnalyzeStreamInvalidRegexError) {
+TEST_F(LogAnalyzerTest, FailedSetSettingsKeepsTheParser) {
     LogAnalyzerSettings settings;
     settings.lineParsePattern = "[";
     auto result = analyzer.setSettings(settings);

@@ -563,12 +563,6 @@ TEST(ParserUtilsTest, ParseStructuredData_ComplexPattern) {
     expectEntry(results, "user_id", "-123.45e6");
 }
 
-TEST(ParserUtilsTest, ParseStructuredData_InvalidRegexSyntax) {
-    EXPECT_THROW({
-        std::regex pattern("(\\w+=(\\w+");
-    }, std::regex_error);
-}
-
 TEST(ParserUtilsTest, BomOnlyFirstLineAndLaterBomAreDistinct) {
     std::istringstream input("\xEF\xBB\xBF\r\n\xEF\xBB\xBF\n");
     std::string line;

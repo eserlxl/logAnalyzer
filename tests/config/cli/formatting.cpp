@@ -126,7 +126,7 @@ TEST_F(CLIConfigTest, IncludeSummary) {
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
     ASSERT_TRUE(options.includeSummary);
-    ASSERT_TRUE(settings.exportSettings.includeSummary);
+    ASSERT_EQ(settings.exportSettings.includeSummary, true);
 }
 
 TEST_F(CLIConfigTest, PrettyPrint) {
@@ -350,14 +350,13 @@ TEST_F(CLIConfigTest, TextFormatWithPrettyPrint) {
     ASSERT_EQ(settings.exportSettings.jsonIndent, 4);
 }
 
-TEST_F(CLIConfigTest, TextFormatWithIncludeSummary) {
-    // --include-summary should be active with text format.
+TEST_F(CLIConfigTest, TextFormatAcceptsIncludeSummary) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--format", "text", "--include-summary"});
     ASSERT_TRUE(result.has_value());
     auto& [settings, options] = result.value();
     ASSERT_EQ(settings.exportSettings.format, ExportFormat::PLAINTEXT);
     ASSERT_TRUE(options.includeSummary);
-    ASSERT_TRUE(settings.exportSettings.includeSummary);
+    ASSERT_EQ(settings.exportSettings.includeSummary, true);
 }
 
 TEST_F(CLIConfigTest, MultipleSortByOptions) {
@@ -474,7 +473,7 @@ TEST(CliHelpersShouldUseColor, AutoColorsOnlyOnInteractiveTerminal) {
 
 // --- CLIConfigHelpers::usageExamples (--help examples block) ---
 
-TEST(CliHelpersUsageExamples, ContainsRunnableExamples) {
+TEST(CliHelpersUsageExamples, NamesTheMainOptions) {
     const std::string examples = CLIConfigHelpers::usageExamples();
     EXPECT_NE(examples.find("Examples:"), std::string::npos);
     EXPECT_NE(examples.find("logAnalyzer"), std::string::npos);
@@ -483,19 +482,3 @@ TEST(CliHelpersUsageExamples, ContainsRunnableExamples) {
     EXPECT_NE(examples.find("--stats"), std::string::npos);
     EXPECT_NE(examples.find("docs/cli-reference.md"), std::string::npos);
 }
-
-// --- Notes from Audit ---
-// - TTY Detection Logic for --color auto: This unit test suite focuses on CLI argument parsing. The actual TTY
-//   detection logic that --color auto relies on is likely handled by a lower-level library or system call,
-//   which is difficult to mock and test in isolation within this unit test file. Correctness testing for
-//   TTY detection would ideally be part of integration tests or system tests.
-
-// --- Potential Refactoring (Medium Risk, String Literals) ---
-// The audit report suggests replacing string literals like "json", "text", "xml", "never", "auto", "always",
-// "TIME", "DESC" with defined constants or enums if they exist within CLIConfig or related modules.
-// This would improve robustness against typos and enhance readability. For example, instead of using
-// the raw string literal "json", a constant like `CLIArgs::Format::JSON_STRING` could be used in test definitions.
-// However, the `parse` function itself typically expects string arguments for CLI options. If constants
-// exist that map to these string representations (e.g., defined in `cli.h` or `common_types.h`),
-// they should be used in the test definitions for better maintainability. This would require inspecting
-// those header files for such definitions. For the current scope, the existing usage is clear and common for CLI parsing tests.

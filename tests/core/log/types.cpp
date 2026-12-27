@@ -56,7 +56,7 @@ TEST_F(LogEntryTest, EqualityOperator_DifferentLineNumber) {
 }
 
 TEST_F(LogEntryTest, EqualityOperator_DifferentTimestamp) {
-    entry2.timestamp = std::chrono::system_clock::now() + std::chrono::seconds(1);
+    entry2.timestamp = *entry1.timestamp + std::chrono::nanoseconds(1);
     EXPECT_FALSE(entry1 == entry2);
 }
 

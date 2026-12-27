@@ -171,9 +171,7 @@ TEST_F(FilterJsonTest, FilterConditionDatetimeConstructorValidation) {
     EXPECT_EQ(result.error().code, Code::InvalidArgument);
 
     // Should not return an error if DATETIME type is used with format
-    EXPECT_NO_THROW({
-        auto fc = FilterCondition::createDatetime(LogEntryField::TIMESTAMP, FilterOperator::GREATER_THAN, "2023-01-01", "%Y-%m-%d");
-    });
+    EXPECT_TRUE(FilterCondition::createDatetime(LogEntryField::TIMESTAMP, FilterOperator::GREATER_THAN, "2023-01-01", "%Y-%m-%d"));
 
     // Should not return an error for other value types
     EXPECT_NO_THROW({

@@ -626,10 +626,12 @@ TEST_F(FilterExpressionJsonTest, NonBooleanNegatedError) {
 }
 
 TEST_F(FilterExpressionJsonTest, VariousTypesRoundTrip) {
+    auto ratio = createCondition(LogEntryField::CUSTOM, FilterOperator::LESS_THAN, 3.14, FilterValueType::DOUBLE);
+    ratio.customField = "ratio";
     FilterExpression expr = FilterExpression(FilterLogicalOperator::OR, {
         FilterExpression(createCondition(LogEntryField::MESSAGE, FilterOperator::CONTAINS, "error")),
         FilterExpression(createCondition(LogEntryField::ID, FilterOperator::EQUALS, 42, FilterValueType::INT)),
-        FilterExpression(createCondition(LogEntryField::CUSTOM, FilterOperator::LESS_THAN, 3.14, FilterValueType::DOUBLE), true)
+        FilterExpression(ratio, true)
     });
 
     nlohmann::json j;
@@ -657,6 +659,7 @@ TEST_F(FilterExpressionJsonTest, VariousTypesRoundTrip) {
     const auto& cond3 = operands[2].getCondition();
     ASSERT_TRUE(cond3.has_value());
     EXPECT_DOUBLE_EQ(std::get<double>(cond3->value), 3.14);
+    EXPECT_EQ(cond3->customField, "ratio");
     EXPECT_TRUE(operands[2].isNegated());
 }
 

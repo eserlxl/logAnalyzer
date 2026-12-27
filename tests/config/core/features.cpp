@@ -76,7 +76,7 @@ TEST_F(ConfigCoreTest, Merge) {
     base.merge(overlay);
 
     ASSERT_EQ(base.lineParsePattern, "new_pattern");
-    ASSERT_TRUE(base.caseSensitiveParsing);
+    ASSERT_EQ(base.caseSensitiveParsing, true);
     ASSERT_EQ(base.filterRules.size(), 1);
     ASSERT_EQ(base.filterRules[0].value, "error");
 }
@@ -154,7 +154,7 @@ TEST_F(ConfigCoreTest, FileIncludes) {
     LogAnalyzerSettings settings;
     loadAndVerify(rootPath, settings);
     ASSERT_EQ(settings.lineParsePattern, "^base (.+) ([A-Z]+): (.*)$");
-    ASSERT_TRUE(settings.caseSensitiveParsing);
+    ASSERT_EQ(settings.caseSensitiveParsing, true);
     ASSERT_EQ(settings.version, "1.0");
 }
 
@@ -267,7 +267,7 @@ TEST_F(ConfigCoreTest, CompactExportSettingsRoundTrip) {
     const auto restored = LogAnalyzerSettings::fromJson(settings.toJson());
     ASSERT_TRUE(restored) << (restored ? "" : restored.error().front());
     EXPECT_EQ(restored->exportSettings.format, ExportFormat::JSON);
-    EXPECT_EQ(restored->exportSettings.jsonIndent.value_or(-1), -1);
+    EXPECT_EQ(restored->exportSettings.jsonIndent, std::nullopt);
     ASSERT_EQ(restored->exportSettings.fieldsToExport.size(), 1u);
     EXPECT_EQ(restored->exportSettings.fieldsToExport[0].field, settings.exportSettings.fieldsToExport[0].field);
 }
