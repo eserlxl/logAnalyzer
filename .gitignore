@@ -402,7 +402,6 @@ gemini-cli-health.db
 # RELEASES
 ###############################################################################
 releases/
-!releases/README.md
 
 # Test inputs that the broad rules above (data/, *_test_*, *.log) would hide
 !/tests/data/

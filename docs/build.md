@@ -73,7 +73,8 @@ ctest --test-dir build -j4 --no-tests=error --output-on-failure
 ```
 
 With Make or Ninja, the executable is at `build/bin/logAnalyzer`.
-Add `-DCMAKE_BUILD_TYPE=Release` to the configure command for an optimized build.
+Add `-DCMAKE_BUILD_TYPE=Release` to the configure command for an optimized build. If the default compiler is
+too old, add an option such as `-DCMAKE_CXX_COMPILER=g++-14` on the first configuration.
 
 #### Build Options
 

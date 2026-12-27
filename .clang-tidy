@@ -1,3 +1,4 @@
+# The cppcoreguidelines entries matter only if cppcoreguidelines-* is enabled later.
 Checks: |
   -*,
   bugprone-*,
@@ -16,8 +17,6 @@ Checks: |
   -readability-simplify-boolean-expr,
   -readability-implicit-bool-conversion,
   portability-*,
-  hicpp-use-auto,
-  # These cppcoreguidelines disables are only relevant if you later enable cppcoreguidelines-*
   -cppcoreguidelines-avoid-magic-numbers,
   -cppcoreguidelines-owning-memory,
   -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
