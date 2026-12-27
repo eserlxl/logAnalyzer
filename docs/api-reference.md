@@ -92,7 +92,8 @@ Use `setDefaultFieldMappings(settings)` to restore the three built-in capture ma
 Register a factory with `registerParserFactory()` and activate it with
 `selectParser()`. Both `setSettings()` and `setCustomLogLevelMapping()` rebuild
 the selected parser. A failed rebuild preserves the previous parser and settings.
-An exception from your `createParser()` reaches the caller.
+An exception from your `createParser()` reaches the caller. The analyzer is locked while your
+`createParser()` and `clone()` run, so they must not call it.
 `getSelectedParserIdentifier()` returns a `std::string` copy that remains valid
 across concurrent parser changes. It is empty before the first selection.
 
@@ -363,6 +364,7 @@ ErrorCode::Result<void> exportAllAsJson(const LogAnalyzer& analyzer, std::ostrea
 
 Register collectors before calling `load`, `append` or `streamIn`. These operations
 update the collectors as part of ingestion. Read the reports afterwards.
+Your own collector must not call the analyzer, which is locked while the collector runs.
 For entries received in a callback, use `processEntryForStatistics`.
 `resetStatisticCollectors()` clears the counts and samples. To stop collecting,
 use `removeStatisticCollector` or `clearStatisticCollectors()`.

@@ -396,6 +396,9 @@ the final reports go to a file. If a final or interval report cannot be written
 to stderr, the program exits with status `1`. A failed interval report stops
 input processing after the current row and skips the final report.
 
+The number from `--count` and the final reports appear at the end of the input. Ctrl-C ends the program
+without them. For a live log, use `--stream` with `--stats-interval`, or with `--limit N` to finish after `N` results.
+
 Use a short name or a [parameter list](configuration.md#statisticconfigs). Unknown parameters are errors.
 
 - `count_by_level` (also `log_level_count`), `entry_rate`, `unique_messages`, `top_messages[:N]`
