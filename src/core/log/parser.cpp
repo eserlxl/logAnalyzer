@@ -222,6 +222,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
     std::vector<std::pair<const std::string&, std::string>> namedCaptures;
+    std::map<std::string, std::string> structuredPairs;
     const size_t groupCount = useDefaultLayout ? captures.size() : matches.size() - 1;
     bool skippedTimestamp = false, skippedLevel = false;
     bool matchedTimestamp = false, matchedLevel = false, matchedMessage = false;
@@ -325,7 +326,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                 case LogEntryField::STRUCTURED_FIELD: {
                     entry.structuredData = std::move(extractedValue);
                     for (const auto& pattern : mapping.compiledKvPatterns) {
-                        if (Utils::parseStructuredData(*entry.structuredData, entry.customFields, *pattern)) break;
+                        if (Utils::parseStructuredData(*entry.structuredData, structuredPairs, *pattern)) break;
                     }
                     break;
                 }
@@ -369,6 +370,10 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         if (_enableMessageKvParsing) {
             Utils::parseLegacyStructuredData(entry.message, entry.customFields);
         }
+    }
+    // Mapped pairs win over those of the message, whichever mapping comes first.
+    for (auto& [name, value] : structuredPairs) {
+        entry.customFields.insert_or_assign(name, std::move(value));
     }
     for (auto& [name, value] : namedCaptures) {
         entry.customFields.insert_or_assign(name, std::move(value));

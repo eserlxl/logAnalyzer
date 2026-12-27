@@ -1399,11 +1399,13 @@ TEST(LogParserTest, ContinuationsAreReadTogetherWithTheMessage) {
     EXPECT_EQ(quoted.message, "note=\"line1\nuser=fake\" real=ok");
     EXPECT_EQ(quoted.customFields, (Fields{{"note", "line1\nuser=fake"}, {"real", "ok"}}));
 
-    // A mapping behind the message wins over every pair of the entry, as on a single line.
+    // The pairs of a mapped field win over every pair of the message, wherever the mapping stands.
     const FieldMapping structured{LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(2), {R"((\w+)=(\w+))"}};
-    const auto mapped = read(R"(^X (.*)\|(.*)$)", {message, structured}, "X k=message|k=field\n k=later\n");
-    EXPECT_EQ(mapped.message, "k=message\n k=later");
-    EXPECT_EQ(mapped.customFields, (Fields{{"k", "field"}}));
+    for (const auto& mappings : {std::vector{message, structured}, std::vector{structured, message}}) {
+        const auto mapped = read(R"(^X (.*)\|(.*)$)", mappings, "X k=message m=1|k=field\n k=later\n");
+        EXPECT_EQ(mapped.message, "k=message m=1\n k=later");
+        EXPECT_EQ(mapped.customFields, (Fields{{"k", "field"}, {"m", "1"}}));
+    }
 
     // Without a message mapping the later lines are still kept.
     const auto unmapped = read("^X (.*)$", {{"first", 1}}, "X a\n b=2\n");

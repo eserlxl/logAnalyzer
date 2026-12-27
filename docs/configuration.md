@@ -118,7 +118,8 @@ Use `%z` for numeric UTC offsets with or without a colon, such as `+03:00` or `-
 
 The text parser extracts `key=value` pairs from `MESSAGE`. Unicode whitespace, including narrow
 no-break spaces, separates keys from preceding text. Repeated keys take the last value, so
-`user=alice user=bob` sets `user` to `bob`. A capture group mapped to that key takes precedence.
+`user=alice user=bob` sets `user` to `bob`. A pair from a `STRUCTURED_FIELD` with that key takes precedence,
+and so does a capture group mapped to it.
 
 For `STRUCTURED_FIELD`, omit `formats` or set it to `null` to keep the captured text
 without extracting keys. A `formats` array must contain at least one nonblank regex.
