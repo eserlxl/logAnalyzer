@@ -440,9 +440,32 @@ TEST_F(FilterJsonTest, FromJsonFailureInvalidOptionalFieldTypes) {
     ASSERT_FALSE(badFormat.has_value());
     EXPECT_EQ(badFormat.error().code, Code::InvalidArgument);
     EXPECT_EQ(badFormat.error().jsonPath, "/datetimeFormat");
-    const auto noFormat = from_json({{"field", "timestamp"}, {"op", "IS_PRESENT"}, {"value_type", "DATETIME"}}, fc);
-    ASSERT_FALSE(noFormat);
-    EXPECT_EQ(noFormat.error().jsonPath, "/datetimeFormat");
+}
+
+TEST_F(FilterJsonTest, PresenceOperatorsNeedNeitherValueNorFormat) {
+    LogEntry entry;
+    entry.timestamp = std::chrono::system_clock::now();
+    for (const auto* type : {"DATETIME", "INT", "LOG_LEVEL"}) {
+        FilterCondition fc;
+        ASSERT_TRUE(from_json({{"field", "timestamp"}, {"op", "IS_PRESENT"}, {"value_type", type}}, fc)) << type;
+        EXPECT_TRUE(FilterExpression::makeCondition(fc).evaluate(entry).value_or(false)) << type;
+    }
+}
+
+TEST_F(FilterJsonTest, BooleansHaveNoOrder) {
+    FilterCondition fc;
+    const auto result = from_json({{"field", "flag"}, {"op", "GREATER_THAN"}, {"value", true}}, fc);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().message, "Invalid operator for BOOL: GREATER_THAN");
+    EXPECT_TRUE(from_json({{"field", "flag"}, {"op", "NOT_EQUALS"}, {"value", true}}, fc));
+}
+
+TEST_F(FilterJsonTest, ValueTypeHasToBeANameOrANumber) {
+    FilterCondition fc;
+    const auto result = from_json({{"field", "message"}, {"op", "EQUALS"}, {"value", "a"}, {"value_type", true}}, fc);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().message, "'value_type' must be a string or an integer.");
+    EXPECT_FALSE(FilterCondition::createTyped(LogEntryField::MESSAGE, FilterOperator::EQUALS, "a", FilterValueType::UNKNOWN));
 }
 
 TEST_F(FilterJsonTest, FromJsonFailureOutOfRangeValueTypeInt) {

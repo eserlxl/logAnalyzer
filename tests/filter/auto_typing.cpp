@@ -184,6 +184,16 @@ TEST(AutoTyping, OnlyTrueAndFalseAreInferredAsBooleans) {
     expectQuery("active = false", entry, false);
 }
 
+TEST(AutoTyping, TrueAndFalseAreTextWhenOrdered) {
+    LogEntry entry;
+    entry.customFields["name"] = "zoe";
+    expectQuery("name > true", entry, true);
+    expectQuery("name <= 'false'", entry, false);
+    entry.customFields["name"] = "true";
+    expectQuery("name >= true", entry, true);
+    expectQuery("name = true", entry, true);
+}
+
 TEST(AutoTyping, UnknownLevelRequiresAnExplicitUnknownReference) {
     const char* args[] = {"logAnalyzer", "-", "--min-level", "ERROR"};
     auto cli = CLIConfig::parseCLI(4, args);

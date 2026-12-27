@@ -91,6 +91,7 @@ inline ErrorCode::Result<void> validateOperator(FilterValueType type, FilterOper
     switch (type) {
         case FilterValueType::AUTO:
         case FilterValueType::STRING: fits = true; break;
+        case FilterValueType::UNKNOWN: fits = false; break;
         case FilterValueType::BOOL: fits = equality; break;
         case FilterValueType::LOG_LEVEL: fits = fits || equalityIgnoringCase; break;
         case FilterValueType::REGEX:
@@ -297,11 +298,10 @@ struct FilterCondition {
             }
             return {};
         }
-        const bool presence = op == FilterOperator::IS_PRESENT || op == FilterOperator::IS_ABSENT ||
-                              op == FilterOperator::IS_NULL || op == FilterOperator::IS_NOT_NULL;
-        if (!presence) {
-            if (auto result = detail::validateOperator(comparisonType(), op); !result) return result;
-        }
+        if (op == FilterOperator::IS_PRESENT || op == FilterOperator::IS_ABSENT ||
+            op == FilterOperator::IS_NULL || op == FilterOperator::IS_NOT_NULL) return {};
+        const bool automaticBool = valueType == FilterValueType::AUTO && std::holds_alternative<bool>(value);
+        if (auto result = detail::validateOperator(automaticBool ? FilterValueType::BOOL : comparisonType(), op); !result) return result;
         if (valueType == FilterValueType::DATETIME) {
             if (!datetimeFormat && std::holds_alternative<std::chrono::system_clock::time_point>(value)) return {};
             if (!datetimeFormat || datetimeFormat->empty()) {
@@ -329,7 +329,6 @@ struct FilterCondition {
         if (text && valueType == FilterValueType::VERSION && !Utils::parseSemanticVersion(*text)) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid semantic version: " + *text));
         }
-        if (presence) return {};
         if (valueType == FilterValueType::INT && !std::holds_alternative<int64_t>(value)) {
             if (!text || !detail::parseFilterInteger(*text)) {
                 return std::unexpected(ErrorCode::Error(Code::InvalidArgument,
@@ -459,7 +458,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
             }
             fc.valueType = static_cast<FilterValueType>(vtInt);
         } else {
-            return std::unexpected(makeError(Code::InvalidArgument, "Invalid integer for 'value_type'.", current_path, "value_type"));
+            return std::unexpected(makeError(Code::InvalidArgument, "'value_type' must be a string or an integer.", current_path, "value_type"));
         }
     } else {
         fc.valueType = FilterValueType::AUTO;
@@ -477,7 +476,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     if (fc.op == FilterOperator::IS_PRESENT || fc.op == FilterOperator::IS_ABSENT || fc.op == FilterOperator::IS_NULL || fc.op == FilterOperator::IS_NOT_NULL) {
         fc.value = std::monostate{};
         if (auto result = fc.validate(); !result) {
-            return std::unexpected(makeError(result.error().code, result.error().message, current_path, "datetimeFormat"));
+            return std::unexpected(makeError(result.error().code, result.error().message, current_path, "customField"));
         }
         return {};
     }
@@ -600,9 +599,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                     return std::unexpected(makeError(Code::InvalidArgument, "Unsupported value type for AUTO deduction", current_path, "value"));
                 }
                 break;
-            case FilterValueType::UNKNOWN:
-            default:
-                return std::unexpected(makeError(Code::InvalidArgument, "Unsupported or ambiguous value_type: " + toString(fc.valueType), current_path, "value_type"));
+            case FilterValueType::UNKNOWN: break; // Refused above.
         }
     } else {
         auto values = detail::parseInValues(valJson);

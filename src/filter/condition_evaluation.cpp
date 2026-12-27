@@ -96,11 +96,13 @@ ErrorCode::Result<bool> compareValues(const T& field, const T& value, FilterOper
     }
 }
 
-detail::PreparedAutoValue classifyAutoConstant(const std::string& condValue) {
+detail::PreparedAutoValue classifyAutoConstant(const std::string& condValue, FilterOperator op) {
     if (auto version = Utils::parseSemanticVersion(condValue)) return std::move(*version);
     if (auto address = Utils::parseIpAddress(condValue)) return *address;
     if (auto number = detail::parseFilterNumber(condValue)) return *number;
-    if (auto boolean = detail::parseFilterBool(condValue, false)) return *boolean;
+    if (op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS) {
+        if (auto boolean = detail::parseFilterBool(condValue, false)) return *boolean;
+    }
     return detail::AutoText{};
 }
 
@@ -403,7 +405,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                     if (prepared && prepared->autoValue) {
                         autoVal = &(*prepared->autoValue);
                     } else {
-                        localAuto = classifyAutoConstant(condValue);
+                        localAuto = classifyAutoConstant(condValue, cond.op);
                         autoVal = &(*localAuto);
                     }
 
@@ -516,7 +518,7 @@ std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition&
             break;
         case FilterValueType::AUTO:
             if (detail::isRelationalOperator(cond.op)) {
-                prepared->autoValue = classifyAutoConstant(*condValue);
+                prepared->autoValue = classifyAutoConstant(*condValue, cond.op);
             }
             break;
         default:

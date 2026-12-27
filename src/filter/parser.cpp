@@ -70,11 +70,7 @@ public:
                 continue;
             }
 
-            auto idToken = readIdentifier();
-            if (!idToken) {
-                return std::unexpected(idToken.error());
-            }
-            tokens.push_back(std::move(*idToken));
+            tokens.push_back(readIdentifier());
         }
 
         tokens.push_back({TokenKind::End, "", pos_});
@@ -126,7 +122,7 @@ private:
         return Token{TokenKind::Operator, std::string(1, first), start};
     }
 
-    ErrorCode::Result<Token> readIdentifier() {
+    Token readIdentifier() {
         const size_t start = pos_;
         std::string value;
         while (pos_ < input_.size()) {
@@ -137,9 +133,6 @@ private:
             }
             value.push_back(ch);
             ++pos_;
-        }
-        if (value.empty()) {
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unexpected token at position " + std::to_string(start)));
         }
         return Token{TokenKind::Identifier, std::move(value), start};
     }
