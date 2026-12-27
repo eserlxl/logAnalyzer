@@ -50,6 +50,10 @@ TEST_F(CliOrderAndLimitTest, CountAndSelectiveOutputFitWithoutStoringAllEntries)
     EXPECT_EQ(run({"--count"}).out, "70001\n");
     EXPECT_EQ(run({"--count", "--last", "2"}).out, "2\n");
     EXPECT_EQ(run({"--count", "--expression", "message contains 'x'"}).out, "70000\n");
+    EXPECT_EQ(run({"--count", "--dedup-field", "message"}).out, "2\n");
+    const auto withReport = run({"--count", "--expression", "message contains 'x'", "--stats", "unique_messages"});
+    EXPECT_EQ(withReport.out, "70000\n");
+    EXPECT_TRUE(withReport.err.contains(R"("counts":{"x":70000})")) << withReport.err;
     EXPECT_EQ(run({"--keyword", "y", "--text-format", "{message}"}).out, "y\n");
     EXPECT_EQ(run({"--expression", "message = 'y'", "--text-format", "{message}"}).out, "y\n");
     EXPECT_EQ(run({"--expression", "message contains 'x'", "--limit", "1", "--text-format", "{message}"}).out, "x\n");
@@ -300,11 +304,18 @@ TEST_F(CliOrderAndLimitTest, LastSelectsTheSamePageForEveryFormatCountAndStatist
         expectOutput({path, "--format", format, "--last", "+2"}, page.out);
     }
     expectOutput({path, "--last", "2", "--count"}, "2\n");
-    const auto counted = runProgram({path, "--last", "2", "--count", "--stats", "count_by_level"}, options);
-    ASSERT_EQ(counted.exitCode, 0) << counted.err;
-    EXPECT_EQ(counted.out, "2\n");
-    EXPECT_EQ(counted.err, "\n--- Statistics ---\n"
-                           R"({"counts":{"ERROR":1,"WARNING":1},"name":"log_level_count","total_entries":2})" "\n");
+    // The first and the third line have the same module in the last case.
+    for (const auto& page : {std::vector<std::string>{"--last", "2"}, {"--offset", "1"},
+                             {"--dedup-field", "module", "--dedup-keep-last", "--pattern", R"(^(.{19}) (\w+): \w+?(ir|e).*$)",
+                              "--field-map", "1=timestamp", "--field-map", "2=level", "--field-map", "3=module"}}) {
+        std::vector<std::string> args{path, "--count", "--stats", "count_by_level"};
+        args.insert(args.end(), page.begin(), page.end());
+        const auto counted = runProgram(args, options);
+        ASSERT_EQ(counted.exitCode, 0) << counted.err;
+        EXPECT_EQ(counted.out, "2\n");
+        EXPECT_EQ(counted.err, "\n--- Statistics ---\n"
+                               R"({"counts":{"ERROR":1,"WARNING":1},"name":"log_level_count","total_entries":2})" "\n");
+    }
 }
 
 TEST_F(CliOrderAndLimitTest, StreamExitsOnThirdMatchWhilePipeStaysOpen) {

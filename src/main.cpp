@@ -491,6 +491,13 @@ bool needsMessagePairs(const RunContext& run) {
     });
 }
 
+// Remembers the --dedup-field key of the entry. True when an earlier entry had the same key.
+bool isRepeated(const LogEntry& entry, const CLIConfig::CLIOptions& options, std::unordered_set<std::string>& seen) {
+    if (options.dedupField.empty()) return false;
+    auto key = Utils::getDedupKey(entry, options.dedupField, options.additionalDedupFields);
+    return key && !seen.insert(std::move(*key)).second;
+}
+
 // Both modes return the number of entries that matched, or nothing after an error that they have reported.
 std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInput) {
     const auto& [analyzer, exportSettings, cliOptions, inputPaths, rootFilter, expression,
@@ -530,10 +537,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     std::unordered_set<std::string> streamDedupSeen;
     auto streamEntryCallback = [&](const LogEntry &entry) -> bool {
         if (rootFilter.matches(entry) && expressionMatches(expression, entry, filterFailures)) {
-            if (!cliOptions.dedupField.empty()) {
-                auto key = Utils::getDedupKey(entry, cliOptions.dedupField, cliOptions.additionalDedupFields);
-                if (key && !streamDedupSeen.insert(std::move(*key)).second) return true;
-            }
+            if (isRepeated(entry, cliOptions, streamDedupSeen)) return true;
             if (cliOptions.offset && streamSkipCount < *cliOptions.offset) {
                 ++streamSkipCount;
                 return true;
@@ -582,17 +586,20 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
     const auto sortBy = exportSettings.sortBy.value_or(SortBy::TIMESTAMP);
     const auto sortOrder = exportSettings.sortOrder.value_or(SortOrder::ASCENDING);
 
-    const bool countDirectly = cliOptions.countOnly && statisticConfigs.empty() && cliOptions.dedupField.empty();
     const auto offset = cliOptions.offset.value_or(0);
     size_t keep = cliOptions.last.value_or(0);
     if (cliOptions.limit && *cliOptions.limit <= std::numeric_limits<size_t>::max() - offset) {
         keep = offset + *cliOptions.limit;
     }
     const bool canTrim = keep != 0 && cliOptions.dedupField.empty();
+    // Statistics cover the page of results. Without them, or with a page of all entries, no entry has to be kept.
+    const bool countDirectly = cliOptions.countOnly &&
+        (statisticConfigs.empty() || (cliOptions.dedupField.empty() && keep == 0 && offset == 0));
 
     size_t matchCount = 0;
     size_t filterFailures = 0;
     std::vector<LogEntry> filteredEntries;
+    std::unordered_set<std::string> seenKeys;
     const auto sortEntries = [&] {
         LogAnalyzer::sortByTimestamp(filteredEntries);
         if (!exportSettings.customSortField.empty()) {
@@ -617,7 +624,9 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
         auto res = analyzer.visitFile(path, parserErrorAction, [&](LogEntry&& entry) {
             if (!rootFilter.matches(entry) || !expressionMatches(expression, entry, filterFailures)) return;
             if (countDirectly) {
+                if (isRepeated(entry, cliOptions, seenKeys)) return;
                 ++matchCount;
+                if (!statisticConfigs.empty()) analyzer.processEntryForStatistics(entry);
                 return;
             }
             filteredEntries.push_back(std::move(entry));
@@ -665,7 +674,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
         return std::nullopt;
     }
     if (!statisticConfigs.empty()) {
-        analyzer.processEntriesForStatistics(filteredEntries);
+        if (!countDirectly) analyzer.processEntriesForStatistics(filteredEntries);
         if (writeStatsFirst && !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1))) {
             return std::nullopt;
         }
