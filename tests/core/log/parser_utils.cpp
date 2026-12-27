@@ -297,6 +297,9 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedTextInsideAValueEndsNoFold
         for (const auto& [line, fields] : std::map<std::string, Fields>{
                  {"dir=" + q + e + " size=5" + e + " sep=" + q + " = " + q, {{"dir", "\\"}, {"size", "5" + e}, {"sep", " = "}}},
                  {"path=" + q + R"(D:\Tmp\)" + q + ": args=" + list, {{"path", R"(D:\Tmp\)"}, {"args", list}}},
+                 {"path=" + q + R"(..\Tmp\)" + q + " (" + q + "/x" + q + ")", {{"path", R"(..\Tmp\)"}}},
+                 {"msg=" + q + "see " + e + "a" + e + "/b (" + q + " x=1", {{"msg", "see " + e + "a" + e + "/b ("}, {"x", "1"}}},
+                 {"msg=" + q + "see " + e + "a" + e + " b" + q + "/c x=1", {{"msg", "see " + e + "a" + e + " b"}, {"x", "1"}}},
                  {"path=" + q + R"(D:\Tmp\)" + q + "x y=1", {{"path", q + R"(D:\Tmp\)" + q + "x"}, {"y", "1"}}},
                  {"path=" + q + R"(Tmp\)" + q + " w=5" + e + " h=7" + e + " user=" + q + "ann" + q,
                   {{"path", R"(Tmp\)"}, {"w", "5" + e}, {"h", "7" + e}, {"user", "ann"}}},

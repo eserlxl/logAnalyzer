@@ -274,6 +274,7 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
             if (folderEnd < n) {
                 const auto opensNext = [&] {
                     if (closeQuote == n || !endsValue(closeQuote + 1)) return true;
+                    if (closeQuote + 1 < n && sv[closeQuote + 1] == '/' && std::string_view("([{<").contains(sv[closeQuote - 1])) return true;
                     size_t prev = closeQuote - 1;
                     while (isAsciiSpace(data[prev])) --prev;
                     if (sv[prev] != '=') return false;
