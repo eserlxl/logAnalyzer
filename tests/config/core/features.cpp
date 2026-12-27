@@ -108,6 +108,15 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
     EXPECT_EQ(settings.exportSettings.textFormatString, R"($LOG_ANALYZER_TEST_VAR|\\expanded_value)");
 }
 
+TEST_F(ConfigCoreTest, ADollarSignBeforeADigitIsNoVariable) {
+    const std::string pattern = R"(^(\$100|$5|[$]HOME) ([A-Z]+): (.*)$)";
+    const auto path = testDir / "price.json";
+    createTestFile(path, nlohmann::json{{"lineParsePattern", pattern}}.dump());
+    const auto settings = LogAnalyzerSettings::fromFile(path);
+    ASSERT_TRUE(settings);
+    EXPECT_EQ(settings->lineParsePattern, pattern);
+}
+
 TEST_F(ConfigCoreTest, EnvVarExpansionHandlesLongBackslashRuns) {
 #ifdef _WIN32
     _putenv("LA_Test_9=value");

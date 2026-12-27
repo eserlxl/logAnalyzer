@@ -44,8 +44,8 @@ std::string expandEnvironmentVariables(std::string_view content) {
         } else {
             while (pos < content.size()) {
                 const char c = content[pos];
-                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                      (c >= '0' && c <= '9') || c == '_')) break;
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' ||
+                      (c >= '0' && c <= '9' && pos > dollar + 1))) break;
                 ++pos;
             }
             name = content.substr(dollar + 1, pos - dollar - 1);
