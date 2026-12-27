@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include "filter/parser.h"
 #include <chrono>
+#include <ctime>
 
 using namespace filter;
 
@@ -187,9 +188,9 @@ TEST(QuerySyntax, LongChainsParseIntoOneNode) {
             query += op;
             query += "a=1";
         }
-        const auto start = std::chrono::steady_clock::now();
+        const auto start = std::clock();
         auto expression = parseQuery(query);
-        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+        EXPECT_LT(std::clock() - start, CLOCKS_PER_SEC);
         ASSERT_TRUE(expression.has_value()) << expression.error().toString();
         EXPECT_EQ(expression->getExpressions().size(), 4000u);
     }

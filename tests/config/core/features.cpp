@@ -9,7 +9,7 @@
 #include <fstream>
 #include <filesystem>
 #include <cstdlib>
-#include <chrono>
+#include <ctime>
 #include <limits>
 
 using namespace filter;
@@ -130,10 +130,10 @@ TEST_F(ConfigCoreTest, EnvVarExpansionHandlesLongBackslashRuns) {
     const auto path = testDir / "escapes.json";
     createTestFile(path, nlohmann::json{{"exportSettings", {{"textFormatString", input}}}}.dump());
 
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = std::clock();
     const auto settings = LogAnalyzerSettings::fromFile(path);
     // Searching again from every backslash took six seconds.
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+    EXPECT_LT(std::clock() - start, CLOCKS_PER_SEC);
     EXPECT_TRUE(settings);
     if (settings) EXPECT_EQ(settings->exportSettings.textFormatString, expected);
 #ifdef _WIN32

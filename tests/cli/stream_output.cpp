@@ -306,7 +306,7 @@ TEST(CliStreamOutputTest, OnlyATerminalWithoutNoColorGetsColors) {
 TEST(CliStreamOutputTest, OutputErrorsStopBeforeReadingStdin) {
     TempDir dir;
     const auto path = dir.path().string();
-    ProgramOptions opts{.limit = std::chrono::seconds(1), .keepStdinOpen = true};
+    ProgramOptions opts{.keepStdinOpen = true};
     const auto open = runProgram({"-", "--stream", "--output", path}, opts);
     EXPECT_FALSE(open.timedOut);
     EXPECT_EQ(open.exitCode, 1);
@@ -378,7 +378,6 @@ TEST(CliStreamOutputTest, FailedWriteStopsBeforeEndOfInput) {
     ProgramOptions opts;
     opts.input = "2026-01-01 10:00:01 INFO: live\n";
     opts.keepStdinOpen = true;
-    opts.limit = std::chrono::seconds(2);
     const auto result = runProgram({"-", "--stream", "--output", "/dev/full"}, opts);
     ASSERT_FALSE(result.timedOut);
     EXPECT_EQ(result.exitCode, 1);

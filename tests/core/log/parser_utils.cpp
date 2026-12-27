@@ -3,7 +3,7 @@
 
 #include <gtest/gtest.h>
 #include "core/log/parser_utils.h"
-#include <chrono>
+#include <ctime>
 #include <nlohmann/json.hpp>
 #include <regex>
 #include <sstream>
@@ -482,13 +482,13 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_LinearTimeOnLongWordWithoutEqual
     const std::string longWord(1000000, 'a');
     std::map<std::string, std::string> results;
 
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = std::clock();
     Utils::parseLegacyStructuredData(longWord, results);
-    const auto elapsed = std::chrono::steady_clock::now() - start;
+    const auto elapsed = std::clock() - start;
 
     EXPECT_TRUE(results.empty());
-    // Quadratic backtracking took over 60s; 10s leaves margin under heavy load.
-    EXPECT_LT(elapsed, std::chrono::seconds(10));
+    // Quadratic backtracking took over 60 seconds.
+    EXPECT_LT(elapsed, 10 * CLOCKS_PER_SEC);
 }
 
 // --- Tests for parseStructuredData ---

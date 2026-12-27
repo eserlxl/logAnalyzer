@@ -858,7 +858,7 @@ TEST(CliConfigFileTest, PaddedStatisticsFlagsAgreeWithInlineParameters) {
 TEST(CliConfigFileTest, InvalidNumbersFailBeforeReadingAnOpenPipe) {
     for (const auto& args : {std::vector<std::string>{"-", "--stream", "--limit", " -1"},
                              {"-", "--stream", "--stats-interval", "18446744073709551616"}}) {
-        const auto result = runProgram(args, {.limit = std::chrono::seconds(2), .keepStdinOpen = true});
+        const auto result = runProgram(args, {.keepStdinOpen = true});
         EXPECT_FALSE(result.timedOut);
         EXPECT_EQ(result.exitCode, 1);
         EXPECT_TRUE(result.out.empty());

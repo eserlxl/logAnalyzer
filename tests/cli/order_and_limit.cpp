@@ -4,15 +4,12 @@
 #include "run_program.h"
 
 #include <gtest/gtest.h>
-#include <chrono>
 #include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
 
 namespace {
-
-using namespace std::chrono_literals;
 
 class CliOrderAndLimitTest : public ::testing::Test {
 protected:
@@ -22,9 +19,8 @@ protected:
                       const std::string& pipeInput = {}) {
         const auto result = runProgram(args, {.input = pipeInput,
                                               .env = {"TZ=UTC", "HOME=" + dir.path().string()},
-                                              .limit = 2s,
                                               .keepStdinOpen = !pipeInput.empty()});
-        ASSERT_FALSE(result.timedOut) << "CLI did not exit within two seconds";
+        ASSERT_FALSE(result.timedOut);
         ASSERT_EQ(result.exitCode, 0) << result.err;
         EXPECT_EQ(result.out, expected);
     }

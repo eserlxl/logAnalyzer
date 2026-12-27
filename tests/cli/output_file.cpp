@@ -518,7 +518,7 @@ TEST_P(CliOutputFileTest, UnreadableInputPreservesExistingOutputFile) {
 
     for (const auto& input : {pipe, file}) {
         const auto res = runProgram(withMode({input, "--output", output}),
-                                    {.env = {"HOME=" + dir.path().string()}, .limit = std::chrono::seconds(2)});
+                                    {.env = {"HOME=" + dir.path().string()}});
         ASSERT_FALSE(res.timedOut);
         EXPECT_EQ(res.exitCode, 1) << res.err;
         EXPECT_TRUE(res.err.contains(input)) << res.err;
@@ -583,7 +583,7 @@ TEST(CliStreamFileTest, PreparesOutputBeforeTheFirstLine) {
             before = readFileBytes(output);
             input << line;
         });
-        const auto res = runProgram(args, {.limit = std::chrono::seconds(2)});
+        const auto res = runProgram(args);
         const int release = ::open(pipe.c_str(), O_RDONLY | O_NONBLOCK);
         writer.join();
         ::close(release);

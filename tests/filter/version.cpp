@@ -7,7 +7,7 @@
 #include "filter/types.h" // Added
 #include "filter/concrete_filters.h" // Added for filter types used in createExpr
 #include "core/log/types.h" // Added for LogEntry and LogLevel
-#include <chrono>
+#include <ctime>
 
 using namespace filter;
 
@@ -124,20 +124,14 @@ TEST_F(FilterTestFixture, EvaluateVersionRejectsInvalidSemverForms) {
 }
 
 TEST_F(FilterTestFixture, LongPrereleaseIdentifiersScaleLinearly) {
-    using Clock = std::chrono::steady_clock;
     for (int count : {10, 100, 1000, 40000}) {
         std::string version = "1.0.0-";
         for (int i = 0; i < count; ++i) version += "abc.";
         version += "123456789012345678!";
 
-        auto fastest = Clock::duration::max();
-        for (int attempt = 0; attempt < 3; ++attempt) {
-            const auto start = Clock::now();
-            const auto parsed = Utils::parseSemanticVersion(version);
-            fastest = std::min(fastest, Clock::now() - start);
-            EXPECT_FALSE(parsed);
-        }
-        ASSERT_LT(fastest, std::chrono::milliseconds(250)) << version.size();
+        const auto start = std::clock();
+        EXPECT_FALSE(Utils::parseSemanticVersion(version));
+        ASSERT_LT(std::clock() - start, CLOCKS_PER_SEC / 4) << version.size();
         version.back() = '.';
         EXPECT_FALSE(Utils::parseSemanticVersion(version + "01"));
         version += "01A-.0+001.-";
