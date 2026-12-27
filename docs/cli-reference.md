@@ -315,6 +315,11 @@ The reader removes an initial UTF-8 BOM and normalizes CRLF to LF. Text output a
 each formatted entry, even if the input ended without a newline. The first line stays whole.
 `--max-multiline-buffer` can truncate continuation lines.
 
+Text output prints control characters as they are, also those that JSON input writes as `\u001b` or `\n`.
+A terminal can act on them, and one message can look like several entries. For a log from a source you
+do not trust, pipe the output to `less` or use `--format ndjson`, which writes every character below
+U+0020 as an escape.
+
 Use `--text-format '{timestamp:%H:%M:%S.%N}'` to print local time with nine fractional digits.
 The format accepts `strftime` directives. A final literal `Z` selects UTC.
 Use `%3N` for milliseconds or `%6N` for microseconds. Both truncate without rounding.
