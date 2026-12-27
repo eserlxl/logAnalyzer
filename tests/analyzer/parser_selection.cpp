@@ -22,6 +22,9 @@ namespace {
 constexpr auto kIgnore = ParserErrorAction::Ignore;
 constexpr auto kJsonLine = R"({"timestamp":"2026-02-12T10:00:00Z","level":"INFO","message":"json entry"})";
 
+// Runs before main() and, with the static library, before the global objects of the library.
+const bool registeredEarly = LogAnalyzer::registerParserFactory("early", std::make_shared<JsonLogParserFactory>()).has_value();
+
 class ParserSelectionTest : public ::testing::Test {
 protected:
     LogAnalyzer analyzer;
@@ -50,6 +53,11 @@ protected:
 private:
     std::filesystem::path dir;
 };
+
+TEST_F(ParserSelectionTest, FactoryCanBeRegisteredBeforeMain) {
+    ASSERT_TRUE(registeredEarly);
+    EXPECT_TRUE(analyzer.selectParser("early"));
+}
 
 TEST_F(ParserSelectionTest, LoadingLeavesOutTheEntryThatWaitsInTheParser) {
     auto settings = analyzer.getSettings();

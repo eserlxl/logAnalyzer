@@ -6,7 +6,6 @@
 
 #include "core/log/types.h"
 #include "core/error.h"
-#include "core/CaseInsensitiveLess.h"
 #include <nlohmann/json_fwd.hpp>
 
 #include <atomic>
@@ -297,8 +296,6 @@ private:
     std::vector<std::future<void>> pendingAsyncTasks_;
     std::mutex pendingAsyncTasksMutex_;
 
-    // Internal map to store registered parser factories
-    static std::map<std::string, std::shared_ptr<ILogParserFactory>, LogAnalyzerInternal::CaseInsensitiveLess> parserFactories;
     std::optional<std::string> currentParserIdentifier_;
 
     ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries_NoLock(const filter::FilterExpression& expression) const;

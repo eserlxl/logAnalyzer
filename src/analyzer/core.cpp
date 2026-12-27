@@ -40,6 +40,12 @@ namespace {
 
 std::mutex parserFactoriesMutex;
 
+// Made on first use, because a global object of the program can register a parser before main() starts.
+auto& parserFactories() {
+    static std::map<std::string, std::shared_ptr<ILogParserFactory>, LogAnalyzerInternal::CaseInsensitiveLess> factories;
+    return factories;
+}
+
 // Numbers sort before text, and entries without the field come last.
 using CustomSortValue = std::variant<long double, std::string_view, std::monostate>;
 
@@ -222,14 +228,12 @@ void LogAnalyzer::setCustomLogLevelMapping(std::string_view levelString, LogLeve
     currentParser_ = std::move(*parser);
 }
 
-std::map<std::string, std::shared_ptr<ILogParserFactory>, LogAnalyzerInternal::CaseInsensitiveLess> LogAnalyzer::parserFactories;
-
 ErrorCode::Result<void> LogAnalyzer::registerParserFactory(std::string_view formatIdentifier, std::shared_ptr<ILogParserFactory> factory) {
     if (!factory) {
         return std::unexpected(ErrorCode::Error::unexpected("Cannot register a null parser factory"));
     }
     std::lock_guard lock(parserFactoriesMutex);
-    parserFactories[std::string(formatIdentifier)].swap(factory);
+    parserFactories()[std::string(formatIdentifier)].swap(factory);
     return {};
 }
 
@@ -259,8 +263,8 @@ ErrorCode::Result<std::unique_ptr<ILogParser>> LogAnalyzer::makeConfiguredParser
     std::shared_ptr<ILogParserFactory> factory;
     {
         std::lock_guard lock(parserFactoriesMutex);
-        auto it = parserFactories.find(*identifier);
-        if (it == parserFactories.end()) {
+        auto it = parserFactories().find(*identifier);
+        if (it == parserFactories().end()) {
             return std::unexpected(ErrorCode::Error::unexpected("Parser factory not found for format: " + *identifier));
         }
         factory = it->second;
