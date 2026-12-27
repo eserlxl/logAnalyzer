@@ -291,6 +291,18 @@ TEST(CliStreamOutputTest, CsvHeaderIsVisibleOnAnIdlePipe) {
     EXPECT_EQ(result.out, "Timestamp,Level,Message,File\n");
 }
 
+TEST(CliStreamOutputTest, OnlyATerminalWithoutNoColorGetsColors) {
+    const auto hasColors = [](bool terminal, std::vector<std::string> env) {
+        const auto result = runProgram({"-"}, {.input = "2026-01-01 10:00:00 INFO: Message\n", .env = std::move(env), .terminalOutput = terminal});
+        EXPECT_TRUE(result.out.contains("INFO")) << result.err;
+        return result.out.contains("\033[");
+    };
+    EXPECT_TRUE(hasColors(true, {}));
+    EXPECT_TRUE(hasColors(true, {"NO_COLOR="}));
+    EXPECT_FALSE(hasColors(true, {"NO_COLOR=yes"}));
+    EXPECT_FALSE(hasColors(false, {}));
+}
+
 TEST(CliStreamOutputTest, OutputErrorsStopBeforeReadingStdin) {
     TempDir dir;
     const auto path = dir.path().string();

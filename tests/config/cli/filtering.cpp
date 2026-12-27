@@ -163,6 +163,7 @@ TEST_F(CLIConfigTest, CustomLogLevelMapping) {
     ASSERT_EQ(settings.customLogLevelMappings.size(), 2);
     ASSERT_EQ(settings.customLogLevelMappings.at("CRITICAL"), LogLevel::FATAL);
     ASSERT_EQ(settings.customLogLevelMappings.at("VERBOSE"), LogLevel::DEBUG);
+    EXPECT_FALSE(parse({"log_analyzer", "dummy_log_file.log", "--map-level", "NOTICE=WARNNING"}).has_value());
 }
 
 TEST_F(CLIConfigTest, CustomLogLevelMappingTrimsWhitespace) {

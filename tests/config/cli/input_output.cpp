@@ -106,4 +106,5 @@ TEST_F(CLIConfigTest, MaxMultilineBufferHumanReadable) {
     ASSERT_TRUE(result.has_value());
     auto& options = result.value().second;
     ASSERT_EQ(options.maxMultilineBufferSize, 5 * 1024 * 1024);
+    EXPECT_FALSE(parse({"log_analyzer", "dummy_log_file.log", "--max-multiline-buffer", "50mib"}).has_value());
 }

@@ -118,6 +118,18 @@ TEST(CliConfigFileTest, CommandLineOverridesOutputAndExpressionSettings) {
     EXPECT_EQ(configuredReport.at("entries").at(0).at("MESSAGE"), "Zulu");
 }
 
+TEST(CliConfigFileTest, SummaryCanBeSwitchedOnAndOff) {
+    TempDir dir;
+    const auto path = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");
+    const auto config = dir.write("app.json", R"({"exportSettings": {"format": "json", "includeSummary": true}})");
+    const auto on = runProgram({path, "--config", config});
+    ASSERT_EQ(on.exitCode, 0) << on.err;
+    EXPECT_EQ(json::parse(on.out).at("summary").at("count"), 1);
+    const auto off = runProgram({path, "--config", config, "--include-summary=false"});
+    ASSERT_EQ(off.exitCode, 0) << off.err;
+    EXPECT_FALSE(json::parse(off.out).contains("summary"));
+}
+
 TEST(CliConfigFileTest, FieldMapsReplaceBuiltInMappingsAndUpdateFileMappings) {
     TempDir dir;
     const auto singleField = dir.write("single.log", "message\n");
@@ -327,6 +339,11 @@ TEST(CliConfigFileTest, ParserErrorActionIsAppliedAndCanBeOverridden) {
         EXPECT_TRUE(skipped.err.empty());
         EXPECT_EQ(skipped.out, "2026-01-01 10:00:00 INFO: Valid entry\n");
     }
+
+    const auto misspelt = runProgram({path, "--config", dir.write("parse.json", R"({"parserErrorAction": "fial"})")});
+    EXPECT_EQ(misspelt.exitCode, 1);
+    EXPECT_TRUE(misspelt.out.empty());
+    EXPECT_NE(misspelt.err.find("Invalid value for 'parserErrorAction': fial"), std::string::npos) << misspelt.err;
 }
 
 TEST(CliConfigFileTest, ExpandsStringsInMainAndIncludedFiles) {
@@ -521,6 +538,10 @@ TEST(CliConfigFileTest, StatisticShorthandsAndLegacyFlagsStillWork) {
         "--stats-output", output});
     ASSERT_EQ(legacy.exitCode, 0) << legacy.err;
     EXPECT_EQ(readReports(), reports);
+
+    const auto withoutThreshold = runProgram({path, "--stats", "find_gaps", "--stats-output", output});
+    ASSERT_EQ(withoutThreshold.exitCode, 0) << withoutThreshold.err;
+    EXPECT_EQ(readReports().at("gap_detector").at("threshold_ms"), 1000);
 }
 
 TEST(CliConfigFileTest, PercentilesIncludeRatesAndNumericMessagesInBothModes) {

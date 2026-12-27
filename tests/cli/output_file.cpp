@@ -459,11 +459,14 @@ TEST_P(CliOutputFileTest, BadRegexPreservesExistingOutputFile) {
     const std::string logPath = dir.write("app.log", kSampleLog);
     const std::string outPath = dir.write("old.txt", kExistingContent);
 
-    const auto res = runProgram(withMode({logPath, "--regex", "[", "--output", outPath}));
-    ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
-    EXPECT_FALSE(res.err.empty());
-    EXPECT_EQ(readFileBytes(outPath), kExistingContent);
+    for (const auto* option : {"--regex", "--exclude-regex"}) {
+        SCOPED_TRACE(option);
+        const auto res = runProgram(withMode({logPath, option, "[", "--output", outPath}));
+        ASSERT_FALSE(res.timedOut);
+        EXPECT_NE(res.exitCode, 0);
+        EXPECT_FALSE(res.err.empty());
+        EXPECT_EQ(readFileBytes(outPath), kExistingContent);
+    }
 }
 
 TEST_P(CliOutputFileTest, BadExpressionPreservesExistingOutputFile) {
@@ -504,19 +507,23 @@ TEST_P(CliOutputFileTest, DirectoryInputPreservesExistingOutputFile) {
     EXPECT_EQ(readFileBytes(outPath), kExistingContent);
 }
 
-TEST_P(CliOutputFileTest, UnreadablePipePreservesExistingOutputFile) {
-    if (::geteuid() == 0) GTEST_SKIP() << "Root bypasses pipe read permissions";
+TEST_P(CliOutputFileTest, UnreadableInputPreservesExistingOutputFile) {
+    if (::geteuid() == 0) GTEST_SKIP() << "Root bypasses read permissions";
     TempDir dir;
     const auto pipe = (dir.path() / "pipe").string();
     ASSERT_EQ(::mkfifo(pipe.c_str(), 0200), 0);
+    const auto file = dir.write("app.log", kSampleLog);
+    ASSERT_EQ(::chmod(file.c_str(), 0200), 0);
     const auto output = dir.write("old.txt", kExistingContent);
 
-    const auto res = runProgram(withMode({pipe, "--output", output}),
-                                {.env = {"HOME=" + dir.path().string()}, .limit = std::chrono::seconds(2)});
-    ASSERT_FALSE(res.timedOut);
-    EXPECT_EQ(res.exitCode, 1) << res.err;
-    EXPECT_TRUE(res.err.contains(pipe)) << res.err;
-    EXPECT_EQ(readFileBytes(output), kExistingContent);
+    for (const auto& input : {pipe, file}) {
+        const auto res = runProgram(withMode({input, "--output", output}),
+                                    {.env = {"HOME=" + dir.path().string()}, .limit = std::chrono::seconds(2)});
+        ASSERT_FALSE(res.timedOut);
+        EXPECT_EQ(res.exitCode, 1) << res.err;
+        EXPECT_TRUE(res.err.contains(input)) << res.err;
+        EXPECT_EQ(readFileBytes(output), kExistingContent);
+    }
 }
 
 TEST_P(CliOutputFileTest, SocketInputPreservesExistingOutputFile) {

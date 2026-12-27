@@ -37,6 +37,12 @@ TEST(CliFilterOptionsTest, CountUsesTheSamePageAndExitCodeWithOrWithoutAnExpress
         EXPECT_EQ(empty.out, "0\n");
         EXPECT_TRUE(empty.err.empty()) << empty.err;
     }
+
+    for (const auto& [offset, exitCode, count] : {std::tuple("1", 0, "1\n"), std::tuple("2", 1, "0\n")}) {
+        const auto streamed = runProgram({first, "--stream", "--offset", offset, "--count", "--exit-code"}, options);
+        EXPECT_EQ(streamed.exitCode, exitCode) << offset;
+        EXPECT_EQ(streamed.out, count);
+    }
 }
 
 TEST(CliFilterOptionsTest, ExpressionErrorsAreReportedOnlyForEntriesThatPassTheOtherFilters) {
@@ -287,21 +293,25 @@ TEST(CliFilterOptionsTest, BracketedPatternsAndKeywordsStayIntact) {
     }
 }
 
-TEST(CliFilterOptionsTest, CaseSensitiveAppliesToBothRegexOptions) {
+TEST(CliFilterOptionsTest, CaseSensitiveAppliesToRegexAndKeywordOptions) {
     TempDir dir;
     const std::string uppercase = "2026-01-01 10:00:00 ERROR: Timeout retry\n";
     const std::string lowercase = "2026-01-01 10:00:01 ERROR: timeout retry\n";
     const std::string uppercaseExclusion = "2026-01-01 10:00:02 ERROR: timeout Ignore\n";
     const std::string lowercaseExclusion = "2026-01-01 10:00:03 ERROR: timeout ignore\n";
     const auto path = dir.write("access.log", uppercase + lowercase + uppercaseExclusion + lowercaseExclusion);
-    const auto insensitive = runProgram({path, "--regex", "^timeout", "--exclude-regex", "Ignore$"});
-    ASSERT_EQ(insensitive.exitCode, 0) << insensitive.err;
-    EXPECT_EQ(insensitive.out, uppercase + lowercase);
+    for (std::vector<std::string> args : {std::vector<std::string>{path, "--regex", "^timeout", "--exclude-regex", "Ignore$"},
+                                          {path, "--keyword", "timeout", "--exclude-keyword", "Ignore"}}) {
+        SCOPED_TRACE(args[1]);
+        const auto insensitive = runProgram(args);
+        ASSERT_EQ(insensitive.exitCode, 0) << insensitive.err;
+        EXPECT_EQ(insensitive.out, uppercase + lowercase);
 
-    const auto sensitive = runProgram({path, "--regex", "^timeout", "--exclude-regex", "Ignore$",
-        "--case-sensitive"});
-    ASSERT_EQ(sensitive.exitCode, 0) << sensitive.err;
-    EXPECT_EQ(sensitive.out, lowercase + lowercaseExclusion);
+        args.emplace_back("--case-sensitive");
+        const auto sensitive = runProgram(args);
+        ASSERT_EQ(sensitive.exitCode, 0) << sensitive.err;
+        EXPECT_EQ(sensitive.out, lowercase + lowercaseExclusion);
+    }
 }
 
 TEST(CliFilterOptionsTest, SinceAndDurationBoundTheMessageMatches) {
