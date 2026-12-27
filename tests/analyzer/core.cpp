@@ -26,6 +26,14 @@ protected:
     LogAnalyzer analyzer;
 };
 
+TEST(LogAnalyzerCoreTest, DefaultFieldMappingsReplaceOtherOnes) {
+    LogAnalyzer analyzer;
+    auto settings = analyzer.getSettings();
+    settings.clearFieldMappings().addFieldMapping("user", 4);
+    analyzer.setDefaultFieldMappings(settings);
+    EXPECT_EQ(settings.toJson(), analyzer.getSettings().toJson());
+}
+
 TEST(LogAnalyzerSortTest, CustomNumbersSortByValueAndEqualOnesKeepTheirOrder) {
     std::vector<LogEntry> entries;
     for (const auto* value : {"18446744073709551615", "9", "-0.00", "0", "1e+2", ".005", "-2", "-12", "0100.00"}) {

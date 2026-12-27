@@ -106,6 +106,11 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
 #endif
     ASSERT_EQ(settings.lineParsePattern, "^expanded_value (.+) ([A-Z]+): (.*)$");
     EXPECT_EQ(settings.exportSettings.textFormatString, R"($LOG_ANALYZER_TEST_VAR|\\expanded_value)");
+
+    createTestFile(configPath, R"({"exportSettings": {"textFormatString": "$LOG_ANALYZER_TEST_VAR"}})");
+    const auto unexpanded = LogAnalyzerSettings::fromFile(configPath, false);
+    ASSERT_TRUE(unexpanded);
+    EXPECT_EQ(unexpanded->exportSettings.textFormatString, "$LOG_ANALYZER_TEST_VAR");
 }
 
 TEST_F(ConfigCoreTest, ADollarSignBeforeADigitIsNoVariable) {

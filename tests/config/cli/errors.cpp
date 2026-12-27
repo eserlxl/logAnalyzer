@@ -160,11 +160,13 @@ TEST_F(CLIConfigTest, OnParseErrorThrow) {
 }
 
 TEST_F(CLIConfigTest, OnParseErrorWarn) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--on-parse-error", "warn"});
-    ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
-    ASSERT_EQ(options.parserErrorAction, CLIConfig::ParserErrorAction::Warn);
-    ASSERT_EQ(settings.parserErrorAction, CLIConfig::ParserErrorAction::Warn);
+    for (const auto* name : {"warn", "log"}) {
+        auto result = parse({"log_analyzer", "dummy_log_file.log", "--on-parse-error", name});
+        ASSERT_TRUE(result.has_value()) << name;
+        auto& [settings, options] = result.value();
+        ASSERT_EQ(options.parserErrorAction, CLIConfig::ParserErrorAction::Warn);
+        ASSERT_EQ(settings.parserErrorAction, CLIConfig::ParserErrorAction::Warn);
+    }
 }
 
 TEST_F(CLIConfigTest, ParserErrorActionCaseInsensitivity) {
