@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <fcntl.h>
@@ -95,6 +96,22 @@ TEST(CliFieldMapTest, TimestampAndLevelAlternativesWorkInEitherMappingOrder) {
             }
         }
     }
+}
+
+TEST(CliFieldMapTest, OneGroupAcceptsSeveralTimeFormatsInAnyOrder) {
+    const ProgramOptions options{
+        .input = "2026-01-01 10:00:00 ERROR: hi\n02/Jan/2026:11:12:13 INFO: bye\n2026-01-03 10:00:00 UTC INFO: end\n",
+        .env = {"TZ=EST5"}};
+    std::vector<std::string> formats{"%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:%S %Z", "%d/%b/%Y:%H:%M:%S"};
+    do {
+        std::vector<std::string> args{"-", "--on-parse-error", "fail", "--pattern", R"(^(\S.*?) ([A-Z]+): (.*)$)",
+            "--field-map", "2=level", "--field-map", "3=message"};
+        for (const auto& format : formats) args.insert(args.end(), {"--field-map", "1=timestamp:" + format});
+        SCOPED_TRACE(args.back());
+        const auto result = runProgram(args, options);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "2026-01-01 10:00:00 ERROR: hi\n2026-01-02 11:12:13 INFO: bye\n2026-01-03 05:00:00 INFO: end\n");
+    } while (std::ranges::next_permutation(formats).found);
 }
 
 TEST(CliFieldMapTest, ConfiguredYearFormatsWorkInEitherOrder) {

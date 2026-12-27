@@ -114,6 +114,8 @@ and one to nine digits immediately after the seconds (`%S` or the seconds in `%T
 For example, `%a %b %d %H:%M:%S %Y` reads both `Sun Dec 06 10:03:00 2026` and
 `Sun Dec 06 10:03:00.123456 2026`. Both need the year. If the format does not
 match, the parser also tries the [standard time formats](#filtering).
+Repeat the option to accept several formats for one group, such as
+`--field-map '1=timestamp:%d/%b/%Y:%H:%M:%S' --field-map '1=timestamp:%d.%m.%Y %H:%M:%S'`.
 
 At the end of a timestamp format, `%Z` requires `UTC` or `GMT`. Both select UTC.
 For example, `--field-map '1=timestamp:%Y-%m-%d %H:%M:%S %Z'` reads

@@ -79,6 +79,16 @@ namespace ConfigUtils {
             if (!res) {
                 return std::unexpected(res.error());
             }
+            if (const auto* field = std::get_if<LogEntryField>(&res->field); field && *field == LogEntryField::TIMESTAMP) {
+                // Several formats for one captured time belong together. The one given last is tried first.
+                const auto same = std::ranges::find_if(mappings, [&](const FieldMapping& mapping) {
+                    return mapping.groupIndex == res->groupIndex && mapping.field == res->field;
+                });
+                if (same != mappings.end()) {
+                    res->formats.insert(res->formats.end(), same->formats.begin(), same->formats.end());
+                    mappings.erase(same);
+                }
+            }
             mappings.push_back(std::move(*res));
         }
         return mappings;

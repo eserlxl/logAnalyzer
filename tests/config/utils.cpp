@@ -98,6 +98,15 @@ TEST(ConfigUtilsTest, ParseFieldMappingStrings_MultipleValid) {
     EXPECT_EQ(std::get<LogEntryField>(result->at(1).field), LogEntryField::LEVEL);
 }
 
+TEST(ConfigUtilsTest, TimeFormatsOfOneGroupShareAMapping) {
+    const auto result = ConfigUtils::parseFieldMappingStrings(
+        {"1=timestamp:%Y", "2=level", "1=timestamp:%d/%b", "3=timestamp:%H", "2=level", "2=timestamp:%j"});
+    ASSERT_TRUE(result);
+    ASSERT_EQ(result->size(), 5u);
+    EXPECT_EQ(result->at(1).formats, (std::vector<std::string>{"%d/%b", "%Y"}));
+    EXPECT_EQ(result->at(2).formats, std::vector<std::string>{"%H"});
+}
+
 TEST(ConfigUtilsTest, ParseFieldMappingString_RejectsGroupIndexZero) {
     auto result = ConfigUtils::parseFieldMappingString("0=timestamp");
     ASSERT_FALSE(result.has_value());
