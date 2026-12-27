@@ -588,6 +588,20 @@ TEST_F(GeneratorsTest, DestructionReturnsAfterALoadThatThrew) {
     EXPECT_THROW((void)load.get(), std::runtime_error);
 }
 
+TEST_F(GeneratorsTest, ProgressCallbackMayHoldTheLastReferenceToTheAnalyzer) {
+    const auto path = writeLog("2026-02-12 10:00:00 INFO: first\n");
+    auto owned = std::make_shared<LogAnalyzer>();
+    std::promise<void> released;
+    auto load = owned->loadAsync(path, kIgnore, nullptr, ProgressCallback{
+        [owned, ready = released.get_future().share()](double, std::string_view) { ready.wait(); }});
+    owned.reset();
+    released.set_value();
+    ASSERT_EQ(load.wait_for(10s), std::future_status::ready);
+    const auto result = load.get();
+    ASSERT_TRUE(result) << result.error().toString();
+    EXPECT_EQ(result->successfulParses, 1u);
+}
+
 #pragma GCC diagnostic pop
 
 TEST_F(GeneratorsTest, EmptyProgressCallbackIsIgnored) {

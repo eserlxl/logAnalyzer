@@ -116,8 +116,9 @@ std::future<ErrorCode::Result<AnalysisReport>> LogAnalyzer::loadAsync(
     std::optional<ProgressCallback> progressCallback
 ) {
     return launchLoad([this, filePath, errorAction, cancellationToken = std::move(cancellationToken),
-                       progressCallback = std::move(progressCallback)]() mutable {
-        return load(filePath, errorAction, cancellationToken.get(), std::move(progressCallback));
+                       progressCallback = std::move(progressCallback)] {
+        // The callback may own the analyzer, whose destructor waits for the end of this call: load() gets a copy.
+        return load(filePath, errorAction, cancellationToken.get(), progressCallback);
     });
 }
 
