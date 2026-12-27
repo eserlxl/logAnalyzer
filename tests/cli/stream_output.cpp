@@ -373,6 +373,23 @@ TEST(CliStreamOutputTest, FailedWriteStopsBeforeEndOfInput) {
     EXPECT_EQ(result.err, "Error: failed to write output to /dev/full\n");
 }
 
+TEST(CliStreamOutputTest, OnlyALiveStandardInputIsWrittenLineByLine) {
+    TempDir dir;
+    const std::string lines = "2026-01-01 10:00:01 INFO: first\nsecond\n";
+    for (const bool live : {true, false}) {
+        SCOPED_TRACE(live);
+        ProgramOptions opts;
+        // Writing fails, so the program stops behind the line whose entry it writes first.
+        opts.failFileWrites = true;
+        if (live) opts.input = lines;
+        else opts.stdinFile = dir.write("app.log", lines);
+        const auto result = runProgram({"-", "--stream", "--output", dir.write("result", "")}, opts);
+        EXPECT_EQ(result.exitCode, 1);
+        EXPECT_EQ(result.err.contains("Failed to parse line 2"), !live) << result.err;
+        EXPECT_TRUE(result.err.contains("Error: failed to write output to ")) << result.err;
+    }
+}
+
 TEST(CliStreamOutputTest, FailedIntervalReportStopsAfterCompleteRows) {
     TempDir dir;
     const std::string first = "2026-01-01 10:00:01 INFO: first\n2026-01-01 10:00:02 INFO: second\n";

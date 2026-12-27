@@ -378,6 +378,7 @@ bool checkInputs(const CLIConfig::CLIOptions& cliOptions, bool& hasLiveInput) {
         std::cerr << "Error: File not readable: stdin\n";
         return false;
     }
+    if (struct stat input{}; ::fstat(STDIN_FILENO, &input) == 0 && S_ISREG(input.st_mode)) hasLiveInput = false;
 #endif
 
     // Verify all named inputs before opening any output file.
