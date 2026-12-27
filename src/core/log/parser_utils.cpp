@@ -75,9 +75,8 @@ bool isBlankInLine(unsigned char c) noexcept {
 // C:\x.py:9: split(\",\").
 bool isWindowsFolder(std::string_view text) noexcept {
     const bool drive = text.size() > 2 && text.substr(1, 2) == ":\\";
-    return (drive && text.size() == 3) ||
-           ((drive || text.starts_with("\\\\")) && !std::string_view(" =\\").contains(text[text.size() - 2]) &&
-            text.find(':', drive ? 2 : 6) == std::string_view::npos);
+    return (drive || text.starts_with("\\\\")) && !std::string_view(" =\\").contains(text[text.size() - 2]) &&
+           text.find(':', drive ? 2 : 6) == std::string_view::npos;
 }
 
 // "status == 200" compares and "a => b" points somewhere. A mail header such as subject==?utf-8?Q?hi?= does assign.
@@ -259,18 +258,16 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
 
         if (sv[valStart] == '"' || sv[valStart] == '\'') {
             const char quote = sv[valStart];
+            const auto spaceAt = [&](size_t pos) { return isAsciiSpace(data[pos]) ? 1 : unicodeSpaceLength(sv.substr(pos)); };
             const auto endsValue = [&](size_t pos) {
-                return pos == n || std::string_view(",;.:|)]}<>!?&/'\"").contains(sv[pos]) || isAsciiSpace(data[pos]) ||
-                       unicodeSpaceLength(sv.substr(pos));
+                return pos == n || std::string_view(",;.:|)]}<>!?&/'\"").contains(sv[pos]) || spaceAt(pos) != 0;
             };
             size_t closeQuote = valStart + 1;
             size_t folderEnd = n; // A Windows folder can end in a backslash: path="C:\Tmp\" user="ann".
             while (closeQuote < n && sv[closeQuote] != quote) {
                 if (sv[closeQuote] == '\\' && closeQuote + 1 < n) {
                     ++closeQuote;
-                    if (folderEnd == n && sv[closeQuote] == quote && endsValue(closeQuote + 1)) {
-                        folderEnd = closeQuote;
-                    }
+                    if (sv[closeQuote] == quote && endsValue(closeQuote + 1)) folderEnd = closeQuote;
                 }
                 ++closeQuote;
             }
@@ -284,26 +281,40 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                     while (next < n && sv[next - 1] == '\\' && !endsValue(next + 1)) next = sv.find(quote, next + 1);
                     return next < n && endsValue(next + 1) && sv[next - 1] != '=';
                 };
-                // The escaped quotes of a text such as open(\"/api\") come in pairs. This is the first one of a pair.
-                const auto opensText = [&](size_t pos) {
-                    const size_t next = pos + 1;
-                    return std::string_view("\"' =([{<,|\t").contains(sv[pos - 2]) &&
-                           (!endsValue(next) || (next < n && std::string_view(".:<!?&/'\"").contains(sv[next])));
+                // The escaped quotes of a text such as open(\"/api\") come in pairs. The first one of a pair stands before a word
+                // or behind an opening character. At the start of the value it can also be a whole folder: dir="\", user="ann".
+                const auto behindOpening = [&](size_t pos) {
+                    return std::string_view("\"' =([{<,|\t").contains(sv[pos - 2]) || (sv[pos - 2] == ':' && sv[pos - 3] == quote);
                 };
-                if (sv.find(quote, valStart + 1) == folderEnd && !opensText(folderEnd) &&
-                    isWindowsFolder(sv.substr(valStart + 1, folderEnd - valStart - 1))) {
-                    closeQuote = folderEnd;
+                const auto opensText = [&](size_t pos) {
+                    if (!endsValue(pos + 1)) return true;
+                    return pos == valStart + 2 ? pos + 1 < n && std::string_view(".:<!?&/'\"").contains(sv[pos + 1]) : behindOpening(pos);
+                };
+                // Among several escaped quotes the first one ends a folder only in front of a pair: path="C:\Tmp\" cmd=\"x\" "y".
+                const size_t first = sv.find(quote, valStart + 1);
+                const auto pairFollows = [&] {
+                    for (size_t next = first + 1; next < n;) {
+                        const size_t space = spaceAt(next);
+                        if (space == 0 && !std::string_view(",;:|)]}>").contains(sv[next])) return pairAtStart(sv.substr(next)) != 0;
+                        next += space == 0 ? 1 : space;
+                    }
+                    return false;
+                };
+                if (!opensText(first) && (sv.find(quote, first + 1) >= closeQuote || pairFollows()) &&
+                    isWindowsFolder(sv.substr(valStart + 1, first - valStart - 1))) {
+                    closeQuote = first;
                 } else if (opensNext()) {
                     // Any other value ends in a folder when the quote found opens what follows: path="Tmp\" user="ann".
-                    bool quoted = false;
+                    // A quote between two words tells nothing: can\'t and 5\"x3 open no text, \"a\"=1 closes one, id\"a b\" opens one.
+                    enum { Outside, Inside, Unknown } text = Outside;
                     for (size_t pos = valStart + 1; pos < closeQuote; ++pos) {
                         if (sv[pos] != '\\' || ++pos == closeQuote || sv[pos] != quote) continue;
-                        const bool opens = !quoted && opensText(pos);
-                        if (!quoted && !opens && endsValue(pos + 1)) {
+                        if (text == Outside && !opensText(pos)) {
                             folderEnd = pos;
                             break;
                         }
-                        quoted = opens;
+                        if (!endsValue(pos + 1)) text = behindOpening(pos) ? Inside : Unknown;
+                        else text = text != Inside && behindOpening(pos) ? Inside : Outside;
                     }
                     closeQuote = folderEnd;
                 }

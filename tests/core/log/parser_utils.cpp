@@ -243,7 +243,7 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_WindowsFolderEndsBeforeAnyText) 
         }
 
         // Behind a relative folder the quotes that follow decide.
-        for (const std::string& value : {std::string(), std::string(" ann"), " a\\" + q + "b"}) {
+        for (const std::string& value : {std::string(), std::string(" ann"), " a\\" + q + "b", std::string(R"(..\logs\)")}) {
             const std::string line = "path=" + q + R"(Tmp\)" + q + " user = " + q + value + q + " next=x";
             EXPECT_EQ(read(line), (Fields{{"path", R"(Tmp\)"}, {"user", value}, {"next", "x"}})) << line;
         }
@@ -267,7 +267,15 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedTextInsideAValueEndsNoFold
              {R"(C:\x.py:42 open()" + e + "/api?x=1" + e + ") user=fake", "auth " + e + "basic" + e + " token=YWJj==",
               "ok " + e + "a=x" + e + " c=", "copied " + e + "a.txt" + e + R"( to C:\Tmp\)",
               e + R"(C:\My Files\x.exe)" + e + R"( /out:C:\Tmp\)", R"(C:\Hits )" + e + R"(99\)",
-              "x=" + e + "a" + e + " 5" + e + R"(x3 in C:\Tmp\)", R"(C:\x: split()" + e + "," + e + ")", std::string("\\")}) {
+              "x=" + e + "a" + e + " 5" + e + R"(x3 in C:\Tmp\)", R"(C:\x: split()" + e + "," + e + ")",
+              R"(C:\x.exe for)" + e + "/a b" + e + " c=1", R"(C:\x.exe for)" + e + "/a b" + e + "s c=1",
+              R"(C:\x.exe for)" + e + "/a=b" + e + " c", R"(C:\x.exe ()" + e + "/a b" + e + "s)", R"(C:\Users\[)" + e + "]x",
+              R"(C:\x: 5)" + e + " disk", R"(C:\5)" + e + "x3", "5" + e + "x3 " + e + "a" + e + R"( in C:\Tmp\)", std::string("\\"),
+              e + "/a b" + e + R"( in C:\Tmp\)", "(" + e + R"(|x) in C:\Tmp\)",
+              "open(" + e + "/api" + e + R"() in C:\Tmp\)", "{" + e + "dir" + e + ":" + e + "x" + e + R"(} in C:\Tmp\)",
+              "read" + e + "a b" + e + R"( in C:\Tmp\)", "read --as=" + e + " b" + e + R"( in C:\Tmp\)",
+              "can" + e + "t copy " + e + "/etc/x" + e + R"( to C:\Tmp\)", "5" + e + "x3 " + e + "/dev/sda" + e + R"( in C:\Tmp\)",
+              "set " + e + "a" + e + "=" + e + "/x" + e + R"( in C:\Tmp\)", "{" + e + "dir" + e + ":" + e + "/x" + e + R"(} in C:\Tmp\)"}) {
             for (const auto& [rest, path] : Fields{{" path=" + q + "/var/log" + q, "/var/log"}, {", path=" + q + q, ""}, {";path=x", "x"}}) {
                 const std::string line = "msg=" + q + value + q + rest;
                 Fields results;
@@ -281,9 +289,27 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedTextInsideAValueEndsNoFold
             Utils::parseLegacyStructuredData("dir=" + q + e + separator + "names=" + list, results);
             EXPECT_EQ(results, (Fields{{"dir", "\\"}, {"names", list}})) << separator;
         }
-        Fields results;
-        Utils::parseLegacyStructuredData("dir=" + q + e + " size=5" + e + " sep=" + q + " = " + q, results);
-        EXPECT_EQ(results, (Fields{{"dir", "\\"}, {"size", "5" + e}, {"sep", " = "}}));
+        for (const std::string separator : {" ", "\t", ", ", "; ", " | ", ") ", "] ", "} ", "> ", ": ", "\n", "\u00a0", ",\u3000"}) {
+            Fields results;
+            Utils::parseLegacyStructuredData("path=" + q + R"(C:\Tmp\)" + q + separator + "args=" + list + " (" + q + "/x" + q + ")", results);
+            EXPECT_EQ(results, (Fields{{"path", R"(C:\Tmp\)"}, {"args", list}})) << separator;
+        }
+        for (const auto& [line, fields] : std::map<std::string, Fields>{
+                 {"dir=" + q + e + " size=5" + e + " sep=" + q + " = " + q, {{"dir", "\\"}, {"size", "5" + e}, {"sep", " = "}}},
+                 {"path=" + q + R"(D:\Tmp\)" + q + ": args=" + list, {{"path", R"(D:\Tmp\)"}, {"args", list}}},
+                 {"path=" + q + R"(D:\Tmp\)" + q + "x y=1", {{"path", q + R"(D:\Tmp\)" + q + "x"}, {"y", "1"}}},
+                 {"path=" + q + R"(Tmp\)" + q + " w=5" + e + " h=7" + e + " user=" + q + "ann" + q,
+                  {{"path", R"(Tmp\)"}, {"w", "5" + e}, {"h", "7" + e}, {"user", "ann"}}},
+                 {"msg=" + q + "split(" + e + "," + e + R"() in ..\Tmp\)" + q + " args=" + list + " user=" + q + "ann" + q,
+                  {{"msg", "split(" + e + "," + e + R"() in ..\Tmp\)"}, {"args", list}, {"user", "ann"}}},
+                 {"msg=" + q + "id" + e + "a b" + e + R"( in ..\Tmp\)" + q + " args=" + list + " user=" + q + "ann" + q,
+                  {{"msg", "id" + e + "a b" + e + R"( in ..\Tmp\)"}, {"args", list}, {"user", "ann"}}},
+                 {"msg=" + q + "no " + e + e + R"(. See ..\Tmp\)" + q + " args=" + list + " user=" + q + "ann" + q,
+                  {{"msg", "no " + e + e + R"(. See ..\Tmp\)"}, {"args", list}, {"user", "ann"}}}}) {
+            Fields results;
+            Utils::parseLegacyStructuredData(line, results);
+            EXPECT_EQ(results, fields) << line;
+        }
     }
 }
 
