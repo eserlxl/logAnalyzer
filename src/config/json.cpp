@@ -124,41 +124,51 @@ nlohmann::json parseConfiguration(auto&& input) {
     });
 }
 
-void resolveIncludes(
+constexpr size_t maxIncludeDepth = 64;
+constexpr size_t maxIncludedFiles = 1024;
+
+// Returns false when the includes exceed a limit, which ends the whole walk.
+bool resolveIncludes(
     const std::filesystem::path& currentFile,
     nlohmann::json rootJson,
     nlohmann::json& merged,
     std::set<std::filesystem::path>& visitedFiles,
     std::vector<std::string>& errors,
     bool expandEnv,
-    std::vector<std::string>* loadedFiles)
+    std::vector<std::string>& loadedFiles)
 {
-    if (loadedFiles) loadedFiles->push_back(currentFile.string());
+    loadedFiles.push_back(currentFile.string());
     if (!rootJson.is_object()) {
         errors.push_back("Configuration must be a JSON object in file: " + currentFile.string());
-        return;
+        return true;
     }
     if (const auto message = findUnknownKey(rootJson); !message.empty()) {
         errors.push_back(message + " in file: " + currentFile.string());
-        return;
+        return true;
     }
     if (visitedFiles.empty() && !rootJson.contains("includes")) {
         merged = std::move(rootJson);
-        return;
+        return true;
     }
     if (rootJson.contains("includes") && !rootJson.at("includes").is_array()) {
         errors.push_back("'includes' must be an array of strings in file: " + currentFile.string());
-        return;
+        return true;
     }
     if (!visitedFiles.insert(currentFile).second) {
         errors.push_back("Circular include detected: " + currentFile.string());
-        return;
+        return true;
     }
 
     if (rootJson.contains("includes")) {
         auto parentDir = currentFile.parent_path();
 
         for (const auto& includeNode : rootJson["includes"]) {
+            // Deep chains use up the stack, and files that include others twice double the work at every level.
+            if (visitedFiles.size() > maxIncludeDepth || loadedFiles.size() > maxIncludedFiles) {
+                errors.push_back("Includes exceed the limit of " + std::to_string(maxIncludeDepth) + " levels or " +
+                                 std::to_string(maxIncludedFiles) + " loaded files in file: " + currentFile.string());
+                return false;
+            }
             if (!includeNode.is_string()) {
                 errors.push_back("Include path must be a string in file: " + currentFile.string());
                 continue;
@@ -189,7 +199,7 @@ void resolveIncludes(
             }
 
             try {
-                resolveIncludes(includePath, parseConfiguration(ifs), merged, visitedFiles, errors, expandEnv, loadedFiles);
+                if (!resolveIncludes(includePath, parseConfiguration(ifs), merged, visitedFiles, errors, expandEnv, loadedFiles)) return false;
             } catch (const nlohmann::json::exception& e) {
                 errors.push_back("JSON parsing error in include file " + includePath.string() + ": " + e.what());
             } catch (const std::exception& e) {
@@ -215,6 +225,7 @@ void resolveIncludes(
     // Apply each patch to the full history so nested nulls reach earlier siblings.
     merged.merge_patch(rootJson);
     visitedFiles.erase(currentFile);
+    return true;
 }
 
 std::string parserErrorActionToString(ParserErrorAction action) {
@@ -427,7 +438,9 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         auto absolutePath = std::filesystem::canonical(filePath, ec);
         if (ec) absolutePath = std::filesystem::absolute(filePath); // A pipe behind /dev/stdin has no path of its own.
         auto finalJson = nlohmann::json::object();
-        resolveIncludes(absolutePath, std::move(rootJson), finalJson, visitedFiles, errors, expandEnv, loadedFiles);
+        std::vector<std::string> files;
+        resolveIncludes(absolutePath, std::move(rootJson), finalJson, visitedFiles, errors, expandEnv, files);
+        if (loadedFiles) loadedFiles->insert(loadedFiles->end(), files.begin(), files.end());
 
         if (!errors.empty()) {
             return std::unexpected(errors);

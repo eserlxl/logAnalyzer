@@ -443,7 +443,7 @@ defaults to plain text even when the filename ends in `.json`.
 
 ### Configuration Includes
 
-`includes` lists paths to other JSON object files. Paths are resolved relative to the file that declares them, after environment variable expansion. Circular includes are rejected.
+`includes` lists paths to other JSON object files. Paths are resolved relative to the file that declares them, after environment variable expansion. Circular includes are rejected, and so are more than 64 levels or 1,024 included files. A file counts each time it is included.
 
 In C++, `LogAnalyzerSettings::fromJson` accepts `"includes": []` just like an omitted key.
 

@@ -405,6 +405,30 @@ TEST_F(ConfigCoreTest, CircularIncludeDetection) {
     ASSERT_THAT(result.error(), testing::Contains(testing::HasSubstr("Circular include detected")));
 }
 
+TEST_F(ConfigCoreTest, IncludesAreLimitedInDepthAndNumber) {
+    const auto include = [&](const std::string& name, const std::string& next, size_t times) {
+        createTestFile(testDir / name, nlohmann::json{{"includes", std::vector<std::string>(times, next)}}.dump());
+    };
+    const auto expectRefused = [&](const std::string& start, const std::string& end) {
+        const auto settings = LogAnalyzerSettings::fromFile(testDir / start);
+        ASSERT_FALSE(settings);
+        EXPECT_EQ(settings.error(), std::vector{"Includes exceed the limit of 64 levels or 1024 loaded files in file: " +
+                                                (std::filesystem::canonical(testDir) / end).string()});
+    };
+    createTestFile(testDir / "65.json", R"({"parserErrorAction":"Throw"})");
+    for (int level = 1; level < 65; ++level) include(std::to_string(level) + ".json", std::to_string(level + 1) + ".json", 1);
+    include("0.json", "1.json", 2);
+    include("many.json", "65.json", 1024);
+    for (const auto* name : {"1.json", "many.json"}) {
+        const auto settings = LogAnalyzerSettings::fromFile(testDir / name);
+        ASSERT_TRUE(settings) << settings.error().front();
+        EXPECT_EQ(settings->parserErrorAction, ParserErrorAction::Throw);
+    }
+    expectRefused("0.json", "64.json");
+    include("many.json", "65.json", 1025);
+    expectRefused("many.json", "many.json");
+}
+
 TEST_F(ConfigCoreTest, ComprehensiveMerge) {
     LogAnalyzerSettings base;
     base.setLineParsePattern("base_pattern");
