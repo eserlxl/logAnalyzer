@@ -405,8 +405,9 @@ lines. Use a parser that reads successive JSON values in that case.
 
 Without `--stats-output`, the final reports go to stderr after a line `--- Statistics ---`.
 When batch results go to stdout, the program writes the reports before the first row or count.
-Piping the results to `head` leaves the full report intact. If the `--stats-output` file cannot
-be written, the program exits with status `1` before printing results.
+Piping the results to `head` leaves the full report intact.
+If the `--stats-output` path is a folder, lies in a missing folder or may not be written, the program exits with status `1`
+before reading the input. If writing the file fails later, the program still exits before printing batch results.
 With `--output` or `--stream`, the program writes the final reports only after writing
 the results successfully.
 

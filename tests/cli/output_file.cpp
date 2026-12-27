@@ -362,12 +362,17 @@ TEST(CliBatchOutputTest, TheReportPrecedesTheRows) {
 TEST_P(CliOutputFileTest, StatisticsOpenAndWriteFailuresSetAnErrorStatus) {
     TempDir dir;
     const auto path = (dir.path() / "counts.json").string();
-    const auto open = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", dir.path().string()}),
-                                 {.input = kSampleLog});
-    EXPECT_EQ(open.exitCode, 1) << open.err;
-    EXPECT_EQ(open.out, GetParam() ? kSampleLog : "");
-    EXPECT_NE(open.err.find("Could not open stats output"), std::string::npos) << open.err;
-    EXPECT_EQ(open.err.find("failed to write stats output"), std::string::npos) << open.err;
+    std::filesystem::create_symlink("missing/report", dir.path() / "alias");
+    ASSERT_EQ(::mknod((dir.path() / "socket").c_str(), S_IFSOCK | 0600, 0), 0);
+    for (const auto* name : {"", "missing/report", "alias", "socket"}) {
+        const auto unusable = (dir.path() / name).string();
+        const auto open = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", unusable}),
+                                     {.input = kSampleLog});
+        EXPECT_EQ(open.exitCode, 1);
+        EXPECT_EQ(open.out, ""); // A stream would print its rows and then lose the report.
+        EXPECT_EQ(open.err, "Error: Could not open stats output file: " + unusable + "\n");
+        EXPECT_EQ(runProgram(withMode({"-", "--stats-output", unusable}), {.input = kSampleLog}).exitCode, 0); // No report, no file
+    }
 
     const auto write = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", path}),
                                   {.input = kSampleLog, .failFileWrites = true});

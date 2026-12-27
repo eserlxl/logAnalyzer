@@ -270,6 +270,20 @@ bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOpti
             return false;
         }
     }
+#if !defined(_WIN32)
+    // The report is written last. Opening its file here would give the reader of a named pipe an early end.
+    if (statisticsEnabled && !cliOptions.statsOutputPath.empty()) {
+        std::filesystem::path target = cliOptions.statsOutputPath;
+        std::error_code ec;
+        const auto status = std::filesystem::status(target, ec);
+        if (!std::filesystem::exists(status)) target = prospectivePath(target).value_or("").parent_path();
+        if (std::filesystem::is_directory(status) || std::filesystem::is_socket(status) ||
+            ::faccessat(AT_FDCWD, target.c_str(), W_OK, AT_EACCESS) != 0) {
+            std::cerr << "Error: Could not open stats output file: " << cliOptions.statsOutputPath << '\n';
+            return false;
+        }
+    }
+#endif
     return true;
 }
 
