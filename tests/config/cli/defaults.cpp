@@ -44,6 +44,7 @@ TEST_F(CLIConfigTest, DefaultValues) {
 
     // Verify LogAnalyzerSettings default values (based on CLIConfig defaults)
     ASSERT_EQ(settings.lineParsePattern, DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
+    ASSERT_EQ(nlohmann::json(settings.fieldMappings), nlohmann::json(LogAnalyzerSettings{}.fieldMappings));
     ASSERT_TRUE(settings.filterRules.empty()); // No filters by default
     ASSERT_FALSE(settings.rootFilterExpression.has_value());
     ASSERT_FALSE(settings.exportSettings.outputPath.has_value());

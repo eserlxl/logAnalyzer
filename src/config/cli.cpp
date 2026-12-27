@@ -570,7 +570,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     if (!parsedFieldMapsResult) {
         return std::unexpected(parsedFieldMapsResult.error());
     }
-    settings.fieldMappings = *parsedFieldMapsResult;
+    if (!parsedFieldMapsResult->empty()) settings.fieldMappings = *parsedFieldMapsResult;
 
     if (auto res = applyStatisticsOptions(appOptions, settings, statsWindowSec, gapDurationMs); !res) {
         return std::unexpected(res.error());
