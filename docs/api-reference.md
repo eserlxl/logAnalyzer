@@ -182,7 +182,8 @@ keep file and line order.
 
 #### Asynchronous Load
 
-Load a log file asynchronously. The analyzer waits for in-flight loads during destruction.
+Load a log file asynchronously. The analyzer waits for in-flight loads during destruction, so a progress callback must
+not release the last `std::shared_ptr` to it while it runs.
 
 ```cpp
 std::future<ErrorCode::Result<AnalysisReport>> loadAsync(

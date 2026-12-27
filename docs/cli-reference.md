@@ -73,10 +73,11 @@ and whole numbers in `LINE_NUMBER` and `ID` restore the original source, line nu
 | Thread | `threadId`, `thread`, `thread_id` |
 | Host | `host`, `hostname` |
 
-Timestamp, level and message are required. A missing or mistyped field is a field error,
-so `warn` and `skip` still keep the object. Use `fail` to reject it.
+Timestamp, level and message are required. A missing or mistyped field, or a time in an unknown format, is a field error.
+`warn` and `skip` still keep the object, but not that value; `--text-format '{raw}'` prints the whole line. Use `fail` to reject it.
 Numeric times use Unix seconds, including fractions,
-or 13-digit milliseconds. Numeric levels use decimal keys for `--map-level` and
+or 13-digit milliseconds. A JSON number keeps the fraction to about 0.2 microseconds, so write
+the time as a string if you need nanoseconds. Numeric levels use decimal keys for `--map-level` and
 `customLogLevelMappings`. By default, Pino levels `10`, `20`, `30`, `40`, `50` and `60` map to
 `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` and `FATAL` respectively.
 
@@ -229,7 +230,7 @@ so `{custom.x}` always reads `x`.
 - IP comparisons require the entire field to be a valid IPv4 or IPv6 address. An embedded zero byte invalidates the address. Compressed and expanded forms of the same IPv6 address compare equal. IPv4 addresses sort before IPv6 addresses.
 - Quoting a number or boolean with `=` or `!=` (for example, `code = "007"` or `flag = "true"`) forces an exact case-sensitive text comparison.
 - Inside single or double quotes, a backslash escapes either quote character or another backslash and stays literal before any other character, as in `msg regex "\d+"`.
-- Integers compare exactly across the signed and unsigned 64-bit ranges. Floating-point comparisons allow a relative difference of four times double precision epsilon (about `8.9e-16`). Only zero compares equal to zero.
+- Integers compare exactly, even beyond 64 bits. Floating-point comparisons allow a relative difference of four times double precision epsilon (about `8.9e-16`). Only zero compares equal to zero.
 - With automatic typing, `status != 200` matches `status=abc` and skips entries without a `status` field. An explicit `INT` or `DOUBLE` in a JSON condition reports a conversion error for a nonnumeric field.
 - For `timestamp`, relational operators accept the same times as `--start`, for example `timestamp >= "2026-01-01 10:30"`.
 
