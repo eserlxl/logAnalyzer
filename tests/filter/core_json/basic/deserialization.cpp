@@ -76,7 +76,7 @@ TEST_F(FilterJsonTest, FilterConditionFromJsonDatetimeSuccess) {
     EXPECT_EQ(*fc.datetimeFormat, "%Y-%m-%d %H:%M:%S");
 }
 
-TEST_F(FilterJsonTest, FilterConditionFromJsonInvalidField) {
+TEST_F(FilterJsonTest, FilterConditionFromJsonTakesAnUnknownNameAsCustomField) {
     nlohmann::json j = {
         {"field", "bad_field"},
         {"op", "EQUALS"},

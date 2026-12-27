@@ -179,7 +179,7 @@ TEST_F(FilterTestFixture, ComplexNegatedExpression) {
     EXPECT_TRUE(result_complex_expr_entry_4.value());
 }
 
-TEST_F(FilterTestFixture, EvaluateErrorOnMissingField) {
+TEST_F(FilterTestFixture, MissingFieldIsFalseAndItsNegationTrue) {
     // Create a log entry that specifically does NOT have a 'customField'
     LogEntry entry;
     entry.message = "Test message";
@@ -193,7 +193,6 @@ TEST_F(FilterTestFixture, EvaluateErrorOnMissingField) {
 
     // --- Test direct evaluation ---
     auto evaluation_result = expr_missing_field.evaluate(entry);
-    // It should now return false instead of an error for missing fields.
     ASSERT_TRUE(evaluation_result.has_value()) << "Evaluation of missing field should not error out.";
     EXPECT_FALSE(evaluation_result.value()) << "Evaluation of missing field should return false.";
 

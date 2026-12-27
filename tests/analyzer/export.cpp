@@ -9,6 +9,7 @@
 #include <chrono>
 #include <sstream>
 #include <stdexcept>
+#include <atomic>
 #include <thread>
 #include <nlohmann/json.hpp>
 
@@ -71,16 +72,21 @@ TEST_F(LogAnalyzerExportTest, ConcurrentLoadAsyncWithFilterAndExport) {
     }
     ofs.close();
 
-    auto futureLoad = analyzer.loadAsync(filePath, ParserErrorAction::Warn);
+    std::atomic<int> reads = 0;
+    // The load waits for the first reader, else it can end before one is there.
+    const ProgressCallback waitForReader = [&](double, std::string_view) {
+        for (int i = 0; i < 5000 && reads == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    };
+    auto futureLoad = analyzer.loadAsync(filePath, ParserErrorAction::Warn, nullptr, waitForReader);
     auto cond = FilterCondition::createString(LogEntryField::LEVEL, FilterOperator::NOT_EQUALS, "NONE");
     ASSERT_TRUE(cond.has_value());
     FilterExpression all(*cond);
 
-    for (int i = 0; i < 500 && futureLoad.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready; ++i) {
+    for (; reads < 500 && futureLoad.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready; ++reads) {
         auto filtered = analyzer.getFilteredEntries(all);
         ASSERT_TRUE(filtered.has_value());
         std::stringstream jsonOut;
-        ASSERT_NO_THROW((void)analyzer.exportAsJson(jsonOut, all, false));
+        ASSERT_TRUE(analyzer.exportAsJson(jsonOut, all, false));
         nlohmann::json j;
         ASSERT_NO_THROW(j = nlohmann::json::parse(jsonOut.str()));
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -89,6 +95,7 @@ TEST_F(LogAnalyzerExportTest, ConcurrentLoadAsyncWithFilterAndExport) {
     auto result = futureLoad.get();
     std::remove(filePath.c_str());
     ASSERT_TRUE(result.has_value());
+    EXPECT_GT(reads, 0);
     EXPECT_EQ(analyzer.getEntriesSnapshot().size(), 1000);
 }
 

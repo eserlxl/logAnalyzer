@@ -11,6 +11,7 @@
 #include <chrono>
 #include <map>
 #include <sstream>
+#include <tuple>
 #include <cmath>
 
 using namespace filter;
@@ -120,25 +121,15 @@ TEST_F(FilterTest, NumericComparisonFilter) {
     EXPECT_FALSE(neq_filter.matches(entry_eq_match));
     EXPECT_TRUE(neq_filter.matches(entry_eq_mismatch));
 
-    // GT
-    NumericComparisonFilter gt_filter("response_time", 100.5, NumericComparisonFilter::Operator::GT);
-    EXPECT_TRUE(gt_filter.matches(entry_eq_double)); // 250.75 > 100.5
-    EXPECT_FALSE(gt_filter.matches(entry_eq_match)); // 200 is not > 100.5
-
-    // LT
-    NumericComparisonFilter lt_filter("response_time", 300.0, NumericComparisonFilter::Operator::LT);
-    EXPECT_TRUE(lt_filter.matches(entry_eq_double)); // 250.75 < 300.0
-    EXPECT_FALSE(lt_filter.matches(entry_eq_match)); // 200 is not < 300.0
-
-    // GTE
-    NumericComparisonFilter gte_filter("response_time", 250.75, NumericComparisonFilter::Operator::GTE);
-    EXPECT_TRUE(gte_filter.matches(entry_eq_double)); // 250.75 >= 250.75
-    EXPECT_FALSE(gte_filter.matches(entry_eq_match)); // 200 is not >= 250.75
-
-    // LTE
-    NumericComparisonFilter lte_filter("response_time", 250.75, NumericComparisonFilter::Operator::LTE);
-    EXPECT_TRUE(lte_filter.matches(entry_eq_double)); // 250.75 <= 250.75
-    EXPECT_FALSE(lte_filter.matches(entry_eq_match)); // 200 is not <= 250.75
+    // Ordering against a field that is below, equal to and above the constant
+    using Op = NumericComparisonFilter::Operator;
+    for (const auto& [op, below, equal, above] : {std::tuple{Op::GT, false, false, true}, std::tuple{Op::LT, true, false, false},
+                                                  std::tuple{Op::GTE, false, true, true}, std::tuple{Op::LTE, true, true, false}}) {
+        EXPECT_EQ(NumericComparisonFilter("response_time", 300.5, op).matches(entry_eq_double), below) << static_cast<int>(op);
+        EXPECT_EQ(NumericComparisonFilter("response_time", 250.75, op).matches(entry_eq_double), equal) << static_cast<int>(op);
+        EXPECT_EQ(NumericComparisonFilter("response_time", 100.5, op).matches(entry_eq_double), above) << static_cast<int>(op);
+        EXPECT_FALSE(NumericComparisonFilter("response_time", 100.5, op).matches(entry_eq_match)) << "no such field";
+    }
 
     // Field not found
     NumericComparisonFilter missing_field_filter("non_existent_field", 100, NumericComparisonFilter::Operator::EQ);

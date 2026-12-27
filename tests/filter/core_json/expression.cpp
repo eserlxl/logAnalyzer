@@ -381,7 +381,7 @@ TEST_F(FilterExpressionJsonTest, RejectsUnknownKeyInNestedCondition) {
     EXPECT_NE(result.error().message.find("Unknown key 'casesensitive' in FilterCondition"), std::string::npos);
 }
 
-TEST_F(FilterExpressionJsonTest, FromJsonInvalidField) {
+TEST_F(FilterExpressionJsonTest, FromJsonTakesAnUnknownNameAsCustomField) {
     nlohmann::json j = {
         {"condition", {
             {"field", "NOT_A_REAL_FIELD"},

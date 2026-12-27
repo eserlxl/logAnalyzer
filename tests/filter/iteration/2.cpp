@@ -54,23 +54,18 @@ TEST_F(FilterIteration2Test, AutoTypeInference) {
     EXPECT_TRUE(FilterExpression(condBool).evaluate(entry).value());
 }
 
-// 2. IN/NOT_IN typed array tests
-TEST_F(FilterIteration2Test, InNotInTypedArrays) {
+// 2. IN and NOT_IN compare the text of the list members, also with a stated type
+TEST_F(FilterIteration2Test, InNotInCompareTextOfTypedArrays) {
     LogEntry entry = createEntry("msg", {{"val", "42"}, {"flag", "false"}});
-
-    // INT array
-    auto condIntIn = FilterCondition::createCustomTyped("CUSTOM", FilterOperator::IN, "[40, 41, 42, 43]", FilterValueType::INT).value();
-    condIntIn.customField = "val";
-    EXPECT_TRUE(FilterExpression(condIntIn).evaluate(entry).value());
-
-    auto condIntNotIn = FilterCondition::createCustomTyped("CUSTOM", FilterOperator::NOT_IN, "[1, 2, 3]", FilterValueType::INT).value();
-    condIntNotIn.customField = "val";
-    EXPECT_TRUE(FilterExpression(condIntNotIn).evaluate(entry).value());
-
-    // BOOL array
-    auto condBoolIn = FilterCondition::createCustomTyped("CUSTOM", FilterOperator::IN, "[false, 0, \"no\"]", FilterValueType::BOOL).value();
-    condBoolIn.customField = "flag";
-    EXPECT_TRUE(FilterExpression(condBoolIn).evaluate(entry).value());
+    const auto matches = [&](const char* field, FilterOperator op, const char* list, FilterValueType type) {
+        return FilterExpression(FilterCondition::createCustomTyped(field, op, list, type).value()).evaluate(entry).value();
+    };
+    EXPECT_TRUE(matches("val", FilterOperator::IN, "[40, 41, 42, 43]", FilterValueType::INT));
+    EXPECT_FALSE(matches("val", FilterOperator::IN, "[1, 2, 42.0]", FilterValueType::INT));
+    EXPECT_TRUE(matches("val", FilterOperator::NOT_IN, "[1, 2, 3]", FilterValueType::INT));
+    EXPECT_FALSE(matches("val", FilterOperator::NOT_IN, "[1, 42]", FilterValueType::INT));
+    EXPECT_TRUE(matches("flag", FilterOperator::IN, "[false, 0]", FilterValueType::BOOL));
+    EXPECT_FALSE(matches("flag", FilterOperator::IN, "[0, \"no\"]", FilterValueType::BOOL));
 }
 
 // 3. Error propagation tests

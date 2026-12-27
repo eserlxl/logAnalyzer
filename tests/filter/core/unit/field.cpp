@@ -59,12 +59,12 @@ TEST_F(FilterTest, FieldValueFilter) {
 }
 
 
-TEST_F(FilterTest, FieldValueFilterWildcardSubstringMatch) {
+TEST_F(FilterTest, FieldValueFilterWildcardCoversTheWholeValue) {
     FieldValueFilter filter("user_id", "admin*", PatternType::Wildcard);
     auto entry1 = createLogEntry(1, "app.log", now, LogLevel::INFO, "msg", {{"user_id", "admin123"}});
     auto entry2 = createLogEntry(2, "app.log", now, LogLevel::INFO, "msg", {{"user_id", "superuser"}});
     auto entry3 = createLogEntry(3, "app.log", now, LogLevel::INFO, "msg", {{"user_id", "guest"}});
-    auto entry4 = createLogEntry(4, "app.log", now, LogLevel::INFO, "msg", {{"user_id", "system-admin"}}); // Should match "admin" as substring
+    auto entry4 = createLogEntry(4, "app.log", now, LogLevel::INFO, "msg", {{"user_id", "system-admin"}});
 
     EXPECT_TRUE(filter.matches(entry1));
     EXPECT_FALSE(filter.matches(entry2));

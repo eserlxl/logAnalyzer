@@ -23,17 +23,6 @@ protected:
     LogAnalyzer analyzer;
 };
 
-TEST_F(LogAnalyzerStreamTest, AppendCorrectness) {
-    std::string logContent1 = "2023-01-01 10:00:00 INFO: Entry 1\n";
-    std::string filePath1 = "test_append_1.log";
-    std::ofstream ofs1(filePath1);
-    ofs1 << logContent1;
-    ofs1.close();
-    auto result1 = analyzer.append(filePath1, ParserErrorAction::Warn);
-    ASSERT_TRUE(result1.has_value());
-    std::remove(filePath1.c_str());
-}
-
 TEST_F(LogAnalyzerStreamTest, AppendAndStreamInMoveProgressAndMergeIdentically) {
     struct Progress {
         double& value;
@@ -350,9 +339,14 @@ TEST_F(LogAnalyzerStreamTest, ConcurrentAppendAndFilterIsStable) {
 
     std::atomic<bool> writerDone{false};
     std::atomic<bool> writerOk{true};
+    std::atomic<int> reads = 0;
+    // The writer waits for the first reader, else it can end before one is there.
+    const ProgressCallback waitForReader = [&](double, std::string_view) {
+        for (int i = 0; i < 5000 && reads == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    };
 
     auto writer = std::async(std::launch::async, [&]() {
-        auto r1 = analyzer.append(filePath1, ParserErrorAction::Warn);
+        auto r1 = analyzer.append(filePath1, ParserErrorAction::Warn, std::nullopt, waitForReader);
         auto r2 = analyzer.append(filePath2, ParserErrorAction::Warn);
         writerOk.store(r1.has_value() && r2.has_value());
         writerDone.store(true);
@@ -363,13 +357,13 @@ TEST_F(LogAnalyzerStreamTest, ConcurrentAppendAndFilterIsStable) {
     FilterExpression all(*cond);
 
     size_t observedMax = 0;
-    for (int i = 0; i < 400 && !writerDone.load(); ++i) {
+    for (; reads < 400 && !writerDone.load(); ++reads) {
         auto filteredResult = analyzer.getFilteredEntries(all);
         ASSERT_TRUE(filteredResult.has_value()) << filteredResult.error().toString();
         observedMax = std::max(observedMax, filteredResult->size());
 
         std::stringstream ss;
-        ASSERT_NO_THROW((void)analyzer.exportAsJson(ss, all, false));
+        ASSERT_TRUE(analyzer.exportAsJson(ss, all, false));
         nlohmann::json j;
         ASSERT_NO_THROW(j = nlohmann::json::parse(ss.str()));
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -379,6 +373,7 @@ TEST_F(LogAnalyzerStreamTest, ConcurrentAppendAndFilterIsStable) {
     std::remove(filePath1.c_str());
     std::remove(filePath2.c_str());
     ASSERT_TRUE(writerOk.load());
+    EXPECT_GT(reads, 0);
 
     auto finalEntries = analyzer.getEntriesSnapshot();
     EXPECT_EQ(finalEntries.size(), 300);

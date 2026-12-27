@@ -108,13 +108,6 @@ TEST_F(LogAnalyzerTest, DefaultLogLevelMapping) {
     EXPECT_EQ(entries[3].level, LogLevel::ERROR);
 }
 
-TEST_F(LogAnalyzerTest, AnalyzeStreamFileOpenError) {
-    ErrorCode::Result<AnalysisReport> result;
-    EXPECT_NO_THROW({ result = analyzer.loadAndReplace("non_existent_file.log", ParserErrorAction::Warn); });
-    ASSERT_FALSE(result.has_value());
-    ASSERT_EQ(result.error().code, Code::FileNotFound);
-}
-
 TEST_F(LogAnalyzerTest, PublicApiInvalidInputsReturnErrorsWithoutThrowing) {
     ErrorCode::Result<AnalysisReport> loadReplaceResult;
     EXPECT_NO_THROW({ loadReplaceResult = analyzer.loadAndReplace("missing.log", ParserErrorAction::Warn); });
@@ -289,14 +282,17 @@ TEST_F(LogAnalyzerTest, LoadAndReplaceSupportsMultilineEntries) {
         FieldMapping(LogEntryField::LEVEL, std::optional<size_t>(2)), 
         FieldMapping(LogEntryField::MESSAGE, std::optional<size_t>(3)) 
     };
-    (void)analyzer.setSettings(settings);
+    ASSERT_TRUE(analyzer.setSettings(settings));
     const std::string filePath = "test_multiline_load.log";
     std::ofstream ofs(filePath);
     ofs << "2023-01-01 10:00:00 INFO: Entry one line 1\n  Entry one line 2\n";
     ofs.close();
-    (void)analyzer.loadAndReplace(filePath, ParserErrorAction::Warn);
+    const auto report = analyzer.loadAndReplace(filePath, ParserErrorAction::Warn);
     std::remove(filePath.c_str());
-    EXPECT_EQ(analyzer.getEntries().size(), 1);
+    ASSERT_TRUE(report);
+    EXPECT_EQ(report->status, ParseError::SUCCESS);
+    ASSERT_EQ(analyzer.getEntries().size(), 1);
+    EXPECT_EQ(analyzer.getEntries()[0].message, "Entry one line 1\n  Entry one line 2");
 }
 
 TEST_F(LogAnalyzerTest, SnapshotAccessorsReturnIndependentCopies) {
@@ -304,14 +300,19 @@ TEST_F(LogAnalyzerTest, SnapshotAccessorsReturnIndependentCopies) {
     std::ofstream ofs(filePath);
     ofs << "2023-01-01 10:00:00 INFO: first\n";
     ofs.close();
-    (void)analyzer.loadAndReplace(filePath, ParserErrorAction::Warn);
-    auto entriesSnapshot = analyzer.getEntriesSnapshot();
+    ASSERT_TRUE(analyzer.loadAndReplace(filePath, ParserErrorAction::Warn));
+    const auto entries = analyzer.getEntriesSnapshot();
+    const auto report = analyzer.getLastReportSnapshot();
     std::ofstream ofs2(filePath, std::ios::trunc);
-    ofs2 << "2023-01-01 10:00:01 INFO: second\n";
+    ofs2 << "2023-01-01 10:00:01 INFO: second\n2023-01-01 10:00:02 INFO: third\n";
     ofs2.close();
-    (void)analyzer.loadAndReplace(filePath, ParserErrorAction::Warn);
+    ASSERT_TRUE(analyzer.loadAndReplace(filePath, ParserErrorAction::Warn));
     std::remove(filePath.c_str());
-    EXPECT_EQ(entriesSnapshot.size(), 1);
+    ASSERT_EQ(entries.size(), 1);
+    EXPECT_EQ(entries[0].message, "first");
+    EXPECT_EQ(report.linesProcessed, 1);
+    EXPECT_EQ(analyzer.getEntriesSnapshot().size(), 2);
+    EXPECT_EQ(analyzer.getLastReportSnapshot().linesProcessed, 2);
 }
 
 TEST_F(LogAnalyzerTest, GetEntriesReferenceShowsCurrentEntries) {
@@ -346,13 +347,23 @@ TEST_F(LogAnalyzerTest, ConcurrentSnapshotAccessDuringLoad) {
     std::ofstream ofs(filePath);
     for (int i = 0; i < 100; ++i) ofs << "2023-01-01 10:00:00 INFO: message\n";
     ofs.close();
-    auto futureLoad = std::async(std::launch::async, [&]() { return analyzer.loadAndReplace(filePath, ParserErrorAction::Warn); });
-    while (futureLoad.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready) {
-        analyzer.getEntriesSnapshot();
+    std::atomic<int> snapshots = 0;
+    // The load waits for the first snapshot, else it can end before one is taken.
+    const ProgressCallback waitForReader = [&](double, std::string_view) {
+        for (int i = 0; i < 5000 && snapshots == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    };
+    auto futureLoad = std::async(std::launch::async, [&]() {
+        return analyzer.loadAndReplace(filePath, ParserErrorAction::Warn, std::nullopt, waitForReader);
+    });
+    while (futureLoad.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
+        const auto entries = analyzer.getEntriesSnapshot();
+        EXPECT_TRUE(entries.empty() || entries.size() == 100) << entries.size();
+        ++snapshots;
     }
-    (void)futureLoad.get();
+    EXPECT_TRUE(futureLoad.get());
     std::remove(filePath.c_str());
-    SUCCEED();
+    EXPECT_GT(snapshots, 0);
+    EXPECT_EQ(analyzer.getEntriesSnapshot().size(), 100);
 }
 
 TEST(LogAnalyzerCtorTest, InvalidStatisticConfigDoesNotThrowInConstructor) {
