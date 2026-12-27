@@ -70,6 +70,14 @@ bool isBlankInLine(unsigned char c) noexcept {
     return c == ' ' || c == '\t';
 }
 
+// Whether the text is an absolute folder, as in C:\Tmp\ or \\server\share\. Behind a separator the last backslash escapes
+// a quote instead: C:\x.exe /out:\"/a b\".
+bool isWindowsFolder(std::string_view text) noexcept {
+    const bool drive = text.size() > 2 && text.substr(1, 2) == ":\\";
+    return (drive && text.size() == 3) ||
+           ((drive || text.starts_with("\\\\")) && !std::string_view(" =:\\").contains(text[text.size() - 2]));
+}
+
 bool startsPair(std::string_view text) noexcept {
     size_t pos = 0;
     while (const size_t length = keyCharLength(text.substr(pos))) {
@@ -243,7 +251,8 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
         if (sv[valStart] == '"' || sv[valStart] == '\'') {
             const char quote = sv[valStart];
             const auto endsValue = [&](size_t pos) {
-                return pos == n || sv[pos] == ',' || isAsciiSpace(data[pos]) || unicodeSpaceLength(sv.substr(pos));
+                return pos == n || std::string_view(",;.:|)]}<>!?&/'\"").contains(sv[pos]) || isAsciiSpace(data[pos]) ||
+                       unicodeSpaceLength(sv.substr(pos));
             };
             size_t closeQuote = valStart + 1;
             size_t folderEnd = n; // A Windows folder can end in a backslash: path="C:\Tmp\" user="ann".
@@ -257,19 +266,18 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                 ++closeQuote;
             }
             if (folderEnd < n) {
-                size_t prev = closeQuote - 1;
-                while (prev > folderEnd && isAsciiSpace(data[prev])) --prev;
-                const auto opensValue = [&] {
-                    if (!endsValue(closeQuote + 1)) return true;
+                const auto opensNext = [&] {
+                    if (closeQuote == n || !endsValue(closeQuote + 1)) return true;
+                    size_t prev = closeQuote - 1;
+                    while (isAsciiSpace(data[prev])) --prev;
+                    if (sv[prev] != '=') return false;
                     size_t next = sv.find(quote, closeQuote + 1);
                     while (next < n && sv[next - 1] == '\\' && !endsValue(next + 1)) next = sv.find(quote, next + 1);
-                    if (next >= n || !endsValue(next + 1)) return false;
-                    if (sv[next - 1] != '=') return true;
-                    // A quote after an equals sign closes a value when no quote follows that would close its own.
-                    const size_t after = sv.find(quote, next + 1);
-                    return after == std::string_view::npos || sv[after - 1] == '=';
+                    return next < n && endsValue(next + 1) && sv[next - 1] != '=';
                 };
-                if (closeQuote == n || (sv[prev] == '=' && opensValue())) {
+                // Any other value ends in a folder when the quote found opens what follows: path="Tmp\" user="ann".
+                if ((sv.find(quote, valStart + 1) == folderEnd &&
+                     isWindowsFolder(sv.substr(valStart + 1, folderEnd - valStart - 1))) || opensNext()) {
                     closeQuote = folderEnd;
                 }
             }

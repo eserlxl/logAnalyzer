@@ -219,6 +219,46 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedFolderEndsInBackslash) {
     }
 }
 
+TEST(ParserUtilsTest, ParseLegacyStructuredData_WindowsFolderEndsBeforeAnyText) {
+    using Fields = std::map<std::string, std::string>;
+    const auto read = [](const std::string& line) {
+        Fields results;
+        Utils::parseLegacyStructuredData(line, results);
+        return results;
+    };
+    for (const std::string q : {"\"", "'"}) {
+        const std::string user = "user=" + q + "ann" + q;
+        for (const std::string folder : {R"(C:\)", R"(d:\Files (x86)\)", R"(\\server\share\)", R"(Tmp\)"}) {
+            for (const std::string& next : {"; " + user, "] [" + user, "|" + user, "</dir>" + user, " user = " + q + "ann" + q,
+                                            " is " + q + "denied" + q + " " + user,
+                                            ": " + q + "Access is denied." + q + " (" + user}) {
+                const std::string line = "[path=" + q + folder + q + next;
+                EXPECT_EQ(read(line), (Fields{{"path", folder}, {"user", "ann"}})) << line;
+            }
+            if (folder == R"(Tmp\)") continue; // Only a drive or a server tells for sure that the value is a folder.
+            for (const std::string& next : {std::string(")"), " (" + q + "/tmp" + q + ")", " to " + q + " x" + q, " 5" + q + " wide"}) {
+                const std::string line = "(path=" + q + folder + q + next;
+                EXPECT_EQ(read(line), (Fields{{"path", folder}})) << line;
+            }
+        }
+
+        // Behind a relative folder the quotes that follow decide.
+        for (const std::string& value : {std::string(), std::string(" ann"), " a\\" + q + "b"}) {
+            const std::string line = "path=" + q + R"(Tmp\)" + q + " user = " + q + value + q + " next=x";
+            EXPECT_EQ(read(line), (Fields{{"path", R"(Tmp\)"}, {"user", value}, {"next", "x"}})) << line;
+        }
+
+        // Behind a separator or before a word the backslash escapes the quote.
+        const std::string e = "\\" + q;
+        for (const std::string& command : {R"(C:\x.exe )" + e + "/a b" + e + " -v", R"(C:\x.exe --name=)" + e + "/a b" + e,
+                                           R"(C:\x.exe /out:)" + e + "/a b" + e, R"(C:\x.exe -I)" + e + "a b" + e + " x.c",
+                                           e + R"(C:\My Files\x.exe)" + e + " -v ", "a:" + e + "b" + e}) {
+            const std::string line = "(cmd=" + q + command + q + ") " + user;
+            EXPECT_EQ(read(line), (Fields{{"cmd", command}, {"user", "ann"}})) << line;
+        }
+    }
+}
+
 TEST(ParserUtilsTest, ParseLegacyStructuredData_MalformedUnmatchedQuotes) {
     std::string log = "key1=value1\"";
     std::map<std::string, std::string> results;
