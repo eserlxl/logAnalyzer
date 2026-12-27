@@ -82,10 +82,7 @@ TEST_F(FilterTestFixture, EvaluateVersionLessThanOrEqual) {
 }
 
 TEST_F(FilterTestFixture, EvaluateVersionPrereleasePrecedence) {
-    auto rc2 = createLogEntry(LogLevel::INFO, "", "ver.log", {{"app_version", "1.0.0-rc.2"}});
-    auto beforeRc1 = createExpr(LogEntryField::CUSTOM, FilterOperator::LESS_THAN,
-                                "1.0.0-rc.1", FilterValueType::VERSION, true, "app_version");
-    EXPECT_FALSE(beforeRc1.evaluate(rc2).value_or(true));
+    testVersionComparison("1.0.0-rc.2", "1.0.0-rc.1", FilterOperator::GREATER_THAN, true);
     EXPECT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::LESS_THAN, "1.0.0-alpha.1", FilterValueType::VERSION, true, "app_version").evaluate(createLogEntry(LogLevel::INFO, "", "ver.log", {{"app_version", "1.0.0-alpha"}})).value_or(false));
     EXPECT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::GREATER_THAN, "1.0.0-alpha", FilterValueType::VERSION, true, "app_version").evaluate(createLogEntry(LogLevel::INFO, "", "ver.log", {{"app_version", "1.0.0-beta"}})).value_or(false));
     EXPECT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::GREATER_THAN, "1.0.0-rc.1", FilterValueType::VERSION, true, "app_version").evaluate(createLogEntry(LogLevel::INFO, "", "ver.log", {{"app_version", "1.0.0"}})).value_or(false)); // Prerelease < no prerelease

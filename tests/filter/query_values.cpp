@@ -197,11 +197,14 @@ TEST(QueryValues, UnsignedWholeNumbersCompareExactly) {
     expectQuery("id > -1", entry, true);
 
     FilterCondition condition;
-    ASSERT_TRUE(from_json({{"field", "id"}, {"op", "EQUALS"},
-                           {"value", std::numeric_limits<uint64_t>::max()}}, condition));
-    EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
-    ASSERT_TRUE(std::holds_alternative<std::string>(condition.value));
-    EXPECT_EQ(std::get<std::string>(condition.value), "18446744073709551615");
+    for (const auto* type : {"INT", "DOUBLE", "AUTO"}) {
+        SCOPED_TRACE(type);
+        ASSERT_TRUE(from_json({{"field", "id"}, {"op", "EQUALS"}, {"value_type", type},
+                               {"value", std::numeric_limits<uint64_t>::max()}}, condition));
+        EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
+        ASSERT_TRUE(std::holds_alternative<std::string>(condition.value));
+        EXPECT_EQ(std::get<std::string>(condition.value), "18446744073709551615");
+    }
 
     condition.field = LogEntryField::CUSTOM;
     condition.customField = "req_id";

@@ -283,6 +283,12 @@ TEST_F(FilterExpressionJsonTest, NotExpressionToJson) {
     EXPECT_EQ(j["condition"]["value"].get<std::string>(), "success");
     ASSERT_TRUE(j.contains("negated"));
     EXPECT_TRUE(j["negated"].get<bool>());
+
+    to_json(j, FilterExpression(FilterLogicalOperator::AND, {expr, expr}, true));
+    FilterExpression group;
+    ASSERT_TRUE(from_json(j, group));
+    EXPECT_TRUE(group.isLogical());
+    EXPECT_TRUE(group.isNegated());
 }
 
 TEST_F(FilterExpressionJsonTest, NotExpressionFromJson) {

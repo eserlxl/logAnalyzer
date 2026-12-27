@@ -145,7 +145,9 @@ TEST(AutoTyping, NumericQueriesAndConfiguredConditionsAgree) {
     check("status != 200", "status", "NOT_EQUALS", 200, true);
     check("status != 200", "status", "NOT_EQUALS", "200", true);
     check("status != 200.5", "status", "NOT_EQUALS", 200.5, true);
-    check("status = 200", "status", "EQUALS", 200, false);
+    check("status != 1.2.3", "status", "NOT_EQUALS", "1.2.3", true);
+    check("status == 200", "status", "EQUALS", 200, false);
+    check("rate == 0.1", "rate", "EQUALS", 0.1, true);
     check("status > 200", "status", "GREATER_THAN", 200, false);
     check("missing != 200", "missing", "NOT_EQUALS", 200, false);
     check("price in (12345.67)", "price", "IN", {12345.67}, true);
