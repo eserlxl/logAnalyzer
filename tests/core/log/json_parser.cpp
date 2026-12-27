@@ -115,6 +115,19 @@ TEST(JsonLogParserTest, AnObjectOrArrayUnderAnOptionalKeyIsACustomField) {
         {"thread", R"({"id":7})"}, {"module", R"(["x"])"}, {"structuredData", R"({"k":1})"}}));
 }
 
+TEST(JsonLogParserTest, ANullStandardKeyIsNoExtraField) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const std::string start = R"({"ts":0,"level":"INFO","msg":"a","host":null,"structuredData":null,"HOST":null,"MODULE":null,)"
+                              R"("THREAD_ID":null,"LINE_NUMBER":null,"ID":null)";
+    const auto entry = parser.parseLine(start + "}", 3, "app.jsonl");
+    ASSERT_TRUE(entry) << entry.error().toString();
+    EXPECT_FALSE(entry->structuredData) << *entry->structuredData;
+    EXPECT_EQ(entry->sourceLineNumber, 3);
+    const auto extra = parser.parseLine(start + R"(,"user":null})", 4, "app.jsonl");
+    ASSERT_TRUE(extra) << extra.error().toString();
+    EXPECT_EQ(extra->structuredData, R"({"user":null})");
+}
+
 TEST(JsonLogParserTest, SourceLineNumberAndIdNeedTheTypeOfTheExport) {
     JsonLogParser parser({}, ParserErrorAction::Throw);
     const std::string start = R"({"ts":0,"level":"INFO","msg":"a",)";

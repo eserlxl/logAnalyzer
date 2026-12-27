@@ -103,7 +103,11 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     auto findField = [&](std::initializer_list<const char*> names, bool required = true) {
         for (const auto* name : names) {
             const auto it = j.find(name);
-            if (it == j.end() || it->is_null()) continue;
+            if (it == j.end()) continue;
+            if (it->is_null()) {
+                j.erase(it);
+                continue;
+            }
             // Elastic's programs describe the host in an object. Such data of their own stays a custom field.
             if (required || !it->is_structured()) return it;
         }
@@ -180,8 +184,8 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         j.erase(it);
     }
     const auto readNumber = [&](const char* name, auto& field) {
-        if (const auto it = j.find(name); it != j.end() && it->is_number_unsigned()) {
-            field = it->get<size_t>();
+        if (const auto it = j.find(name); it != j.end() && (it->is_null() || it->is_number_unsigned())) {
+            if (!it->is_null()) field = it->get<size_t>();
             j.erase(it);
         }
     };
