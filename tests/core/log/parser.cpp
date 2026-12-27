@@ -367,6 +367,26 @@ TEST(LogParserTest, InvalidLogEntryStartRegexPattern) {
     ASSERT_NE(parserResult.error().message.find("Invalid log entry start regex pattern:"), std::string::npos);
 }
 
+TEST(LogParserTest, InvalidStructuredFieldPattern) {
+    std::vector<std::string> warnings;
+    const FieldMapping mapping{LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(1), {"(a)=(.)", "[invalid"}};
+    const auto parser = DefaultLogParser::create(
+        "^(.*)$", {mapping}, {}, std::nullopt, std::nullopt, ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE,
+        true, [&](const std::string& warning) { warnings.push_back(warning); });
+    ASSERT_FALSE(parser);
+    EXPECT_EQ(parser.error().code, Code::InvalidRegex);
+    EXPECT_NE(parser.error().message.find("[invalid"), std::string::npos);
+    EXPECT_TRUE(warnings.empty());
+
+    // Without a pattern the field keeps its text, but a blank one is a mistake.
+    EXPECT_FALSE(DefaultLogParser::create(
+        "^(.*)$", {{LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(1), {" "}}}, {}, std::nullopt, std::nullopt,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true));
+    EXPECT_TRUE(DefaultLogParser::create(
+        "^(.*)$", {{LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(1)}}, {}, std::nullopt, std::nullopt,
+        ParserErrorAction::Warn, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true));
+}
+
 // Test structured field parsing with custom delimiters
 TEST(LogParserTest, StructuredFieldCustomDelimiters) {
     std::string pattern = R"(^LOG:\s*(.*)$)";

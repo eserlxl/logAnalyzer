@@ -98,6 +98,11 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
         }
     }
 
+    for (const auto& mapping : fieldMappings) {
+        // The constructor can only warn about a broken pattern, again for every clone.
+        if (auto kvPattern = mapping.compileKvPattern(); !kvPattern) return std::unexpected(kvPattern.error());
+    }
+
     auto parser = std::make_unique<DefaultLogParser>(
         std::move(pattern),
         std::move(compiledLogPattern),
