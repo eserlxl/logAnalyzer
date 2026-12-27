@@ -74,8 +74,11 @@ detail::checkedEpochTime(long long wholeSeconds, std::string_view input, std::ch
 
 namespace {
 
-// std::get_time takes up to four digits for %y, so 081109 would begin with the year 811.
-void readTimeFields(std::istream& stream, const std::string& format, std::tm& tm) {
+// std::get_time does not know %F, and it takes up to four digits for %y, so 081109 would begin with the year 811.
+void readTimeFields(std::istream& stream, std::string format, std::tm& tm) {
+    for (size_t i = 0; (i = format.find('%', i)) != std::string::npos; i += 2) {
+        if (format[i + 1] == 'F') format.replace(i, 2, "%Y-%m-%d");
+    }
     const auto year = detail::findTimeSpecifier(format, "y");
     if (year == std::string::npos || format[year - 1] != '%' || !format.substr(year + 1).starts_with('%')) {
         stream >> std::get_time(&tm, format.c_str());

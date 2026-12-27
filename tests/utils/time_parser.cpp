@@ -63,6 +63,17 @@ TEST(TimeParserWithFormats, FractionBeforeAmOrPmAndAnOffset) {
     EXPECT_FALSE(Utils::parseTimeWithFormats("2026-01-01 14:30:00.123 PM +03:00", formats));
 }
 
+TEST(TimeParserWithFormats, FullDateSpecifierReadsYearMonthAndDay) {
+    const auto time = Utils::parseTime("2026-01-15 12:34:56").value();
+    EXPECT_EQ(Utils::parseTimeWithFormats("[2026-01-15 12:34:56]", {"[%F %T]"}), time);
+    EXPECT_EQ(Utils::parseTimeWithFormats("12:34:56.5 on 2026-01-15", {"%T on %F"}), time + std::chrono::milliseconds(500));
+    EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-15_12-34-56.5", {"%F_%H-%M-%S"}), time + std::chrono::milliseconds(500));
+    EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-15 12:34:56 UTC", {"%F %T %Z"}), Utils::parseTime("2026-01-15T12:34:56Z").value());
+    EXPECT_EQ(Utils::parseTimeWithFormats("%F 2026-01-15 2026-01-15", {"%%F %F %F"}), Utils::parseTime("2026-01-15").value());
+    EXPECT_FALSE(Utils::parseTimeWithFormats("2026-02-30", {"%F"}));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("%Y-01-15", {"%EF"}));
+}
+
 TEST(TimeParserWithFormats, TwoDigitYearsCanTouchOtherDigits) {
     const auto hdfs = Utils::parseTime("2008-11-09 20:35:18").value();
     EXPECT_EQ(Utils::parseTimeWithFormats("081109 203518", {"%y%m%d %H%M%S"}), hdfs);
