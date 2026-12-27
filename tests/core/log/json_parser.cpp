@@ -292,6 +292,7 @@ TEST(JsonLogParserTest, ProcessLineReportsWrongTypesForRecognizedOptionalFields)
     EXPECT_FALSE(entry.threadId.has_value());
     EXPECT_FALSE(entry.module.has_value());
     EXPECT_FALSE(entry.host.has_value());
+    EXPECT_FALSE(entry.structuredData.has_value());
     EXPECT_EQ(entry.customFields.at("code"), "500");
     ASSERT_EQ(entry.parsingErrors.size(), 4u);
     for (const std::string field : {"threadId", "module", "host", "structuredData"}) {

@@ -149,7 +149,9 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     }
 
     auto readString = [&](std::initializer_list<const char*> names, auto& field, bool required = false) {
-        if (const auto it = findField(names); it != j.end()) {
+        const auto it = findField(names);
+        const bool found = it != j.end();
+        if (found) {
             if (it->is_string()) {
                 field = std::move(it->get_ref<std::string&>());
             } else {
@@ -159,20 +161,21 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         } else if (required) {
             entry.parsingErrors.emplace_back(Code::MissingField, "Missing '" + std::string(*names.begin()) + "' field");
         }
+        return found;
     };
     readString({"message", "msg"}, entry.message, true);
     readString({"threadId", "thread", "thread_id"}, entry.threadId);
     readString({"module"}, entry.module);
     readString({"host", "hostname"}, entry.host);
-    readString({"structuredData"}, entry.structuredData);
+    // A value of the wrong type is an error, not a reason to describe the other keys here.
+    if (!readString({"structuredData"}, entry.structuredData) && !j.empty()) {
+        entry.structuredData = j.dump();
+    }
 
     for (const auto& [key, value] : j.items()) {
         if (!value.is_null()) {
             entry.customFields[key] = value.is_string() ? value.get<std::string>() : value.dump();
         }
-    }
-    if (!entry.structuredData && !j.empty()) {
-        entry.structuredData = j.dump();
     }
 
     if (entry.hasParsingErrors()) {
