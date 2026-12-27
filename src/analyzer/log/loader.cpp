@@ -62,7 +62,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplaceWithParser(
 
     auto [parsedEntries, report] = parseAndReportWithParser(
         *input, sourceName, errorAction, cancellationToken, std::move(progressCallback), parser);
-    if (input->bad()) {
+    if (report.status == ParseError::FILE_ERROR) {
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }
 
@@ -189,7 +189,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::appendStream(
 ) {
     auto [newEntries, report] = parseAndReportWithParser(
         input, sourceName, errorAction, cancellationToken, std::move(progressCallback), parser);
-    if (input.bad()) {
+    if (report.status == ParseError::FILE_ERROR) {
         return std::unexpected(ErrorCode::Error::fileNotReadable(sourceName));
     }
     

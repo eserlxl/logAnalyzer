@@ -482,7 +482,7 @@ AnalysisReport LogAnalyzer::visitStream(
         reportParseProgress(is, totalSize, lineNumber, progressCallback);
     }
 
-    if (is.bad()) {
+    if (is.bad() && !cancelled()) {
         report.status = ParseError::FILE_ERROR;
         report.parseErrors.emplace_back(
             ErrorCode::Error::fileNotReadable(sourceIdentifier), lineNumber);

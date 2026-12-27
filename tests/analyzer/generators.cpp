@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 
@@ -337,6 +338,24 @@ TEST_F(GeneratorsTest, CancellationDuringFailedReadEndsIterationQuietly) {
         } else {
             EXPECT_THROW((void)entries.begin(), ErrorCode::Error);
         }
+    }
+}
+
+TEST_F(GeneratorsTest, CancellationDuringFailedReadKeepsTheEntriesReadSoFar) {
+    for (const bool replace : {false, true}) {
+        SCOPED_TRACE(replace);
+        analyzer.clear();
+        CancellationToken token;
+        FailingInputBuffer buffer(kLog, std::ios::in);
+        buffer.cancelOnFailure = &token;
+        std::istream input(&buffer);
+        auto* original = std::cin.rdbuf(&buffer);
+        const auto report = replace ? analyzer.load("-", kIgnore, &token) : analyzer.streamIn(input, "input", kIgnore, &token);
+        std::cin.rdbuf(original);
+        ASSERT_TRUE(report) << report.error().toString();
+        EXPECT_EQ(report->status, ParseError::CANCELLED);
+        EXPECT_TRUE(report->parseErrors.empty());
+        EXPECT_EQ(analyzer.getEntries().size(), 2u);
     }
 }
 
