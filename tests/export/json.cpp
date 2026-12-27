@@ -287,7 +287,7 @@ TEST(ExporterJsonTest, BoundaryValuesForIdAndLineNumber) {
 TEST(ExporterJsonTest, StructuredFieldExpandsToNestedJson) {
     Exporter exporter;
     LogEntry entry = createLogEntry(1, LogLevel::INFO, "msg");
-    entry.structuredData = R"({"a":1,"b":[2,3]})";
+    entry.structuredData = R"({"a":1,"b":[2,3],"c":18446744073709551616})";
 
     std::stringstream ss;
     ExportSettings settings;
@@ -302,12 +302,13 @@ TEST(ExporterJsonTest, StructuredFieldExpandsToNestedJson) {
     ASSERT_EQ(sf["a"], 1);
     ASSERT_TRUE(sf["b"].is_array());
     ASSERT_EQ(sf["b"], (json{2, 3}));
+    ASSERT_EQ(sf["c"], "18446744073709551616"); // Beyond 64 bits.
 }
 
 TEST(ExporterJsonTest, StructuredFieldInvalidJsonFallsBackToRawString) {
     Exporter exporter;
     LogEntry entry = createLogEntry(1, LogLevel::INFO, "msg");
-    entry.structuredData = "{not valid json";
+    entry.structuredData = "{18446744073709551616:not valid json}";
 
     std::stringstream ss;
     ExportSettings settings;
@@ -319,7 +320,7 @@ TEST(ExporterJsonTest, StructuredFieldInvalidJsonFallsBackToRawString) {
     json j = json::parse(ss.str());
     const json& sf = j["entries"][0]["STRUCTURED_FIELD"];
     ASSERT_TRUE(sf.is_string());
-    ASSERT_EQ(sf.get<std::string>(), "{not valid json");
+    ASSERT_EQ(sf.get<std::string>(), "{18446744073709551616:not valid json}");
 }
 
 TEST(ExporterJsonTest, RawNulKeepsTheWholeStructuredFieldAsText) {

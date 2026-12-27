@@ -391,6 +391,24 @@ TEST(JsonLogParserTest, Accepts256LevelsAndIgnoresBracketsInStrings) {
     EXPECT_EQ(entry->customFields.at("extra"), extra);
 }
 
+TEST(JsonLogParserTest, KeepsTheDigitsOfIntegersBeyond64Bits) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const std::string start = R"({"time":"2023-01-01T10:00:00Z","level":"INFO","msg":"18446744073709551616",)";
+    const auto entry = parser.parseLine(start + R"("max":18446744073709551615,"above":18446744073709551616,)"
+        R"("min":-9223372036854775808,"below":-9223372036854775809,"real":123456789012345678901.5,)"
+        R"("nested":{"wei":[1000000000000000000001 , 18446744073709551615]},"thread":123456789012345678901})", 1, "json.log");
+    ASSERT_TRUE(entry) << entry.error().message;
+    EXPECT_EQ(entry->message, "18446744073709551616");
+    EXPECT_EQ(entry->threadId, "123456789012345678901");
+    EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{
+        {"max", "18446744073709551615"}, {"above", "18446744073709551616"}, {"min", "-9223372036854775808"},
+        {"below", "-9223372036854775809"}, {"real", "1.2345678901234568e+20"}, {"nested", R"({"wei":["1000000000000000000001",18446744073709551615]})"}}));
+
+    for (const std::string end : {"18446744073709551616:1}", "\"a\":018446744073709551616}", "\"a\":18446744073709551616"}) {
+        EXPECT_FALSE(parser.parseLine(start + end, 1, "json.log")) << end;
+    }
+}
+
 TEST(JsonLogParserTest, ReportsDepthFailureUnderEachErrorAction) {
     const auto input = R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":"deep","extra":)" +
                        std::string(256, '[') + "0" + std::string(256, ']') + '}';

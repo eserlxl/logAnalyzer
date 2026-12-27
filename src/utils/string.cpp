@@ -5,18 +5,33 @@
 #include "utils/core.h" // Includes all necessary declarations for Utils namespace
 #include "log_json.h"
 #include <algorithm>
+#include <charconv>
+#include <cstdint>
 #include <vector>
-#include <regex> // For globToRegex only
 #include <format>
 
 namespace Utils {
+
+// Whether the whole number is an integer that fits neither int64_t nor uint64_t.
+static bool exceeds64Bits(std::string_view number) {
+    const auto* const last = number.data() + number.size();
+    const auto exceeds = [&](auto value) {
+        const auto [end, error] = std::from_chars(number.data(), last, value);
+        return end == last && error == std::errc::result_out_of_range;
+    };
+    return number.starts_with('-') ? exceeds(std::int64_t{}) : exceeds(std::uint64_t{});
+}
 
 nlohmann::json parseLogJson(std::string_view text, bool allowExceptions) {
     // Copying and writing parsed JSON use stack space proportional to its depth.
     std::size_t depth = 0;
     bool inString = false;
     bool escaped = false;
-    for (const char c : text) {
+    // The JSON reader rounds an integer beyond 64 bits. In quotes, the copy keeps its digits.
+    std::string exact;
+    std::size_t copied = 0;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
         // The JSON reader can accept a prefix ending at a literal NUL.
         if (!allowExceptions && c == '\0') {
             return nlohmann::json::value_t::discarded;
@@ -37,9 +52,18 @@ nlohmann::json parseLogJson(std::string_view text, bool allowExceptions) {
             }
         } else if ((c == ']' || c == '}') && depth != 0) {
             --depth;
+        } else if (c == '-' || (c >= '0' && c <= '9')) {
+            const auto number = text.substr(i, text.find_first_not_of("0123456789+-.eE", i) - i);
+            if (number.size() > 19 && exceeds64Bits(number)) {
+                exact.append(text, copied, i - copied).append(1, '"').append(number).append(1, '"');
+                copied = i + number.size();
+            }
+            i += number.size() - 1;
         }
     }
-    return nlohmann::json::parse(text, nullptr, allowExceptions);
+    auto json = nlohmann::json::parse(text, nullptr, allowExceptions);
+    if (copied == 0 || json.is_discarded()) return json;
+    return nlohmann::json::parse(exact.append(text, copied));
 }
 
 // Custom ASCII-only toLower to avoid locale issues with std::tolower.

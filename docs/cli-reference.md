@@ -90,7 +90,7 @@ The `message` value is a string. Host, `module` and `structuredData` values are 
 and a thread is a string or a whole number. An object or array under one of these optional keys,
 such as `"host":{"name":"web1"}`, and other non-null keys, including unused
 aliases, are [custom fields](#expression-filter-reference). Objects and arrays keep their
-compact JSON representation. See [Reading JSON Lines](usage-examples.md#reading-json-lines).
+compact JSON representation. An integer beyond 64 bits keeps its digits as text. See [Reading JSON Lines](usage-examples.md#reading-json-lines).
 
 #### Text input
 
@@ -341,6 +341,7 @@ A colon with no pattern is an error. Without `--config`, explicit mappings repla
 Map `message` separately if you also want it in text output.
 
 When you select `structured_field` with `--json-fields`, JSON and NDJSON expand valid JSON values.
+An integer beyond 64 bits becomes a string with all its digits.
 A literal NUL byte makes the entire capture a string, including any text after
 the NUL. The JSON escape `\u0000` inside a quoted string remains valid.
 
