@@ -93,6 +93,19 @@ TEST(JsonLogParserTest, NamesOfTheExportAreTriedLast) {
         {"TIMESTAMP", "x"}, {"LEVEL", "x"}, {"MESSAGE", "x"}, {"THREAD_ID", "x"}, {"MODULE", "x"}, {"HOST", "x"}}));
 }
 
+TEST(JsonLogParserTest, AnObjectOrArrayUnderAnOptionalKeyIsACustomField) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const auto entry = parser.parseLine(
+        R"({"ts":0,"level":"INFO","msg":"a","host":{"name":"web1"},"hostname":"web2","thread":{"id":7},"thread_id":8,)"
+        R"("module":["x"],"structuredData":{"k":1}})", 1, "app.jsonl");
+    ASSERT_TRUE(entry) << entry.error().toString();
+    EXPECT_EQ(entry->host, "web2");
+    EXPECT_EQ(entry->threadId, "8");
+    EXPECT_FALSE(entry->module);
+    EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{{"host", R"({"name":"web1"})"},
+        {"thread", R"({"id":7})"}, {"module", R"(["x"])"}, {"structuredData", R"({"k":1})"}}));
+}
+
 TEST(JsonLogParserTest, SourceLineNumberAndIdNeedTheTypeOfTheExport) {
     JsonLogParser parser({}, ParserErrorAction::Throw);
     const std::string start = R"({"ts":0,"level":"INFO","msg":"a",)";
@@ -307,7 +320,7 @@ TEST(JsonLogParserTest, ProcessLineReportsWrongTypesForRecognizedOptionalFields)
     JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
     auto result = parser.processLine(
         R"({"timestamp":"2023-01-01T10:00:00Z","level":"INFO","message":"kept",)"
-        R"("threadId":false,"module":1.5,"host":0,"structuredData":[],"code":500})",
+        R"("threadId":false,"module":1.5,"host":0,"structuredData":7,"code":500})",
         5, "json.log");
 
     ASSERT_TRUE(result.has_value());

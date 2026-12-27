@@ -118,6 +118,7 @@ If reading fails, `processStream` passes a `FileNotReadable` error to the callba
 from `core/log/json_parser_factory.h` and call `selectParser("json")` to use
 it with `LogAnalyzer`. It uses the [same keys and aliases as the CLI](cli-reference.md#parsing).
 Only the first key for a field whose value is not null is consumed, even if the value has the wrong type.
+An object or array under an optional key such as `host` is a custom field instead.
 Numeric timestamps are Unix seconds with an optional fraction or 13-digit milliseconds.
 Numeric levels use their decimal text for lookup in `customLogLevelMappings` before
 the default Pino mappings.

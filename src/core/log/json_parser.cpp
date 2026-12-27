@@ -100,9 +100,12 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
 
     // Remove only the key we consume so any other aliases remain available to filters. A null value counts as a missing key.
     // The names in capitals are those that --format ndjson writes.
-    auto findField = [&](std::initializer_list<const char*> names) {
+    auto findField = [&](std::initializer_list<const char*> names, bool required = true) {
         for (const auto* name : names) {
-            if (auto it = j.find(name); it != j.end() && !it->is_null()) return it;
+            const auto it = j.find(name);
+            if (it == j.end() || it->is_null()) continue;
+            // Elastic's programs describe the host in an object. Such data of their own stays a custom field.
+            if (required || !it->is_structured()) return it;
         }
         return j.end();
     };
@@ -150,7 +153,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     }
 
     auto readString = [&](std::initializer_list<const char*> names, auto& field, bool required = false) {
-        const auto it = findField(names);
+        const auto it = findField(names, required);
         const bool found = it != j.end();
         if (found) {
             if (it->is_string()) {
@@ -167,7 +170,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     readString({"message", "msg", "MESSAGE"}, entry.message, true);
     // Python's logging and Log4j write the thread as a number.
     const std::initializer_list<const char*> threadNames = {"threadId", "thread", "thread_id", "THREAD_ID"};
-    if (const auto it = findField(threadNames); it != j.end() && it->is_number_integer()) *it = it->dump();
+    if (const auto it = findField(threadNames, false); it != j.end() && it->is_number_integer()) *it = it->dump();
     readString(threadNames, entry.threadId);
     readString({"module", "MODULE"}, entry.module);
     readString({"host", "hostname", "HOST"}, entry.host);
