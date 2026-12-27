@@ -170,27 +170,7 @@ DefaultLogParser::DefaultLogParser(
 
 // Clone method implementation
 std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
-    auto newParser = std::make_unique<DefaultLogParser>(
-        patternString,
-        logPattern,
-        fieldMappings,
-        customLevelMappings,
-        logEntryStartRegex,
-        logEntryStartPatternString,
-        caseSensitive,
-        _parserErrorAction,
-        _maxMultiLineBufferSize,
-        _enableMessageKvParsing,
-        _warningLogger,
-        _retainRaw
-    );
-    newParser->useDefaultLayout = useDefaultLayout;
-    newParser->currentLogEntryBuffer = currentLogEntryBuffer;
-    newParser->currentLogEntrySourceFile = currentLogEntrySourceFile;
-    newParser->currentLogEntryStartLineNumber = currentLogEntryStartLineNumber;
-    newParser->bufferedLineCount = bufferedLineCount;
-    newParser->currentLogEntryTruncated = currentLogEntryTruncated;
-    return newParser;
+    return std::make_unique<DefaultLogParser>(*this);
 }
 
 
@@ -484,7 +464,7 @@ void DefaultLogParser::processStream(
         auto optionalResult = processLine(line, lineNumber, sourceFile);
         if (optionalResult) {
             try {
-                onEntry(*optionalResult);
+                onEntry(std::move(*optionalResult));
             } catch (...) {
                 // The next stream must not begin with an entry of this one.
                 currentLogEntryBuffer.clear();
@@ -493,14 +473,14 @@ void DefaultLogParser::processStream(
             }
         }
     }
-    const auto remaining = flushRemaining();
+    auto remaining = flushRemaining();
     if (inputStream.bad()) {
         // The pending entry can be incomplete.
         onEntry(std::unexpected(ErrorCode::Error::fileNotReadable(sourceFile)));
         return;
     }
-    for (const auto& result : remaining) {
-        onEntry(result);
+    for (auto& result : remaining) {
+        onEntry(std::move(result));
     }
 }
 

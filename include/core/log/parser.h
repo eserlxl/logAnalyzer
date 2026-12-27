@@ -81,7 +81,6 @@ public:
 //    mechanisms (e.g., mutexes).
 class DefaultLogParser : public ILogParser {
 public:
-    virtual ~DefaultLogParser() override = default;
     static constexpr size_t DEFAULT_MAX_BUFFER_SIZE = 10 * 1024 * 1024; // 10 MiB
 
     // Factory function to handle constructor errors
@@ -140,11 +139,11 @@ public:
 
 private:
     std::regex logPattern;
-    std::string patternString; // Store pattern string to allow cloning
+    std::string patternString;
     std::vector<FieldMapping> fieldMappings;
     std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> customLevelMappings;
     std::optional<std::regex> logEntryStartRegex; // Optional regex to identify the start of a log entry
-    std::optional<std::string> logEntryStartPatternString; // For cloning
+    std::optional<std::string> logEntryStartPatternString;
     std::optional<bool> caseSensitive; // NEW
     bool useDefaultLayout = false;
 

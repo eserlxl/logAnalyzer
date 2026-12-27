@@ -277,7 +277,7 @@ void JsonLogParser::processStream(std::istream& inputStream,
         lineNumber++;
         auto result = processLine(line, lineNumber, sourceFile);
         if (result) {
-            onEntry(*result);
+            onEntry(std::move(*result));
         }
     }
     if (inputStream.bad()) onEntry(std::unexpected(ErrorCode::Error::fileNotReadable(sourceFile)));
