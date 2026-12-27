@@ -134,6 +134,8 @@ TEST(UtilsHelpersTest, FormatZoneUsesRequestedZoneInsteadOfProcessZone) {
     EXPECT_EQ(Utils::format_zone(tp, ny, "at %H h"), "at 08 h");
     EXPECT_EQ(Utils::format_zone(tp, ny, "no conversion"), "no conversion");
     EXPECT_EQ(Utils::format_zone(tp, ny, ""), "");
+    EXPECT_EQ(Utils::format_zone(tp, ny, "{%Y-%m-%d}"), "{2023-06-15}");
+    EXPECT_EQ(Utils::format_zone(tp, ny, "%Y{x}%m}{"), "2023{x}06}{");
     EXPECT_EQ(Utils::format_zone(tp, nullptr, "%Y-%m-%d"), "Invalid time zone");
 }
 

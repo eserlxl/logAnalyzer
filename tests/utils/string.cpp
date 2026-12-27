@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 #include <limits>
+#include <locale>
 
 // Test suite for string utility functions
 class StringUtilsTest : public ::testing::Test {};
@@ -389,6 +390,25 @@ TEST_F(StringUtilsTest, ParseHumanReadableSizeBasic) {
     if constexpr (sizeof(size_t) >= 8) {
         EXPECT_EQ(Utils::parseHumanReadableSize("1TB").value(), 1ULL << 40);
     }
+}
+
+TEST_F(StringUtilsTest, ParseHumanReadableSizeKeepsEveryDigit) {
+    if (std::numeric_limits<long double>::digits < std::numeric_limits<size_t>::digits) {
+        GTEST_SKIP() << "long double cannot hold every size_t here";
+    }
+    constexpr auto largest = std::numeric_limits<size_t>::max();
+    EXPECT_EQ(Utils::parseHumanReadableSize(std::to_string(largest)).value(), largest);
+    EXPECT_EQ(Utils::parseHumanReadableSize(std::to_string(largest / 2 - 1)).value(), largest / 2 - 1);
+}
+
+TEST_F(StringUtilsTest, EscapeJsonStringIgnoresTheGlobalLocale) {
+    struct Grouping : std::numpunct<char> {
+        std::string do_grouping() const override { return "\1"; }
+    };
+    const auto previous = std::locale::global(std::locale(std::locale::classic(), new Grouping));
+    const auto escaped = Utils::escapeJsonString("\x01€😂");
+    std::locale::global(previous);
+    EXPECT_EQ(escaped, "\\u0001\\u20AC\\uD83D\\uDE02");
 }
 
 TEST_F(StringUtilsTest, ParseHumanReadableSizeRejectsOverflow) {

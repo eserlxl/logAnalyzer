@@ -53,6 +53,7 @@ std::string format_utc(const std::chrono::system_clock::time_point& tp, const st
  *
  * @param time_str The UTC time string to parse.
  * @param format_str The format of the input time string (e.g., "%Y-%m-%d %H:%M:%S UTC").
+ *         Fields it leaves out are taken from 1970-01-01 00:00:00.
  * @return The parsed time_point.
  * @throws std::runtime_error for missing fields or literals, extra non-whitespace
  *         text, invalid dates or timestamps outside the system clock's range.

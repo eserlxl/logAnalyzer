@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <vector>
 #include <regex> // For globToRegex only
-#include <iomanip> // For std::hex, std::uppercase in appendJsonUnicodeEscape
+#include <format>
 
 namespace Utils {
 
@@ -227,29 +227,14 @@ bool isNumeric(std::string_view s) {
 // Helper to convert a Unicode code point to its UTF-16 surrogate pair representation if necessary
 // and format it as JSON \uXXXX escapes.
 static void appendJsonUnicodeEscape(std::string& output, uint32_t cp) {
-    if (cp <= 0xFFFF) {
-        // Basic Multilingual Plane (BMP) characters
-        std::ostringstream oss;
-        oss << "\\u" << std::hex << std::uppercase << std::setw(4) << std::setfill('0') << cp;
-        output += oss.str();
-    } else if (cp <= 0x10FFFF) {
-        // Supplementary Plane characters (requires surrogate pair)
-        // Convert to surrogate pair
+    if (cp > 0x10FFFF) cp = 0xFFFD; // Unicode replacement character
+    if (cp > 0xFFFF) {
+        // Supplementary Plane characters need a surrogate pair.
         cp -= 0x10000;
-        uint32_t high_surrogate = (cp >> 10) + 0xD800;
-        uint32_t low_surrogate = (cp & 0x3FF) + 0xDC00;
-
-        std::ostringstream oss;
-        oss << "\\u" << std::hex << std::uppercase << std::setw(4) << std::setfill('0') << high_surrogate
-            << "\\u" << std::hex << std::uppercase << std::setw(4) << std::setfill('0') << low_surrogate;
-        output += oss.str();
-    } else {
-        // Invalid Unicode code point (e.g., > 0x10FFFF), escape as replacement character
-        // This should ideally not be reached if UTF-8 decoding is robust
-        std::ostringstream oss;
-        oss << "\\u" << std::hex << std::uppercase << std::setw(4) << std::setfill('0') << 0xFFFD; // Unicode replacement character
-        output += oss.str();
+        output += std::format("\\u{:04X}", (cp >> 10) + 0xD800);
+        cp = (cp & 0x3FF) + 0xDC00;
     }
+    output += std::format("\\u{:04X}", cp);
 }
 
 std::string escapeJsonString(const std::string& input) {

@@ -89,6 +89,9 @@ std::string format_utc(const std::chrono::system_clock::time_point& tp, const st
 
 std::chrono::system_clock::time_point parse_utc(const std::string& time_str, const std::string& format_str) {
     std::tm tm_utc = {};
+    // The format can leave fields out: they are those of 1970-01-01 00:00:00.
+    tm_utc.tm_year = 70;
+    tm_utc.tm_mday = 1;
     std::lock_guard<std::mutex> lock(localtimeMutex);
     if (!detail::readFormattedTime(time_str, format_str, tm_utc)) {
         throw std::runtime_error("Failed to parse UTC time string: " + time_str);
@@ -133,13 +136,21 @@ size_t detail::findTimeSpecifier(std::string_view fmt, std::string_view specifie
 
 std::string format_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* zone, const std::string& format_str) {
     if (!zone) return "Invalid time zone";
-    // std::format wants a conversion first, so text in front of it is written separately.
-    const size_t firstConversion = format_str.find('%');
-    if (firstConversion == std::string::npos) return format_str;
     // Truncate to whole seconds so %S matches strftime-style output without fractional digits.
     const auto zt = std::chrono::zoned_time(zone, std::chrono::floor<std::chrono::seconds>(tp));
-    return format_str.substr(0, firstConversion) +
-           std::vformat("{:" + format_str.substr(firstConversion) + "}", std::make_format_args(zt));
+    std::string result;
+    for (size_t pos = 0; pos < format_str.size(); ++pos) {
+        // std::format wants a conversion first and no brace, so other text is written separately.
+        const size_t brace = std::min(format_str.find_first_of("{}", pos), format_str.size());
+        const size_t conversion = std::min(format_str.find('%', pos), brace);
+        result.append(format_str, pos, conversion - pos);
+        if (conversion < brace) {
+            result += std::vformat("{:" + format_str.substr(conversion, brace - conversion) + "}", std::make_format_args(zt));
+        }
+        if (brace < format_str.size()) result += format_str[brace];
+        pos = brace;
+    }
+    return result;
 }
 
 std::chrono::system_clock::time_point parse_zone(const std::string& time_str, const tz::Zone* zone, const std::string& format_str) {

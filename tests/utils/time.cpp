@@ -498,6 +498,8 @@ TEST(UtilsTime, ParseUtcRequiresAllFieldsAndLiterals) {
     EXPECT_THROW(Utils::parse_utc("2026-01-01T12:34:56", "%Y-%m-%dT%H:%M:%SZ"), std::runtime_error);
     EXPECT_EQ(Utils::parse_utc("2026-01-01 12:34:56 UTC  \t"), day + 12h + 34min + 56s);
     EXPECT_EQ(Utils::parse_utc("2026-01-01", "%Y-%m-%d"), day);
+    EXPECT_EQ(Utils::parse_utc("2026-01", "%Y-%m"), day);
+    EXPECT_EQ(Utils::parse_utc("12:34:56", "%H:%M:%S"), std::chrono::sys_days{} + 12h + 34min + 56s);
 }
 
 TEST(UtilsTime, ParseUtcRejectsDatesOutsideTheClockRange) {

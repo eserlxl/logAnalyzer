@@ -252,10 +252,10 @@ std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view 
     const std::string numberPart = match[1].str();
     const auto unit = toUpper(match[2].str());
 
-    double val;
+    long double val; // Holds every size_t exactly where its mantissa has 64 bits.
     const auto end = numberPart.data() + numberPart.size();
     const auto [ptr, ec] = std::from_chars(numberPart.data(), end, val);
-    if (ec != std::errc{} || ptr != end || !std::isfinite(val) || val < 0.0) {
+    if (ec != std::errc{} || ptr != end || !std::isfinite(val)) {
         return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Invalid size number format: " + s));
     }
 
@@ -267,9 +267,8 @@ std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view 
     else if (unit == "T" || unit == "TB") multiplier = 1024ULL * 1024 * 1024 * 1024;
     else return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Invalid size unit: " + unit));
 
-    const long double scaled = static_cast<long double>(val) * static_cast<long double>(multiplier);
-    if (!std::isfinite(scaled) ||
-        scaled > static_cast<long double>(std::numeric_limits<size_t>::max())) {
+    const long double scaled = val * multiplier;
+    if (scaled >= std::ldexp(1.0L, std::numeric_limits<size_t>::digits)) {
         return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Size value out of range: " + s));
     }
 
