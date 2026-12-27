@@ -254,25 +254,23 @@ bool parseStandardDateTimeTm(std::string_view text, std::string_view format, std
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 localMidnightOffsetDays(std::chrono::system_clock::time_point now, int dayOffset) {
-    const std::time_t nowT = std::chrono::floor<std::chrono::seconds>(now.time_since_epoch()).count();
-    std::tm tm{};
-    std::time_t midnightT = -1;
+    using namespace std::chrono;
+    const std::time_t nowT = floor<seconds>(now.time_since_epoch()).count();
+    std::tm midnight{};
     {
         std::lock_guard<std::mutex> lock(localtimeMutex);
-        const std::tm* localPtr = std::localtime(&nowT);
-        if (!localPtr) {
+        const std::tm* local = std::localtime(&nowT);
+        if (!local) {
             return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to determine local time."));
         }
-        tm = *localPtr;
-        tm.tm_hour = 0;
-        tm.tm_min = 0;
-        tm.tm_sec = 0;
-        tm.tm_mday += dayOffset;
-        tm.tm_isdst = -1;
-        tm.tm_wday = -1;
-        midnightT = std::mktime(&tm);
+        const year_month_day date{sys_days{year{local->tm_year + 1900} / (local->tm_mon + 1) / local->tm_mday} + days{dayOffset}};
+        midnight.tm_year = static_cast<int>(date.year()) - 1900;
+        midnight.tm_mon = static_cast<unsigned>(date.month()) - 1;
+        midnight.tm_mday = static_cast<unsigned>(date.day());
     }
-    if (midnightT == static_cast<std::time_t>(-1) && tm.tm_wday == -1) {
+    std::time_t midnightT = -1;
+    // The calendar of a zone can lack the whole day. The time of the day beside it is good enough then.
+    if (!convertFormattedTime(midnight, false, midnightT, true) && midnightT == static_cast<std::time_t>(-1)) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to compute local midnight."));
     }
     return checkedEpochTime(midnightT, "local midnight");

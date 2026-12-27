@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -308,6 +309,21 @@ TEST(TimeParserWithFormats, RepeatedHourWithoutDaylightSavingUsesEarlierInstant)
         EXPECT_EQ(Utils::parseTime(last), instant);
         EXPECT_EQ(Utils::parseTimeWithFormats("29/Feb/2024 23:30", {"%d/%b/%Y %H:%M"}), noon + 5h + 30min) << last;
     }
+}
+
+TEST(TimeParserWithFormats, YesterdayStartsAtTheEarlierOfTwoMidnights) {
+    using namespace std::chrono;
+    const auto today = floor<days>(system_clock::now());
+    const auto yesterday = today - days{1};
+    const auto dayOfYear = (yesterday - sys_days{year_month_day{yesterday}.year()/January/1}).count();
+    // Yesterday the clocks of this zone went back from 01:00 to 00:00, which is midnight in UTC.
+    setenv("TZ", std::format("XST0XDT,{}/0,{}/1", (dayOfYear + 200) % 365, dayOfYear).c_str(), 1);
+    tzset();
+    // mktime starts from the offset of its last answer, which is the later one here.
+    EXPECT_EQ(Utils::parseTime(std::format("{:%F} 12:00:00", today)), today + 12h);
+    EXPECT_EQ(Utils::parseRelativeTime("yesterday"), yesterday - 1h);
+    EXPECT_EQ(Utils::parseTime(std::format("{:%F}", yesterday)), yesterday - 1h);
+    EXPECT_EQ(Utils::parseRelativeTime("today"), today);
 }
 
 TEST(TimeParserWithFormats, SkippedMidnightIsValidOnlyForADate) {
