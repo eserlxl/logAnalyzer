@@ -3,9 +3,11 @@
 
 #include <gtest/gtest.h>
 #include "filter/core.h"
+#include "filter/condition_evaluation.h"
 #include "core/log/types.h"
 #include <nlohmann/json.hpp>
 #include "filter_json_fixture.h"
+#include <array>
 #include <cstdlib>
 #include <ctime>
 
@@ -55,6 +57,53 @@ TEST_F(FilterJsonTest, LocalTimestampTextKeepsItsFormatUntilResolved) {
     FilterCondition loaded;
     ASSERT_TRUE(from_json(fraction, loaded));
     EXPECT_EQ(std::get<std::chrono::system_clock::time_point>(loaded.value), instant);
+}
+
+TEST_F(FilterJsonTest, SavedTimeForAnotherFieldKeepsTheFormatOfThatField) {
+    using namespace std::chrono;
+    FilterCondition condition(LogEntryField::CUSTOM, FilterOperator::GREATER_THAN, sys_days{2026y/January/2} + 12h,
+                              FilterValueType::DATETIME, false, "%d/%m/%Y %H:%M:%S %z", "started_at");
+    const nlohmann::json saved = condition;
+    FilterCondition loaded;
+    ASSERT_TRUE(from_json(saved, loaded));
+    LogEntry entry;
+    entry.customFields["started_at"] = "02/01/2026 13:59:59 +0200";
+    EXPECT_EQ(evaluateCondition(loaded, entry), false);
+    entry.customFields["started_at"] = "02/01/2026 14:00:01 +0200";
+    EXPECT_EQ(evaluateCondition(loaded, entry), true);
+
+    condition.datetimeFormat.reset();
+    EXPECT_EQ(nlohmann::json(condition).at("value"), "2026-01-02T12:00:00Z");
+
+    // A text that the format reads stays as it was written.
+    ASSERT_TRUE(from_json({{"field", "started_at"}, {"op", "GREATER_THAN"}, {"value", "2026-01-02T12:00:00.500Z"},
+                           {"datetimeFormat", "%Y-%m-%dT%H:%M:%SZ"}}, loaded));
+    EXPECT_EQ(nlohmann::json(loaded).at("value"), "2026-01-02T12:00:00.500Z");
+}
+
+TEST_F(FilterJsonTest, SavedTimeForAnotherFieldIsExactInEveryFormat) {
+    using namespace std::chrono;
+    const char* zone = std::getenv("TZ");
+    const std::string previous = zone ? zone : "";
+    ::setenv("TZ", "JST-9", 1);
+    ::tzset();
+    for (const auto& [format, before, after] : std::vector<std::array<std::string, 3>>{
+             {"%Y-%m-%dT%H:%M:%SZ", "2026-01-02T12:00:00.250Z", "2026-01-02T12:00:00.500Z"},
+             {"%Y-%m-%d %H:%M:%S %Z", "2026-01-02 12:00:00 UTC", "2026-01-02 12:00:01 UTC"},
+             {"%d/%m/%Y", "02/01/2026", "03/01/2026"}}) {
+        const FilterCondition condition(LogEntryField::CUSTOM, FilterOperator::GREATER_THAN_OR_EQUAL, sys_days{2026y/January/2} + 12h + 500ms,
+                                        FilterValueType::DATETIME, false, format, "started_at");
+        FilterCondition loaded;
+        EXPECT_TRUE(from_json(nlohmann::json(condition), loaded)) << format;
+        LogEntry entry;
+        entry.customFields["started_at"] = before;
+        EXPECT_EQ(evaluateCondition(loaded, entry), false) << format;
+        entry.customFields["started_at"] = after;
+        EXPECT_EQ(evaluateCondition(loaded, entry), true) << format;
+    }
+    if (zone) ::setenv("TZ", previous.c_str(), 1);
+    else ::unsetenv("TZ");
+    ::tzset();
 }
 
 TEST_F(FilterJsonTest, ToJsonCustomField) {

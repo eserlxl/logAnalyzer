@@ -150,6 +150,7 @@ inline std::partial_ordering compareLogLevel(LogLevel entryLevel, LogLevel refer
 }
 
 inline constexpr auto timestampFormat = "%Y-%m-%d %H:%M:%S";
+inline constexpr auto savedTimeFormat = "%Y-%m-%dT%H:%M:%SZ";
 
 } // namespace detail
 
@@ -380,13 +381,15 @@ inline void to_json(nlohmann::json& j, const FilterCondition& fc) {
     j["op"] = toString(fc.op);
     
     if (fc.op != FilterOperator::IS_PRESENT && fc.op != FilterOperator::IS_ABSENT && fc.op != FilterOperator::IS_NULL && fc.op != FilterOperator::IS_NOT_NULL) {
-        std::visit([&j](auto&& arg) {
+        std::visit([&](auto&& arg) {
             using T = std::decay_t<decltype(arg)>;
             if constexpr (std::is_same_v<T, std::monostate>) {
                 j["value"] = nullptr;
             } else if constexpr (std::is_same_v<T, std::chrono::system_clock::time_point>) {
                 j["value"] = Utils::format_iso8601(arg);
-                j["datetimeFormat"] = "%Y-%m-%dT%H:%M:%SZ";
+                // The format of another field is for the text of that field. It can be too coarse for this time.
+                const bool ownFormat = fc.datetimeFormat && fc.field != LogEntryField::TIMESTAMP;
+                j["datetimeFormat"] = ownFormat ? *fc.datetimeFormat : detail::savedTimeFormat;
             } else {
                 j["value"] = arg;
             }
@@ -566,6 +569,9 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                         return std::unexpected(makeError(Code::InvalidArgument, "Failed to parse datetime value: " + text, current_path, "value"));
                     }
                     fc.value = *timestamp;
+                } else if (const auto saved = Utils::parseTimeWithFormats(text, {detail::savedTimeFormat});
+                           saved && !Utils::parseTimeWithFormats(text, {*fc.datetimeFormat})) {
+                    fc.value = *saved;
                 } else {
                     fc.value = std::move(text);
                 }

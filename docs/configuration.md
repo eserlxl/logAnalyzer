@@ -241,7 +241,7 @@ The equivalent [CLI expression](cli-reference.md#expression-filter-reference) us
 
 Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instants. The loader resolves the same local dates and times, ISO 8601 timestamps and relative times as `--start`. Unix seconds and 13-digit milliseconds can be JSON strings or integers. Use `DATETIME` with `datetimeFormat` for a custom format.
 
-When saving a filter, the library writes resolved timestamps in UTC, including any fractional seconds, with `datetimeFormat` set to `%Y-%m-%dT%H:%M:%SZ`. String values keep their supplied formats. Timestamps without a zone load as local time.
+When saving a filter, the library writes resolved timestamps in UTC, including any fractional seconds, with `datetimeFormat` set to `%Y-%m-%dT%H:%M:%SZ`. A time that is compared with a custom field is written in the same way, but with the `datetimeFormat` of that field; the loader reads such a `value` in either format. A condition without a `datetimeFormat` gets `%Y-%m-%dT%H:%M:%SZ` for its field as well. String values keep their supplied formats. Timestamps without a zone load as local time.
 
 With `value_type: "STRING"`, all four ordering operators use the same lexical order and `caseSensitive` setting as inferred text. Both operands stay text even when they look numeric, so `"10"` precedes `"2"`.
 
