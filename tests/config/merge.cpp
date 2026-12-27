@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include "config/settings.h"
+#include "config/utils.h"
 #include "export/core.h"
 #include "export/core.h"
 
@@ -50,6 +51,18 @@ TEST(MergeTest, PartialMergePreservesCustomFieldMappings) {
     ASSERT_EQ(base.fieldMappings.size(), 4u);
     EXPECT_EQ(base.fieldMappings[0].groupIndex, 3u);
     EXPECT_EQ(base.fieldMappings[1].formats, std::vector<std::string>{"%F"});
+    EXPECT_EQ(std::get<std::string>(base.fieldMappings[2].field), "user");
+    EXPECT_EQ(std::get<LogEntryField>(base.fieldMappings[3].field), LogEntryField::LEVEL);
+}
+
+TEST(MergeTest, ReplacedFieldsKeepTheirPlaceAndNewFieldsTheirOrder) {
+    std::vector<FieldMapping> base{{"a", 1}, {"b", 2}, {"a", 3}, {"c", 4}};
+    ConfigUtils::mergeFieldMappings(base, {{"d", 5}, {"a", 6}, {"e", 7}, {"d", 8}, {"a", 9}});
+    std::string merged;
+    for (const auto& mapping : base) {
+        merged += std::get<std::string>(mapping.field) + std::to_string(mapping.groupIndex.value()) + ' ';
+    }
+    EXPECT_EQ(merged, "a6 a9 b2 c4 d5 e7 d8 ");
 }
 
 TEST(MergeTest, CollectionMergeIsAdditive) {

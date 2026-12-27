@@ -4,13 +4,24 @@
 #include "config/core.h"
 #include "config/utils.h"
 #include <algorithm>
+#include <iterator>
 
 void ConfigUtils::mergeFieldMappings(std::vector<FieldMapping>& base, const std::vector<FieldMapping>& mappings) {
     // The new list replaces a field as a whole: it may name one field several times.
-    std::erase_if(base, [&](const FieldMapping& old) {
-        return std::ranges::contains(mappings, old.field, &FieldMapping::field);
+    // The field keeps its place, because the parser lets a later mapping overwrite an earlier one.
+    std::vector<FieldMapping> merged;
+    for (const auto& old : base) {
+        if (!std::ranges::contains(mappings, old.field, &FieldMapping::field)) {
+            merged.push_back(old);
+        } else if (!std::ranges::contains(merged, old.field, &FieldMapping::field)) {
+            std::ranges::copy_if(mappings, std::back_inserter(merged),
+                                 [&](const FieldMapping& mapping) { return mapping.field == old.field; });
+        }
+    }
+    std::ranges::copy_if(mappings, std::back_inserter(merged), [&](const FieldMapping& mapping) {
+        return !std::ranges::contains(base, mapping.field, &FieldMapping::field);
     });
-    base.insert(base.end(), mappings.begin(), mappings.end());
+    base = std::move(merged);
 }
 
 void LogAnalyzerSettings::merge(const LogAnalyzerSettings& other) {
