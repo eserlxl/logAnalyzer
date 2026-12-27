@@ -52,11 +52,6 @@ TEST(LogAnalyzerSortTest, CustomTextUsesByteOrderAndMissingFollowsEmpty) {
     EXPECT_EQ(values, (std::vector<std::string>{"12", "\x80", "nan", "inf", "Z", "3ms", "0x10", "-inf", ""}));
 }
 
-TEST_F(LogAnalyzerTest, SetCustomLogLevelMapping) {
-    analyzer.setCustomLogLevelMapping("VERBOSE", LogLevel::DEBUG);
-    SUCCEED();
-}
-
 TEST_F(LogAnalyzerTest, CustomLogLevelMappingIsAppliedDuringParsing) {
     analyzer.setCustomLogLevelMapping("VERBOSE", LogLevel::DEBUG);
     const std::string filePath = "test_custom_level_mapping.log";

@@ -339,6 +339,7 @@ TEST(UtilsTime, ParseTimeSupportsUnixTimestampAndTrimmedInput) {
 
 TEST(UtilsTime, ParseDayRange) {
     using namespace Utils;
+    const ScopedTimezone tz("UTC0");
 
     // Test with YYYY-MM-DD
     auto range1 = parseDayRange("2023-10-27").value();
