@@ -68,8 +68,8 @@ public:
 
         // Stats options (part of IStatisticCollector refactor)
         std::vector<std::string> enabledStatistics; // New: for IStatisticCollector
-        std::optional<std::chrono::seconds> statsWindow; // To be integrated into collectors
-        std::optional<std::chrono::milliseconds> findGapsDuration; // To be integrated into collectors
+        std::optional<std::chrono::seconds> statsWindow;
+        std::optional<std::chrono::milliseconds> findGapsDuration;
         bool readFromStdin = false; // New: Input from stdin
         bool exitAfterParse = false; // New: To handle --help, --version
         std::string configPath; // New: Path to the configuration file

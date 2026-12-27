@@ -6,8 +6,6 @@
 #include "config/utils.h"
 #include <regex>
 #include <sstream>
-#include <algorithm>
-#include <cctype>
 
 namespace CLIConfigHelpers {
 
@@ -27,64 +25,26 @@ std::optional<StatisticConfig> parseStatisticConfig(const std::string& statStr) 
     trimInPlace(normalized);
     const std::string normalizedLower = Utils::toLower(normalized);
     
-    if (normalizedLower.rfind("top_messages:", 0) == 0) {
-        std::string topN = normalized.substr(13);
-        trimInPlace(topN);
-        if (topN.empty() || !std::all_of(topN.begin(), topN.end(), [](unsigned char c) {
-                return std::isdigit(c) != 0;
-            })) {
-            return std::nullopt;
-        }
-        config.type = StatisticType::TOP_MESSAGES;
-        config.params["top_n"] = topN;
-        return config;
-    }
-
-    if (normalizedLower.rfind("percentile_stats:", 0) == 0) {
-        std::string fieldName = normalized.substr(17);
-        trimInPlace(fieldName);
-        if (fieldName.empty()) return std::nullopt;
-        config.type = StatisticType::PERCENTILE_STATS;
-        config.params["field"] = fieldName;
-        return config;
-    }
-
-    if (normalizedLower.rfind("moving_average_rate:", 0) == 0) {
-        std::string bucketStr = normalized.substr(20);
-        trimInPlace(bucketStr);
-        if (bucketStr.empty() || !std::all_of(bucketStr.begin(), bucketStr.end(), [](unsigned char c) {
-                return std::isdigit(c) != 0;
-            })) {
-            return std::nullopt;
-        }
-        config.type = StatisticType::MOVING_AVERAGE_RATE;
-        config.params["bucket"] = bucketStr;
-        return config;
-    }
-
-    if (normalizedLower.rfind("find_gaps:", 0) == 0) {
-        std::string threshStr = normalized.substr(10);
-        trimInPlace(threshStr);
-        if (threshStr.empty() || !std::all_of(threshStr.begin(), threshStr.end(), [](unsigned char c) {
-                return std::isdigit(c) != 0;
-            })) {
-            return std::nullopt;
-        }
-        config.type = StatisticType::FIND_GAPS;
-        config.params["threshold_ms"] = threshStr;
-        return config;
-    }
-
-    if (normalizedLower.rfind("time_bucket_histogram:", 0) == 0) {
-        std::string bucketStr = normalized.substr(22);
-        trimInPlace(bucketStr);
-        if (bucketStr.empty() || !std::all_of(bucketStr.begin(), bucketStr.end(), [](unsigned char c) {
-                return std::isdigit(c) != 0;
-            })) {
-            return std::nullopt;
-        }
-        config.type = StatisticType::TIME_BUCKET_HISTOGRAM;
-        config.params["bucket"] = bucketStr;
+    struct Shorthand {
+        std::string_view prefix;
+        StatisticType type;
+        const char* param;
+        bool isNumber;
+    };
+    static constexpr Shorthand shorthands[] = {
+        {"top_messages:", StatisticType::TOP_MESSAGES, "top_n", true},
+        {"percentile_stats:", StatisticType::PERCENTILE_STATS, "field", false},
+        {"moving_average_rate:", StatisticType::MOVING_AVERAGE_RATE, "bucket", true},
+        {"find_gaps:", StatisticType::FIND_GAPS, "threshold_ms", true},
+        {"time_bucket_histogram:", StatisticType::TIME_BUCKET_HISTOGRAM, "bucket", true},
+    };
+    for (const auto& [prefix, type, param, isNumber] : shorthands) {
+        if (!normalizedLower.starts_with(prefix)) continue;
+        std::string value = normalized.substr(prefix.size());
+        trimInPlace(value);
+        if (value.empty() || (isNumber && value.find_first_not_of("0123456789") != std::string::npos)) return std::nullopt;
+        config.type = type;
+        config.params[param] = value;
         return config;
     }
 

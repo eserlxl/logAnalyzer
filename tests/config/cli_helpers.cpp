@@ -97,6 +97,14 @@ TEST(ParseStatisticConfig, MovingAverageFindGapsAndHistogramKeys) {
     EXPECT_EQ(hist->params.at("bucket"), "3600");
 }
 
+TEST(ParseStatisticConfig, NumericShorthandsTakeOnlyDigits) {
+    for (const std::string prefix : {"top_messages:", "moving_average_rate:", "find_gaps:", "time_bucket_histogram:"}) {
+        for (const std::string value : {"", "  ", "x", "-1", "1.5", "60s"}) {
+            EXPECT_FALSE(parseStatisticConfig(prefix + value)) << prefix << value;
+        }
+    }
+}
+
 TEST(ParseStatisticConfig, LegacyBareTypeNameResolves) {
     auto cfg = parseStatisticConfig("count_by_level");
     ASSERT_TRUE(cfg.has_value());
