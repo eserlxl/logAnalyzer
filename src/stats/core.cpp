@@ -231,10 +231,11 @@ const std::vector<double> kDefaultPercentiles{50.0, 95.0, 99.0};
 } // namespace
 
 PercentileStatsCollector::PercentileStatsCollector(std::string fieldName)
-    : _fieldName(std::move(fieldName)), _percentiles(kDefaultPercentiles) {}
+    : PercentileStatsCollector(std::move(fieldName), kDefaultPercentiles) {}
 
 PercentileStatsCollector::PercentileStatsCollector(std::string fieldName, std::vector<double> percentiles)
-    : _fieldName(std::move(fieldName)), _percentiles(std::move(percentiles)) {
+    : _fieldName(std::move(fieldName)), _standardField(normalizeTargetFieldName(_fieldName)),
+      _percentiles(std::move(percentiles)) {
     std::erase_if(_percentiles, [](double p) { return !(p > 0.0 && p <= 100.0); });
     if (_percentiles.empty()) {
         _percentiles = kDefaultPercentiles;
@@ -243,13 +244,13 @@ PercentileStatsCollector::PercentileStatsCollector(std::string fieldName, std::v
 
 void PercentileStatsCollector::collect(const LogEntry& entry) {
     std::string valueStr;
-    auto normalized = normalizeTargetFieldName(_fieldName);
-    if (normalized == "id" || normalized == "lineNumber") {
-        valueStr = extractFieldValue(entry, *normalized, "").value_or("");
+    const auto& standard = _standardField;
+    if (standard == "id" || standard == "lineNumber") {
+        valueStr = extractFieldValue(entry, *standard, "").value_or("");
     } else if (const auto it = Utils::findCustomField(entry, _fieldName); it != entry.customFields.end()) {
         valueStr = Utils::trim(it->second);
-    } else if (normalized == "message" || normalized == "threadId" || normalized == "module" || normalized == "host") {
-        valueStr = Utils::trim(extractFieldValue(entry, *normalized, "").value_or(""));
+    } else if (standard == "message" || standard == "threadId" || standard == "module" || standard == "host") {
+        valueStr = Utils::trim(extractFieldValue(entry, *standard, "").value_or(""));
     } else {
         return;
     }
@@ -297,16 +298,17 @@ json PercentileStatsCollector::generateReport() const {
     const auto [minimum, maximum] = std::ranges::minmax(_values);
     report["min"] = minimum;
     report["max"] = maximum;
-    const double mean = std::accumulate(_values.begin(), _values.end(), 0.0) /
-                        static_cast<double>(_values.size());
-    report["mean"] = mean;
+    // The sum or the squares of finite values can leave the range of a double.
+    const auto count = static_cast<long double>(_values.size());
+    const long double mean = std::accumulate(_values.begin(), _values.end(), 0.0L) / count;
+    report["mean"] = static_cast<double>(mean);
     // Population standard deviation over all collected values.
-    double sumSquaredDeviations = 0.0;
+    long double sumSquaredDeviations = 0.0L;
     for (const double value : _values) {
-        const double deviation = value - mean;
+        const long double deviation = value - mean;
         sumSquaredDeviations += deviation * deviation;
     }
-    report["stddev"] = std::sqrt(sumSquaredDeviations / static_cast<double>(_values.size()));
+    report["stddev"] = static_cast<double>(std::sqrt(sumSquaredDeviations / count));
     auto values = _values;
     auto percentile = [&](double p) -> double {
         const double idx = p * static_cast<double>(values.size() - 1);
@@ -317,7 +319,7 @@ json PercentileStatsCollector::generateReport() const {
         // nth_element leaves the upper partition unordered.
         const double upper = *std::min_element(lower + 1, values.end());
         const double frac = idx - static_cast<double>(lo);
-        return *lower + frac * (upper - *lower);
+        return std::lerp(*lower, upper, frac);
     };
     for (const double p : _percentiles) {
         report[percentileKey(p)] = percentile(p / 100.0);

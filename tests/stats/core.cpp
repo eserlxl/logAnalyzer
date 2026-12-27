@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <barrier>
+#include <cfloat>
 #include <thread>
 #include <vector>
 #include <chrono>
@@ -499,6 +500,27 @@ TEST_F(StatisticsTest, PercentileStatsCollectorBasic) {
     ASSERT_DOUBLE_EQ(report["p95"].get<double>(), 48.0);
     // p99: idx=3.96 → 40 + 0.96*(50-40) = 49.6
     ASSERT_DOUBLE_EQ(report["p99"].get<double>(), 49.6);
+}
+
+TEST_F(StatisticsTest, PercentileStatsCollectorKeepsLargeAndSmallValuesFinite) {
+    const auto report = [](const char* first, const char* second) {
+        PercentileStatsCollector collector("v", {25.0, 50.0});
+        for (const auto* text : {first, second}) {
+            LogEntry entry;
+            entry.customFields["v"] = text;
+            collector.collect(entry);
+        }
+        return collector.generateReport();
+    };
+    const auto opposite = report("-1e308", "1e308");
+    EXPECT_DOUBLE_EQ(opposite["mean"].get<double>(), 0.0);
+    EXPECT_DOUBLE_EQ(opposite["p25"].get<double>(), -5e307);
+    EXPECT_DOUBLE_EQ(opposite["p50"].get<double>(), 0.0);
+#if LDBL_MAX_EXP > DBL_MAX_EXP
+    EXPECT_DOUBLE_EQ(opposite["stddev"].get<double>(), 1e308);
+    EXPECT_DOUBLE_EQ(report("1e308", "1.6e308")["mean"].get<double>(), 1.3e308);
+    EXPECT_DOUBLE_EQ(report("1e-200", "3e-200")["stddev"].get<double>(), 1e-200);
+#endif
 }
 
 TEST_F(StatisticsTest, PercentileStatsCollectorReadsPrefixedCustomFields) {

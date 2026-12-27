@@ -6,6 +6,7 @@
 #include "core/log/types.h"
 #include "utils/core.h"
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 #include <map>
@@ -219,6 +220,7 @@ public:
     void reset() override { _values.clear(); }
 private:
     std::string _fieldName;
+    std::optional<std::string> _standardField;
     std::vector<double> _percentiles;
     std::vector<double> _values;
 };
