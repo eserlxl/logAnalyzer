@@ -30,7 +30,6 @@
 
 
 // Forward declarations
-class LogWriter;
 class ILogParser;
 class ILogParserFactory;
 class IStatisticCollector;
@@ -69,18 +68,7 @@ struct FieldProjection {
     std::vector<std::string> fieldsToInclude; // Or a map for renaming
 };
 
-// New: FormattingOptions for Text-based output
-struct TextOutputFormat {
-    std::string entryDelimiter = "\n";
-    std::string fieldDelimiter = " | ";
-    std::string timestampFormat = "%Y-%m-%dT%H:%M:%S";
-    std::vector<std::string> fieldsToOutput; // Order and selection
-    bool includeHeader = true;
-};
-
 class LogAnalyzer {
-    friend class LogWriter;
-
 public:
     LogAnalyzer();
     virtual ~LogAnalyzer();

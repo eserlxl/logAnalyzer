@@ -15,11 +15,12 @@
 
 namespace stats::detail {
 
-inline bool tryParseStrictPositiveInt(std::string_view value, int& parsedValue) {
+template <typename T>
+bool tryParseStrictPositiveInt(std::string_view value, T& parsedValue) {
     if (value.empty()) {
         return false;
     }
-    int parsed = 0;
+    T parsed = 0;
     const char* begin = value.data();
     const char* end = begin + value.size();
     auto [ptr, ec] = std::from_chars(begin, end, parsed);

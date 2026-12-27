@@ -4,7 +4,6 @@
 #include "config/settings.h"
 #include "config/utils.h"
 #include "stats/helpers.h"
-#include <charconv>
 #include <map>
 #include <regex>
 #include <set>
@@ -17,14 +16,8 @@ namespace {
 
 template <typename T>
 bool isStrictPositiveInteger(const std::string& value) {
-    if (value.empty()) {
-        return false;
-    }
-    T parsed = 0;
-    const char* begin = value.data();
-    const char* end = begin + value.size();
-    auto [ptr, ec] = std::from_chars(begin, end, parsed);
-    return ec == std::errc{} && ptr == end && parsed > 0;
+    T parsed;
+    return stats::detail::tryParseStrictPositiveInt(value, parsed);
 }
 
 template <typename T>

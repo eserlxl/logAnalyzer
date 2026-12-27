@@ -481,11 +481,8 @@ namespace Statistics {
             }
             case StatisticType::TIME_BUCKET_HISTOGRAM: {
                 int bucketSeconds = 60;
-                if (config.params.count("bucket")) {
-                    int parsed = 0;
-                    if (tryParseStrictPositiveInt(config.params.at("bucket"), parsed)) {
-                        bucketSeconds = parsed;
-                    }
+                if (const auto it = config.params.find("bucket"); it != config.params.end()) {
+                    tryParseStrictPositiveInt(it->second, bucketSeconds);
                 }
                 return std::make_unique<TimeBucketHistogramCollector>(bucketSeconds);
             }
@@ -508,25 +505,15 @@ namespace Statistics {
             }
             case StatisticType::MOVING_AVERAGE_RATE: {
                 int bucketSeconds = 60;
-                if (config.params.count("bucket")) {
-                    int parsed = 0;
-                    if (tryParseStrictPositiveInt(config.params.at("bucket"), parsed)) {
-                        bucketSeconds = parsed;
-                    }
+                if (const auto it = config.params.find("bucket"); it != config.params.end()) {
+                    tryParseStrictPositiveInt(it->second, bucketSeconds);
                 }
                 return std::make_unique<MovingAverageRateCollector>(bucketSeconds);
             }
             case StatisticType::FIND_GAPS: {
                 long long thresholdMs = 1000;
-                auto it = config.params.find("threshold_ms");
-                if (it != config.params.end() && !it->second.empty()) {
-                    long long parsed = 0;
-                    const char* begin = it->second.data();
-                    const char* end = begin + it->second.size();
-                    auto [ptr, ec] = std::from_chars(begin, end, parsed);
-                    if (ec == std::errc{} && ptr == end && parsed > 0) {
-                        thresholdMs = parsed;
-                    }
+                if (const auto it = config.params.find("threshold_ms"); it != config.params.end()) {
+                    tryParseStrictPositiveInt(it->second, thresholdMs);
                 }
                 return std::make_unique<GapDetectorCollector>(thresholdMs);
             }

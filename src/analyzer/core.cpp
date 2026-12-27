@@ -33,8 +33,6 @@
 #include <variant>
 
 #include "config/core.h" // Renamed from config/Core.h
-#include "export/json.h"
-#include "export/csv.h"
 #include "filter/expression.h"
 
 namespace {

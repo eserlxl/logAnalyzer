@@ -27,7 +27,6 @@ enum class ExportFormat {
 
 // Forward declarations to break include cycles
 // Full definitions are in Filter.h, Exporter.h, Statistics.h
-enum class StatisticType;
 struct FormattingOptions;
 namespace filter { enum class SortBy : uint8_t; }
 namespace filter { enum class SortOrder : uint8_t; }
@@ -96,9 +95,6 @@ struct ExportSettings {
 void to_json(nlohmann::json& j, const ExportSettings& es);
 void from_json(const nlohmann::json& j, ExportSettings& es);
 std::string dumpLogJson(const nlohmann::json& value, int indent = -1);
-
-// Forward declaration of LogAnalyzer to avoid circular dependency if needed for utility methods
-class LogAnalyzer; 
 
 class Exporter {
 public:

@@ -207,7 +207,7 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
             throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'field' cannot be reserved token 'CUSTOM'; provide a concrete custom field name", &j);
         }
         LogEntryField standardField = Utils::stringToLogEntryField(fieldStr);
-        if (standardField != LogEntryField::UNKNOWN && standardField != LogEntryField::CUSTOM) {
+        if (standardField != LogEntryField::UNKNOWN) {
             fm.field = standardField;
             if (standardField == LogEntryField::STRUCTURED_FIELD && j.contains("formats") &&
                 j.at("formats").is_array() && fm.formats.empty()) {

@@ -153,15 +153,10 @@ foreach(TEST_SOURCE IN LISTS TEST_SOURCES)
     add_executable(${TEST_NAME} ${TEST_SOURCE})
     loganalyzer_apply_sanitizers_and_coverage(${TEST_NAME})
 
-    # Add project root and tests/include to include path for 'tests/...' includes
+    # For 'tests/...' includes and the headers of tests/support
     target_include_directories(${TEST_NAME} PRIVATE
-        "${PROJECT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/support"
+        "${PROJECT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/support"
     )
-
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${TEST_NAME}_options.cmake")
-        message(STATUS "Including test-specific options for ${TEST_NAME} from ${CMAKE_CURRENT_SOURCE_DIR}/${TEST_NAME}_options.cmake")
-        include("${CMAKE_CURRENT_SOURCE_DIR}/${TEST_NAME}_options.cmake")
-    endif()
 
     # Set C++ standard for the test executable
     target_compile_features(${TEST_NAME} PRIVATE cxx_std_${LOGANALYZER_TEST_CXX_STANDARD})
