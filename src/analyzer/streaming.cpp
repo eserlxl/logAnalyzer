@@ -3,6 +3,7 @@
 
 #include "analyzer/core.h"
 #include "parser_calls.h"
+#include "core/log/json_parser.h"
 #include "core/log/parser.h"
 #include "core/log/parser_utils.h"
 #include "filter/core.h"
@@ -13,6 +14,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -38,8 +40,8 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
     const std::vector<std::string>& filePaths, const std::function<bool(const LogEntry&)>& entryCallback,
     ParserErrorAction errorAction, ILogParser& parser) {
     if (!entryCallback) return std::unexpected(ErrorCode::Error::invalidArgument("entryCallback"));
-    // The default parser sets the source before applying captures, which can be empty.
-    const bool useSourceFallback = dynamic_cast<DefaultLogParser*>(&parser) == nullptr;
+    // The built-in parsers set the source before they read one from the line, which can be empty.
+    const bool useSourceFallback = dynamic_cast<DefaultLogParser*>(&parser) == nullptr && typeid(parser) != typeid(JsonLogParser);
     for (const auto& filePath : filePaths) {
         std::ifstream file;
         const auto opened = LogAnalyzerInternal::openInputStream(filePath, file);

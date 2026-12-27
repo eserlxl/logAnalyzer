@@ -168,6 +168,19 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     readString({"threadId", "thread", "thread_id", "THREAD_ID"}, entry.threadId);
     readString({"module", "MODULE"}, entry.module);
     readString({"host", "hostname", "HOST"}, entry.host);
+    // Other programs use such names for data of their own, so these count only in the type that the export writes.
+    if (const auto it = j.find("SOURCE_FILE"); it != j.end() && it->is_string()) {
+        entry.sourceFile = std::move(it->get_ref<std::string&>());
+        j.erase(it);
+    }
+    const auto readNumber = [&](const char* name, auto& field) {
+        if (const auto it = j.find(name); it != j.end() && it->is_number_unsigned()) {
+            field = it->get<size_t>();
+            j.erase(it);
+        }
+    };
+    readNumber("LINE_NUMBER", entry.sourceLineNumber);
+    readNumber("ID", entry.id);
     // A value of the wrong type is an error, not a reason to describe the other keys here.
     if (!readString({"structuredData"}, entry.structuredData) && !j.empty()) {
         entry.structuredData = j.dump();

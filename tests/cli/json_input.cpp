@@ -43,19 +43,21 @@ TEST(CliJsonInputTest, FiltersCommonJsonLogFormatsInBatchAndStream) {
 
 TEST(CliJsonInputTest, ReadsTheNdjsonThatTheProgramWrites) {
     TempDir dir;
-    std::vector<std::string> args{
-        dir.write("app.log", "2026-01-01 10:00:00 ERROR t1 disk/web1: full user=bob\n2026-01-01 10:00:01 INFO t2 web2: ready\n"),
-        "--pattern", R"(^(\S+ \S+) (\w+) (\w+) (?:(\w+)/)?(\w+): (.*)$)", "--field-map", "1=timestamp", "--field-map", "2=level",
-        "--field-map", "3=thread", "--field-map", "4=module", "--field-map", "5=host", "--field-map", "6=message", "--format", "ndjson"};
-    const ProgramOptions written{.input = runProgram(args).out};
-    ASSERT_TRUE(written.input.contains(R"("MODULE":null)")) << written.input;
+    const auto path = dir.write("app.log", "2026-01-01 10:00:00 ERROR t1 disk/web1: full user=bob #7 a.cpp\n"
+                                           "2026-01-01 10:00:01 INFO t2 web2: ready #8 \n");
+    const ProgramOptions written{.input = runProgram({path, "--pattern", R"(^(\S+ \S+) (\w+) (\w+) (?:(\w+)/)?(\w+): (.*) #(\d+) (\S*)$)",
+        "--field-map", "1=timestamp", "--field-map", "2=level", "--field-map", "3=thread", "--field-map", "4=module", "--field-map", "5=host",
+        "--field-map", "6=message", "--field-map", "7=id", "--field-map", "8=source", "--format", "ndjson"}).out};
+    ASSERT_TRUE(written.input.contains(R"("MODULE":null,"SOURCE_FILE":"")")) << written.input;
 
-    const std::string fields = "timestamp,level,message,thread_id,module,host";
-    const auto read = runProgram({"-", "--input-format", "json", "--format", "ndjson", "--json-fields", fields}, written);
-    EXPECT_EQ(read.exitCode, 0);
-    EXPECT_TRUE(read.err.empty()) << read.err;
-    args.insert(args.end(), {"--json-fields", fields});
-    EXPECT_EQ(read.out, runProgram(args).out);
+    std::vector<std::string> again{"-", "--input-format", "json", "--format", "ndjson"};
+    for (const bool stream : {false, true}) {
+        if (stream) again.emplace_back("--stream");
+        const auto read = runProgram(again, written);
+        EXPECT_EQ(read.exitCode, 0);
+        EXPECT_TRUE(read.err.empty()) << read.err;
+        EXPECT_EQ(read.out, written.input);
+    }
 }
 
 TEST(CliJsonInputTest, NullCountsAsAMissingKey) {

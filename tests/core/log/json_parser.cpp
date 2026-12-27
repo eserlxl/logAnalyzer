@@ -83,6 +83,23 @@ TEST(JsonLogParserTest, CanonicalKeysTakePrecedenceEvenWithAnInvalidValue) {
         {"time", "1"}, {"lvl", "info"}, {"msg", "other"}, {"thread", "b"}, {"hostname", "worker"}}));
 }
 
+TEST(JsonLogParserTest, SourceLineNumberAndIdNeedTheTypeOfTheExport) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const std::string start = R"({"ts":0,"level":"INFO","msg":"a",)";
+    const auto own = parser.parseLine(start + R"("SOURCE_FILE":"a.cpp","LINE_NUMBER":12,"ID":7})", 2, "app.jsonl");
+    ASSERT_TRUE(own);
+    EXPECT_EQ(own->sourceFile, "a.cpp");
+    EXPECT_EQ(own->sourceLineNumber, 12);
+    EXPECT_EQ(own->id, 7);
+    EXPECT_TRUE(own->customFields.empty());
+
+    const auto other = parser.parseLine(start + R"("SOURCE_FILE":5,"LINE_NUMBER":-1,"ID":"a-7"})", 2, "app.jsonl");
+    ASSERT_TRUE(other);
+    EXPECT_EQ(other->sourceFile, "app.jsonl");
+    EXPECT_EQ(other->sourceLineNumber, 2);
+    EXPECT_EQ(other->customFields, (std::map<std::string, std::string>{{"SOURCE_FILE", "5"}, {"LINE_NUMBER", "-1"}, {"ID", "a-7"}}));
+}
+
 TEST(JsonLogParserTest, NumericTimestampsAndLevelsUseTheConfiguredMappingsAndClockRange) {
     using namespace std::chrono_literals;
     ::setenv("TZ", "UTC0", 1);
