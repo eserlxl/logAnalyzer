@@ -5,6 +5,7 @@
 #include "filter/concrete_filters.h"
 #include "filter/parser.h"
 #include "utils/time.h"
+#include <array>
 #include <cstdlib>
 #include <ctime>
 #include <limits>
@@ -250,6 +251,43 @@ TEST(QueryValues, UnsignedWholeNumbersCompareExactly) {
     const auto otherText = FilterExpression::makeCondition(condition).evaluate(entry);
     ASSERT_TRUE(otherText.has_value()) << otherText.error().toString();
     EXPECT_FALSE(*otherText);
+}
+
+TEST(QueryValues, IntegersBeyond64BitsCompareExactly) {
+    LogEntry entry;
+    for (const auto& [value, below, above] : std::vector<std::array<std::string, 3>>{
+             {"20260101100000000001", "20260101100000000000", "20260101100000000010"},
+             {"18446744073709551616", "18446744073709551615", "18446744073709551617"},
+             {"-9223372036854775809", "-9223372036854775810", "-9223372036854775808"},
+             {"100000000000000000000", "99999999999999999999", "100000000000000000001"}}) {
+        entry.customFields["run"] = value;
+        expectQuery("run = " + value, entry, true);
+        expectQuery("run > " + below + " and run < " + above, entry, true);
+        expectQuery("run <= " + below + " or run >= " + above, entry, false);
+        expectQuery("run = " + below + " or run = " + above, entry, false);
+        FilterCondition condition;
+        ASSERT_TRUE(from_json({{"field", "run"}, {"op", "GREATER_THAN"}, {"value", below}, {"value_type", "DOUBLE"}}, condition));
+        EXPECT_EQ(FilterExpression::makeCondition(condition).evaluate(entry), true);
+    }
+    entry.customFields["run"] = "+0020260101100000000001";
+    expectQuery("run = 20260101100000000001", entry, true);
+    expectQuery("run = 2.0260101100000000001e19", entry, true);
+    expectQuery("run = 20260101100000000001.0", entry, true);
+    expectQuery("run = 20260101100000000002", entry, false);
+
+    FilterCondition condition;
+    ASSERT_TRUE(from_json({{"field", "run"}, {"op", "EQUALS"}, {"value", 20260101100000000001.0}}, condition));
+    EXPECT_EQ(FilterExpression::makeCondition(condition).evaluate(entry), true);
+
+    entry.customFields["run"] = "-9223372036854775809";
+    ASSERT_TRUE(from_json({{"field", "run"}, {"op", "LESS_THAN"}, {"value", std::numeric_limits<std::int64_t>::min()}}, condition));
+    EXPECT_EQ(FilterExpression::makeCondition(condition).evaluate(entry), true);
+
+    // A floating-point number has no digits of its own.
+    entry.customFields["run"] = "18446744073709551616";
+    EXPECT_TRUE(NumericComparisonFilter("run", 18446744073709549568.0, NumericComparisonFilter::Operator::EQ).matches(entry));
+    ASSERT_TRUE(from_json({{"field", "run"}, {"op", "EQUALS"}, {"value", 18446744073709549568.0}}, condition));
+    EXPECT_EQ(FilterExpression::makeCondition(condition).evaluate(entry), true);
 }
 
 TEST(QueryValues, NonDecimalAndNonFiniteValuesRemainText) {

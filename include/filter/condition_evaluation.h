@@ -14,7 +14,9 @@
 namespace filter {
 
 namespace detail {
-std::partial_ordering compareNumbers(const FilterNumber& field, const FilterNumber& value);
+// With the texts of both numbers, integers beyond 64 bits compare exactly too.
+std::partial_ordering compareNumbers(const FilterNumber& field, const FilterNumber& value,
+                                     std::string_view fieldText = {}, std::string_view valueText = {});
 } // namespace detail
 
 // Internal helper to evaluate a single condition

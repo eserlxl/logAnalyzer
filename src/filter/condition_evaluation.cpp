@@ -58,8 +58,21 @@ ErrorCode::Result<std::vector<std::string>> parseInValues(const std::string& tex
     return result;
 }
 
-std::partial_ordering compareNumbers(const FilterNumber& field, const FilterNumber& value) {
-    return std::visit([](auto a, auto b) -> std::partial_ordering {
+// Tells nearly equal integers apart. Any other text counts as equal.
+static std::strong_ordering compareDigits(std::string_view field, std::string_view value) {
+    const bool negative = field.starts_with('-');
+    for (auto* text : {&field, &value}) {
+        if (text->starts_with('-') || text->starts_with('+')) text->remove_prefix(1);
+        if (text->empty() || text->find_first_not_of("0123456789") != std::string_view::npos) return std::strong_ordering::equal;
+        text->remove_prefix(std::min(text->find_first_not_of('0'), text->size()));
+    }
+    const auto order = std::pair(field.size(), field) <=> std::pair(value.size(), value);
+    return negative ? 0 <=> order : order;
+}
+
+std::partial_ordering compareNumbers(const FilterNumber& field, const FilterNumber& value,
+                                     std::string_view fieldText, std::string_view valueText) {
+    return std::visit([&](auto a, auto b) -> std::partial_ordering {
         if constexpr (std::is_integral_v<decltype(a)> && std::is_integral_v<decltype(b)>) {
             if (std::cmp_less(a, b)) return std::partial_ordering::less;
             if (std::cmp_greater(a, b)) return std::partial_ordering::greater;
@@ -71,7 +84,7 @@ std::partial_ordering compareNumbers(const FilterNumber& field, const FilterNumb
             // JSON decimals have double precision even when field text is parsed as long double.
             constexpr long double tolerance = 4 * std::numeric_limits<double>::epsilon();
             if (std::abs(left - right) <= tolerance * std::max(std::abs(left), std::abs(right))) {
-                return std::partial_ordering::equivalent;
+                return compareDigits(fieldText, valueText);
             }
             return left <=> right;
         }
@@ -295,13 +308,13 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
 
     const auto parseNumber = cond.valueType == FilterValueType::INT
         ? detail::parseFilterInteger : detail::parseFilterNumber;
-    const auto compareNumber = [&](const detail::FilterNumber& number) -> ErrorCode::Result<bool> {
+    const auto compareNumber = [&](const detail::FilterNumber& number, std::string_view constant = {}) -> ErrorCode::Result<bool> {
         const auto field = parseNumber(fieldValue);
         if (!field) {
             if (cond.valueType == FilterValueType::AUTO) return cond.op == FilterOperator::NOT_EQUALS;
             return invalidField();
         }
-        const auto order = detail::compareNumbers(*field, number);
+        const auto order = detail::compareNumbers(*field, number, fieldValue, constant);
         if (order == std::partial_ordering::unordered) return false;
         return compareOrder(order, cond.op);
     };
@@ -320,7 +333,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
         using T = std::decay_t<decltype(condValue)>;
 
         if constexpr (std::is_same_v<T, int64_t>) {
-            return compareNumber(condValue);
+            return compareNumber(condValue, std::to_string(condValue));
         }
         else if constexpr (std::is_same_v<T, double>) {
             return compareNumber(detail::filterNumberFromFloat(condValue));
@@ -341,7 +354,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                         return std::unexpected(ErrorCode::Error(Code::ConversionError,
                             "Condition value is not a valid " + toString(cond.valueType) + ": " + condValue));
                     }
-                    return compareNumber(*condNum);
+                    return compareNumber(*condNum, condValue);
                 }
 
                 case FilterValueType::BOOL: {
@@ -429,7 +442,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                         return field ? compareValues(*field, *address, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
                     if (const auto* number = std::get_if<detail::FilterNumber>(autoVal)) {
-                        return compareNumber(*number);
+                        return compareNumber(*number, condValue);
                     }
                     if (const auto* boolean = std::get_if<bool>(autoVal)) {
                         return compareBool(*boolean);
