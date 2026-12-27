@@ -294,17 +294,15 @@ TEST_F(CLIConfigTest, ConflictingColorOptions) {
 
 // --- Edge Cases for CSV/JSON Fields ---
 
-TEST_F(CLIConfigTest, EmptyCsvFieldsOptionIsInvalid) {
-    // Passing an empty string to --csv-fields is now considered invalid by the parser.
-    // The correct way to have no fields is to omit the option.
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--csv-fields", ""});
-    ASSERT_FALSE(result.has_value());
-}
-
-TEST_F(CLIConfigTest, EmptyJsonFieldsOptionIsInvalid) {
-    // Passing an empty string to --json-fields is now considered invalid.
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--json-fields", ""});
-    ASSERT_FALSE(result.has_value());
+TEST_F(CLIConfigTest, FieldListsNeedAName) {
+    for (const std::string option : {"--csv-fields", "--json-fields"}) {
+        for (const std::string list : {"", "[]", "[ ]", "[\n]", ",", "[,]", " "}) {
+            // The file name must not become the list.
+            EXPECT_FALSE(parse({"log_analyzer", option, list, "dummy_log_file.log"})) << option << " '" << list << "'";
+            EXPECT_FALSE(parse({"log_analyzer", option + "=" + list, "dummy_log_file.log"})) << option << " '" << list << "'";
+        }
+        EXPECT_TRUE(parse({"log_analyzer", option, "]", "dummy_log_file.log"})) << option;
+    }
 }
 
 TEST_F(CLIConfigTest, FieldListsRejectIncompleteAliases) {

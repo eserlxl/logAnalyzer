@@ -516,7 +516,16 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
                     start = eq + 1;
                     if (start == arg.size()) throw CLI::ValidationError(option->get_name(), emptyValue);
                 }
-                if (option->get_expected_min() == 0 || option->get_delimiter() == ',') continue;
+                if (option->get_expected_min() == 0) continue;
+                if (option->get_delimiter() == ',') {
+                    // CLI11 drops a list without a name and would consume the next argument.
+                    auto list = std::string_view(args[i]).substr(start);
+                    if (list.starts_with('[') && list.ends_with(']')) list = list.substr(1, list.size() - 2);
+                    if (list.find_first_not_of(", \t\n\v\f\r") == std::string_view::npos) {
+                        throw CLI::ValidationError(option->get_name(), emptyValue);
+                    }
+                    continue;
+                }
             }
 
             // CLI11 decodes bracketed lists before validation. Doubling each byte escapes one literal value.
