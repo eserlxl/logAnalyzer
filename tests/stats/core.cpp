@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Eser KUBALI
 
+#include "count_allocations.h"
 #include "stats/core.h"
 #include "stats/helpers.h"
 #include <gtest/gtest.h>
@@ -16,24 +17,10 @@
 #include <format>
 #include <limits>
 #include <locale>
-#include <new>
 #include <string_view>
 
 using namespace std::chrono_literals;
 using json = nlohmann::json;
-
-namespace {
-thread_local std::size_t largestAllocation = 0;
-}
-
-void* operator new(std::size_t size) {
-    largestAllocation = std::max(largestAllocation, size);
-    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
-    throw std::bad_alloc();
-}
-
-void operator delete(void* ptr) noexcept { std::free(ptr); }
-void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 class StatisticsTest : public ::testing::Test {
 protected:

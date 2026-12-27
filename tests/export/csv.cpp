@@ -1,23 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Eser KUBALI
 
+#include "count_allocations.h"
 #include "helper.h"
 #include "export/core.h"
-#include <cstdlib>
-#include <new>
-
-namespace {
-thread_local std::size_t allocations = 0;
-}
-
-void* operator new(std::size_t size) {
-    ++allocations;
-    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
-    throw std::bad_alloc();
-}
-
-void operator delete(void* ptr) noexcept { std::free(ptr); }
-void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 // =============================================================================================================
 // Exporter::exportAsCsv Tests

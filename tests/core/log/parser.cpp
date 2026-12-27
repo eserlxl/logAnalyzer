@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include <gtest/gtest.h>
+#include "count_allocations.h"
 #include "config/settings.h"
 #include "core/log/json_parser.h"
 #include "core/log/parser.h"
@@ -12,7 +13,6 @@
 #include <array>
 #include <cstdlib>
 #include <locale>
-#include <new>
 #include <random>
 #include <sstream>
 #include <memory>
@@ -20,26 +20,8 @@
 
 using namespace ErrorCode;
 
-namespace {
-constexpr std::size_t rejectedLineSize = 256 * 1024;
-thread_local std::size_t allocations = 0;
-thread_local std::size_t largeAllocations = 0;
-thread_local std::size_t largestAllocation = 0;
-}
-
-void* operator new(std::size_t size) {
-    ++allocations;
-    if (size >= rejectedLineSize) ++largeAllocations;
-    largestAllocation = std::max(largestAllocation, size);
-    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
-    throw std::bad_alloc();
-}
-
-void operator delete(void* ptr) noexcept { std::free(ptr); }
-void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
-
 TEST(LogParserErrorHandling, RejectedLineAllocatesOnlyTheFinalMessage) {
-    const std::string line(rejectedLineSize, '!');
+    const std::string line(largeAllocationSize, '!');
     const std::string preview = std::string(200, '!') + "...";
     for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
         SCOPED_TRACE(static_cast<int>(action));

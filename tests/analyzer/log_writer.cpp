@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include "count_allocations.h"
 #include "analyzer/log/writer.h"
 #include "analyzer/core.h"
 #include "core/error.h"
@@ -13,24 +14,8 @@
 #include <vector>
 #include <chrono>
 #include <expected>
-#include <cstdlib>
-#include <new>
 
 using namespace filter;
-
-namespace {
-constexpr std::size_t messageSize = 256 * 1024;
-thread_local std::size_t largeAllocations = 0;
-}
-
-void* operator new(std::size_t size) {
-    if (size >= messageSize) ++largeAllocations;
-    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
-    throw std::bad_alloc();
-}
-
-void operator delete(void* ptr) noexcept { std::free(ptr); }
-void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 // Test fixture for LogWriter tests
 class LogWriterTest : public ::testing::Test {
@@ -75,7 +60,7 @@ protected:
 TEST_F(LogWriterTest, IdOnlyDoesNotCopyUnusedMessage) {
     LogEntry entry;
     entry.id = 7;
-    entry.message.assign(messageSize, 'm');
+    entry.message.assign(largeAllocationSize, 'm');
     FormattingOptions options;
     options.overallFormat = "{id}";
 

@@ -1,23 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 Eser KUBALI
 
+#include "count_allocations.h"
 #include "analyzer_test_fixture.h"
-#include <cstdlib>
-#include <new>
-
-namespace {
-constexpr std::size_t messageSize = 256 * 1024;
-thread_local std::size_t largeAllocations = 0;
-}
-
-void* operator new(std::size_t size) {
-    if (size >= messageSize) ++largeAllocations;
-    if (void* ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
-    throw std::bad_alloc();
-}
-
-void operator delete(void* ptr) noexcept { std::free(ptr); }
-void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 // --- getSortedFilteredEntries(const filter::FilterCriteria& criteria, ...) tests ---
 
@@ -194,7 +179,7 @@ TEST_F(AnalyzerTestFixture, EqualSortKeysKeepInputOrderInBothDirections) {
 
 TEST_F(AnalyzerTestFixture, BothSortedQueriesAllocateOnlyTheFilteredMessage) {
     LogEntry entry;
-    entry.message.assign(messageSize, 'x');
+    entry.message.assign(largeAllocationSize, 'x');
     analyzer.replaceEntries({entry});
     const filter::FilterExpression all;
 
