@@ -171,12 +171,11 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
          throw nlohmann::json::parse_error::create(101, 0, "FieldMapping must contain 'groupIndex'", &j);
     }
 
-    if (j.at("groupIndex").is_number_integer()) {
-        const auto rawGroupIndex = j.at("groupIndex").get<long long>();
-        if (rawGroupIndex < 0) {
+    if (const auto& groupIndex = j.at("groupIndex"); groupIndex.is_number_integer()) {
+        if (!groupIndex.is_number_unsigned() && groupIndex.get<long long>() < 0) {
             throw nlohmann::json::type_error::create(302, "FieldMapping 'groupIndex' must be non-negative when provided", &j);
         }
-        fm.groupIndex = static_cast<size_t>(rawGroupIndex);
+        fm.groupIndex = groupIndex.get<size_t>();
     } else if (j.at("groupIndex").is_null()) {
         fm.groupIndex = std::nullopt;
     } else {
@@ -199,7 +198,7 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
     }
 
     if (j.at("field").is_string()) {
-        const auto fieldStr = Utils::trim(j.at("field").get_ref<const std::string&>(), " \t");
+        const auto fieldStr = Utils::trim(j.at("field").get_ref<const std::string&>());
         if (fieldStr.empty()) {
             throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'field' cannot be empty", &j);
         }
@@ -222,7 +221,7 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
                 if (j.at("customFieldType").is_null()) {
                     fm.customFieldType = std::nullopt;
                 } else if (j.at("customFieldType").is_string()) {
-                    auto typeValue = Utils::trim(j.at("customFieldType").get_ref<const std::string&>(), " \t");
+                    auto typeValue = Utils::trim(j.at("customFieldType").get_ref<const std::string&>());
                     if (typeValue.empty()) {
                         throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'customFieldType' cannot be empty", &j);
                     }

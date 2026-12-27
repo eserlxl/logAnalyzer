@@ -6,6 +6,7 @@
 #include "core/error.h"
 #include "utils/time.h"
 #include <nlohmann/json.hpp>
+#include <limits>
 #include <vector>
 
 // Test fixture for LogEntry tests
@@ -257,6 +258,23 @@ TEST_F(FieldMappingTest, FromJson_FieldNameIsTrimmed) {
     FieldMapping fm = j.get<FieldMapping>();
     ASSERT_TRUE(std::holds_alternative<LogEntryField>(fm.field));
     EXPECT_EQ(std::get<LogEntryField>(fm.field), LogEntryField::MESSAGE);
+}
+
+TEST_F(FieldMappingTest, FromJson_LineBreaksCountAsBlanks) {
+    const auto read = [](std::string field, std::string type) {
+        return nlohmann::json{{"field", field}, {"groupIndex", 1}, {"customFieldType", type}}.get<FieldMapping>();
+    };
+    const auto fm = read("\r\nuser\n", "\nint\r");
+    EXPECT_EQ(std::get<std::string>(fm.field), "user");
+    EXPECT_EQ(fm.customFieldType, "int");
+    EXPECT_THROW(read("\n", "int"), nlohmann::json::parse_error);
+    EXPECT_THROW(read("user", "\r"), nlohmann::json::parse_error);
+}
+
+TEST_F(FieldMappingTest, FromJson_LargestGroupIndexIsRead) {
+    constexpr auto largest = std::numeric_limits<size_t>::max();
+    const auto fm = nlohmann::json{{"field", "MESSAGE"}, {"groupIndex", largest}}.get<FieldMapping>();
+    EXPECT_EQ(fm.groupIndex, largest);
 }
 
 TEST_F(FieldMappingTest, FromJson_StructuredFieldWithRegex) {

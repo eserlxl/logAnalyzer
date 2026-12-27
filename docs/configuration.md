@@ -104,7 +104,7 @@ Maps 1-based capture groups from `lineParsePattern` to standard or custom log en
 | `field` | string | yes | Target field name (non-empty after trimming). Standard names are case-insensitive; any other name creates a custom field in `customFields`. `"CUSTOM"` is reserved and rejected. |
 | `groupIndex` | positive integer | yes | 1-based capture group index (`>= 1`). Group `0` and `null` fail validation. |
 | `formats` | array of strings or `null` | no | Timestamp formats for `TIMESTAMP` or key-value regex patterns for `STRUCTURED_FIELD`. |
-| `customFieldType` | string or `null` | no | Optional type hint (non-empty after trimming). Allowed only on custom fields; rejected on standard fields. |
+| `customFieldType` | string or `null` | no | Optional type hint (non-empty after trimming) for programs that use the library. The CLI does not read it. Allowed only on custom fields; rejected on standard fields. |
 
 Without `formats`, a timestamp capture accepts the same times as `--start`, including `2026-01-01 10` and `2026-01-01 10:30`.
 Timestamp `formats` are tried in order. The first match within the system clock's range wins.
