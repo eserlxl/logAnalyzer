@@ -71,7 +71,7 @@ TEST(TimeParserWithFormats, TwoDigitYearsCanTouchOtherDigits) {
     EXPECT_EQ(Utils::parseTimeWithFormats("081109 203518 +0000", {"%y%m%d %H%M%S %z"}), Utils::parseTime("2008-11-09T20:35:18Z").value());
     EXPECT_EQ(Utils::parseTimeWithFormats("680101", {"%y%m%d"}), Utils::parseTime("2068-01-01").value());
     EXPECT_EQ(Utils::parseTimeWithFormats("690101", {"%y%m%d"}), Utils::parseTime("1969-01-01").value());
-    for (const auto* text : {"8", "8x1109", "x81109", "0811091", "08110"}) {
+    for (const auto* text : {"8", "8x1109", "x81109", "0811091", "08110", "08 1109"}) {
         EXPECT_FALSE(Utils::parseTimeWithFormats(text, {"%y%m%d"})) << text;
     }
 }

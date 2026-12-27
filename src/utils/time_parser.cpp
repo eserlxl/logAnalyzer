@@ -86,7 +86,7 @@ void readTimeFields(std::istream& stream, const std::string& format, std::tm& tm
     if (stream.read(digits, 2) && isAsciiDigit(digits[0]) && isAsciiDigit(digits[1])) {
         const int value = (digits[0] - '0') * 10 + digits[1] - '0';
         tm.tm_year = value < 69 ? value + 100 : value;
-        stream >> std::get_time(&tm, format.substr(year + 1).c_str());
+        stream >> std::noskipws >> std::get_time(&tm, format.substr(year + 1).c_str());
     } else {
         stream.setstate(std::ios::failbit);
     }
