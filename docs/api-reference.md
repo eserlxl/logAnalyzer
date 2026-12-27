@@ -117,7 +117,8 @@ If reading fails, `processStream` passes a `FileNotReadable` error to the callba
 `JsonLogParser` reads one JSON object per line. Register `JsonLogParserFactory`
 from `core/log/json_parser_factory.h` and call `selectParser("json")` to use
 it with `LogAnalyzer`. It uses the [same keys and aliases as the CLI](cli-reference.md#parsing).
-Only the first key for a field whose value is not null is consumed, even if the value has the wrong type.
+The name that the NDJSON export writes, such as `TIMESTAMP`, comes before the other keys of its field, even with `null`.
+Otherwise only the first key for a field whose value is not null is consumed, even if the value has the wrong type.
 An object or array under an optional key such as `host` is a custom field instead.
 Numeric timestamps are Unix seconds with an optional fraction or 13-digit milliseconds.
 Numeric levels use their decimal text for lookup in `customLogLevelMappings` before
@@ -129,6 +130,7 @@ text, null values are absent, and numbers, booleans, objects and arrays use
 compact JSON text. For example, `"request_id":"abc-123"` matches
 `request_id = 'abc-123'`. When the input omits `structuredData`, the parser
 also keeps the extra fields there with their original JSON types, including null.
+In both places, an integer beyond 64 bits is text with all its digits.
 
 ### Loading Logs
 
