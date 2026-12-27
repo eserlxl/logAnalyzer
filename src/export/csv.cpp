@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "export/core.h"
+#include <iostream>
 #include <set>
 #include <string_view>
 #include <vector>
@@ -51,6 +52,10 @@ void Exporter::exportAsCsv(
             for (const auto& [key, value] : entry.customFields) {
                 keys.insert(key);
             }
+        }
+        if (keys.size() > 1000) {
+            std::cerr << "Warning: Each of the " << keys.size() << " key names becomes a CSV column, and every row fills all of them. "
+                         "Choose the columns with --csv-fields to keep the output small.\n";
         }
         for (const auto key : keys) {
             defaults.emplace_back(std::string(key));

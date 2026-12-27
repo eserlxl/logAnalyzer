@@ -285,6 +285,24 @@ TEST(ExporterCsvTest, HeaderlessDefaultColumnsIncludeKeysFromLaterRows) {
     EXPECT_EQ(out.str(), "1,\"\",INFO,one,\"\",saved\n2,\"\",INFO,two,other,\"\"\n");
 }
 
+TEST(ExporterCsvTest, WarnsWhenKeyNamesMakeMoreThanAThousandColumns) {
+    std::map<std::string, std::string> keys;
+    while (keys.size() < 1000) keys.emplace("job-" + std::to_string(keys.size()), "done");
+    ExportSettings settings;
+    settings.format = ExportFormat::CSV;
+    const auto warning = [&] {
+        std::ostringstream out;
+        testing::internal::CaptureStderr();
+        Exporter{}.exportLogEntries(out, {createLogEntry(1, LogLevel::INFO, "one", std::nullopt, keys)}, settings);
+        return testing::internal::GetCapturedStderr();
+    };
+    EXPECT_EQ(warning(), "");
+    keys.emplace("another", "done");
+    EXPECT_TRUE(warning().contains("1001 key names"));
+    settings.fieldsToExport = {ExportFieldMapping("message")};
+    EXPECT_EQ(warning(), "");
+}
+
 TEST(ExporterCsvTest, SingleEntryAndHeaderMatchBatchAndSupportStructuredField) {
     Exporter exporter;
     auto entry = createLogEntry(1, LogLevel::INFO, "msg", std::nullopt, {{"k", "v"}}, "app.log");

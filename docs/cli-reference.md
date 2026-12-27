@@ -365,6 +365,10 @@ so `custom.custom.x` can also reach `custom.x`. Unprefixed names select standard
 | `csv` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus all custom field names found across exported entries | `Timestamp`, `Level`, `Message`, `File` |
 | `xml` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus each entry's custom fields | Not supported |
 
+Every CSV row fills every column. Text such as `job-17=done`, with another key name on each line, makes thousands of
+columns and a file of many gigabytes. A warning tells when there are more than 1,000 key names. Choose the columns with
+`--csv-fields` then.
+
 #### XML tag names
 
 Within each entry or nested object, the first occurrence of each valid output name keeps its tag.
