@@ -85,6 +85,8 @@ std::expected<bool, std::error_code> pathsReferToSameFile(const std::filesystem:
         if (ec && ec != std::errc::no_such_file_or_directory) return std::unexpected(ec);
         return same;
     }
+    // A file that exists is not the new one, and a pipe behind /dev/stdin has no path to compare.
+    if (fs::exists(otherPath, ec)) return false;
     const auto other = prospectivePath(otherPath);
     if (!other) return std::unexpected(other.error());
     const auto output = prospectivePath(outputPath);

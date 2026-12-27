@@ -263,6 +263,19 @@ TEST_P(CliOutputFileTest, DistinctNewTargetsWorkAndHardLinkedOutputsConflict) {
     EXPECT_EQ(readFileBytes(output), "2\n");
 }
 
+TEST_P(CliOutputFileTest, WritesNewFilesFromAPipe) {
+    TempDir dir;
+    const auto output = (dir.path() / "result").string();
+    const auto stats = (dir.path() / "stats").string();
+    ProgramOptions opts;
+    opts.input = kSampleLog;
+    const auto res = runProgram(withMode({"/dev/stdin", "--count", "--stats", "count_by_level", "--output", output,
+                                          "--stats-output", stats}), opts);
+    ASSERT_EQ(res.exitCode, 0) << res.err;
+    EXPECT_EQ(readFileBytes(output), "2\n");
+    EXPECT_EQ(nlohmann::json::parse(readFileBytes(stats)).at("total_entries"), 2);
+}
+
 TEST_P(CliOutputFileTest, RefusesOutputEqualToStdinRedirectedFile) {
     TempDir dir;
     const std::string logPath = dir.write("app.log", kSampleLog);
