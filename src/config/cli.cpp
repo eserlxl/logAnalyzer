@@ -8,6 +8,7 @@
 #include "utils/core.h"
 #include "core/error.h"
 #include "core/CaseInsensitiveLess.h"
+#include "filter/condition.h"
 #include "stats/core.h"
 #include "utils/version.h"
 #include <CLI/CLI.hpp>
@@ -578,6 +579,13 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     if (auto res = applyTimeRangeOptions(appOptions, sinceStr, durationStr); !res) {
         return std::unexpected(res.error());
+    }
+    if (appOptions.startTime && appOptions.endTime && *appOptions.startTime >= *appOptions.endTime) {
+        std::cerr << "Warning: No entry can match: the time range does not start before its end.\n";
+    }
+    if (appOptions.minLogLevel && appOptions.maxLogLevel &&
+        !(filter::detail::compareLogLevel(*appOptions.minLogLevel, *appOptions.maxLogLevel) <= 0)) {
+        std::cerr << "Warning: No entry can match: no level lies between --min-level and --max-level.\n";
     }
 
     if(appOptions.tailMode) appOptions.tailInterval = std::chrono::milliseconds(tailIntervalMs);

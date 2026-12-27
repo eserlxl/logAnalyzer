@@ -172,6 +172,9 @@ all use these rules.
 `--start` or `--since` alone sets only a lower bound, so future entries also match.
 For the last hour, use `--since 1h --duration 1h`. The start (one hour ago) is
 inclusive and the end (now) is exclusive. Both bounds stay fixed while streaming.
+The same date for both bounds, such as `--start 2026-01-01 --end 2026-01-01`, selects nothing.
+Use `--start 2026-01-01 --duration 1d` for one day. The program warns when no entry can match
+the time range, or the level range of `--min-level` and `--max-level`.
 
 Use `ms` for milliseconds and `us` for microseconds. For example,
 `--start 2026-01-01T00:00:00.999999Z --duration 1us` selects the last microsecond

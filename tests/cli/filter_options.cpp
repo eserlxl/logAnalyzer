@@ -240,6 +240,32 @@ TEST(CliFilterOptionsTest, LevelBoundsApplyToEitherKeyword) {
     EXPECT_EQ(maximum.out, warningTimeout + infoTimeout);
 }
 
+TEST(CliFilterOptionsTest, RangesThatNoEntryCanMatchWarn) {
+    TempDir dir;
+    const auto path = dir.write("app.log", errorRefused);
+    const auto run = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), path);
+        return runProgram(args);
+    };
+    for (const auto& args : std::vector<std::vector<std::string>>{
+             {"--start", "2026-01-02", "--end", "2026-01-01"},
+             {"--start", "2026-01-01", "--end", "2026-01-01"},
+             {"--start", "2026-01-01", "--duration", "0s"},
+             {"--min-level", "ERROR", "--max-level", "INFO"},
+             {"--min-level", "UNKNOWN", "--max-level", "FATAL"}}) {
+        SCOPED_TRACE(args[1] + " " + args[3]);
+        const auto result = run(args);
+        EXPECT_EQ(result.exitCode, 0);
+        EXPECT_TRUE(result.out.empty());
+        EXPECT_TRUE(result.err.starts_with("Warning: No entry can match: ")) << result.err;
+        EXPECT_EQ(countLines(result.err), 1);
+    }
+
+    const auto matched = run({"--start", "2026-01-01", "--duration", "1d", "--min-level", "ERROR", "--max-level", "ERROR"});
+    EXPECT_EQ(matched.out, errorRefused);
+    EXPECT_TRUE(matched.err.empty()) << matched.err;
+}
+
 TEST(CliFilterOptionsTest, OrWithoutMessageFiltersKeepsEligibleEntries) {
     TempDir dir;
     const auto contents = warningTimeout + errorRefused + infoTimeout + warningOther;
