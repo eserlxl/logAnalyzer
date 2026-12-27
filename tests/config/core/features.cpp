@@ -19,7 +19,7 @@ namespace fs = std::filesystem;
 class ConfigCoreTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        std::string path = (fs::temp_directory_path() / "log_analyzer_tests_XXXXXX").string();
+        std::string path = (fs::canonical(fs::temp_directory_path()) / "log_analyzer_tests_XXXXXX").string();
         ASSERT_NE(::mkdtemp(path.data()), nullptr);
         testDir = path;
     }

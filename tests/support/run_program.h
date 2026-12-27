@@ -56,6 +56,7 @@ public:
             (tmpEnv != nullptr && tmpEnv[0] != '\0') ? std::filesystem::path(tmpEnv) : std::filesystem::path("/tmp");
         std::error_code ec;
         std::filesystem::create_directories(base, ec);
+        base = std::filesystem::canonical(base); // Messages name files by their real path. On macOS TMPDIR holds a link.
 
         std::string pattern = (base / "loganalyzer-test-XXXXXX").string();
         std::vector<char> buf(pattern.begin(), pattern.end());
