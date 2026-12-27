@@ -59,21 +59,7 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
         }
 
         const std::string displaySource = (filePath == Utils::STDIN_FILE_PATH ? "stdin" : filePath);
-        constexpr size_t MAX_WARNINGS_PER_INPUT = 10;
-        size_t warningCount = 0;
-        size_t suppressedWarnings = 0;
-        auto emitWarning = [&](size_t errLine, const std::string& message) {
-            if (errorAction != ParserErrorAction::Warn) {
-                return;
-            }
-            if (warningCount < MAX_WARNINGS_PER_INPUT) {
-                std::cerr << "Warning: Failed to parse line " << errLine
-                          << " in " << displaySource << ": " << message << '\n';
-                ++warningCount;
-            } else {
-                ++suppressedWarnings;
-            }
-        };
+        LogAnalyzerInternal::ParseWarnings warnings(errorAction, displaySource);
 
         std::string line;
         size_t lineNumber = 0;
@@ -88,7 +74,7 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
                     return std::unexpected(ErrorCode::Error(
                         error->code, displaySource + " line " + std::to_string(errLine) + ": " + reason, std::to_string(errLine)));
                 }
-                emitWarning(errLine, reason);
+                warnings.add(errLine, reason);
             }
             if (result) {
                 if (useSourceFallback && result->sourceFile.empty()) result->sourceFile = displaySource;
@@ -112,11 +98,6 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
                 if (auto delivered = deliver(result); !delivered) return delivered;
                 if (!shouldContinue) break;
             }
-        }
-
-        if (suppressedWarnings > 0) {
-            std::cerr << "Warning: " << suppressedWarnings
-                      << " more parse warning(s) suppressed for " << displaySource << ".\n";
         }
 
         if (!shouldContinue) break;
@@ -191,21 +172,14 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
     if (!parser) co_return;
 
     const auto totalSize = startParseProgress(is, progressCallback);
-    constexpr size_t MAX_WARNINGS_PER_INPUT = 10;
-    size_t warningCount = 0;
+    LogAnalyzerInternal::ParseWarnings warnings(errorAction, sourceIdentifier);
     size_t lineNumber = 0;
     auto handleError = [&](Code code, size_t errLine, const std::string& message) {
         if (errorAction == ParserErrorAction::Throw) {
             throw ErrorCode::Error(code, sourceIdentifier + " line " + std::to_string(errLine) +
                                    ": " + message, std::to_string(errLine));
         }
-        if (errorAction == ParserErrorAction::Warn) {
-            if (warningCount < MAX_WARNINGS_PER_INPUT) {
-                std::cerr << "Warning: Failed to parse line " << errLine
-                          << " in " << sourceIdentifier << ": " << message << '\n';
-            }
-            ++warningCount;
-        }
+        warnings.add(errLine, message);
     };
     auto prepareEntry = [&](ErrorCode::Result<LogEntry>& result) {
         if (!result) {
@@ -250,10 +224,6 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
         }
     }
 
-    if (warningCount > MAX_WARNINGS_PER_INPUT) {
-        std::cerr << "Warning: " << warningCount - MAX_WARNINGS_PER_INPUT
-                  << " more parse warning(s) suppressed for " << sourceIdentifier << ".\n";
-    }
     if (!cancelled() && totalSize > 0) {
         (*progressCallback)(100.0, "Complete");
     }

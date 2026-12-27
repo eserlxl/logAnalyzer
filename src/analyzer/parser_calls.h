@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/log/parser.h"
+#include <iostream>
 #include <new>
 
 // A registered parser can be the program's own. What it throws counts as an error of the present line,
@@ -32,5 +33,32 @@ inline std::vector<ErrorCode::Result<LogEntry>> flushRemaining(ILogParser& parse
         return failed;
     }
 }
+
+// Prints the first parse warnings of an input. However the run ends, the destructor tells how many followed.
+class ParseWarnings {
+public:
+    ParseWarnings(ParserErrorAction action, const std::string& source)
+        : enabled_(action == ParserErrorAction::Warn), source_(source) {}
+    ParseWarnings(const ParseWarnings&) = delete;
+    ParseWarnings& operator=(const ParseWarnings&) = delete;
+
+    ~ParseWarnings() {
+        if (count_ > limit) {
+            std::cerr << "Warning: " << count_ - limit << " more parse warning(s) suppressed for " << source_ << ".\n";
+        }
+    }
+
+    void add(std::size_t line, const std::string& message) {
+        if (enabled_ && ++count_ <= limit) {
+            std::cerr << "Warning: Failed to parse line " << line << " in " << source_ << ": " << message << '\n';
+        }
+    }
+
+private:
+    static constexpr std::size_t limit = 10;
+    const bool enabled_;
+    const std::string& source_;
+    std::size_t count_ = 0;
+};
 
 } // namespace LogAnalyzerInternal

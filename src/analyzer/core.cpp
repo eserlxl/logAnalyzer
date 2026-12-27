@@ -429,21 +429,7 @@ AnalysisReport LogAnalyzer::visitStream(
     auto cancelled = [token] { return token && token->isCancelled(); };
     const auto totalSize = cancelled() ? std::streampos(0) : startParseProgress(is, progressCallback);
 
-    constexpr size_t MAX_WARNINGS_PER_INPUT = 10;
-    size_t warningCount = 0;
-    size_t suppressedWarnings = 0;
-    auto emitWarning = [&](size_t errLine, const std::string& message) {
-        if (errorAction != ParserErrorAction::Warn) {
-            return;
-        }
-        if (warningCount < MAX_WARNINGS_PER_INPUT) {
-            std::cerr << "Warning: Failed to parse line " << errLine
-                      << " in " << sourceIdentifier << ": " << message << '\n';
-            ++warningCount;
-        } else {
-            ++suppressedWarnings;
-        }
-    };
+    LogAnalyzerInternal::ParseWarnings warnings(errorAction, sourceIdentifier);
     auto recordRejection = [&](size_t errLine, const std::string& message, const ErrorCode::Error& err) {
         report.status = ParseError::PARTIAL_FAILURE;
         if (retention == ErrorRetention::All || report.parseErrors.empty()) {
@@ -452,7 +438,7 @@ AnalysisReport LogAnalyzer::visitStream(
     };
     auto handleParseError = [&](const ErrorCode::Error& err, size_t fallbackLine) {
         const size_t errLine = Utils::extractErrorLineNumber(err, fallbackLine);
-        emitWarning(errLine, err.message);
+        warnings.add(errLine, err.message);
         recordRejection(errLine, err.message, err);
     };
     auto handleParsedEntry = [&](LogEntry&& entry, size_t fallbackLine) {
@@ -463,7 +449,7 @@ AnalysisReport LogAnalyzer::visitStream(
                 recordRejection(errLine, errSummary, entry.parsingErrors.front());
                 return;
             }
-            emitWarning(errLine, errSummary);
+            warnings.add(errLine, errSummary);
         }
         visitor(std::move(entry));
         report.successfulParses++;
@@ -510,11 +496,6 @@ AnalysisReport LogAnalyzer::visitStream(
         report.status = ParseError::CANCELLED;
     } else if (totalSize > 0) {
         (*progressCallback)(100.0, "Complete");
-    }
-
-    if (suppressedWarnings > 0) {
-        std::cerr << "Warning: " << suppressedWarnings
-                  << " more parse warning(s) suppressed for " << sourceIdentifier << ".\n";
     }
 
     return report;

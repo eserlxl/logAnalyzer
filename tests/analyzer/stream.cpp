@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include "analyzer/core.h"
+#include <algorithm>
 #include <fstream>
 #include <filesystem>
 #include <chrono>
@@ -595,6 +596,34 @@ TEST_F(LogAnalyzerStreamTest, StopSkipsBufferedEntryAndRemainingFiles) {
 
     ASSERT_TRUE(result) << result.error().toString();
     EXPECT_EQ(messages, (std::vector<std::string>{"Message 1 from file 1"}));
+}
+
+TEST_F(LogAnalyzerStreamTest, EveryFileHasItsOwnEntriesLineNumbersAndWarnings) {
+    auto settings = analyzer.getSettings();
+    settings.logEntryStartPattern = "^[2X]";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    const std::vector<std::string> files{"test_two_files_1.log", "test_two_files_2.log"};
+    for (const auto& file : files) {
+        std::ofstream out(file);
+        for (int i = 0; i < 12; ++i) out << "X broken\n";
+        out << "2026-01-01 10:00:00 INFO: last\n  of " << file << '\n';
+    }
+
+    std::vector<std::string> entries;
+    testing::internal::CaptureStderr();
+    const auto result = analyzer.analyzeStream(files, [&](const LogEntry& entry) {
+        entries.push_back(entry.sourceFile + ':' + std::to_string(entry.sourceLineNumber.value_or(0)) + ' ' + entry.message);
+        return true;
+    }, ParserErrorAction::Warn);
+    const auto warnings = testing::internal::GetCapturedStderr();
+    for (const auto& file : files) std::remove(file.c_str());
+
+    ASSERT_TRUE(result) << result.error().toString();
+    EXPECT_EQ(entries, (std::vector<std::string>{files[0] + ":13 last\n  of " + files[0], files[1] + ":13 last\n  of " + files[1]}));
+    EXPECT_EQ(std::ranges::count(warnings, '\n'), 22) << warnings;
+    for (const auto& file : files) {
+        EXPECT_NE(warnings.find("Warning: 2 more parse warning(s) suppressed for " + file + ".\n"), std::string::npos) << warnings;
+    }
 }
 
 TEST_F(LogAnalyzerStreamTest, StreamInKeepsOrderWithinAndAcrossOverlappingBatches) {
