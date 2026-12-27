@@ -156,6 +156,20 @@ void expectOffset(const std::string& text, std::chrono::milliseconds offset) {
     EXPECT_LE(*time, after + offset) << text;
 }
 
+// Midnight of the day that lies dayOffset days from today, in a zone whose clocks never change
+void expectMidnight(const std::string& text, int dayOffset) {
+    using namespace std::chrono;
+    const ScopedTimezone zone("XST-5");
+    const auto midnight = [dayOffset] {
+        return floor<days>(system_clock::now() + 5h) + days{dayOffset} - 5h;
+    };
+    const auto before = midnight();
+    const auto time = Utils::parseRelativeTime(text);
+    const auto after = midnight();
+    ASSERT_TRUE(time) << text;
+    EXPECT_TRUE(*time == before || *time == after) << text;
+}
+
 TEST(UtilsTime, ParseRelativeTime) {
     using namespace Utils;
     using namespace std::chrono;
@@ -170,27 +184,9 @@ TEST(UtilsTime, ParseRelativeTime) {
     expectOffset("in 1d", hours(24));
     expectOffset("in 500ms", milliseconds(500));
 
-    // Helper to compute local midnight offset by dayOffset days from now.
-    auto localMidnight = [](int dayOffset) {
-        std::time_t nowT = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-        std::tm tm = *std::localtime(&nowT);
-        tm.tm_hour = 0;
-        tm.tm_min = 0;
-        tm.tm_sec = 0;
-        tm.tm_mday += dayOffset;
-        tm.tm_isdst = -1;
-        return std::chrono::system_clock::from_time_t(std::mktime(&tm));
-    };
-
-    // Test special relative times (local midnight of that day)
-    auto parse_today = parseRelativeTime("today").value();
-    EXPECT_EQ(parse_today, localMidnight(0));
-
-    auto parse_yesterday = parseRelativeTime("yesterday").value();
-    EXPECT_EQ(parse_yesterday, localMidnight(-1));
-
-    auto parse_tomorrow = parseRelativeTime("tomorrow").value();
-    EXPECT_EQ(parse_tomorrow, localMidnight(1));
+    expectMidnight("today", 0);
+    expectMidnight("yesterday", -1);
+    expectMidnight("tomorrow", 1);
 
     // Test invalid formats
     EXPECT_FALSE(parseRelativeTime("10x ago").has_value());
@@ -201,31 +197,9 @@ TEST(UtilsTime, ParseRelativeTime) {
 }
 
 TEST(UtilsTime, ParseRelativeTimeIgnoresLetterCaseOfKeywords) {
-    using namespace Utils;
-
-    auto localMidnight = [](int dayOffset) {
-        std::time_t nowT = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-        std::tm tm = *std::localtime(&nowT);
-        tm.tm_hour = 0;
-        tm.tm_min = 0;
-        tm.tm_sec = 0;
-        tm.tm_mday += dayOffset;
-        tm.tm_isdst = -1;
-        return std::chrono::system_clock::from_time_t(std::mktime(&tm));
-    };
-
-    auto today = parseRelativeTime("ToDaY");
-    ASSERT_TRUE(today.has_value());
-    EXPECT_EQ(*today, localMidnight(0));
-
-    auto yesterday = parseRelativeTime("Yesterday");
-    ASSERT_TRUE(yesterday.has_value());
-    EXPECT_EQ(*yesterday, localMidnight(-1));
-
-    auto tomorrow = parseRelativeTime("ToMoRrOw");
-    ASSERT_TRUE(tomorrow.has_value());
-    EXPECT_EQ(*tomorrow, localMidnight(1));
-
+    expectMidnight("ToDaY", 0);
+    expectMidnight("Yesterday", -1);
+    expectMidnight("ToMoRrOw", 1);
     expectOffset("IN 10s", std::chrono::seconds(10));
     expectOffset("10s AGO", -std::chrono::seconds(10));
 }

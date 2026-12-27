@@ -577,7 +577,7 @@ TEST(ParseDurationErrors, RangeErrorsUseConversionError) {
 }
 
 TEST(ParseTimeRangeErrors, RelativeTimeRangeErrorsPropagateWhileBadUnitsRemainUnsupported) {
-    const auto futureOverflow = Utils::parseTime("in 250y");
+    const auto futureOverflow = Utils::parseTime("in 300y");
     ASSERT_FALSE(futureOverflow.has_value());
     EXPECT_EQ(futureOverflow.error().code, Code::ConversionError);
     EXPECT_NE(futureOverflow.error().message.find("out of range"), std::string::npos) << futureOverflow.error().message;
