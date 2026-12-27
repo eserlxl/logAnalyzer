@@ -8,6 +8,7 @@
 #include "export/core.h"
 #include "stats/core.h"
 #include "utils/string.h"
+#include "../utils/log_json.h"
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <cstdlib> // for getenv
@@ -112,6 +113,17 @@ std::string findUnknownKey(const nlohmann::json& object, const std::string& sect
     return {};
 }
 
+// Copying and converting parsed JSON use stack space proportional to its depth.
+nlohmann::json parseConfiguration(auto&& input) {
+    using Json = nlohmann::json;
+    return Json::parse(input, [](int depth, Json::parse_event_t, const Json&) {
+        if (depth > static_cast<int>(Utils::maxLogJsonDepth)) {
+            throw std::runtime_error("JSON nesting exceeds the limit of " + std::to_string(Utils::maxLogJsonDepth) + " levels.");
+        }
+        return true;
+    });
+}
+
 void resolveIncludes(
     const std::filesystem::path& currentFile,
     nlohmann::json rootJson,
@@ -177,7 +189,7 @@ void resolveIncludes(
             }
 
             try {
-                resolveIncludes(includePath, nlohmann::json::parse(ifs), merged, visitedFiles, errors, expandEnv, loadedFiles);
+                resolveIncludes(includePath, parseConfiguration(ifs), merged, visitedFiles, errors, expandEnv, loadedFiles);
             } catch (const nlohmann::json::exception& e) {
                 errors.push_back("JSON parsing error in include file " + includePath.string() + ": " + e.what());
             } catch (const std::exception& e) {
@@ -409,7 +421,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
 
     std::vector<std::string> errors;
     try {
-        auto rootJson = nlohmann::json::parse(ifs);
+        auto rootJson = parseConfiguration(ifs);
 
         std::set<std::filesystem::path> visitedFiles;
         auto absolutePath = std::filesystem::canonical(filePath, ec);
@@ -435,7 +447,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
 
 std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromJson(const std::string& jsonContent) {
     try {
-        const auto config = nlohmann::json::parse(jsonContent);
+        const auto config = parseConfiguration(jsonContent);
         if (const auto includes = config.find("includes");
             includes != config.end() && (!includes->is_array() || !includes->empty())) {
             return std::unexpected<std::vector<std::string>>({"'includes' requires a file path. Use fromFile instead."});
@@ -446,7 +458,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         return settingsFromJson(config);
     } catch (const nlohmann::json::parse_error& e) {
         return std::unexpected<std::vector<std::string>>({"JSON parsing error: " + std::string(e.what())});
-    } catch (const nlohmann::json::exception& e) {
+    } catch (const std::exception& e) {
         return std::unexpected<std::vector<std::string>>({"JSON data error: " + std::string(e.what())});
     }
 }

@@ -258,6 +258,36 @@ TEST_F(ConfigCoreTest, RejectsUnknownKeysInEachConfigurationSection) {
     }
 }
 
+TEST_F(ConfigCoreTest, DeepNestingIsRefusedBeforeItUsesUpTheStack) {
+    const auto nested = [](size_t groups) {
+        const std::string group = R"({"operator":"AND","operands":[)";
+        std::string text = R"({"rootFilterExpression":)";
+        for (size_t i = 0; i < groups; ++i) text += group;
+        text += R"({"condition":{"field":"message","op":"CONTAINS","value":"a"}})";
+        for (size_t i = 0; i < groups; ++i) text += "]}";
+        return text + "}";
+    };
+    const auto settings = LogAnalyzerSettings::fromJson(nested(50));
+    ASSERT_TRUE(settings) << settings.error().front();
+    EXPECT_TRUE(LogAnalyzerSettings::fromJson(settings->toJson()));
+
+    const std::string limit = "JSON nesting exceeds the limit of 256 levels.";
+    for (const size_t groups : {128, 50000}) {
+        const auto text = nested(groups);
+        const auto refused = LogAnalyzerSettings::fromJson(text);
+        ASSERT_FALSE(refused) << groups;
+        EXPECT_TRUE(refused.error().front().contains(limit)) << refused.error().front();
+
+        createTestFile(testDir / "deep.json", text);
+        createTestFile(testDir / "main.json", R"({"includes":["deep.json"]})");
+        for (const auto* file : {"deep.json", "main.json"}) {
+            const auto fromFile = LogAnalyzerSettings::fromFile(testDir / file);
+            ASSERT_FALSE(fromFile) << file;
+            EXPECT_TRUE(fromFile.error().front().contains(limit)) << fromFile.error().front();
+        }
+    }
+}
+
 TEST_F(ConfigCoreTest, CompactExportSettingsRoundTrip) {
     auto settings = LogAnalyzerSettings::createDefault();
     settings.exportSettings.format = ExportFormat::JSON;
