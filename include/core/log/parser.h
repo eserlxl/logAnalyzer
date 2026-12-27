@@ -165,7 +165,8 @@ public:
     ErrorCode::Result<LogEntry> parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const override; // Changed to ErrorCode::Result<LogEntry>
 
     // Internal parsing logic helper
-    ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const; // Changed to ErrorCode::Result<LogEntry>
+    ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile,
+                                                  bool truncated = false) const;
 
     ParserErrorAction _parserErrorAction; // New: To store the error action
 

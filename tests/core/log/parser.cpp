@@ -894,6 +894,43 @@ TEST(LogParserTest, BufferLimitExceeded) {
     EXPECT_TRUE(parser->flushRemaining().empty());
 }
 
+TEST(LogParserTest, TruncatedEntriesFollowTheErrorAction) {
+    std::vector<std::string> warnings;
+    const auto flush = [&](ParserErrorAction action) {
+        auto parser = DefaultLogParser::create("(.*)", {{LogEntryField::MESSAGE, std::make_optional(1)}},
+                                               {}, "^X", true, action, 4, false,
+                                               [&](const std::string& text) { warnings.push_back(text); });
+        EXPECT_FALSE((*parser)->processLine("X", 7, "app.log"));
+        EXPECT_FALSE((*parser)->processLine("longer", 8, "app.log"));
+        return (*parser)->flushRemaining().at(0);
+    };
+    const auto refused = flush(ParserErrorAction::Throw);
+    ASSERT_FALSE(refused);
+    EXPECT_EQ(refused.error().code, Code::BufferLimitExceeded);
+    EXPECT_EQ(refused.error().jsonPath, "7");
+    EXPECT_TRUE(warnings.empty());
+
+    const auto kept = flush(ParserErrorAction::Warn);
+    ASSERT_TRUE(kept);
+    EXPECT_EQ(kept->message, "X\nlo");
+    ASSERT_EQ(warnings.size(), 1u);
+    EXPECT_TRUE(warnings.front().contains("truncated due to buffer limit")) << warnings.front();
+}
+
+TEST(LogParserTest, MappingsWithoutAGroupAddNoField) {
+    auto parser = DefaultLogParser::create("(.*)", {{LogEntryField::MESSAGE, std::make_optional<size_t>(1)},
+                                                    {LogEntryField::HOST, std::nullopt},
+                                                    {std::string("request"), std::nullopt}},
+                                           {}, std::nullopt, true, ParserErrorAction::Ignore, 1024, false);
+    ASSERT_TRUE(parser);
+    const auto entry = (*parser)->parseLine("text", 1, "app.log");
+    ASSERT_TRUE(entry);
+    EXPECT_EQ(entry->message, "text");
+    EXPECT_TRUE(entry->customFields.empty());
+    ASSERT_EQ(entry->parsingErrors.size(), 1u);
+    EXPECT_EQ(entry->parsingErrors.front().message, "No regex group index specified for HOST (Line: 1)");
+}
+
 TEST(LogParserTest, StrayContinuationByteBeyondLimitKeepsLastDigit) {
     auto parser = DefaultLogParser::create("(.*)", {{LogEntryField::MESSAGE, std::make_optional(1)}},
                                            {}, "^X", true, ParserErrorAction::Warn, 10, true);

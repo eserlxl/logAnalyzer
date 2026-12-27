@@ -188,7 +188,8 @@ std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
 
 
 // Internal parsing logic
-ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
+ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile,
+                                                                bool truncated) const {
     std::match_results<std::string_view::const_iterator> matches;
     DefaultCaptures captures;
     std::string_view continuation;
@@ -227,42 +228,26 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     };
 
     for (const auto& mapping : fieldMappings) {
-        size_t groupIndex = 0;
-        if (mapping.groupIndex.has_value()) {
-            groupIndex = mapping.groupIndex.value();
-            if (groupIndex == 0 || groupIndex > groupCount) {
-                const auto* field = std::get_if<LogEntryField>(&mapping.field);
-                if (field && *field != LogEntryField::CUSTOM) {
-                    entry.parsingErrors.emplace_back(Code::FieldNotFound, "Regex group index " + std::to_string(groupIndex) + " out of bounds for " + Utils::logEntryFieldToString(*field) + " (Line: " + std::to_string(lineNumber) + ")");
-                }
-                continue;
+        const auto* standardField = std::get_if<LogEntryField>(&mapping.field);
+        const size_t groupIndex = mapping.groupIndex.value_or(0);
+        if (groupIndex == 0 || groupIndex > groupCount) {
+            if (standardField && *standardField != LogEntryField::CUSTOM) {
+                const auto problem = mapping.groupIndex ? "Regex group index " + std::to_string(groupIndex) + " out of bounds for "
+                                                        : std::string("No regex group index specified for ");
+                entry.parsingErrors.emplace_back(Code::FieldNotFound,
+                    problem + Utils::logEntryFieldToString(*standardField) + " (Line: " + std::to_string(lineNumber) + ")");
             }
-        } else {
-            // No group index specified, cannot extract from regex for standard fields
-            if (std::holds_alternative<LogEntryField>(mapping.field) && std::get<LogEntryField>(mapping.field) != LogEntryField::CUSTOM) {
-                entry.parsingErrors.emplace_back(ErrorCode::Error(Code::FieldNotFound, "No regex group index specified for " + Utils::logEntryFieldToString(std::get<LogEntryField>(mapping.field)) + " (Line: " + std::to_string(lineNumber) + ")"));
-                continue; // Skip this mapping
-            }
+            continue;
         }
-        
-        std::string extractedValue;
-        if (mapping.groupIndex.has_value()) {
-            if (!useDefaultLayout && !matches[groupIndex].matched) {
-                const auto* field = std::get_if<LogEntryField>(&mapping.field);
-                if (field && *field == LogEntryField::TIMESTAMP) skippedTimestamp = true;
-                if (field && *field == LogEntryField::LEVEL) skippedLevel = true;
-                continue;
-            }
-            if (useDefaultLayout) {
-                extractedValue = captures[groupIndex - 1];
-            } else {
-                extractedValue = matches[groupIndex].str();
-            }
+        if (!useDefaultLayout && !matches[groupIndex].matched) {
+            if (standardField && *standardField == LogEntryField::TIMESTAMP) skippedTimestamp = true;
+            if (standardField && *standardField == LogEntryField::LEVEL) skippedLevel = true;
+            continue;
         }
+        std::string extractedValue = useDefaultLayout ? std::string(captures[groupIndex - 1]) : matches[groupIndex].str();
 
-        if (std::holds_alternative<LogEntryField>(mapping.field)) {
-            LogEntryField field = std::get<LogEntryField>(mapping.field);
-            switch (field) {
+        if (standardField) {
+            switch (*standardField) {
                 case LogEntryField::TIMESTAMP: {
                     matchedTimestamp = true;
                     if (extractedValue.empty()) {
@@ -379,6 +364,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         entry.customFields.insert_or_assign(name, std::move(value));
     }
 
+    if (truncated) {
+        entry.parsingErrors.emplace_back(Code::BufferLimitExceeded, "Multi-line log entry truncated due to buffer limit");
+    }
     if (entry.hasParsingErrors()) {
         const std::string physicalLine = std::to_string(lineNumber);
         for (auto& error : entry.parsingErrors) {
@@ -418,14 +406,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLine(std::string_view line, s
 }
 
 ErrorCode::Result<LogEntry> DefaultLogParser::parseBufferedEntry() const {
-    auto res = parseLineInternal(currentLogEntryBuffer, currentLogEntryStartLineNumber, currentLogEntrySourceFile);
-    if (res.has_value() && currentLogEntryTruncated) {
-        res->parsingErrors.emplace_back(
-            Code::BufferLimitExceeded,
-            "Multi-line log entry truncated due to buffer limit",
-            std::to_string(currentLogEntryStartLineNumber));
-    }
-    return res;
+    return parseLineInternal(currentLogEntryBuffer, currentLogEntryStartLineNumber, currentLogEntrySourceFile, currentLogEntryTruncated);
 }
 
 // New API for multi-line log processing
