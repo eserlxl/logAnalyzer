@@ -21,7 +21,7 @@ jobs:
           -DCMAKE_DISABLE_FIND_PACKAGE_GTest=ON
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build -j4
 
       - name: Build (Offline Mirror Mode)
         run: |
@@ -31,7 +31,7 @@ jobs:
           cp -R build/_deps/cli11-src /tmp/loganalyzer-mirror/cli11
           cp -R build/_deps/googletest-src /tmp/loganalyzer-mirror/googletest
           cmake -S . -B build-offline-mirror -DCMAKE_BUILD_TYPE=Debug -DLOGANALYZER_OFFLINE_DEPS=ON -DLOGANALYZER_FETCH_DEPS=ON -DLOGANALYZER_DEPS_MIRROR_DIR=/tmp/loganalyzer-mirror
-          cmake --build build-offline-mirror --parallel
+          cmake --build build-offline-mirror -j4
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
@@ -64,7 +64,7 @@ jobs:
           -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=thread"
 
       - name: Build (TSAN)
-        run: cmake --build build-tsan --parallel --target analyzer_core
+        run: cmake --build build-tsan -j4 --target analyzer_core
 
       - name: Test (TSAN analyzer_core)
         run: TSAN_OPTIONS=halt_on_error=1 ./build-tsan/tests/analyzer_core --gtest_brief=1
@@ -79,7 +79,7 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build -j4
 
       - name: Install
         run: cmake --install build --prefix /tmp/loganalyzer-install
@@ -110,7 +110,7 @@ jobs:
           cmake -S /tmp/loganalyzer-consumer -B /tmp/loganalyzer-consumer/build -DCMAKE_PREFIX_PATH=/tmp/loganalyzer-install
 
       - name: Build Consumer
-        run: cmake --build /tmp/loganalyzer-consumer/build --parallel
+        run: cmake --build /tmp/loganalyzer-consumer/build -j4
 
       - name: Run Consumer
         run: /tmp/loganalyzer-consumer/build/consumer

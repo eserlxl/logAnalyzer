@@ -67,7 +67,7 @@ Build `logAnalyzer` from source on Linux, macOS, or Windows (via WSL).
 2. Configure and build:
    ```bash
    cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-   cmake --build build --parallel
+   cmake --build build -j4
    ```
 
 3. Install the program and library (optional):
