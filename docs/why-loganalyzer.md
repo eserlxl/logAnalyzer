@@ -24,6 +24,11 @@ memory as the stream grows.
 | `percentile_stats` | Every accepted numeric sample. |
 | `find_gaps` | Every timestamp. |
 
+Without `--stream`, all matching entries stay in memory until they are sorted and
+written. These runs keep less: `--count`, also with statistics of all entries; a page
+that `--limit` or `--last` cuts; and `--dedup-field`, which keeps the entries of the
+distinct keys.
+
 `--stats-interval N` prints cumulative reports. It leaves all counts, keys,
 samples and timestamps in place. See the [statistics options](cli-reference.md#statistics).
 

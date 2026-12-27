@@ -5,6 +5,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <format>
+#include <set>
+#include <string>
+#include <vector>
+
 namespace {
 
 TEST(CliDedupTest, RepeatedFieldsGroupRequestsByHostAndId) {
@@ -25,6 +31,36 @@ TEST(CliDedupTest, RepeatedFieldsGroupRequestsByHostAndId) {
     const auto last = runProgram(args, input);
     ASSERT_EQ(last.exitCode, 0) << last.err;
     EXPECT_EQ(last.out, "second\nthird\nfourth\n");
+}
+
+TEST(CliDedupTest, ManyEntriesKeepTheFirstOrLastOfEachKeyInOutputOrder) {
+    // Batch mode drops repeated entries whenever 4,096 are waiting. The times are not in file order.
+    const auto second = [](int line) { return line * 37 % 60; };
+    ProgramOptions input{.env = {"TZ=UTC"}};
+    std::vector<int> lines;
+    for (int line = 0; line < 10000; ++line) {
+        input.input += std::format("2026-01-01 10:00:{:02} INFO: {} user={}\n", second(line), line, line % 7);
+        lines.push_back(line);
+    }
+    for (const bool descending : {false, true}) {
+        for (const bool keepLast : {false, true}) {
+            SCOPED_TRACE(std::format("descending {}, keep last {}", descending, keepLast));
+            auto sorted = lines;
+            std::ranges::stable_sort(sorted, [&](int a, int b) { return descending ? second(a) > second(b) : second(a) < second(b); });
+            if (keepLast) std::ranges::reverse(sorted);
+            std::set<int> seen;
+            std::erase_if(sorted, [&](int line) { return !seen.insert(line % 7).second; });
+            if (keepLast) std::ranges::reverse(sorted);
+            std::string expected;
+            for (const int line : sorted) expected += std::format("{} user={}\n", line, line % 7);
+
+            std::vector<std::string> args{"-", "--dedup-field", "user", "--order", descending ? "desc" : "asc", "--text-format", "{message}"};
+            if (keepLast) args.emplace_back("--dedup-keep-last");
+            const auto result = runProgram(args, input);
+            EXPECT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.out, expected);
+        }
+    }
 }
 
 TEST(CliDedupTest, SeparatorsAndMissingFieldsDoNotMergeUnrelatedEntries) {

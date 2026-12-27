@@ -591,16 +591,17 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
     if (cliOptions.limit && *cliOptions.limit <= std::numeric_limits<size_t>::max() - offset) {
         keep = offset + *cliOptions.limit;
     }
-    const bool canTrim = keep != 0 && cliOptions.dedupField.empty();
+    const bool deduplicate = !cliOptions.dedupField.empty();
+    size_t kept = deduplicate ? 0 : keep;
     // Statistics cover the page of results. Without them, or with a page of all entries, no entry has to be kept.
     const bool countDirectly = cliOptions.countOnly &&
-        (statisticConfigs.empty() || (cliOptions.dedupField.empty() && keep == 0 && offset == 0));
+        (statisticConfigs.empty() || (!deduplicate && keep == 0 && offset == 0));
 
     size_t matchCount = 0;
     size_t filterFailures = 0;
     std::vector<LogEntry> filteredEntries;
     std::unordered_set<std::string> seenKeys;
-    const auto sortEntries = [&] {
+    const auto sortAndDeduplicate = [&] {
         LogAnalyzer::sortByTimestamp(filteredEntries);
         if (!exportSettings.customSortField.empty()) {
             LogAnalyzer::sortByCustomField(filteredEntries, exportSettings.customSortField, sortOrder);
@@ -618,6 +619,8 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
                     : LogAnalyzer::lessByField(b, a, sortBy);
             });
         }
+        Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast,
+                               cliOptions.additionalDedupFields);
     };
 
     for (const auto& path : inputPaths) {
@@ -630,10 +633,12 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
                 return;
             }
             filteredEntries.push_back(std::move(entry));
-            // Stable sorts keep earlier entries ahead of new ones on ties.
-            if (canTrim && filteredEntries.size() >= 4096 && filteredEntries.size() / 2 >= keep) {
-                sortEntries();
-                if (cliOptions.last) {
+            // Stable sorts keep earlier entries ahead of new ones on ties, so a cut while reading changes no result.
+            if ((deduplicate || keep != 0) && filteredEntries.size() >= 4096 && filteredEntries.size() / 2 >= kept) {
+                sortAndDeduplicate();
+                if (deduplicate) {
+                    kept = filteredEntries.size();
+                } else if (cliOptions.last) {
                     const auto start = filteredEntries.end() - static_cast<std::ptrdiff_t>(keep);
                     filteredEntries.erase(filteredEntries.begin(), start);
                 } else {
@@ -656,9 +661,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
     countFurtherFilterFailures(filterFailures);
 
     if (!countDirectly) {
-        sortEntries();
-        Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast,
-                               cliOptions.additionalDedupFields);
+        sortAndDeduplicate();
         matchCount = filteredEntries.size();
     }
 

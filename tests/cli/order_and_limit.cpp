@@ -51,6 +51,7 @@ TEST_F(CliOrderAndLimitTest, CountAndSelectiveOutputFitWithoutStoringAllEntries)
     EXPECT_EQ(run({"--count", "--last", "2"}).out, "2\n");
     EXPECT_EQ(run({"--count", "--expression", "message contains 'x'"}).out, "70000\n");
     EXPECT_EQ(run({"--count", "--dedup-field", "message"}).out, "2\n");
+    EXPECT_EQ(run({"--dedup-field", "message", "--text-format", "{message}"}).out, "x\ny\n");
     const auto withReport = run({"--count", "--expression", "message contains 'x'", "--stats", "unique_messages"});
     EXPECT_EQ(withReport.out, "70000\n");
     EXPECT_TRUE(withReport.err.contains(R"("counts":{"x":70000})")) << withReport.err;
