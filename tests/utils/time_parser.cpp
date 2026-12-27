@@ -71,6 +71,19 @@ TEST(TimeParserWithFormats, YearlessDatesUseLocalYearAndAllowOneDayAhead) {
     EXPECT_EQ(Utils::detail::resolveYearlessTime(tm, now), sys_days{2025y/January/1} + 22h + 1s);
 }
 
+TEST(TimeParserWithFormats, YearlessTimeKeepsItsZone) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC-3", 1);
+    tzset();
+    for (const auto& [text, format] : {std::pair{"Jan 10 10:00:00 UTC", "%b %d %H:%M:%S %Z"},
+                                       std::pair{"Jan 10 10:00:00Z", "%b %d %H:%M:%SZ"},
+                                       std::pair{"Jan 10 12:00:00 +0200", "%b %d %H:%M:%S %z"}}) {
+        const auto time = Utils::parseTimeWithFormats(text, {format});
+        ASSERT_TRUE(time) << text;
+        EXPECT_EQ(*time - floor<days>(*time), 10h) << text;
+    }
+}
+
 TEST(TimeParserWithFormats, YearlessTimeCanBelongToTheNextYearOnNewYearsEve) {
     using namespace std::chrono;
     setenv("TZ", "UTC", 1);

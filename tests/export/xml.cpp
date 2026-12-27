@@ -246,7 +246,7 @@ TEST(ExportXmlTest, ReplacesForbiddenControlCharsNonCharsAndInvalidUtf8WithRepla
     settings.fieldsToExport = {ExportFieldMapping(LogEntryField::MESSAGE)};
 
     // Mix ANSI ESC (\x1B), NUL (\x00), white space (\t \n, and \r as a reference), U+FFFE, U+FFFF,
-    // invalid UTF-8 (\xFF, truncated \xE2\x82, surrogate \xED\xA0\x80), and valid UTF-8 (café, €).
+    // invalid UTF-8 (\xFF, truncated \xE2\x82, surrogate \xED\xA0\x80, overlong \xC0\xAF), and valid UTF-8 (café, €).
     std::string raw = "\x1B[31merr\x1B[0m";
     raw.push_back('\0');
     raw += "\t\n\r";
@@ -257,6 +257,7 @@ TEST(ExportXmlTest, ReplacesForbiddenControlCharsNonCharsAndInvalidUtf8WithRepla
     raw += "\xE2\x82";     // truncated 3-byte sequence followed by 'A'
     raw += "A";
     raw += "\xED\xA0\x80"; // UTF-8 surrogate U+D800
+    raw += "\xC0\xAF";     // a slash in two bytes
     raw += "caf\xC3\xA9 \xE2\x82\xAC";
 
     const std::string output = exportXml({makePlainEntry(1, LogLevel::ERROR, raw)}, settings);
@@ -270,7 +271,7 @@ TEST(ExportXmlTest, ReplacesForbiddenControlCharsNonCharsAndInvalidUtf8WithRepla
         "\xEF\xBF\xBD"
         "\xEF\xBF\xBD"
         "A"
-        "\xEF\xBF\xBD"
+        "\xEF\xBF\xBD\xEF\xBF\xBD"
         "caf\xC3\xA9 \xE2\x82\xAC";
     const std::string expected =
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"

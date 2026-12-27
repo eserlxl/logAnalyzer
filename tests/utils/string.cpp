@@ -386,7 +386,9 @@ TEST_F(StringUtilsTest, ParseHumanReadableSizeBasic) {
     ASSERT_TRUE(withWhitespace.has_value());
     EXPECT_EQ(*withWhitespace, 2u * 1024u * 1024u);
 
-    EXPECT_EQ(Utils::parseHumanReadableSize("1gb").value(), 1ULL << 30);
+    for (const auto& [text, shift] : {std::pair{"1B", 0}, std::pair{"1K", 10}, std::pair{"1m", 20}, std::pair{"1gb", 30}}) {
+        EXPECT_EQ(Utils::parseHumanReadableSize(text).value(), 1ULL << shift) << text;
+    }
     if constexpr (sizeof(size_t) >= 8) {
         EXPECT_EQ(Utils::parseHumanReadableSize("1TB").value(), 1ULL << 40);
     }

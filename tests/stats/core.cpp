@@ -74,6 +74,14 @@ TEST_F(StatisticsTest, FieldValueCountCollectorForLevel) {
     EXPECT_EQ(report["counts"]["ERROR"], 2);
 }
 
+TEST_F(StatisticsTest, FieldValueCountCollectorForTimestamp) {
+    FieldValueCountCollector collector("timestamp");
+    for (const auto& entry : entries) collector.collect(entry);
+    const auto report = collector.generateReport();
+    EXPECT_EQ(report["total_unique_values"], entries.size());
+    EXPECT_EQ(report["counts"][Utils::formatTimestamp(*entries.front().timestamp)], 1);
+}
+
 TEST_F(StatisticsTest, FieldValueCountCollectorForCustomField) {
     FieldValueCountCollector collector("customFields", "session");
     for (const auto& entry : entries) {
@@ -1204,6 +1212,7 @@ TEST_F(StatisticsTest, GapDetectorCollectorSkipsNoTimestamp) {
     LogEntry e;
     e.message = "no ts";
     collector.collect(e);
+    collector.collect(entries.front());
     const json report = collector.generateReport();
     ASSERT_EQ(report["gap_count"], 0);
     ASSERT_TRUE(report["gaps"].empty());

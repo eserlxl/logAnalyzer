@@ -106,6 +106,14 @@ TEST(UtilsTime, ParseDuration) {
     EXPECT_EQ(parseDuration("2h", false).value(), std::chrono::hours(2));
     EXPECT_EQ(parseDuration("1d", false).value(), std::chrono::days(1));
 
+    for (const auto& [text, duration] : {std::pair{"2 seconds", std::chrono::seconds(2)},
+                                         std::pair{"1 minute", std::chrono::seconds(60)},
+                                         std::pair{"5minutes", std::chrono::seconds(300)},
+                                         std::pair{"1 hour", std::chrono::seconds(3600)},
+                                         std::pair{"2 days", std::chrono::seconds(172800)}}) {
+        EXPECT_EQ(parseDuration(text, false).value(), duration) << text;
+    }
+
     EXPECT_EQ(parseDuration("500ms"), std::chrono::milliseconds(500));
     EXPECT_EQ(parseDuration("500ms", false), std::chrono::milliseconds(500));
     EXPECT_EQ(parseDuration("500ms", true).value(), std::chrono::milliseconds(500));
