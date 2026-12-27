@@ -94,7 +94,7 @@ compact JSON representation. See [Reading JSON Lines](usage-examples.md#reading-
 
 #### Text input
 
-Without a configuration file, `--field-map` replaces all three default mappings.
+Without a configuration file, or together with `--pattern`, `--field-map` replaces all three default mappings.
 With the built-in pattern, group 1 is the timestamp, group 2 keeps the level's original spelling,
 and group 3 contains every byte after the required space following the colon. Group 3 can be empty.
 An embedded carriage return breaks the match. A final carriage return in a CRLF line ending is removed

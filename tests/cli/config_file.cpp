@@ -137,6 +137,10 @@ TEST(CliConfigFileTest, FieldMapsReplaceBuiltInMappingsAndUpdateFileMappings) {
         "--on-parse-error", "fail", "--text-format", "{message}"});
     ASSERT_EQ(standalone.exitCode, 0) << standalone.err;
     EXPECT_EQ(standalone.out, "message\n");
+    const auto builtInPattern = runProgram({dir.write("plain.log", "2026-01-01 10:00:00 INFO: text\n"),
+        "--field-map", "3=message", "--text-format", "{level} {message}"});
+    ASSERT_EQ(builtInPattern.exitCode, 0) << builtInPattern.err;
+    EXPECT_EQ(builtInPattern.out, "UNKNOWN text\n");
 
     const auto logPath = dir.write("app.log", "ERROR old new\n");
     const auto configPath = dir.write("app.json", R"json({
@@ -148,6 +152,12 @@ TEST(CliConfigFileTest, FieldMapsReplaceBuiltInMappingsAndUpdateFileMappings) {
         "--on-parse-error", "fail"});
     ASSERT_EQ(updated.exitCode, 0) << updated.err;
     EXPECT_EQ(updated.out, "ERROR new\n");
+
+    // The mappings of the file count the groups of its own pattern.
+    const auto other = runProgram({logPath, "--config", configPath, "--pattern", R"(^\w+ (\w+) (\w+)$)", "--field-map", "1=host",
+        "--field-map", "2=message", "--text-format", "{level} {host} {message}", "--on-parse-error", "fail"});
+    ASSERT_EQ(other.exitCode, 0) << other.err;
+    EXPECT_EQ(other.out, "UNKNOWN old new\n");
 }
 
 TEST(CliConfigFileTest, StructuredFieldTriesFormatsInOrderForEachEntryInBothModes) {

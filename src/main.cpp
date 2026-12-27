@@ -167,7 +167,8 @@ bool loadAndValidateSettings(
     }
 
     if (!cliOptions.fieldMaps.empty()) {
-        if (cliOptions.configPath.empty()) {
+        // Mappings count the groups of a pattern, so a new pattern leaves those of the file without a meaning.
+        if (cliOptions.configPath.empty() || cliOptions.parsePatternSpecified) {
             analyzerSettings.fieldMappings.clear();
         }
         // Explicit --field-map entries take precedence even when they match the built-in mappings.

@@ -479,6 +479,6 @@ Order of precedence from highest to lowest:
 
 The CLI combines these settings as follows.
 - `--pattern`, `--multiline-start-pattern`, `--max-multiline-buffer` and `--on-parse-error` override the corresponding parser settings. Set `caseSensitiveParsing` in the file. `--case-sensitive` affects only keyword and regex filters.
-- With `--config`, `--field-map` replaces the mappings for each named field and keeps other fields. Without it, the list replaces all defaults. `--map-level` updates individual level names.
+- With `--config`, `--field-map` replaces the mappings for each named field and keeps other fields. Together with `--pattern`, or without a file, the list replaces all mappings. `--map-level` updates individual level names.
 - `--expression` replaces `rootFilterExpression`. File rules and other CLI filters still apply. `--stats` adds collectors to those from the file.
 - Output options override individual properties. `--csv-fields` replaces `fieldsToExport` for CSV and `--json-fields` does so for JSON and NDJSON.
