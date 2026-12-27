@@ -236,12 +236,10 @@ struct FilterCondition {
 
     static ErrorCode::Result<FilterCondition> checked(FilterCondition fc) {
         if (auto result = fc.validate(); !result) return std::unexpected(result.error());
-        const bool isSet = fc.op == FilterOperator::IN || fc.op == FilterOperator::NOT_IN;
-        if (const auto* text = std::get_if<std::string>(&fc.value); text && isSet) {
-            fc.value = *detail::parseInValues(*text); // validate() has read this list without an error.
-        } else if (fc.op == FilterOperator::REGEX || (fc.valueType == FilterValueType::REGEX && !isSet)) {
-            // An invalid pattern stays uncompiled, so evaluate() reports InvalidRegex.
-            (void)fc.compileRegex();
+        if (fc.op == FilterOperator::IN || fc.op == FilterOperator::NOT_IN) {
+            if (const auto* text = std::get_if<std::string>(&fc.value)) {
+                fc.value = *detail::parseInValues(*text); // validate() has read this list without an error.
+            }
         }
         return fc;
     }

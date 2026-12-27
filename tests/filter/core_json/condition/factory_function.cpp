@@ -3,6 +3,9 @@
 
 #include <gtest/gtest.h>
 #include "core/log/types.h"
+#include "filter/condition_evaluation.h"
+#include "filter/expression.h"
+#include "filter/legacy.h"
 #include <nlohmann/json.hpp>
 #include "filter_json_fixture.h"
 
@@ -50,20 +53,20 @@ TEST_F(FilterJsonTest, FactoryFailureForDatetimeWithEmptyFormat) {
     EXPECT_EQ(result.error().message, "datetimeFormat cannot be empty for DATETIME type.");
 }
 
-TEST_F(FilterJsonTest, FactoriesPrecompileValidRegexConditions) {
-    auto r1 = FilterCondition::createString(LogEntryField::MESSAGE, FilterOperator::REGEX, "err-[0-9]+", true);
-    ASSERT_TRUE(r1.has_value());
-    EXPECT_TRUE(r1->compiledRegex.has_value());
-
-    auto r2 = FilterCondition::createTyped(LogEntryField::MESSAGE, FilterOperator::REGEX, "warn-[0-9]+", FilterValueType::REGEX, false);
-    ASSERT_TRUE(r2.has_value());
-    EXPECT_TRUE(r2->compiledRegex.has_value());
-
-    auto r3 = FilterCondition::createCustomString("path", FilterOperator::REGEX, "^/api/v[0-9]+/", true);
-    ASSERT_TRUE(r3.has_value());
-    EXPECT_TRUE(r3->compiledRegex.has_value());
-
-    auto r4 = FilterCondition::createCustomTyped("path", FilterOperator::EQUALS, "^/api/v[0-9]+/", FilterValueType::REGEX, false);
-    ASSERT_TRUE(r4.has_value());
-    EXPECT_TRUE(r4->compiledRegex.has_value());
+TEST_F(FilterJsonTest, FactoryConditionsUseTheirPresentPattern) {
+    LogEntry entry;
+    for (auto condition : {FilterCondition::createString(LogEntryField::MESSAGE, FilterOperator::REGEX, "^login$").value(),
+                           createFilterRuleCondition({LogEntryField::MESSAGE, FilterOperator::REGEX, "^login$"}).value()}) {
+        condition.value = std::string("^logout$");
+        for (const bool caseSensitive : {false, true}) {
+            condition.caseSensitive = caseSensitive;
+            const FilterExpression expression(condition);
+            for (const auto& [message, expected] : {std::pair{"login", false}, {"logout", true}, {"LOGOUT", !caseSensitive}}) {
+                SCOPED_TRACE(message);
+                entry.message = message;
+                EXPECT_EQ(expression.evaluate(entry), expected);
+                EXPECT_EQ(evaluateCondition(condition, entry), expected);
+            }
+        }
+    }
 }

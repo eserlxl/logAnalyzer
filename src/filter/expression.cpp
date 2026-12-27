@@ -54,7 +54,7 @@ ErrorCode::Result<FilterCondition> createFilterRuleCondition(const FilterRule& r
     if (!detail::isRelationalOperator(rule.op)) {
         auto condition = FilterCondition::createString(rule.field, rule.op, rule.value, rule.caseSensitive);
         // The string factory defers regex errors, but configured rules must fail at startup.
-        if (condition && rule.op == FilterOperator::REGEX && !condition->compiledRegex) {
+        if (condition && rule.op == FilterOperator::REGEX && !FilterCondition(*condition).compileRegex()) {
             return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern in FilterRule: " + rule.value));
         }
         return condition;
