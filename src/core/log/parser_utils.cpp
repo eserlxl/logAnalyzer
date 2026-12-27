@@ -71,12 +71,13 @@ bool isBlankInLine(unsigned char c) noexcept {
 }
 
 // Whether the text is an absolute folder, as in C:\Tmp\ or \\server\share\. Behind a separator the last backslash escapes
-// a quote instead: C:\x.exe /k=\"/a b\". With a second colon the text is a message: C:\x.py:9: split(\",\").
+// a quote instead: C:\x.exe /k=\"/a b\". With a colon behind the one of C:\ or \\?\C:\ the text is a message:
+// C:\x.py:9: split(\",\").
 bool isWindowsFolder(std::string_view text) noexcept {
     const bool drive = text.size() > 2 && text.substr(1, 2) == ":\\";
     return (drive && text.size() == 3) ||
            ((drive || text.starts_with("\\\\")) && !std::string_view(" =\\").contains(text[text.size() - 2]) &&
-            text.find(':', 2) == std::string_view::npos);
+            text.find(':', drive ? 2 : 6) == std::string_view::npos);
 }
 
 // "status == 200" compares and "a => b" points somewhere. A mail header such as subject==?utf-8?Q?hi?= does assign.

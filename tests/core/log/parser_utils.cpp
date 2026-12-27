@@ -228,7 +228,7 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_WindowsFolderEndsBeforeAnyText) 
     };
     for (const std::string q : {"\"", "'"}) {
         const std::string user = "user=" + q + "ann" + q;
-        for (const std::string folder : {R"(C:\)", R"(d:\Files (x86)\)", R"(\\server\share\)", R"(Tmp\)"}) {
+        for (const std::string folder : {R"(C:\)", R"(d:\Files (x86)\)", R"(\\server\share\)", R"(\\?\C:\Tmp\)", R"(Tmp\)"}) {
             for (const std::string& next : {"; " + user, "] [" + user, "|" + user, "</dir>" + user, " user = " + q + "ann" + q,
                                             " is " + q + "denied" + q + " " + user,
                                             ": " + q + "Access is denied." + q + " (" + user}) {
@@ -267,7 +267,7 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedTextInsideAValueEndsNoFold
              {R"(C:\x.py:42 open()" + e + "/api?x=1" + e + ") user=fake", "auth " + e + "basic" + e + " token=YWJj==",
               "ok " + e + "a=x" + e + " c=", "copied " + e + "a.txt" + e + R"( to C:\Tmp\)",
               e + R"(C:\My Files\x.exe)" + e + R"( /out:C:\Tmp\)", R"(C:\Hits )" + e + R"(99\)",
-              "x=" + e + "a" + e + " 5" + e + R"(x3 in C:\Tmp\)", R"(C:\x.py:9: split()" + e + "," + e + ")", std::string("\\")}) {
+              "x=" + e + "a" + e + " 5" + e + R"(x3 in C:\Tmp\)", R"(C:\x: split()" + e + "," + e + ")", std::string("\\")}) {
             for (const auto& [rest, path] : Fields{{" path=" + q + "/var/log" + q, "/var/log"}, {", path=" + q + q, ""}, {";path=x", "x"}}) {
                 const std::string line = "msg=" + q + value + q + rest;
                 Fields results;
