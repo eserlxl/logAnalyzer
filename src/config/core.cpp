@@ -24,6 +24,16 @@ void ConfigUtils::mergeFieldMappings(std::vector<FieldMapping>& base, const std:
     base = std::move(merged);
 }
 
+LogAnalyzerSettings& LogAnalyzerSettings::replaceFieldMapping(std::variant<LogEntryField, std::string> field, int groupIndex, const std::string& format) {
+    if (groupIndex <= 0) return *this; // Validation: groupIndex must be positive
+    FieldMapping mapping;
+    mapping.field = std::move(field);
+    mapping.groupIndex = static_cast<size_t>(groupIndex);
+    if (!format.empty()) mapping.formats.push_back(format);
+    ConfigUtils::mergeFieldMappings(fieldMappings, {mapping});
+    return *this;
+}
+
 void LogAnalyzerSettings::merge(const LogAnalyzerSettings& other) {
     // Overwrite simple scalar values if the source has them set to a non-default.
     if (!other.lineParsePattern.empty() && other.lineParsePattern != DEFAULT_LOG_REGEX_PATTERN_INTERNAL) {

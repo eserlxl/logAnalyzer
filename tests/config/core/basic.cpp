@@ -137,6 +137,16 @@ TEST_F(LogAnalyzerConfigTest, ClearFieldMappings) {
     ASSERT_TRUE(settings.fieldMappings.empty());
 }
 
+TEST_F(LogAnalyzerConfigTest, AddFieldMappingReplacesEveryMappingOfItsField) {
+    auto loaded = LogAnalyzerSettings::fromJson(R"({"fieldMappings": [{"field": "host", "groupIndex": 1},
+        {"field": "level", "groupIndex": 2}, {"field": "host", "groupIndex": 3}]})");
+    ASSERT_TRUE(loaded);
+    loaded->addFieldMapping(LogEntryField::HOST, 4);
+    ASSERT_EQ(loaded->fieldMappings.size(), 2u);
+    EXPECT_EQ(loaded->fieldMappings[0].groupIndex, 4u);
+    EXPECT_EQ(loaded->fieldMappings[1].groupIndex, 2u);
+}
+
 TEST_F(LogAnalyzerConfigTest, AddDuplicateFieldMapping) {
     // Behavior: Last one wins (overwrite)
     settings.clearFieldMappings()

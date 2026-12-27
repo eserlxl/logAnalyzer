@@ -123,18 +123,7 @@ struct LogAnalyzerSettings {
     LogAnalyzerSettings& clearStatisticConfigs() { statisticConfigs.clear(); return *this; }
 
 private: // Helper for consistency
-    LogAnalyzerSettings& replaceFieldMapping(std::variant<LogEntryField, std::string> field, int groupIndex, const std::string& format) {
-        if (groupIndex <= 0) return *this; // Validation: groupIndex must be positive
-        FieldMapping mapping;
-        mapping.field = std::move(field);
-        mapping.groupIndex = static_cast<size_t>(groupIndex);
-        if (!format.empty()) mapping.formats.push_back(format);
-
-        const auto it = std::ranges::find(fieldMappings, mapping.field, &FieldMapping::field);
-        if (it == fieldMappings.end()) fieldMappings.push_back(std::move(mapping));
-        else *it = std::move(mapping);
-        return *this;
-    }
+    LogAnalyzerSettings& replaceFieldMapping(std::variant<LogEntryField, std::string> field, int groupIndex, const std::string& format);
 
     // Helper to initialize default field mappings.
     void initializeDefaultFieldMappings() {
