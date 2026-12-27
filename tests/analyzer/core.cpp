@@ -129,7 +129,7 @@ TEST_F(LogAnalyzerTest, PublicApiInvalidInputsReturnErrorsWithoutThrowing) {
     ErrorCode::Result<void> streamResult;
     EXPECT_NO_THROW({ streamResult = analyzer.analyzeStream({"missing.log"}, [](const LogEntry&) { return true; }, ParserErrorAction::Warn); });
     ASSERT_FALSE(streamResult.has_value());
-    EXPECT_EQ(streamResult.error().code, Code::FileNotReadable);
+    EXPECT_EQ(streamResult.error().code, Code::FileNotFound);
 }
 
 TEST_F(LogAnalyzerTest, CancellationStatusTakesPrecedenceOverParseErrors) {
@@ -184,19 +184,32 @@ TEST_F(LogAnalyzerTest, DeprecatedLoadAndReplacePatternUsesProvidedPattern) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
-    auto result = analyzer.loadAndReplace(filePath, R"(^(\w+)\|(.*)$)");
+    const auto loadWith = [&](const std::string& pattern) { return analyzer.loadAndReplace(filePath, pattern); };
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #elif defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
-    std::remove(filePath.c_str());
+    auto result = loadWith(R"(^(\w+)\|(.*)$)");
     ASSERT_TRUE(result.has_value()) << result.error().toString();
     EXPECT_EQ(result->successfulParses, 2);
     const auto entries = analyzer.getEntriesSnapshot();
     ASSERT_EQ(entries.size(), 2u);
     EXPECT_EQ(entries[0].message, "message-a");
     EXPECT_EQ(entries[1].message, "message-b");
+
+    {
+        std::ofstream ofs(filePath);
+        ofs << "2026-01-01 10:00:00 ERROR: built-in format\n";
+    }
+    // The built-in pattern brings its own field mappings.
+    result = loadWith(std::string(DEFAULT_LOG_REGEX_PATTERN_SV));
+    std::remove(filePath.c_str());
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    const auto builtIn = analyzer.getEntriesSnapshot();
+    ASSERT_EQ(builtIn.size(), 1u);
+    EXPECT_EQ(builtIn[0].level, LogLevel::ERROR);
+    EXPECT_EQ(builtIn[0].message, "built-in format");
 }
 
 TEST_F(LogAnalyzerTest, GetFilteredEntriesInvalidRegex) {

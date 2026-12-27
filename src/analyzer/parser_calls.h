@@ -4,8 +4,10 @@
 #pragma once
 
 #include "core/log/parser.h"
+#include <fstream>
 #include <iostream>
 #include <new>
+#include <utility>
 
 // A registered parser can be the program's own. What it throws counts as an error of the present line,
 // so that every mode treats it alike. Running out of memory is no property of a line.
@@ -33,6 +35,9 @@ inline std::vector<ErrorCode::Result<LogEntry>> flushRemaining(ILogParser& parse
         return failed;
     }
 }
+
+// Opens a file, or standard input for "-". The text is the name of the input in messages.
+ErrorCode::Result<std::pair<std::istream*, std::string>> openInputStream(const std::string& filePath, std::ifstream& file);
 
 // Prints the first parse warnings of an input. However the run ends, the destructor tells how many followed.
 class ParseWarnings {

@@ -10,7 +10,6 @@
 #include "utils/dedup.h"
 #include "core/error.h"
 #include <nlohmann/json.hpp>
-#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -42,23 +41,10 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
     // The default parser sets the source before applying captures, which can be empty.
     const bool useSourceFallback = dynamic_cast<DefaultLogParser*>(&parser) == nullptr;
     for (const auto& filePath : filePaths) {
-        std::istream* input;
         std::ifstream file;
-        if (filePath == Utils::STDIN_FILE_PATH) {
-            input = &std::cin;
-        } else {
-            std::error_code ec;
-            if (std::filesystem::is_directory(filePath, ec)) {
-                return std::unexpected(ErrorCode::Error::fileNotReadable(filePath));
-            }
-            file.open(filePath);
-            if (!file.is_open()) {
-                 return std::unexpected(ErrorCode::Error::fileNotReadable(filePath));
-            }
-            input = &file;
-        }
-
-        const std::string displaySource = (filePath == Utils::STDIN_FILE_PATH ? "stdin" : filePath);
+        const auto opened = LogAnalyzerInternal::openInputStream(filePath, file);
+        if (!opened) return std::unexpected(opened.error());
+        const auto& [input, displaySource] = *opened;
         LogAnalyzerInternal::ParseWarnings warnings(errorAction, displaySource);
 
         std::string line;

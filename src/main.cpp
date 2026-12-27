@@ -15,7 +15,6 @@
 #include "filter/legacy.h"
 #include "filter/parser.h"
 #include "filter/types.h"
-#include "stats/core.h"
 #include "stats/helpers.h"
 #include <algorithm>
 #include <chrono>
@@ -666,11 +665,6 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
         return std::nullopt;
     }
     if (!statisticConfigs.empty()) {
-        for (const auto& config : statisticConfigs) {
-            if (auto collector = Statistics::createCollector(config)) {
-                analyzer.addStatisticCollector(std::move(collector));
-            }
-        }
         analyzer.processEntriesForStatistics(filteredEntries);
         if (writeStatsFirst && !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1))) {
             return std::nullopt;
@@ -726,11 +720,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    // In batch mode, defer collector creation until after filtering so loading does not count entries twice.
-    const auto statisticConfigs = analyzerSettings.statisticConfigs;
-    if (!cliOptions.streamMode) {
-        analyzerSettings.statisticConfigs.clear();
-    }
+    const auto& statisticConfigs = analyzerSettings.statisticConfigs;
 
     LogAnalyzer analyzer(analyzerSettings);
     if (cliOptions.inputFormat == "json") {

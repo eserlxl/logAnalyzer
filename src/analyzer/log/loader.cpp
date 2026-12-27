@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
+#include "../parser_calls.h"
 #include "core/log/parser.h"
 #include "utils/core.h"
 #include <fstream>
@@ -14,8 +15,7 @@
 #include <iterator>
 #include <filesystem>
 
-namespace {
-ErrorCode::Result<std::pair<std::istream*, std::string>> openInputStream(
+ErrorCode::Result<std::pair<std::istream*, std::string>> LogAnalyzerInternal::openInputStream(
     const std::string& filePath,
     std::ifstream& file)
 {
@@ -36,7 +36,6 @@ ErrorCode::Result<std::pair<std::istream*, std::string>> openInputStream(
     }
     return std::make_pair(static_cast<std::istream*>(&file), filePath);
 }
-} // namespace
 
 ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplace(
     const std::string& filePath,
@@ -55,7 +54,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::loadAndReplaceWithParser(
     ILogParser* parser
 ) {
     std::ifstream file;
-    auto streamResult = openInputStream(filePath, file);
+    auto streamResult = LogAnalyzerInternal::openInputStream(filePath, file);
     if (!streamResult) {
         return std::unexpected(streamResult.error());
     }
@@ -101,11 +100,6 @@ std::expected<void, LogParseError> LogAnalyzer::load(const std::string& filePath
         return std::unexpected(LogParseError{status, result.error().message, 0});
     }
 
-    const auto& report = *result;
-    if (report.status != ParseError::SUCCESS && report.status != ParseError::PARTIAL_FAILURE) {
-        return std::unexpected(LogParseError{report.status, report.parseErrors.empty() ? "" : report.parseErrors[0].message, 0});
-    }
-    
     return {};
 }
 
@@ -150,7 +144,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::visitFile(
         return std::unexpected(ErrorCode::Error::invalidArgument("visitor"));
     }
     std::ifstream file;
-    auto streamResult = openInputStream(filePath, file);
+    auto streamResult = LogAnalyzerInternal::openInputStream(filePath, file);
     if (!streamResult) {
         return std::unexpected(streamResult.error());
     }
@@ -180,7 +174,7 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::appendWithParser(
     ILogParser* parser
 ) {
     std::ifstream file;
-    auto streamResult = openInputStream(filePath, file);
+    auto streamResult = LogAnalyzerInternal::openInputStream(filePath, file);
     if (!streamResult) {
         return std::unexpected(streamResult.error());
     }

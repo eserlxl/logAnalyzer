@@ -104,8 +104,8 @@ LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
     }
 
     for (const auto& config : currentSettings_.statisticConfigs) {
-        if (auto collector = createStatisticCollector(config)) {
-            collectors_.push_back(collector);
+        if (auto collector = Statistics::createCollector(config)) {
+            collectors_.push_back(std::move(collector));
         }
     }
 }
@@ -128,8 +128,8 @@ ErrorCode::Result<void> LogAnalyzer::setSettings(const LogAnalyzerSettings& sett
     std::vector<std::shared_ptr<IStatisticCollector>> newCollectors;
     newCollectors.reserve(newSettings.statisticConfigs.size());
     for (const auto& config : newSettings.statisticConfigs) {
-        if (auto collector = createStatisticCollector(config)) {
-            newCollectors.push_back(collector);
+        if (auto collector = Statistics::createCollector(config)) {
+            newCollectors.push_back(std::move(collector));
         }
     }
 
@@ -503,10 +503,7 @@ AnalysisReport LogAnalyzer::visitStream(
 
 void LogAnalyzer::setDefaultFieldMappings(LogAnalyzerSettings& settings)
 {
-    settings.fieldMappings.clear();
-    settings.fieldMappings.emplace_back(LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), std::vector<std::string>{"%Y-%m-%d %H:%M:%S"});
-    settings.fieldMappings.emplace_back(LogEntryField::LEVEL, std::make_optional<size_t>(2));
-    settings.fieldMappings.emplace_back(LogEntryField::MESSAGE, std::make_optional<size_t>(3));
+    settings.fieldMappings = LogAnalyzerSettings{}.fieldMappings;
 }
 
 AnalysisReport LogAnalyzer::getLastReportSnapshot() const

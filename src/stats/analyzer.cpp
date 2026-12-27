@@ -98,8 +98,3 @@ std::map<std::string, json> LogAnalyzer::getAllStatisticReports() const {
     }
     return reports;
 }
-
-// Factory method for creating statistic collectors
-std::shared_ptr<IStatisticCollector> LogAnalyzer::createStatisticCollector(const StatisticConfig& config) {
-    return Statistics::createCollector(config);
-}
