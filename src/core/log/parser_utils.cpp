@@ -275,9 +275,27 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                     while (next < n && sv[next - 1] == '\\' && !endsValue(next + 1)) next = sv.find(quote, next + 1);
                     return next < n && endsValue(next + 1) && sv[next - 1] != '=';
                 };
-                // Any other value ends in a folder when the quote found opens what follows: path="Tmp\" user="ann".
-                if ((sv.find(quote, valStart + 1) == folderEnd &&
-                     isWindowsFolder(sv.substr(valStart + 1, folderEnd - valStart - 1))) || opensNext()) {
+                // The escaped quotes of a text such as open(\"/api\") come in pairs. This is the first one of a pair.
+                const auto opensText = [&](size_t pos) {
+                    const size_t next = pos + 1;
+                    return std::string_view("\"' =([{<,|\t").contains(sv[pos - 2]) &&
+                           (!endsValue(next) || (next < n && std::string_view(".:<!?&/'\"").contains(sv[next])));
+                };
+                if (sv.find(quote, valStart + 1) == folderEnd && !opensText(folderEnd) &&
+                    isWindowsFolder(sv.substr(valStart + 1, folderEnd - valStart - 1))) {
+                    closeQuote = folderEnd;
+                } else if (opensNext()) {
+                    // Any other value ends in a folder when the quote found opens what follows: path="Tmp\" user="ann".
+                    bool quoted = false;
+                    for (size_t pos = valStart + 1; pos < closeQuote; ++pos) {
+                        if (sv[pos] != '\\' || ++pos == closeQuote || sv[pos] != quote) continue;
+                        const bool opens = !quoted && opensText(pos);
+                        if (!quoted && !opens && endsValue(pos + 1)) {
+                            folderEnd = pos;
+                            break;
+                        }
+                        quoted = opens;
+                    }
                     closeQuote = folderEnd;
                 }
             }

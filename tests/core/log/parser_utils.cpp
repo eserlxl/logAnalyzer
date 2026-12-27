@@ -259,6 +259,34 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_WindowsFolderEndsBeforeAnyText) 
     }
 }
 
+TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedTextInsideAValueEndsNoFolder) {
+    using Fields = std::map<std::string, std::string>;
+    for (const std::string q : {"\"", "'"}) {
+        const std::string e = "\\" + q;
+        for (const std::string& value :
+             {R"(C:\x.py:42 open()" + e + "/api?x=1" + e + ") user=fake", "auth " + e + "basic" + e + " token=YWJj==",
+              "ok " + e + "a=x" + e + " c=", "copied " + e + "a.txt" + e + R"( to C:\Tmp\)",
+              e + R"(C:\My Files\x.exe)" + e + R"( /out:C:\Tmp\)", R"(C:\Hits )" + e + R"(99\)",
+              "x=" + e + "a" + e + " 5" + e + R"(x3 in C:\Tmp\)", std::string("\\")}) {
+            for (const auto& [rest, path] : Fields{{" path=" + q + "/var/log" + q, "/var/log"}, {", path=" + q + q, ""}, {";path=x", "x"}}) {
+                const std::string line = "msg=" + q + value + q + rest;
+                Fields results;
+                Utils::parseLegacyStructuredData(line, results);
+                EXPECT_EQ(results, (Fields{{"msg", value}, {"path", path}})) << line;
+            }
+        }
+        const std::string list = "[" + e + "a" + e + "]";
+        for (const std::string separator : {";", ", ", " ", "|"}) {
+            Fields results;
+            Utils::parseLegacyStructuredData("dir=" + q + e + separator + "names=" + list, results);
+            EXPECT_EQ(results, (Fields{{"dir", "\\"}, {"names", list}})) << separator;
+        }
+        Fields results;
+        Utils::parseLegacyStructuredData("dir=" + q + e + " size=5" + e + " sep=" + q + " = " + q, results);
+        EXPECT_EQ(results, (Fields{{"dir", "\\"}, {"size", "5" + e}, {"sep", " = "}}));
+    }
+}
+
 TEST(ParserUtilsTest, ParseLegacyStructuredData_MalformedUnmatchedQuotes) {
     std::string log = "key1=value1\"";
     std::map<std::string, std::string> results;
