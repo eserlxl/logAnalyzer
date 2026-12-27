@@ -44,7 +44,8 @@ TEST(CliJsonInputTest, FiltersCommonJsonLogFormatsInBatchAndStream) {
 TEST(CliJsonInputTest, ReadsTheNdjsonThatTheProgramWrites) {
     TempDir dir;
     const auto path = dir.write("app.log", "2026-01-01 10:00:00 ERROR t1 disk/web1: full user=bob #7 a.cpp\n"
-                                           "2026-01-01 10:00:01 INFO t2 web2: ready #8 \n");
+                                           "2026-01-01 10:00:01 INFO t2 web2: ready #8 \n"
+                                           "2026-01-01 10:00:02 WARN t3 web3: time=5ms level=info msg=up thread=t9 module=net host=db #9 b.cpp\n");
     const ProgramOptions written{.input = runProgram({path, "--pattern", R"(^(\S+ \S+) (\w+) (\w+) (?:(\w+)/)?(\w+): (.*) #(\d+) (\S*)$)",
         "--field-map", "1=timestamp", "--field-map", "2=level", "--field-map", "3=thread", "--field-map", "4=module", "--field-map", "5=host",
         "--field-map", "6=message", "--field-map", "7=id", "--field-map", "8=source", "--format", "ndjson"}).out};

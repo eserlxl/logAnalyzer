@@ -99,13 +99,15 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     entry.id = Utils::generateLogEntryId(sourceFile, lineNumber, line);
 
     // Remove only the key we consume so any other aliases remain available to filters. A null value counts as a missing key.
-    // The names in capitals are those that --format ndjson writes.
+    // The name in capitals is the one that --format ndjson writes, also for a missing value. Beside it, a key such as "level"
+    // is a custom field, because the message held level=info.
     auto findField = [&](std::initializer_list<const char*> names, bool required = true) {
         for (const auto* name : names) {
             const auto it = j.find(name);
             if (it == j.end()) continue;
             if (it->is_null()) {
                 j.erase(it);
+                if (name == *names.begin()) break;
                 continue;
             }
             // Elastic's programs describe the host in an object. Such data of their own stays a custom field.
@@ -114,7 +116,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         return j.end();
     };
 
-    if (const auto it = findField({"timestamp", "time", "ts", "@timestamp", "TIMESTAMP"}); it != j.end()) {
+    if (const auto it = findField({"TIMESTAMP", "timestamp", "time", "ts", "@timestamp"}); it != j.end()) {
         if (it->is_string() || it->is_number()) {
             auto tsRes = parseJsonTime(*it);
             if (tsRes) {
@@ -130,7 +132,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'timestamp' field");
     }
 
-    if (const auto it = findField({"level", "log.level", "lvl", "severity", "LEVEL"}); it != j.end()) {
+    if (const auto it = findField({"LEVEL", "level", "log.level", "lvl", "severity"}); it != j.end()) {
         const bool numeric = it->is_number();
         if (numeric || it->is_string()) {
             static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> pinoLevels{
@@ -156,28 +158,28 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'level' field");
     }
 
-    auto readString = [&](std::initializer_list<const char*> names, auto& field, bool required = false) {
+    auto readString = [&](std::initializer_list<const char*> names, auto& field, bool required = false, bool number = false) {
         const auto it = findField(names, required);
         const bool found = it != j.end();
         if (found) {
             if (it->is_string()) {
                 field = std::move(it->get_ref<std::string&>());
+            } else if (number && it->is_number_integer()) {
+                field = it->dump();
             } else {
                 entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
             }
             j.erase(it);
         } else if (required) {
-            entry.parsingErrors.emplace_back(Code::MissingField, "Missing '" + std::string(*names.begin()) + "' field");
+            entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'message' field");
         }
         return found;
     };
-    readString({"message", "msg", "MESSAGE"}, entry.message, true);
+    readString({"MESSAGE", "message", "msg"}, entry.message, true);
     // Python's logging and Log4j write the thread as a number.
-    const std::initializer_list<const char*> threadNames = {"threadId", "thread", "thread_id", "THREAD_ID"};
-    if (const auto it = findField(threadNames, false); it != j.end() && it->is_number_integer()) *it = it->dump();
-    readString(threadNames, entry.threadId);
-    readString({"module", "MODULE"}, entry.module);
-    readString({"host", "hostname", "HOST"}, entry.host);
+    readString({"THREAD_ID", "threadId", "thread", "thread_id"}, entry.threadId, false, true);
+    readString({"MODULE", "module"}, entry.module);
+    readString({"HOST", "host", "hostname"}, entry.host);
     // Other programs use such names for data of their own, so these count only in the type that the export writes.
     if (const auto it = j.find("SOURCE_FILE"); it != j.end() && it->is_string()) {
         entry.sourceFile = std::move(it->get_ref<std::string&>());
@@ -185,7 +187,8 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     }
     const auto readNumber = [&](const char* name, auto& field) {
         if (const auto it = j.find(name); it != j.end() && (it->is_null() || it->is_number_unsigned())) {
-            if (!it->is_null()) field = it->get<size_t>();
+            if (it->is_null()) field = {};
+            else field = it->get<size_t>();
             j.erase(it);
         }
     };

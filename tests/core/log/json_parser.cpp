@@ -92,14 +92,15 @@ TEST(JsonLogParserTest, CanonicalKeysTakePrecedenceEvenWithAnInvalidValue) {
         {"time", "1"}, {"lvl", "info"}, {"msg", "other"}, {"thread", "b"}, {"hostname", "worker"}}));
 }
 
-TEST(JsonLogParserTest, NamesOfTheExportAreTriedLast) {
+TEST(JsonLogParserTest, NamesOfTheExportComeFirst) {
     JsonLogParser parser({}, ParserErrorAction::Throw);
     const auto entry = parser.parseLine(
-        R"({"TIMESTAMP":"x","@timestamp":0,"LEVEL":"x","severity":"INFO","MESSAGE":"x","msg":"a","THREAD_ID":"x","thread_id":"b",)"
-        R"("MODULE":"x","module":"c","HOST":"x","hostname":"d"})", 1, "app.jsonl");
+        R"({"TIMESTAMP":0,"@timestamp":"x","LEVEL":"INFO","severity":"x","MESSAGE":"a","msg":"x","THREAD_ID":null,"thread_id":"x",)"
+        R"("MODULE":"c","module":"x","HOST":"d","hostname":"x"})", 1, "app.jsonl");
     ASSERT_TRUE(entry) << entry.error().toString();
+    EXPECT_FALSE(entry->threadId);
     EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{
-        {"TIMESTAMP", "x"}, {"LEVEL", "x"}, {"MESSAGE", "x"}, {"THREAD_ID", "x"}, {"MODULE", "x"}, {"HOST", "x"}}));
+        {"@timestamp", "x"}, {"severity", "x"}, {"msg", "x"}, {"thread_id", "x"}, {"module", "x"}, {"hostname", "x"}}));
 }
 
 TEST(JsonLogParserTest, AnObjectOrArrayUnderAnOptionalKeyIsACustomField) {
@@ -117,12 +118,13 @@ TEST(JsonLogParserTest, AnObjectOrArrayUnderAnOptionalKeyIsACustomField) {
 
 TEST(JsonLogParserTest, ANullStandardKeyIsNoExtraField) {
     JsonLogParser parser({}, ParserErrorAction::Throw);
-    const std::string start = R"({"ts":0,"level":"INFO","msg":"a","host":null,"structuredData":null,"HOST":null,"MODULE":null,)"
+    const std::string start = R"({"ts":0,"level":"INFO","msg":"a","host":null,"structuredData":null,"MODULE":null,)"
                               R"("THREAD_ID":null,"LINE_NUMBER":null,"ID":null)";
     const auto entry = parser.parseLine(start + "}", 3, "app.jsonl");
     ASSERT_TRUE(entry) << entry.error().toString();
     EXPECT_FALSE(entry->structuredData) << *entry->structuredData;
-    EXPECT_EQ(entry->sourceLineNumber, 3);
+    EXPECT_FALSE(entry->sourceLineNumber);
+    EXPECT_FALSE(entry->id);
     const auto extra = parser.parseLine(start + R"(,"user":null})", 4, "app.jsonl");
     ASSERT_TRUE(extra) << extra.error().toString();
     EXPECT_EQ(extra->structuredData, R"({"user":null})");
