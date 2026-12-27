@@ -93,26 +93,21 @@ ErrorCode::Result<bool> FilterExpression::evaluate(const LogEntry& entry) const 
             result = prepared_ ? detail::evaluatePreparedCondition(*condition_, *prepared_, entry)
                                : evaluateCondition(*condition_, entry);
             break;
-        case ExpressionType::LOGICAL:
-            if (*logicalOperator_ == FilterLogicalOperator::AND) {
-                result = true;
-                for (const auto& expr : expressions_) {
-                    auto subResult = expr.evaluate(entry);
-                    if (!subResult) return subResult;
-                    if (!*subResult) { result = false; break; }
-                }
-            } else { // OR
-                result = false;
-                for (const auto& expr : expressions_) {
-                    auto subResult = expr.evaluate(entry);
-                    if (!subResult) {
-                        if (result.has_value()) result = std::move(subResult);
-                        continue;
-                    }
-                    if (*subResult) { result = true; break; }
+        case ExpressionType::LOGICAL: {
+            // One false operand decides AND and one true operand decides OR, even next to an error.
+            const bool deciding = *logicalOperator_ == FilterLogicalOperator::OR;
+            result = !deciding;
+            for (const auto& expr : expressions_) {
+                auto subResult = expr.evaluate(entry);
+                if (!subResult) {
+                    if (result.has_value()) result = std::move(subResult);
+                } else if (*subResult == deciding) {
+                    result = deciding;
+                    break;
                 }
             }
             break;
+        }
     }
 
     if (negated_) {

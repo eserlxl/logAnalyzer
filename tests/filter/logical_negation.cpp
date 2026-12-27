@@ -86,11 +86,30 @@ TEST_F(FilterTestFixture, OrKeepsTheFirstErrorUnlessAnOperandMatches) {
     EXPECT_FALSE(either.Not().evaluate(entry).value_or(true));
 
     entry.level = LogLevel::INFO;
-    for (const auto& expr : {status, status.Not(), status.And(error), either, either.Not()}) {
+    for (const auto& expr : {status, status.Not(), status.And(size), either, either.Not()}) {
         const auto result = expr.evaluate(entry);
         ASSERT_FALSE(result.has_value()) << expr.toString();
         EXPECT_EQ(result.error().code, Code::ConversionError);
         EXPECT_EQ(result.error().message, "Field value is not a valid INT: -");
+    }
+}
+
+TEST_F(FilterTestFixture, OneOperandDecidesAGroupNextToAnError) {
+    const auto entry = createLogEntry(LogLevel::INFO, "message", "app.log", {{"status", "-"}});
+    const auto error = createExpr(LogEntryField::CUSTOM, FilterOperator::GREATER_THAN, "500", FilterValueType::INT, true, "status");
+    const auto matches = createExpr(LogEntryField::MESSAGE, FilterOperator::EQUALS, "message");
+    const auto fails = createExpr(LogEntryField::MESSAGE, FilterOperator::EQUALS, "other");
+    for (const auto op : {FilterLogicalOperator::AND, FilterLogicalOperator::OR}) {
+        const bool isOr = op == FilterLogicalOperator::OR;
+        const auto& deciding = isOr ? matches : fails;
+        const auto& open = isOr ? fails : matches;
+        for (const bool negated : {false, true}) {
+            SCOPED_TRACE(testing::Message() << "or " << isOr << ", negated " << negated);
+            EXPECT_EQ(FilterExpression(op, {error, deciding}, negated).evaluate(entry), isOr != negated);
+            EXPECT_EQ(FilterExpression(op, {deciding, error}, negated).evaluate(entry), isOr != negated);
+            EXPECT_FALSE(FilterExpression(op, {error, open}, negated).evaluate(entry).has_value());
+            EXPECT_FALSE(FilterExpression(op, {open, error}, negated).evaluate(entry).has_value());
+        }
     }
 }
 

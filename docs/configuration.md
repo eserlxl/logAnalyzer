@@ -216,10 +216,11 @@ Defines a nested `AND` / `OR` / negated filter tree (maximum depth 50). It appli
 
 An empty object `{}` or `null` matches all entries; `{ "negated": true }` matches no entries.
 
-An `OR` matches as soon as any operand matches, even if an earlier comparison failed.
-For example, an `ERROR` entry with `status=-` matches `status >= 500 OR level = ERROR`
-without a warning even when `status` is typed as `INT`. If no operand matches, `OR`
-reports the first evaluation error, if any. Negation preserves errors.
+An `OR` matches as soon as any operand matches, and an `AND` does not match as soon as any
+operand does not match, even if an earlier comparison failed. For example, an `ERROR` entry
+with `status=-` matches `status >= 500 OR level = ERROR` without a warning even when `status`
+is typed as `INT`. If no operand decides the group, it reports the first evaluation error,
+if any. Negation preserves errors.
 
 **Condition object keys:**
 
