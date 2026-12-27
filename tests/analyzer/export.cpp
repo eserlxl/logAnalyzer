@@ -27,6 +27,7 @@ TEST_F(LogAnalyzerExportTest, TheCsvHeaderIsOptional) {
     auto timed = entry;
     timed.timestamp = std::chrono::sys_days{std::chrono::year{2026} / 1 / 2};
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     analyzer.replaceEntries({entry, timed});
     const std::string row = "0,N/A,UNKNOWN,\"one, two\",app.log\n0,2026-01-02 00:00:00,UNKNOWN,\"one, two\",app.log\n";
     for (const bool header : {false, true}) {

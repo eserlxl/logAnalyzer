@@ -11,6 +11,7 @@
 
 TEST(JsonLogParserTest, ParseValidJsonLine) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     JsonLogParser parser({}, ParserErrorAction::Warn, std::nullopt);
     EXPECT_EQ(parser.getPatternString(), "json");
     const std::string line = R"({"timestamp":"2023-01-01 10:00:00","level":"INFO","message":"hello","request_id":"abc-123"})";
@@ -38,6 +39,7 @@ TEST(JsonLogParserTest, ParseValidJsonLine) {
 
 TEST(JsonLogParserTest, AliasesConsumeOnlyTheFirstPresentKeyForEachField) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     JsonLogParser parser({}, ParserErrorAction::Throw);
     const auto entry = parser.parseLine(
         R"({"time":1,"ts":2,"@timestamp":3,"lvl":"error","severity":"INFO","msg":"failed",)"
@@ -76,6 +78,7 @@ TEST(JsonLogParserTest, ReadsTheKeysThatEcsLoggersWrite) {
 
 TEST(JsonLogParserTest, CanonicalKeysTakePrecedenceEvenWithAnInvalidValue) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     JsonLogParser parser({}, ParserErrorAction::Ignore);
     const auto entry = parser.parseLine(
         R"({"timestamp":0,"time":1,"level":"ERROR","lvl":"info","message":"kept","msg":"other",)"
@@ -150,6 +153,7 @@ TEST(JsonLogParserTest, SourceLineNumberAndIdNeedTheTypeOfTheExport) {
 TEST(JsonLogParserTest, NumericTimestampsAndLevelsUseTheConfiguredMappingsAndClockRange) {
     using namespace std::chrono_literals;
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     JsonLogParser parser({{"30", LogLevel::INFO}, {"50", LogLevel::WARNING}}, ParserErrorAction::Throw);
     const struct {
         const char* number;
@@ -182,6 +186,7 @@ TEST(JsonLogParserTest, NumericTimestampsAndLevelsUseTheConfiguredMappingsAndClo
 
 TEST(JsonLogParserTest, NumericPinoLevelsHaveDefaultsAndRespectExplicitMappings) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     JsonLogParser parser({}, ParserErrorAction::Throw);
     const std::map<int, LogLevel> levels{
         {10, LogLevel::TRACE}, {20, LogLevel::DEBUG}, {30, LogLevel::INFO},
@@ -203,6 +208,7 @@ TEST(JsonLogParserTest, NumericPinoLevelsHaveDefaultsAndRespectExplicitMappings)
 
 TEST(JsonLogParserTest, RejectsBytesHiddenAfterANulButAcceptsAnEscapedNul) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     JsonLogParser parser({}, ParserErrorAction::Throw);
     const std::string line = R"({"time":0,"level":"INFO","msg":"x\u0000y"})";
     const auto malformed = parser.parseLine(line + '\0' + "junk", 4, "app.jsonl");

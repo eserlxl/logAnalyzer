@@ -9,12 +9,9 @@
 #include <format>
 #include <sstream>
 #include <iomanip>
-#include <mutex>
 #include <string_view>
 
 namespace Utils {
-
-std::mutex localtimeMutex;
 
 bool detail::sameDate(const std::tm& original, const std::tm& normalized) {
     return normalized.tm_year == original.tm_year &&
@@ -81,9 +78,9 @@ std::string formatCalendarTime(const std::tm& tm, std::chrono::system_clock::tim
 } // namespace
 
 std::string format_utc(const std::chrono::system_clock::time_point& tp, const std::string& format_str) {
-    std::lock_guard<std::mutex> lock(localtimeMutex);
     const std::time_t time = std::chrono::floor<std::chrono::seconds>(tp.time_since_epoch()).count();
-    std::tm tm_utc = *std::gmtime(&time);
+    std::tm tm_utc{};
+    gmtime_r(&time, &tm_utc);
     return formatCalendarTime(tm_utc, tp, format_str);
 }
 
@@ -92,7 +89,6 @@ std::chrono::system_clock::time_point parse_utc(const std::string& time_str, con
     // The format can leave fields out: they are those of 1970-01-01 00:00:00.
     tm_utc.tm_year = 70;
     tm_utc.tm_mday = 1;
-    std::lock_guard<std::mutex> lock(localtimeMutex);
     if (!detail::readFormattedTime(time_str, format_str, tm_utc)) {
         throw std::runtime_error("Failed to parse UTC time string: " + time_str);
     }
@@ -223,14 +219,7 @@ std::string formatTimestamp(std::chrono::system_clock::time_point tp, std::strin
     }
     const std::time_t t = std::chrono::floor<std::chrono::seconds>(tp.time_since_epoch()).count();
     std::tm tm{};
-    {
-        std::lock_guard<std::mutex> lock(localtimeMutex);
-        const std::tm* localPtr = std::localtime(&t);
-        if (!localPtr) {
-            return {};
-        }
-        tm = *localPtr;
-    }
+    if (!localtime_r(&t, &tm)) return {};
     // Avoid stringstream and locale overhead for the default format.
     constexpr std::string_view defaultFormat = "%Y-%m-%d %H:%M:%S";
     if (format == defaultFormat) {

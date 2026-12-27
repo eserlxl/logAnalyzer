@@ -28,10 +28,6 @@ resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
                     std::optional<std::chrono::minutes> offset = std::nullopt, bool dateOnly = false);
 } // namespace detail
 
-// Forward declaration of the mutex for external linkage if needed,
-// but for now, it's internal to the .cpp.
-// static std::mutex localtimeMutex; // Cannot be in header if static. Will make it extern if needed.
-
 // Helper to validate if a date is valid (not normalized by mktime)
 bool isTmValid(const std::tm& tm_orig, std::tm& tm_new);
 

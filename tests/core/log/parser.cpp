@@ -67,6 +67,7 @@ TEST(LogParserErrorHandling, RejectedLineAllocatesOnlyTheFinalMessage) {
 
 TEST(LogParserTest, DefaultLayoutMatchesCompiledRegexOnGeneratedBytes) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     LogAnalyzerSettings settings;
     settings.customLogLevelMappings.emplace("NOTICE", LogLevel::INFO);
     settings.fieldMappings.insert(settings.fieldMappings.end(), {
@@ -165,6 +166,7 @@ TEST(LogParserTest, BufferedDefaultLayoutSkipsRegexAllocations) {
 
 TEST(LogParserTest, BufferedDefaultLayoutMatchesRegexEntriesErrorsAndWarnings) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     LogAnalyzerSettings settings;
     settings.fieldMappings.emplace_back("first", 3);
     const auto& pattern = settings.lineParsePattern;
@@ -235,6 +237,7 @@ TEST(LogParserTest, SuppliedRegexTakesPrecedenceOverDefaultPatternText) {
 
 TEST(LogParserErrorHandling, VariousActions) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+\[(\w+)\]\s+(.*)$)";
     const std::vector<FieldMapping> mappings = {
         FieldMapping{LogEntryField::TIMESTAMP, std::make_optional(1), {"%Y-%m-%d %H:%M:%S"}},
@@ -278,6 +281,7 @@ TEST(LogParserErrorHandling, VariousActions) {
 
 TEST(LogParserErrorHandling, ThrowReturnsFirstFieldErrorForImpossibleDateAndUnknownLevel) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)";
     const std::vector<FieldMapping> mappings = {
         FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"%Y-%m-%d %H:%M:%S"}},
@@ -499,6 +503,7 @@ TEST(LogParserTest, OptionalCapturesDistinguishMissingFromEmptyText) {
 
 TEST(LogParserTest, OnlyParticipatingTimestampAndLevelCapturesCount) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     std::vector<std::string> warnings;
     auto parser = DefaultLogParser::create(
         R"(^(?:(\S+) (\w+) )?(?:\[([^\]]*)\] \[(\w*)\] )?(.*)$)",
@@ -1442,6 +1447,7 @@ TEST(LogParserTest, ContinuationsAreReadTogetherWithTheMessage) {
 
 TEST(LogParserTest, ClonedParserProducesSameEntries) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([a-z]+): ([^|]+) \| ([\s\S]*)$)";
     const std::vector<FieldMapping> mappings = {
         FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"%Y-%m-%d %H:%M:%S"}},
@@ -1554,6 +1560,7 @@ TEST(LogParserTest, ChangedStructuredFormatIsUsedAfterLoadingTheMapping) {
 
 TEST(LogParserTest, ParseLineHandlesSubSliceStringViewWithoutNullTermination) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     const std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)";
     const std::vector<FieldMapping> mappings = {
         FieldMapping{LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), {"%Y-%m-%d %H:%M:%S"}},

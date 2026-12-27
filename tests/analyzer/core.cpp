@@ -326,6 +326,7 @@ TEST_F(LogAnalyzerTest, SnapshotAccessorsReturnIndependentCopies) {
 
 TEST_F(LogAnalyzerTest, GetEntriesReferenceShowsCurrentEntries) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     auto filePath = (std::filesystem::temp_directory_path() / "loganalyzer_entries_XXXXXX").string();
     const int fd = ::mkstemp(filePath.data());
     ASSERT_GE(fd, 0);
@@ -419,6 +420,7 @@ TEST_F(LogAnalyzerTest, ParseErrorsRecordOwnLineNumbersAndPreviewLimitAndCrlfBom
 
 TEST_F(LogAnalyzerTest, VisitFileKeepsOnlyTheFirstRejectionWhileLoadsKeepEveryError) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     auto settings = analyzer.getSettings();
     settings.logEntryStartPattern = R"(^\d{4}-)";
     ASSERT_TRUE(analyzer.setSettings(settings));

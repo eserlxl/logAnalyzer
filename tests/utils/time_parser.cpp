@@ -409,6 +409,25 @@ TEST(TimeParserWithFormats, SkippedMidnightIsValidOnlyForADate) {
     EXPECT_EQ(filter::evaluateCondition(*condition, entry), true);
     entry.timestamp = first - 1s;
     EXPECT_EQ(filter::evaluateCondition(*condition, entry), false);
+
+    // Here the standard time changed at midnight. The time read before must not matter.
+    setenv("TZ", "America/Rio_Branco", 1);
+    tzset();
+    for (const auto* before : {"2008-01-01", "2008-07-01"}) {
+        EXPECT_TRUE(Utils::parseTime(before));
+        EXPECT_EQ(Utils::validateTimestampCliOption("2008-06-24"), sys_days{2008y/June/24} + 5h) << before;
+    }
+    EXPECT_FALSE(Utils::parseTime("2008-06-24 00:30:00"));
+}
+
+TEST(TimeParserWithFormats, FindsTimesBetweenTwoCloseClockChanges) {
+    using namespace std::chrono;
+    // The clocks are an hour ahead on 1 July only.
+    setenv("TZ", "AAA0BBB,J182/0,J183/0", 1);
+    tzset();
+    EXPECT_EQ(Utils::parseTime("2026-07-01 12:00:00"), sys_days{2026y/July/1} + 11h);
+    EXPECT_EQ(Utils::parseTime("2026-07-02 12:00:00"), sys_days{2026y/July/2} + 12h);
+    EXPECT_FALSE(Utils::parseTime("2026-07-01 00:30:00"));
 }
 
 TEST(TimeParserWithFormats, SkippedMidnightDayRangeEndsAtNextLocalMidnight) {
@@ -428,6 +447,21 @@ TEST(TimeParserWithFormats, SkippedMidnightDayRangeEndsAtNextLocalMidnight) {
     EXPECT_EQ(Utils::detail::resolveYearlessTime(march8, range->second, std::nullopt, true), range->first);
     // This year has no midnight on that day, the year before has one.
     EXPECT_EQ(Utils::detail::resolveYearlessTime(march8, range->second), sys_days{2025y/March/8} + 5h);
+}
+
+TEST(TimeParserWithFormats, DayRangeEndsAtADayThatTheCalendarSkips) {
+    using namespace std::chrono;
+    // Samoa crossed the date line and had no 30 December 2011. The invalid time read before must not matter.
+    setenv("TZ", "Pacific/Apia", 1);
+    tzset();
+    for (const auto* before : {"1994-02-30 12:00:00", "2026-02-30 12:00:00"}) {
+        (void)Utils::parseTime(before);
+        const auto range = Utils::parseDayRange("2011-12-29");
+        ASSERT_TRUE(range) << range.error().message;
+        EXPECT_EQ(range->first, sys_days{2011y/December/29} + 10h) << before;
+        EXPECT_EQ(range->second, sys_days{2011y/December/30} + 10h) << before;
+        EXPECT_FALSE(Utils::parseTimeWithFormats("2011-12-30", {"%Y-%m-%d"})) << before;
+    }
 }
 
 TEST(TimeParserWithFormats, AllFormatsFailReturnsError) {

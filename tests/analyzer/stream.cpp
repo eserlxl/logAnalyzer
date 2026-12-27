@@ -34,6 +34,7 @@ TEST_F(LogAnalyzerStreamTest, AppendAndStreamInMoveProgressAndMergeIdentically) 
     };
 
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     const std::string path = std::string(LOGANALYZER_TEST_DATA_DIR) + "/test2.log";
     auto settings = analyzer.getSettings();
     settings.lineParsePattern = R"(^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] (\w+): (.*)$)";
@@ -76,6 +77,7 @@ TEST_F(LogAnalyzerStreamTest, AppendAndStreamInMoveProgressAndMergeIdentically) 
 
 TEST_F(LogAnalyzerStreamTest, SmallAppendsReuseCapacityAndKeepInputOrderOnTies) {
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     auto settings = analyzer.getSettings();
     settings.lineParsePattern = R"(^\[(.{19})\] (\w+): (.*)$)";
     ASSERT_TRUE(analyzer.setSettings(settings));
@@ -112,6 +114,7 @@ TEST_F(LogAnalyzerStreamTest, SmallAppendsReuseCapacityAndKeepInputOrderOnTies) 
 
 TEST_F(LogAnalyzerStreamTest, VisitFilesInInputOrderAndSortOnlyAnInterleavedBatch) {
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     auto settings = analyzer.getSettings();
     settings.lineParsePattern = R"(^\[(.{19})\] (\w+): (.*)$)";
     settings.logEntryStartPattern = R"(^\[)";
@@ -149,6 +152,7 @@ TEST_F(LogAnalyzerStreamTest, VisitFilesInInputOrderAndSortOnlyAnInterleavedBatc
 
 TEST_F(LogAnalyzerStreamTest, VisitFileReportsParseAndOpenFailuresSeparately) {
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_visit_XXXXXX").string();
     const int fd = ::mkstemp(path.data());
     ASSERT_GE(fd, 0);
@@ -247,6 +251,7 @@ TEST_F(LogAnalyzerStreamTest, StreamInUpdatesLastReportSnapshot) {
 
 TEST_F(LogAnalyzerStreamTest, StreamInPreservesStateOnReadFailure) {
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
     std::istringstream empty;
     const auto initial = analyzer.streamIn(empty, "empty", ParserErrorAction::Throw);
@@ -590,6 +595,7 @@ TEST_F(LogAnalyzerStreamTest, EmptySourceCapturesSurviveDeliveryAndFlush) {
 
 TEST_F(LogAnalyzerStreamTest, StopSkipsBufferedEntryAndRemainingFiles) {
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     auto settings = analyzer.getSettings();
     settings.lineParsePattern = R"(^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] (\w+): (.*)$)";
     settings.logEntryStartPattern = R"(^\[\d{4}-)";
@@ -637,6 +643,7 @@ TEST_F(LogAnalyzerStreamTest, EveryFileHasItsOwnEntriesLineNumbersAndWarnings) {
 
 TEST_F(LogAnalyzerStreamTest, LateLinesReuseCapacityAndLandInOrder) {
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     // The lines of two sources arrive one by one, those of the second source five seconds late.
     const auto second = [](int line) { return line % 2 == 0 ? line : std::max(line - 5, 0); };
     std::vector<int> expected;
@@ -657,6 +664,7 @@ TEST_F(LogAnalyzerStreamTest, LateLinesReuseCapacityAndLandInOrder) {
 
 TEST_F(LogAnalyzerStreamTest, StreamInKeepsOrderWithinAndAcrossOverlappingBatches) {
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     std::stringstream first;
     std::stringstream second;
     second << "2026-01-01 09:59:59 INFO: earlier\n";
@@ -680,6 +688,7 @@ TEST_F(LogAnalyzerStreamTest, StreamInKeepsOrderWithinAndAcrossOverlappingBatche
 
 TEST_F(LogAnalyzerStreamTest, LoadAndReplaceKeepsEqualTimestampsInInputOrder) {
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_replace_XXXXXX").string();
     const int fd = ::mkstemp(path.data());
     ASSERT_GE(fd, 0);

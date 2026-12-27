@@ -28,6 +28,7 @@ protected:
 
     void SetUp() override {
         ::setenv("TZ", "UTC", 1);
+        ::tzset();
         std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_generators_XXXXXX").string();
         ASSERT_NE(::mkdtemp(path.data()), nullptr);
         dir = path;

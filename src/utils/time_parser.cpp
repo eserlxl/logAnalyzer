@@ -8,14 +8,11 @@
 #include <charconv>
 #include <format>
 #include <iomanip>
-#include <mutex>
 #include <regex>
 #include <sstream>
 #include <string_view>
 
 namespace Utils {
-
-extern std::mutex localtimeMutex;
 
 using detail::checkedEpochTime;
 
@@ -217,28 +214,29 @@ readOffsetTime(const std::string& text, const std::string& format, size_t zone, 
 bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time, bool dateOnly = false) {
     std::tm tm = original;
     tm.tm_wday = -1;
-    if (utc) {
-        time = portable_timegm(&tm);
-    } else {
-        tm.tm_isdst = -1;
-        std::lock_guard<std::mutex> lock(localtimeMutex);
-        time = std::mktime(&tm);
-        if (tm.tm_wday == -1) return false;
-
-        // When the clocks went back since yesterday, this time of day occurs twice. Not every such
-        // change touches the DST flag, so the offsets to UTC tell the earlier occurrence.
-        const std::time_t dayBefore = time - 24 * 60 * 60;
-        const auto* previous = std::localtime(&dayBefore);
-        if (previous && (previous->tm_hour != tm.tm_hour || previous->tm_min != tm.tm_min || previous->tm_sec != tm.tm_sec)) {
-            std::tm before = *previous, after = tm;
-            const std::time_t earlier = time - ((portable_timegm(&before) - dayBefore) - (portable_timegm(&after) - time));
-            auto* local = earlier < time ? std::localtime(&earlier) : nullptr;
-            if (local && isTmValid(original, *local)) time = earlier;
-        }
-    }
+    const std::time_t asUtc = time = portable_timegm(&tm);
     if (time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) return false;
-    // A local day can start after midnight when the clocks move forward.
-    return dateOnly ? detail::sameDate(original, tm) : isTmValid(original, tm);
+    if (utc) return isTmValid(original, tm);
+
+    // When the clocks went back, a time occurs twice, and the offset to UTC of the day before finds the earlier one.
+    // mktime and localtime are slow without the variable TZ: they check the file of the system's time zone in every call.
+    for (const int day : {-1, 1, -1}) {
+        const std::time_t beside = asUtc + day * 24 * 60 * 60;
+        std::tm local{};
+        if (!localtime_r(&beside, &local)) return false;
+        time = asUtc - local.tm_gmtoff;
+        if (!localtime_r(&time, &tm)) return false;
+        if (isTmValid(original, tm)) return true;
+    }
+    // The clocks skipped this time. A day without a midnight starts at the change.
+    if (dateOnly && detail::sameDate(original, tm)) return true;
+    // A summer time of a single day and the leap seconds of the zones below right/ need a search.
+    tm = original;
+    tm.tm_isdst = tm.tm_wday = -1;
+    const std::time_t found = std::mktime(&tm);
+    if (tm.tm_wday == -1 || !isTmValid(original, tm)) return false; // The caller may use the time from above.
+    time = found;
+    return true;
 }
 
 // Fast path for common fixed-width formats to avoid istringstream/get_time setup on every line.
@@ -292,17 +290,14 @@ localMidnightOffsetDays(std::chrono::system_clock::time_point now, int dayOffset
     using namespace std::chrono;
     const std::time_t nowT = floor<seconds>(now.time_since_epoch()).count();
     std::tm midnight{};
-    {
-        std::lock_guard<std::mutex> lock(localtimeMutex);
-        const std::tm* local = std::localtime(&nowT);
-        if (!local) {
-            return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to determine local time."));
-        }
-        const year_month_day date{sys_days{year{local->tm_year + 1900} / (local->tm_mon + 1) / local->tm_mday} + days{dayOffset}};
-        midnight.tm_year = static_cast<int>(date.year()) - 1900;
-        midnight.tm_mon = static_cast<unsigned>(date.month()) - 1;
-        midnight.tm_mday = static_cast<unsigned>(date.day());
+    std::tm local{};
+    if (!localtime_r(&nowT, &local)) {
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to determine local time."));
     }
+    const year_month_day date{sys_days{year{local.tm_year + 1900} / (local.tm_mon + 1) / local.tm_mday} + days{dayOffset}};
+    midnight.tm_year = static_cast<int>(date.year()) - 1900;
+    midnight.tm_mon = static_cast<unsigned>(date.month()) - 1;
+    midnight.tm_mday = static_cast<unsigned>(date.day());
     std::time_t midnightT = -1;
     // The calendar of a zone can lack the whole day. The time of the day beside it is good enough then.
     if (!convertFormattedTime(midnight, false, midnightT, true) && midnightT == static_cast<std::time_t>(-1)) {

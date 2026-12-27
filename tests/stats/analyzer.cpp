@@ -155,6 +155,7 @@ TEST_F(StatisticsLifecycleTest, ReportSuffixesSkipCollectorNames) {
 
 TEST_F(StatisticsLifecycleTest, ReportsCanBeReadWhileAppendingFiles) {
     ::setenv("TZ", "UTC", 1);
+    ::tzset();
     auto path = (std::filesystem::temp_directory_path() / "loganalyzer_stats_XXXXXX").string();
     const int fd = ::mkstemp(path.data());
     ASSERT_GE(fd, 0);

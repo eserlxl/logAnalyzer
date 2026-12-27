@@ -417,6 +417,9 @@ The default `%Y-%m-%d %H:%M:%S UTC` accepts `2026-01-01 12:00:00 UTC` with optio
 A missing time field or `UTC` suffix, an invalid date, extra text or an out-of-range timestamp throws
 `std::runtime_error`. Use `Utils::parse_utc("2026-01-01", "%Y-%m-%d")` for midnight UTC on that date.
 
+Elsewhere, a time without a zone is local time. If your program changes the variable `TZ` while it runs, it must call
+`tzset()`. Otherwise the library can go on with the former zone.
+
 ## Data Structures
 
 Defined in `include/core/log/types.h`.

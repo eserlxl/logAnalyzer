@@ -1126,6 +1126,7 @@ TEST_F(StatisticsTest, EntryRateUsesTheFullSpanAcrossASecondBoundary) {
 
 TEST_F(StatisticsTest, GapThresholdUsesClockPrecision) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     const auto start = std::chrono::system_clock::time_point{} + 999750us;
     const std::chrono::nanoseconds spans[]{2ms - 1ns, 2ms, 2ms + 1ns, 2500us};
     for (const auto span : spans) {
@@ -1152,6 +1153,7 @@ TEST_F(StatisticsTest, GapThresholdUsesClockPrecision) {
 
 TEST_F(StatisticsTest, OrderedGapsAvoidTimestampCopyAndLateEntriesSplitGaps) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     GapDetectorCollector collector(1000);
     const auto base = std::chrono::system_clock::time_point{};
     LogEntry entry;

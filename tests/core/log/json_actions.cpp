@@ -17,6 +17,7 @@ constexpr auto malformed = R"({"message":)";
 
 TEST(JsonLogParserActionsTest, FieldErrorsHaveTheSameResultAndWarningThroughBothLineMethods) {
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     const std::string line = R"({"timestamp":"2026-01-01T10:00:00Z","level":"ERROR","message":"disk full","host":123,"code":507})";
     const ErrorCode::Error error(Code::JsonTypeError, "Invalid 'host' field type", "9");
     for (const auto action : {ParserErrorAction::Ignore, ParserErrorAction::Warn, ParserErrorAction::Throw}) {
@@ -169,6 +170,7 @@ TEST(JsonLogParserActionsTest, CustomFieldsPreserveJsonValueTypes) {
 TEST(JsonLogParserActionsTest, ParsesTimestampSpellings) {
     using namespace std::chrono_literals;
     ::setenv("TZ", "UTC0", 1);
+    ::tzset();
     JsonLogParser parser({}, ParserErrorAction::Throw);
     const struct {
         const char* spelling;
