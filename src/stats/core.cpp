@@ -33,7 +33,7 @@ std::string statisticLabel(std::string value) {
     return json::parse(dumpLogJson(value)).get<std::string>();
 }
 
-using Counts = std::map<std::string, int>;
+using Counts = std::map<std::string, size_t>;
 
 json topCounts(const Counts& counts, int topN, const char* key) {
     std::vector<const Counts::value_type*> ranked;
@@ -137,7 +137,7 @@ void LogLevelCountCollector::collect(const LogEntry& entry) {
 json LogLevelCountCollector::generateReport() const {
     json report;
     report["name"] = getName();
-    int totalEntries = 0;
+    size_t totalEntries = 0;
     json levelCountsJson = json::object();
     for (const auto& pair : _counts) {
         // Assuming logLevelToString is available globally or via included headers
@@ -362,7 +362,7 @@ json GapDetectorCollector::generateReport() const {
             }
         }
     }
-    report["gap_count"] = static_cast<int>(gaps.size());
+    report["gap_count"] = gaps.size();
     report["gaps"] = gaps;
     return report;
 }
@@ -389,8 +389,8 @@ json MovingAverageRateCollector::generateReport() const {
         report["max_per_bucket"] = nullptr;
         return report;
     }
-    int minCount = std::numeric_limits<int>::max();
-    int maxCount = std::numeric_limits<int>::min();
+    size_t minCount = std::numeric_limits<size_t>::max();
+    size_t maxCount = 0;
     for (const auto& [bucket, count] : _counts) {
         if (count < minCount) minCount = count;
         if (count > maxCount) maxCount = count;

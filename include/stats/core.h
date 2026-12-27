@@ -108,7 +108,7 @@ public:
     std::string getName() const override { return "unique_messages"; }
     void reset() override { _counts.clear(); }
 private:
-    std::map<std::string, int> _counts;
+    std::map<std::string, size_t> _counts;
 };
 
 // Concrete implementation for Top N Messages
@@ -121,7 +121,7 @@ public:
     void reset() override { _counts.clear(); }
 private:
     int _topN;
-    std::map<std::string, int> _counts;
+    std::map<std::string, size_t> _counts;
 };
 
 // Concrete implementation for Entry Rate
@@ -145,7 +145,7 @@ public:
     std::string getName() const override { return "log_level_count"; }
     void reset() override { _counts.clear(); }
 private:
-    std::map<LogLevel, int> _counts;
+    std::map<LogLevel, size_t> _counts;
 };
 
 // Generic implementation for counting unique values of a specified LogEntry field
@@ -168,7 +168,7 @@ public:
 private:
     std::string _targetFieldName; // "level", "message", "sourceFile", or "customFields"
     std::string _customFieldKey;  // Only used if _targetFieldName is "customFields"
-    std::map<std::string, int> _counts; // Stores string representation of field values and their counts
+    std::map<std::string, size_t> _counts; // Stores string representation of field values and their counts
 };
 
 // Generic implementation for reporting top N most frequent values of a specified LogEntry field
@@ -192,7 +192,7 @@ private:
     int _topN;
     std::string _targetFieldName; // "level", "message", "sourceFile", or "customFields"
     std::string _customFieldKey;  // Only used if _targetFieldName is "customFields"
-    std::map<std::string, int> _counts; // Stores string representation of field values and their counts
+    std::map<std::string, size_t> _counts; // Stores string representation of field values and their counts
 };
 
 // Per-bucket entry count grouped by configurable time window
@@ -205,7 +205,7 @@ public:
     void reset() override { _counts.clear(); }
 private:
     int _bucketSeconds;
-    std::map<long long, int> _counts; // key: bucket start epoch seconds
+    std::map<long long, size_t> _counts; // key: bucket start epoch seconds
 };
 
 // Percentiles for a named numeric field (standard LogEntry field such as lineNumber
@@ -246,8 +246,8 @@ public:
     void reset() override { _counts.clear(); _total = 0; }
 private:
     int _bucketSeconds;
-    std::map<long long, int> _counts;
-    int _total = 0;
+    std::map<long long, size_t> _counts;
+    size_t _total = 0;
 };
 
 namespace Statistics {
