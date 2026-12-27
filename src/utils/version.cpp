@@ -3,6 +3,7 @@
 
 #include "utils/version.h"
 #include "utils/string.h" // For Utils::split
+#include <algorithm>
 #include <charconv>
 #include <cctype>
 #include <string_view>

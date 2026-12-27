@@ -216,6 +216,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 
 add_library(LogAnalyzerLib ${LIB_SOURCES})
+add_library(logAnalyzer::LogAnalyzerLib ALIAS LogAnalyzerLib)
 loganalyzer_apply_sanitizers_and_coverage(LogAnalyzerLib)
 target_compile_features(LogAnalyzerLib PUBLIC cxx_std_23)
 target_compile_definitions(LogAnalyzerLib PRIVATE PROJECT_VERSION="${PROJECT_VERSION}")

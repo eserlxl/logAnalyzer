@@ -95,6 +95,7 @@ To use a sibling directory such as `headers`, configure the build with
 to include `<analyzer/core.h>` without adding include paths. For the personal
 installation above, configure the consuming project with `-DCMAKE_PREFIX_PATH="$HOME/.local"`.
 The package also looks for [nlohmann/json](build.md#dependencies).
+A project that embeds the sources with `add_subdirectory` or `FetchContent` links the same target.
 
 ## Updating `logAnalyzer`
 

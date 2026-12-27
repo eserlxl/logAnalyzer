@@ -5,11 +5,8 @@
 #define UTILS_VERSION_H
 
 #include <string>
-#include <vector>
 #include <optional>
-#include <stdexcept>
-#include <algorithm>
-#include <iostream> // For temporary debug output
+#include <utility>
 
 namespace Utils {
 
