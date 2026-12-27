@@ -65,13 +65,18 @@ bool isAsciiSpace(unsigned char c) noexcept {
     return c == ' ' || (c >= '\t' && c <= '\r');
 }
 
+// A key, its equals sign and an unquoted value stand on one line.
+bool isBlankInLine(unsigned char c) noexcept {
+    return c != '\n' && isAsciiSpace(c);
+}
+
 bool startsPair(std::string_view text) noexcept {
     size_t pos = 0;
     while (const size_t length = keyCharLength(text.substr(pos))) {
         pos += length;
     }
     if (pos == 0) return false;
-    while (pos < text.size() && isAsciiSpace(text[pos])) ++pos;
+    while (pos < text.size() && isBlankInLine(text[pos])) ++pos;
     return pos < text.size() && text[pos] == '=';
 }
 
@@ -192,7 +197,7 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
     for (size_t eq = sv.find('='); eq != std::string_view::npos; eq = sv.find('=', i)) {
         const char* data = sv.data();
         size_t keyEnd = eq;
-        while (keyEnd > i && isAsciiSpace(data[keyEnd - 1])) {
+        while (keyEnd > i && isBlankInLine(data[keyEnd - 1])) {
             --keyEnd;
         }
         size_t keyStart = keyEnd;
@@ -215,7 +220,7 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
 
         size_t valStart = eq + 1;
         bool hadWhitespaceAfterEq = false;
-        while (valStart < n && isAsciiSpace(data[valStart])) {
+        while (valStart < n && isBlankInLine(data[valStart])) {
             hadWhitespaceAfterEq = true;
             ++valStart;
         }

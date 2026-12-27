@@ -232,6 +232,14 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_EmptyValue) {
     expectEntry(results, "key4", "");
 }
 
+TEST(ParserUtilsTest, ParseLegacyStructuredData_PairsEndWithTheirLine) {
+    std::map<std::string, std::string> results;
+    Utils::parseLegacyStructuredData(
+        "Report\n======\nrows = 3\ntotal\n = 5\nempty = \n  at frame()\nlast= word\n=x\nnote=\"two\nlines\"", results);
+    EXPECT_EQ(results, (std::map<std::string, std::string>{
+        {"rows", "3"}, {"empty", ""}, {"last", "word"}, {"note", "two\nlines"}}));
+}
+
 TEST(ParserUtilsTest, ParseLegacyStructuredData_EmptyQuotedValue) {
     std::string log = "key1=\"\" key2=''";
     std::map<std::string, std::string> results;
