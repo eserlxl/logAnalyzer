@@ -130,6 +130,8 @@ TEST_F(FilterTest, NumericComparisonFilter) {
         EXPECT_EQ(NumericComparisonFilter("response_time", 100.5, op).matches(entry_eq_double), above) << static_cast<int>(op);
         EXPECT_FALSE(NumericComparisonFilter("response_time", 100.5, op).matches(entry_eq_match)) << "no such field";
     }
+    const auto entry_negative = createLogEntry(5, LogLevel::INFO, "Clock drift", now, {{"drift", "-1.5"}}, "web.log");
+    EXPECT_FALSE(NumericComparisonFilter("drift", -1, Op::EQ).matches(entry_negative));
 
     // Field not found
     NumericComparisonFilter missing_field_filter("non_existent_field", 100, NumericComparisonFilter::Operator::EQ);

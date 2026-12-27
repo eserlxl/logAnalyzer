@@ -47,9 +47,11 @@ inline std::optional<FilterNumber> parseFilterInteger(std::string_view text) {
 }
 
 inline FilterNumber filterNumberFromFloat(long double value) {
-    if (std::trunc(value) == value) {
-        if (value >= 0 && value < 0x1p64L) return static_cast<uint64_t>(value);
-        if (value < 0 && value >= -0x1p63L) return static_cast<int64_t>(value);
+    // For long double a cast is many times faster than a call of std::trunc.
+    if (value >= 0 && value < 0x1p64L) {
+        if (const auto whole = static_cast<uint64_t>(value); whole == value) return whole;
+    } else if (value < 0 && value >= -0x1p63L) {
+        if (const auto whole = static_cast<int64_t>(value); whole == value) return whole;
     }
     return value;
 }
