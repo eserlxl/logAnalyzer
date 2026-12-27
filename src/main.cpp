@@ -679,7 +679,8 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
     }
     if (!statisticConfigs.empty()) {
         if (!countDirectly) analyzer.processEntriesForStatistics(filteredEntries);
-        if (writeStatsFirst && !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1))) {
+        if (writeStatsFirst && !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1)) &&
+            !cliOptions.statsOutputPath.empty()) {
             return std::nullopt;
         }
     }
@@ -797,13 +798,14 @@ int main(int argc, char *argv[]) {
         parser->setMessageKvParsing(needsMessagePairs(run));
     }
     // A reader like head can close stdout before the batch finishes printing.
-    const bool writeStatsFirst = !cliOptions.streamMode && outputPath.empty() && !cliOptions.statsOutputPath.empty();
+    const bool writeStatsFirst = !cliOptions.streamMode && outputPath.empty();
     const auto matchCount = cliOptions.streamMode ? runStreamMode(run, hasLiveInput) : runBatchMode(run, writeStatsFirst);
     if (!matchCount || !output.writeOk()) {
         return 1;
     }
-    if (!writeStatsFirst && !statisticConfigs.empty() &&
-        !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1))) {
+    if (!statisticConfigs.empty() &&
+        (writeStatsFirst ? cliOptions.statsOutputPath.empty() && !std::cerr
+                         : !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1)))) {
         return 1;
     }
     return CLIConfigHelpers::resolveExitCode(cliOptions.exitCodeMode, *matchCount);

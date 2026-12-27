@@ -337,7 +337,7 @@ TEST(CliBatchOutputTest, StatisticsSurviveAReaderClosingAfterOneRow) {
     EXPECT_EQ(report.at("counts").at("INFO"), 10000);
 }
 
-TEST(CliBatchOutputTest, FileReportPrecedesRowsAndStderrReportFollowsThem) {
+TEST(CliBatchOutputTest, TheReportPrecedesTheRows) {
     TempDir dir;
     const std::string row = "2026-01-01 10:00:00 INFO: ready\n";
     const auto log = dir.write("app.log", row);
@@ -355,7 +355,7 @@ TEST(CliBatchOutputTest, FileReportPrecedesRowsAndStderrReportFollowsThem) {
         std::string combined;
         run_program_detail::drainPipe(pipe, combined);
         EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << combined;
-        EXPECT_EQ(combined, toFile ? report + row : row + "\n--- Statistics ---\n" + report);
+        EXPECT_EQ(combined, (toFile ? "" : "\n--- Statistics ---\n") + report + row);
     }
 }
 
