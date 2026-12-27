@@ -16,6 +16,11 @@ char asciiToLower(char c);
 void replaceAll(std::string &str, const std::string &from, const std::string &to);
 void replaceAllIgnoreCase(std::string& str, const std::string& from, const std::string& to);
 std::string trim(const std::string& str, std::string_view whitespace = " \t\n\r\f\v");
+
+// std::from_chars reads no leading plus sign.
+inline std::string_view withoutPlus(std::string_view number) {
+    return number.starts_with('+') && !number.starts_with("+-") ? number.substr(1) : number;
+}
 std::vector<std::string> split(const std::string& str, char delimiter);
 std::vector<std::string> split(const std::string& str, char delimiter, bool skipEmptyTokens);
 std::string toLower(const std::string& str);

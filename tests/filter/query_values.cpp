@@ -189,6 +189,29 @@ TEST(QueryValues, DecimalsAndWholeNumbersCompareByValue) {
     EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false));
 }
 
+TEST(QueryValues, NumbersMayHaveAPlusSign) {
+    LogEntry entry;
+    for (const std::string value : {"+100", "100", "+1e2"}) {
+        SCOPED_TRACE(value);
+        entry.customFields["x"] = value;
+        for (const auto* query : {"x = +100", "x = 100", "x >= +2", "x > '+2'", "x != +2.5", "x < +1e3"}) {
+            expectQuery(query, entry, true);
+        }
+        expectQuery("x <= +2.5", entry, false);
+        expectQuery("x = '+100'", entry, value == "+100");
+    }
+    entry.customFields["x"] = "+100";
+    for (const auto* type : {"DOUBLE", "AUTO"}) {
+        FilterCondition condition;
+        ASSERT_TRUE(from_json({{"field", "x"}, {"op", "EQUALS"}, {"value", "+100"}, {"value_type", type}}, condition)) << type;
+        EXPECT_TRUE(FilterExpression::makeCondition(condition).evaluate(entry).value_or(false)) << type;
+    }
+    for (const auto* text : {"+", "++2", "+-2", "-+2"}) {
+        entry.customFields["x"] = text;
+        expectQuery("x >= -5", entry, false);
+    }
+}
+
 TEST(QueryValues, UnsignedWholeNumbersCompareExactly) {
     LogEntry entry;
     entry.id = std::numeric_limits<uint64_t>::max();

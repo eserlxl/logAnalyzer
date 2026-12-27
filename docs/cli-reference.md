@@ -215,7 +215,7 @@ so `{custom.x}` always reads `x`.
 
 **Case sensitivity and automatic type inference:**
 - `=` and `in` respect letter case on text fields (use `equals_i` for case-insensitive equality). On the standard `level` field, `=`, `!=`, `equals_i`, `not_equals_i`, `in` and `not in` treat `WARN` and `WARNING` as the same severity in any case. On `custom.level`, `equals_i` ignores case but keeps those spellings distinct.
-- There are no cast functions. For relational operators (`=`, `!=`, `<`, `>`, `<=`, `>=`) on non-`timestamp`/non-`level` fields, the value type is inferred automatically in this order: semantic version (`X.Y.Z`), IPv4/IPv6 address, decimal number, boolean (`true`/`false`), then plain text.
+- There are no cast functions. For relational operators (`=`, `!=`, `<`, `>`, `<=`, `>=`) on non-`timestamp`/non-`level` fields, the value type is inferred automatically in this order: semantic version (`X.Y.Z`), IPv4/IPv6 address, decimal number with or without a sign, boolean (`true`/`false`), then plain text.
 - Semantic versions compare major, minor and patch components numerically, even beyond the native integer range. For example, `1.0.4294967296` follows `1.0.4294967295`. Ordering ignores build metadata (`+build`), while `=` and `!=` include it.
 - IP comparisons require the entire field to be a valid IPv4 or IPv6 address. An embedded zero byte invalidates the address. Compressed and expanded forms of the same IPv6 address compare equal. IPv4 addresses sort before IPv6 addresses.
 - Quoting a number or boolean with `=` or `!=` (for example, `code = "007"` or `flag = "true"`) forces an exact case-sensitive text comparison.
@@ -268,8 +268,8 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 `logAnalyzer app.log --sort-by custom.ms --order desc --limit 2` shows the two slowest requests.
 Add `--dedup-field host` to keep the slowest request per host before applying the limit.
 
-In either direction, custom fields sort in three groups. Finite decimal numbers come first,
-then text in byte order, then entries without the field. Descending order reverses the
+In either direction, custom fields sort in three groups. Finite decimal numbers with or without
+a sign come first, then text in byte order, then entries without the field. Descending order reverses the
 comparisons within the first two groups. Equal values such as `2`, `2.0` and `2e0` keep timestamp
 order. Empty strings, `NaN`, `inf` and `12ms` count as text.
 

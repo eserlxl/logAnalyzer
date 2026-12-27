@@ -58,11 +58,10 @@ inline bool parsePercentileList(std::string_view value, std::vector<double>& out
     out.clear();
     const auto flush = [&out](std::string token) -> bool {
         trimInPlace(token);
-        const char* begin = token.data();
-        const char* end = begin + token.size();
-        if (token.starts_with('+')) ++begin; // from_chars takes no leading plus.
+        const auto number = Utils::withoutPlus(token);
+        const char* end = number.data() + number.size();
         double parsed;
-        const auto [ptr, ec] = std::from_chars(begin, end, parsed);
+        const auto [ptr, ec] = std::from_chars(number.data(), end, parsed);
         if (ec != std::errc{} || ptr != end || !(parsed > 0.0 && parsed <= 100.0)) {
             return false;
         }

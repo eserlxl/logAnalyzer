@@ -254,8 +254,7 @@ void PercentileStatsCollector::collect(const LogEntry& entry) {
     } else {
         return;
     }
-    std::string_view text = valueStr;
-    if (text.starts_with('+') && !text.starts_with("+-")) text.remove_prefix(1); // from_chars takes no plus sign.
+    const std::string_view text = Utils::withoutPlus(valueStr);
     double value;
     const char* end = text.data() + text.size();
     const auto [ptr, ec] = std::from_chars(text.data(), end, value);

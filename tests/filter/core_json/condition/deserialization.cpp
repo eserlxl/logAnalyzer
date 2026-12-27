@@ -464,7 +464,7 @@ TEST_F(FilterJsonTest, FromJsonFailureOutOfRangeValueTypeInt) {
 }
 
 TEST_F(FilterJsonTest, FromJsonFailureRejectedDoubleTexts) {
-    for (const char* text : {" 1.23", "+1.23", "0x1p2"}) {
+    for (const char* text : {" 1.23", "++1.23", "0x1p2"}) {
         SCOPED_TRACE(text);
         FilterCondition fc;
         auto result = from_json({

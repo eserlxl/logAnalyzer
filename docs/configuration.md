@@ -250,7 +250,7 @@ the expression returns the error, the CLI skips the entry. It warns with the lin
 file for the first ten such entries and counts the others. A missing field simply fails
 the comparison. Omit `value_type` or use `AUTO` to keep type inference.
 
-- `INT` requires integer syntax. Use `DOUBLE` for values such as `1.0`, `1.5` or `1e3`.
+- `INT` requires integer syntax without a leading `+`. Use `DOUBLE` for values such as `1.0`, `1.5` or `1e3`.
 - `BOOL` accepts `true`, `false`, `yes`, `no`, `t`, `f`, `1` and `0`, ignoring case. As a JSON `value`, write `1` and `0` as strings.
 - `LOG_LEVEL` accepts recognized level names, including `WARN` and the literal `UNKNOWN`, ignoring case. An unrecognized name is an error.
 

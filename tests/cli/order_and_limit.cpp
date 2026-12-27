@@ -207,7 +207,7 @@ TEST_F(CliOrderAndLimitTest, CustomSortFindsTheSlowestRequestsBeforeDedupAndLimi
 
 TEST_F(CliOrderAndLimitTest, CustomSortKeepsTimeTiesAndMissingValuesLastInBothDirections) {
     const auto path = dir.write("values.log",
-        "2026-01-01 10:00:05 INFO: tag=late ms=2.00\n"
+        "2026-01-01 10:00:05 INFO: tag=late ms=+2.00\n"
         "2026-01-01 10:00:04 INFO: tag=missing2\n"
         "2026-01-01 10:00:03 INFO: tag=missing1\n"
         "2026-01-01 10:00:02 INFO: tag=early ms=20e-1\n"

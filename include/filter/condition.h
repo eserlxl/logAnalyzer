@@ -55,6 +55,7 @@ inline FilterNumber filterNumberFromFloat(long double value) {
 }
 
 inline std::optional<FilterNumber> parseFilterNumber(std::string_view text) {
+    text = Utils::withoutPlus(text);
     if (text.empty()) return std::nullopt;
     if (auto integer = parseFilterInteger(text)) return integer;
 
