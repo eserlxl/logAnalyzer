@@ -36,6 +36,7 @@
 #if defined(_WIN32)
 #include <io.h>
 #else
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -700,6 +701,14 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
 } // namespace
 
 int main(int argc, char *argv[]) {
+#if !defined(_WIN32)
+    // The next file to be opened would take the number of a closed standard stream, and messages would go into that file.
+    // A directory fills the gap: reading, writing and names such as /dev/stdin still fail.
+    for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+        if (::fcntl(fd, F_GETFD) == -1) (void)::open("/", O_RDONLY);
+    }
+#endif
+
     // Standard input that is shared with C streams takes a call for each letter.
     std::ios::sync_with_stdio(false);
 

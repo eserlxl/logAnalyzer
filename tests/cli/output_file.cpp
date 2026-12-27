@@ -408,6 +408,42 @@ TEST_P(CliOutputFileTest, FailedStderrWritesAffectStatisticsButNotWarnings) {
     }
 }
 
+TEST(CliOutputFile, NamesOfClosedStandardStreamsAreErrors) {
+    TempDir dir;
+    const auto log = dir.write("app.log", "2026-01-01 10:00:00 INFO: one\n");
+    const auto run = [](int closed, auto... arguments) {
+        ::close(closed);
+        ::execl(LOGANALYZER_PROGRAM, LOGANALYZER_PROGRAM, arguments..., nullptr);
+        ::_exit(127);
+    };
+    EXPECT_EXIT(run(STDIN_FILENO, "-"), ::testing::ExitedWithCode(1), "not readable: stdin");
+    EXPECT_EXIT(run(STDIN_FILENO, "/dev/stdin"), ::testing::ExitedWithCode(1), "/dev/stdin");
+    EXPECT_EXIT(run(STDOUT_FILENO, log.c_str(), "--output", "/dev/stdout"), ::testing::ExitedWithCode(1), "/dev/stdout");
+    EXPECT_EXIT(run(STDERR_FILENO, log.c_str(), "--output", "/dev/stderr"), ::testing::ExitedWithCode(1), "");
+}
+
+TEST_P(CliOutputFileTest, ClosedStderrKeepsMessagesOutOfTheOutputFile) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto warning = dir.write("warning.log", std::string(kSampleLog) + "invalid line\n");
+    const char* mode = GetParam() ? "--stream" : nullptr;
+    for (bool stats : {false, true}) {
+        SCOPED_TRACE(stats ? "statistics" : "warning");
+        const auto output = dir.write("out.log", "");
+        EXPECT_EXIT({
+            ::close(STDERR_FILENO);
+            ::setenv("TZ", "UTC0", 1);
+            if (stats) {
+                ::execl(LOGANALYZER_PROGRAM, LOGANALYZER_PROGRAM, log.c_str(), "--output", output.c_str(), "--stats", "count_by_level", mode, nullptr);
+            } else {
+                ::execl(LOGANALYZER_PROGRAM, LOGANALYZER_PROGRAM, warning.c_str(), "--output", output.c_str(), mode, nullptr);
+            }
+            ::_exit(127);
+        }, ::testing::ExitedWithCode(stats ? 1 : 0), "");
+        EXPECT_EQ(readFileBytes(output), kSampleLog);
+    }
+}
+
 TEST_P(CliOutputFileTest, RefusesStdoutAppendedToActiveStdin) {
     TempDir dir;
     const auto log = dir.write("app.log", kSampleLog);
