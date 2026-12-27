@@ -354,6 +354,46 @@ TEST_F(FilterTestFixture, TimeConstantComparesTheNamedField) {
     EXPECT_EQ(formatted.evaluate(entry), true);
 }
 
+TEST_F(FilterTestFixture, AutomaticTimestampComparisonsUseTimes) {
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    LogEntry entry;
+    entry.timestamp = getFixedTimestamp(); // 2024-01-01T12:00:00Z
+    FilterCondition condition;
+    condition.field = LogEntryField::TIMESTAMP;
+    condition.valueType = FilterValueType::AUTO;
+    condition.op = FilterOperator::GREATER_THAN;
+    for (const auto& [text, expected] : {std::pair{"2024-01-01T10:00:00Z", true}, {"2024-01-01T13:00:00+02:00", true},
+                                         {"2024-01-01 12:00:00", false}, {"1704110399", true}}) {
+        SCOPED_TRACE(text);
+        condition.value = text;
+        const FilterExpression expression(condition);
+        EXPECT_TRUE(expression.validate());
+        EXPECT_EQ(evaluateCondition(condition, entry), expected);
+        const auto before = allocations;
+        const auto prepared = expression.evaluate(entry);
+        EXPECT_EQ(allocations, before);
+        EXPECT_EQ(prepared, expected);
+        EXPECT_EQ(expression.evaluate(LogEntry{}), false);
+    }
+
+    condition.value = "01.01.2024 11";
+    EXPECT_FALSE(condition.validate());
+    EXPECT_FALSE(evaluateCondition(condition, entry));
+    condition.datetimeFormat = "%d.%m.%Y %H";
+    EXPECT_TRUE(condition.validate());
+    EXPECT_EQ(evaluateCondition(condition, entry), true);
+
+    condition.value = int64_t{1704110399};
+    EXPECT_FALSE(condition.validate());
+    condition.value = getFixedTimestamp();
+    EXPECT_TRUE(condition.validate());
+    condition.value = "12:00";
+    condition.op = FilterOperator::CONTAINS;
+    EXPECT_TRUE(condition.validate());
+    EXPECT_EQ(evaluateCondition(condition, entry), true);
+}
+
 TEST_F(FilterTestFixture, CreateSetOnlyAcceptsSetOperators) {
     LogEntry entry;
     entry.level = LogLevel::ERROR;

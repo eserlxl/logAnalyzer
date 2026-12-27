@@ -215,6 +215,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
     }
 
     const auto* timestamp = std::get_if<std::chrono::system_clock::time_point>(&cond.value);
+    if (prepared && prepared->datetime && *prepared->datetime) timestamp = &**prepared->datetime;
     if (timestamp && cond.field == LogEntryField::TIMESTAMP) {
         if (!entry.timestamp) return false;
         return compareOrder(*entry.timestamp <=> *timestamp, cond.op);

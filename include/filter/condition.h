@@ -263,9 +263,10 @@ struct FilterCondition {
     }
 
     FilterValueType comparisonType() const {
-        // The JSON reader and the query parser store LOG_LEVEL here; a condition built in code can hold AUTO.
-        return valueType == FilterValueType::AUTO && detail::isLevelComparison(field, op)
-            ? FilterValueType::LOG_LEVEL : valueType;
+        // The JSON reader and the query parser store the type here; a condition built in code can hold AUTO.
+        if (valueType != FilterValueType::AUTO) return valueType;
+        if (detail::isLevelComparison(field, op)) return FilterValueType::LOG_LEVEL;
+        return field == LogEntryField::TIMESTAMP && detail::isRelationalOperator(op) ? FilterValueType::DATETIME : valueType;
     }
 
     ErrorCode::Result<void> validate() const {
@@ -307,6 +308,15 @@ struct FilterCondition {
             }
             if (text && !Utils::parseTimeWithFormats(*text, {*datetimeFormat})) {
                 return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Failed to parse datetime value: " + *text));
+            }
+        }
+        if (valueType == FilterValueType::AUTO && comparisonType() == FilterValueType::DATETIME) {
+            if (!text && !std::holds_alternative<std::chrono::system_clock::time_point>(value)) {
+                return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Timestamp must be a string or a time."));
+            }
+            if (text) {
+                const auto time = datetimeFormat ? Utils::parseTimeWithFormats(*text, {*datetimeFormat}) : Utils::parseTime(*text);
+                if (!time) return std::unexpected(ErrorCode::Error(Code::InvalidArgument, time.error().message));
             }
         }
         if (text && comparisonType() == FilterValueType::LOG_LEVEL) {
