@@ -9,6 +9,9 @@ Before you begin, ensure you have the following dependencies installed on your s
 -   **A C++23 Compatible Compiler**: `logAnalyzer` uses features from the C++23 standard.
     -   GCC 14 or later. It is the first release with `<generator>` and `std::chrono::parse`.
     -   Clang 19 or later, with the standard library of GCC 14 or later (libstdc++).
+    -   With the standard library of GCC 14 or 15, a very long line can overflow the stack and end the program when a regular
+        expression reads it: your own line pattern, a start pattern or a regex filter. [GCC 16](https://gcc.gnu.org/gcc-16/changes.html)
+        has no such limit, and the built-in line format uses no regular expression.
 -   **CMake**: A modern build system generator.
     -   Version 3.21 or later is required.
 -   **Git**: The version control system used to clone the repository.
