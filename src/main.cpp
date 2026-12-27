@@ -700,6 +700,9 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
 } // namespace
 
 int main(int argc, char *argv[]) {
+    // Standard input that is shared with C streams takes a call for each letter.
+    std::ios::sync_with_stdio(false);
+
     LogAnalyzerSettings analyzerSettings;
 
     auto expectedConfig = CLIConfig::parseCLI(argc, argv);
