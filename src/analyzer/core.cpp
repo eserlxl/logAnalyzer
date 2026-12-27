@@ -373,7 +373,9 @@ std::streampos LogAnalyzer::startParseProgress(
         return 0;
     }
     const auto end = buffer->pubseekoff(0, std::ios::end, std::ios::in);
-    buffer->pubseekpos(start, std::ios::in);
+    if (buffer->pubseekpos(start, std::ios::in) == std::streampos(-1)) {
+        buffer->pubseekoff(start, std::ios::beg, std::ios::in); // Some buffers seek only by offset.
+    }
     if (end > 0) {
         (*callback)(0.0, "Starting");
     }

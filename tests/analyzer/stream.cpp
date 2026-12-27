@@ -286,6 +286,19 @@ TEST_F(LogAnalyzerStreamTest, StreamInPreservesStateOnReadFailure) {
     }
 }
 
+TEST_F(LogAnalyzerStreamTest, ProgressLosesNothingFromABufferThatSeeksOnlyByOffset) {
+    struct OffsetBuffer : std::stringbuf {
+        using std::stringbuf::stringbuf;
+        pos_type seekpos(pos_type, std::ios::openmode) override { return off_type(-1); }
+    } buffer("2026-01-01 10:00:00 INFO: skipped\n2026-01-01 10:00:01 INFO: kept\n");
+    std::istream input(&buffer);
+    std::string line;
+    std::getline(input, line);
+    const auto report = analyzer.streamIn(input, "offset.log", ParserErrorAction::Throw, std::nullopt, [](double, std::string_view) {});
+    ASSERT_TRUE(report) << report.error().toString();
+    EXPECT_EQ(report->successfulParses, 1u);
+}
+
 TEST_F(LogAnalyzerStreamTest, StreamsWithExceptionsSwitchedOnAreReadLikeOthers) {
     struct FailingBuffer : std::stringbuf {
         using std::stringbuf::stringbuf;
