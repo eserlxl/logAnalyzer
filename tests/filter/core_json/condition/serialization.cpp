@@ -74,6 +74,17 @@ TEST_F(FilterJsonTest, ToJsonCustomField) {
     EXPECT_FALSE(j.contains("customField")); // Redundant key should NOT be serialized
 }
 
+TEST_F(FilterJsonTest, ToJsonReplacesAnEarlierCondition) {
+    const auto time = FilterCondition::createDatetime(LogEntryField::TIMESTAMP, FilterOperator::EQUALS, "2026", "%Y");
+    ASSERT_TRUE(time) << time.error().message;
+    FilterCondition present;
+    present.field = LogEntryField::HOST;
+    present.op = FilterOperator::IS_PRESENT;
+    nlohmann::json json = *time;
+    to_json(json, present);
+    EXPECT_EQ(json, nlohmann::json(present));
+}
+
 TEST_F(FilterJsonTest, ToJsonCustomFieldWithStandardAlias) {
     auto condition = FilterCondition::createCustomString("msg", FilterOperator::EQUALS, "value");
     ASSERT_TRUE(condition.has_value());

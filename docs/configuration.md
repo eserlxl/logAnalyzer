@@ -228,7 +228,7 @@ if any. Negation preserves errors.
 | Key | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `field` | string | yes | Standard field name, custom field name, or `"CUSTOM"` with `customField`. |
-| `customField` | string | no | Non-empty custom field name (use when a custom field collides with a standard field name). |
+| `customField` | string | no | Non-empty custom field name (use when a custom field collides with a standard field name). `field` must then be `"CUSTOM"` or the same name. |
 | `op` | string | yes | Any operator listed under `filterRules`. |
 | `value` | string, number, boolean, or array | conditional | Required except for `IS_PRESENT`, `IS_ABSENT`, `IS_NULL`, `IS_NOT_NULL`. Must be a JSON array for `IN` and `NOT_IN`. |
 | `value_type` | string or integer | no | Value type: `AUTO` (default), `STRING`, `INT`, `DOUBLE` (`FLOAT`), `BOOL`, `DATETIME`, `VERSION`, `IP_ADDRESS`, `REGEX`, `LOG_LEVEL`. |

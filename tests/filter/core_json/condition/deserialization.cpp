@@ -383,6 +383,40 @@ TEST_F(FilterJsonTest, FromJsonUsesExplicitCustomKey) {
     EXPECT_FALSE(condition.customField.has_value());
 }
 
+TEST_F(FilterJsonTest, FromJsonFailureContradictingFieldNames) {
+    FilterCondition condition;
+    const auto read = [&](const char* field) {
+        return from_json({{"field", field}, {"customField", "msg"}, {"op", "EQUALS"}, {"value", "value"}}, condition);
+    };
+    for (const auto* field : {"level", "user", "MSG", ""}) {
+        SCOPED_TRACE(field);
+        const auto result = read(field);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, Code::InvalidArgument);
+        EXPECT_EQ(result.error().jsonPath, "/customField");
+    }
+    for (const auto* field : {"custom", "msg"}) {
+        SCOPED_TRACE(field);
+        ASSERT_TRUE(read(field));
+        EXPECT_EQ(condition.field, LogEntryField::CUSTOM);
+        EXPECT_EQ(condition.customField, "msg");
+    }
+}
+
+TEST_F(FilterJsonTest, FromJsonFailureUnknownValueType) {
+    for (const nlohmann::json& type : {nlohmann::json("unknown"), nlohmann::json(0)}) {
+        for (const auto* op : {"IS_PRESENT", "IN", "EQUALS"}) {
+            SCOPED_TRACE(op + type.dump());
+            FilterCondition condition;
+            const auto result = from_json(
+                {{"field", "message"}, {"op", op}, {"value", "[\"a\"]"}, {"value_type", type}}, condition);
+            ASSERT_FALSE(result);
+            EXPECT_EQ(result.error().code, Code::InvalidArgument);
+            EXPECT_EQ(result.error().jsonPath, "/value_type");
+        }
+    }
+}
+
 TEST_F(FilterJsonTest, FromJsonFailureInvalidOptionalFieldTypes) {
     FilterCondition fc;
     auto badCase = from_json({

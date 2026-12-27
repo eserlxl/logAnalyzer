@@ -348,7 +348,7 @@ struct FilterCondition {
 // --- JSON Serialization ---
 
 inline void to_json(nlohmann::json& j, const FilterCondition& fc) {
-    if (j.contains("customField")) j.erase("customField");
+    j = nlohmann::json::object();
     if (fc.field == LogEntryField::CUSTOM && fc.customField) {
         if (Utils::stringToLogEntryField(*fc.customField) == LogEntryField::UNKNOWN) {
             j["field"] = *fc.customField;
@@ -408,6 +408,10 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
         if (custom->empty()) {
             return std::unexpected(makeError(Code::InvalidArgument, "Custom field name cannot be empty.", current_path, "customField"));
         }
+        if (!Utils::caseInsensitiveEquals(fieldStr, "CUSTOM") && fieldStr != *custom) {
+            return std::unexpected(makeError(Code::InvalidArgument, "'customField' needs the field \"CUSTOM\", not \"" + fieldStr + "\".",
+                                             current_path, "customField"));
+        }
         fc.field = LogEntryField::CUSTOM;
         fc.customField = std::move(*custom);
     } else if (fc.field == LogEntryField::UNKNOWN) {
@@ -431,14 +435,14 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
         if (j.at("value_type").is_string()) {
             auto vtStr = j.at("value_type").get<std::string>();
             auto typeOpt = fromStringToFilterValueType(vtStr);
-            if (!typeOpt) {
+            if (!typeOpt || *typeOpt == FilterValueType::UNKNOWN) {
                 return std::unexpected(makeError(Code::InvalidArgument, "Unrecognized value_type: " + vtStr, current_path, "value_type"));
             }
             fc.valueType = *typeOpt;
         } else if (j.at("value_type").is_number_integer()) {
             // An unsigned number above the signed range turns negative here, so one check covers both.
             const auto vtInt = j.at("value_type").get<int64_t>();
-            if (vtInt < 0 || vtInt > static_cast<int64_t>(FilterValueType::LOG_LEVEL) ||
+            if (vtInt <= 0 || vtInt > static_cast<int64_t>(FilterValueType::LOG_LEVEL) ||
                 toString(static_cast<FilterValueType>(vtInt)) == "UNKNOWN_VALUE_TYPE") {
                 return std::unexpected(makeError(Code::InvalidArgument, "Invalid integer for 'value_type'.", current_path, "value_type"));
             }
