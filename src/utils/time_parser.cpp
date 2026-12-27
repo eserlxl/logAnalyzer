@@ -72,11 +72,33 @@ detail::checkedEpochTime(long long wholeSeconds, std::string_view input, std::ch
     return system_clock::time_point(seconds(wholeSeconds) + duration_cast<ClockDuration>(fraction));
 }
 
+namespace {
+
+// std::get_time takes up to four digits for %y, so 081109 would begin with the year 811.
+void readTimeFields(std::istream& stream, const std::string& format, std::tm& tm) {
+    const auto year = detail::findTimeSpecifier(format, "y");
+    if (year == std::string::npos || format[year - 1] != '%' || !format.substr(year + 1).starts_with('%')) {
+        stream >> std::get_time(&tm, format.c_str());
+        return;
+    }
+    stream >> std::get_time(&tm, format.substr(0, year - 1).c_str());
+    char digits[2];
+    if (stream.read(digits, 2) && isAsciiDigit(digits[0]) && isAsciiDigit(digits[1])) {
+        const int value = (digits[0] - '0') * 10 + digits[1] - '0';
+        tm.tm_year = value < 69 ? value + 100 : value;
+        stream >> std::get_time(&tm, format.substr(year + 1).c_str());
+    } else {
+        stream.setstate(std::ios::failbit);
+    }
+}
+
+} // namespace
+
 bool detail::readFormattedTime(const std::string& text, const std::string& format, std::tm& tm) {
     // A trailing literal forces get_time to finish matching before it reaches EOF.
     constexpr char sentinel = '\x01';
     std::istringstream stream(text + sentinel);
-    stream >> std::get_time(&tm, (format + " " + sentinel).c_str());
+    readTimeFields(stream, format + " " + sentinel, tm);
     return !stream.fail() && stream.peek() == std::char_traits<char>::eof();
 }
 
@@ -121,7 +143,7 @@ std::optional<std::string> withoutFraction(const std::string& text, const std::s
     auto prefix = format.substr(0, seconds + 1);
     if (zone == std::string::npos) {
         std::tm tm{};
-        stream >> std::get_time(&tm, prefix.c_str());
+        readTimeFields(stream, prefix, tm);
     } else {
         std::chrono::seconds elapsed{};
         std::chrono::from_stream(stream, prefix.c_str(), elapsed);

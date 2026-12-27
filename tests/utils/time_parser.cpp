@@ -52,6 +52,19 @@ TEST(TimeParserWithFormats, ABlankInAFormatMatchesAnyNumberOfBlanks) {
     EXPECT_EQ(Utils::parseTimeWithFormats("2026-12-05 12:00:00+03:00", {"%Y-%m-%d %H:%M:%S %z"}), noon - 3h);
 }
 
+TEST(TimeParserWithFormats, TwoDigitYearsCanTouchOtherDigits) {
+    const auto hdfs = Utils::parseTime("2008-11-09 20:35:18").value();
+    EXPECT_EQ(Utils::parseTimeWithFormats("081109 203518", {"%y%m%d %H%M%S"}), hdfs);
+    EXPECT_EQ(Utils::parseTimeWithFormats("081109 203518.5", {"%y%m%d %H%M%S"}), hdfs + std::chrono::milliseconds(500));
+    EXPECT_EQ(Utils::parseTimeWithFormats("08:35:18 PM 081109", {"%I:%M:%S %p %y%m%d"}), hdfs);
+    EXPECT_EQ(Utils::parseTimeWithFormats("081109 203518 +0000", {"%y%m%d %H%M%S %z"}), Utils::parseTime("2008-11-09T20:35:18Z").value());
+    EXPECT_EQ(Utils::parseTimeWithFormats("680101", {"%y%m%d"}), Utils::parseTime("2068-01-01").value());
+    EXPECT_EQ(Utils::parseTimeWithFormats("690101", {"%y%m%d"}), Utils::parseTime("1969-01-01").value());
+    for (const auto* text : {"8", "8x1109", "x81109", "0811091", "08110"}) {
+        EXPECT_FALSE(Utils::parseTimeWithFormats(text, {"%y%m%d"})) << text;
+    }
+}
+
 TEST(TimeParserWithFormats, YearlessDatesUseLocalYearAndAllowOneDayAhead) {
     using namespace std::chrono;
     setenv("TZ", "UTC-3", 1);
