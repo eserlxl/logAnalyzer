@@ -396,6 +396,15 @@ TEST(CliConfigFileTest, OutputPathFromConfigCannotOverwriteInput) {
     EXPECT_EQ(readOutput(path), line);
 }
 
+TEST(CliConfigFileTest, ReadsAConfigurationFromAPipe) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");
+    ProgramOptions options;
+    options.input = R"({"exportSettings": {"format": "CSV", "fieldsToExport": [{"field": "MESSAGE"}]}})";
+    const auto result = runProgram({logPath, "--config", "/dev/stdin"}, options);
+    EXPECT_EQ(result.out, "MESSAGE\nMessage\n") << result.err;
+}
+
 TEST(CliConfigFileTest, InvalidConfigurationDiagnosticsNameTheFailingFile) {
     TempDir dir;
     const auto logPath = dir.write("app.log", "2026-01-01 10:00:00 INFO: Message\n");

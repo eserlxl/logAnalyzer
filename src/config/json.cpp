@@ -413,9 +413,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
 
         std::set<std::filesystem::path> visitedFiles;
         auto absolutePath = std::filesystem::canonical(filePath, ec);
-        if (ec) {
-            return std::unexpected<std::vector<std::string>>({"Failed to resolve configuration file path: " + filePath.string() + " (Error: " + ec.message() + ")"});
-        }
+        if (ec) absolutePath = std::filesystem::absolute(filePath); // A pipe behind /dev/stdin has no path of its own.
         auto finalJson = nlohmann::json::object();
         resolveIncludes(absolutePath, std::move(rootJson), finalJson, visitedFiles, errors, expandEnv, loadedFiles);
 

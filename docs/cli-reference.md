@@ -20,7 +20,7 @@ Only `--offset` accepts zero, including `+0`.
 | :--- | :--- | :--- | :--- |
 | `--help` | `-h` | Prints the help message and exits. | |
 | `--version` | | Prints the version and exits. | |
-| `--config FILE` | | Loads settings from a JSON configuration file. Command-line options override file settings. | |
+| `--config FILE` | | Loads settings from a JSON configuration file or a pipe, as in `--config <(command)`. Command-line options override file settings. | |
 | `--output FILE` | | Writes matching entries (or `--count`) to `FILE` instead of standard output. | `(stdout)` |
 | `--color OPT` | | Controls ANSI color: `always`, `auto` (colors when stdout is a TTY, not redirected to a file, and `NO_COLOR` is unset or empty), or `never`. | `auto` |
 | `--stream` | | Reads one entry at a time. Writes entries in `text`, `csv`, or `ndjson` format. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
