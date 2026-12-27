@@ -240,6 +240,19 @@ TEST_F(ConfigCoreTest, RejectsUnknownKeysBeforeIncludesAreMerged) {
     EXPECT_EQ(result.error().front(), "Unknown key 'casesensitive' in filterRules in file: " + included.string());
 }
 
+TEST_F(ConfigCoreTest, NamesAllLoadedFilesWhenAValueIsWrong) {
+    const auto root = testDir / "root.json";
+    const auto included = testDir / "base.json";
+    const std::string message = "Error parsing 'exportSettings': 'includeHeader' must be a boolean or null.";
+    createTestFile(included, R"({"exportSettings": {"includeHeader": "false"}})");
+    for (const auto* text : {R"({"includes": ["base.json"]})", R"({"includes": ["base.json", "base.json"]})"}) {
+        createTestFile(root, text);
+        EXPECT_EQ(LogAnalyzerSettings::fromFile(root).error(),
+                  (std::vector{message, "The error can be in any of these files: " + root.string() + ", " + included.string()}));
+    }
+    EXPECT_EQ(LogAnalyzerSettings::fromFile(included).error(), std::vector{message});
+}
+
 TEST_F(ConfigCoreTest, RejectsUnknownKeysInEachConfigurationSection) {
     const std::pair<const char*, const char*> cases[] = {
         {R"({"filterRule": []})", "Unknown key 'filterRule'"},

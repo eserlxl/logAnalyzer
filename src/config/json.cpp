@@ -449,7 +449,17 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         if (expandEnv) {
             expandStringValues(finalJson);
         }
-        return settingsFromJson(finalJson);
+        auto settings = settingsFromJson(finalJson);
+        if (!settings && files.size() > 1) {
+            // The files are merged before their values are read.
+            std::string names;
+            std::set<std::string> named;
+            for (const auto& file : files) {
+                if (named.insert(file).second) names += (names.empty() ? "" : ", ") + file;
+            }
+            settings.error().push_back("The error can be in any of these files: " + names);
+        }
+        return settings;
 
     } catch (const nlohmann::json::exception& e) {
         return std::unexpected<std::vector<std::string>>({"JSON parsing error in " + filePath.string() + ": " + e.what()});
