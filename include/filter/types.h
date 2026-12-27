@@ -70,7 +70,7 @@ enum class FilterLogicalOperator : uint8_t {
 
 // Enum to indicate how a filter value should be interpreted.
 enum class FilterValueType : uint8_t {
-    UNKNOWN = 0,  // Default or unhandled type, implies string comparison
+    UNKNOWN = 0,  // Not a type: conditions refuse it
     STRING = 1,
     INT = 2,
     DOUBLE = 3,

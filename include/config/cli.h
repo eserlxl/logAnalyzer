@@ -77,7 +77,7 @@ public:
         std::optional<size_t> offset; // --offset N: skip first N matching entries
         std::optional<size_t> last;
         bool countOnly = false;       // --count: print only the match count
-        std::string statsOutputPath;  // --stats-output PATH: write stats JSON here instead of stdout
+        std::string statsOutputPath;  // --stats-output PATH: write stats JSON here instead of stderr
         std::string dedupField;
         std::vector<std::string> additionalDedupFields;
         bool dedupKeepLast = false;

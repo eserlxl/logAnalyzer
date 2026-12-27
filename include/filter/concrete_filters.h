@@ -62,11 +62,6 @@ private:
     FilterExpression expression_;
 };
 
-/// Note on pattern matching consistency:
-/// For PatternType::Wildcard (after glob-to-regex conversion) and PatternType::Regex,
-/// std::regex_search is used, meaning patterns can match any substring of the input.
-/// This provides consistent substring matching behavior across these pattern types.
-///
 /// Potential Regular Expression Denial of Service (ReDoS) Vulnerability:
 ///       If pattern (especially with PatternType::Regex or PatternType::Wildcard) is
 ///       derived from untrusted user input, a malicious or poorly constructed regex

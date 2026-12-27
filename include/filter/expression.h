@@ -57,12 +57,7 @@ public:
     ErrorCode::Result<void> validate() const;
 
     /**
-     * @brief Simplifies the expression tree into a canonical form.
-     *
-     * This method applies rules to reduce redundancy. For example:
-     * - Flattens nested AND/OR groups: `(A AND (B AND C))` -> `(A AND B AND C)`
-     * - Removes duplicate conditions within a group.
-     * - Evaluates constant expressions (e.g., an OR group with a condition that is always true).
+     * @brief Joins nested groups with the same operator: `(A AND (B AND C))` -> `(A AND B AND C)`.
      *
      * @return A new, simplified FilterExpression.
      */
