@@ -228,18 +228,17 @@ TEST_F(CliOrderAndLimitTest, CustomSortLeavesStandardAliasesAndDiagnosticsIntact
         "2026-01-01 10:00:01 INFO: alpha ms=2\n");
     expectOutput({path, "--sort-by", "custom.ms", "--sort-by", "MsG", "--text-format", "{message}"},
                  "alpha ms=2\nbeta ms=1\n");
-    const std::string choices = "value in {host->6,id->7,level->1,line->8,line_number->8,linenumber->8,"
-                                "message->2,module->5,msg->2,source->3,source_file->3,thread->4,thread_id->4,"
-                                "time->0,timestamp->0} OR {6,7,1,8,8,8,2,5,2,3,3,4,4,0,0}";
+    const std::string choices = "{host,id,level,line,line_number,linenumber,message,module,msg,source,source_file,"
+                                "thread,thread_id,time,timestamp}";
     for (const std::string name : {"priority", "custom."}) {
         const auto bad = runProgram({path, "--sort-by", "custom.ms", "--sort-by", name});
         EXPECT_EQ(bad.exitCode, 1);
-        EXPECT_EQ(bad.err, "--sort-by: Check " + name + " " + choices + " FAILED\n"
+        EXPECT_EQ(bad.err, "--sort-by: " + name + " not in " + choices + "\n"
                            "Run with --help for more information.\n\n");
     }
     const auto missing = runProgram({path, "--sort-by"});
     EXPECT_EQ(missing.exitCode, 1);
-    EXPECT_EQ(missing.err, "--sort-by: 1 required ENUM:" + choices + " missing\n"
+    EXPECT_EQ(missing.err, "--sort-by: 1 required TEXT:" + choices + " missing\n"
                            "Run with --help for more information.\n\n");
 }
 

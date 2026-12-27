@@ -51,6 +51,15 @@ CLI::Validator decimalInteger(T minimum) {
     }, minimum == 0 ? "NONNEGATIVE" : "POSITIVE");
 }
 
+// CLI11 describes the choices of a transformer by the numbers behind the names.
+template <typename Choices>
+CLI::Validator oneOf(const Choices& choices) {
+    const auto names = CLI::IsMember(choices).get_description();
+    return CLI::Validator([transform = CLI::CheckedTransformer(choices, CLI::ignore_case), names](std::string& value) {
+        return transform(value).empty() ? std::string{} : value + " not in " + names;
+    }, names);
+}
+
 void addTimeBound(CLI::App& app, const char* name,
                   std::optional<std::chrono::system_clock::time_point>& bound, const std::string& label) {
     app.add_option_function<std::string>(name, [name, &bound](const std::string& text) {
@@ -293,13 +302,16 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     // Filters
     app.add_option("--level", appOptions.filterLevels, "Filter by log level; repeat for multiple levels (e.g., --level ERROR --level WARNING)")
-       ->transform(CLI::CheckedTransformer(Config::LogLevelMap, CLI::ignore_case));
+       ->type_name("TEXT")
+       ->transform(oneOf(Config::LogLevelMap));
        
     app.add_option("--min-level", appOptions.minLogLevel, "Filter entries with level greater than or equal to a specified level")
-       ->transform(CLI::CheckedTransformer(Config::LogLevelMap, CLI::ignore_case));
+       ->type_name("TEXT")
+       ->transform(oneOf(Config::LogLevelMap));
 
     app.add_option("--max-level", appOptions.maxLogLevel, "Filter entries with level less than or equal to a specified level")
-       ->transform(CLI::CheckedTransformer(Config::LogLevelMap, CLI::ignore_case));
+       ->type_name("TEXT")
+       ->transform(oneOf(Config::LogLevelMap));
 
     app.add_option("--keyword", appOptions.filterKeywords, "Filter messages containing specific text");
     app.add_option("--exclude-keyword", appOptions.excludeKeywords, "Exclude log entries containing a specific keyword");
@@ -310,7 +322,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--exclude-regex", appOptions.excludeRegexPatterns, "Filter out log entries matching a specific regular expression");
 
     app.add_option("--logic", appOptions.filterLogic, "Logic to combine keyword and regex inclusion filters (AND or OR)")
-       ->transform(CLI::CheckedTransformer(Config::FilterLogicMap, CLI::ignore_case));
+       ->type_name("TEXT")
+       ->transform(oneOf(Config::FilterLogicMap));
 
     addTimeBound(app, "--start", appOptions.startTime, "Start");
     addTimeBound(app, "--end", appOptions.endTime, "End");
@@ -321,18 +334,19 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--since", sinceStr, "Set the start time to DURATION ago (us, ms, s, m, h, d)");
 
     // Sorting
-    static const CLI::CheckedTransformer standardSort(Config::SortByMap, CLI::ignore_case);
+    static const CLI::Validator standardSort = oneOf(Config::SortByMap);
     static const CLI::Validator sortField([](std::string& name) {
         if (!ExportSettings::customSortKey(name).empty()) return std::string{};
         return standardSort(name);
     }, standardSort.get_description());
     const auto* sortOption = app.add_option("--sort-by", "Sort entries by a standard field or custom.KEY")
-       ->type_name("ENUM")
+       ->type_name("TEXT")
        ->transform(sortField)
        ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast);
     
     app.add_option("--order", appOptions.sortOrder, "Sort order")
-       ->transform(CLI::CheckedTransformer(Config::SortOrderMap, CLI::ignore_case))
+       ->type_name("TEXT")
+       ->transform(oneOf(Config::SortOrderMap))
        ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast);
 
     // Input format
@@ -364,7 +378,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--format", appOptions.outputFormat, "Output format (" + formatNames + ")")
        ->transform(CLI::IsMember(std::move(formats), CLI::ignore_case));
     app.add_option("--output", appOptions.outputPath, "Redirect output to a file");
-    app.add_option("--text-format", appOptions.textOutputFormat, "Custom format string for text output. Available: {timestamp}, {level}, {message}, {raw}, {id}, {sourceFile}, {lineNumber}, {threadId}, {module}, {host}, {customFields}, {custom.KEY}.")
+    app.add_option("--text-format", appOptions.textOutputFormat, "Custom format string for text output. Available: {timestamp}, {timestamp:FORMAT}, {level}, {message}, {raw}, {id}, {sourceFile}, {lineNumber}, {threadId}, {module}, {host}, {customFields}, {custom.KEY}.")
        ->check([](const std::string &str) -> std::string {
            long open_braces = std::count(str.begin(), str.end(), '{');
            long close_braces = std::count(str.begin(), str.end(), '}');
@@ -378,7 +392,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_flag("--pretty", appOptions.prettyPrint, "Pretty-print JSON output");
 
     app.add_option("--color", appOptions.colorOption, "Control output color (always, auto, never)")
-       ->transform(CLI::CheckedTransformer(Config::ColorOptionMap, CLI::ignore_case));
+       ->type_name("TEXT")
+       ->transform(oneOf(Config::ColorOptionMap));
 
     app.add_option("--csv-sep", appOptions.csvSeparator, "Custom separator for CSV output (defaults to ',')")
        ->check([](const std::string& value) -> std::string {
@@ -458,7 +473,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     // New options from Iteration 7 Design
     app.add_option("--on-parse-error", appOptions.parserErrorAction, "Action on parse error: skip/ignore, warn/log (default), or fail/throw")
-       ->transform(CLI::CheckedTransformer(Config::ParserErrorActionMap, CLI::ignore_case));
+       ->type_name("TEXT")
+       ->transform(oneOf(Config::ParserErrorActionMap));
 
     app.add_flag("--tail", appOptions.tailMode, "Not implemented; use 'tail -F FILE | logAnalyzer - --stream'");
     int tailIntervalMs = 1000;

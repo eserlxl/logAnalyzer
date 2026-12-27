@@ -279,7 +279,8 @@ TEST(CliBasicsTest, HelpExitsZero) {
     const auto res = runProgram({"--help"});
     ASSERT_FALSE(res.timedOut);
     EXPECT_EQ(res.exitCode, 0);
-    EXPECT_NE(res.out.find("--level"), std::string::npos);
+    EXPECT_TRUE(res.out.contains("--level TEXT:{CRITICAL,DEBUG,ERROR,FATAL,INFO,TRACE,UNKNOWN,WARN,WARNING} ")) << res.out;
+    EXPECT_FALSE(res.out.contains("->")) << res.out; // Numbers behind the names mean nothing to a user.
 }
 
 TEST(CliBasicsTest, StreamMatchesBatchForSmallValidFile) {
