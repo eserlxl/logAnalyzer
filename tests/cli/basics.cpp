@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "run_program.h"
+#include "config/cli_helpers.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -281,6 +282,11 @@ TEST(CliBasicsTest, HelpExitsZero) {
     EXPECT_EQ(res.exitCode, 0);
     EXPECT_TRUE(res.out.contains("--level TEXT:{CRITICAL,DEBUG,ERROR,FATAL,INFO,TRACE,UNKNOWN,WARN,WARNING} ")) << res.out;
     EXPECT_FALSE(res.out.contains("->")) << res.out; // Numbers behind the names mean nothing to a user.
+    std::istringstream examples(CLIConfigHelpers::usageExamples());
+    for (std::string line; std::getline(examples, line);) {
+        line.erase(0, line.find_first_not_of(' '));
+        EXPECT_TRUE(res.out.contains(line)) << line; // The help breaks a line that is too long.
+    }
 }
 
 TEST(CliBasicsTest, StreamMatchesBatchForSmallValidFile) {

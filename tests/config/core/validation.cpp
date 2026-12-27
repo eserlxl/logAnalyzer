@@ -34,9 +34,11 @@ TEST_F(ConfigValidationTest, DefaultRegexPatternCompiles) {
 
 TEST_F(ConfigValidationTest, Validate_InvalidRegexPattern) {
     settings.lineParsePattern = "[invalid regex";
+    settings.logEntryStartPattern = "*start";
     errors = settings.validate();
-    ASSERT_EQ(errors.size(), 1);
-    EXPECT_THAT(errors[0], testing::HasSubstr("Invalid regex pattern for 'lineParsePattern'"));
+    ASSERT_EQ(errors.size(), 2);
+    EXPECT_THAT(errors[0], testing::HasSubstr("Invalid regex pattern for 'lineParsePattern': '[invalid regex': "));
+    EXPECT_THAT(errors[1], testing::HasSubstr("Invalid regex pattern for 'logEntryStartPattern': '*start': "));
 }
 
 TEST_F(ConfigValidationTest, RejectsInvalidMultilinePatternAndMissingMappings) {
@@ -470,7 +472,7 @@ TEST_F(ConfigValidationTest, ValidateStatisticConfig_PercentileStats_InvalidPerc
                             {{"field", "latency_ms"}, {"percentiles", bad}}}
         };
         errors = settings.validate();
-        EXPECT_FALSE(errors.empty()) << "percentiles='" << bad << "' should be rejected";
+        EXPECT_THAT(errors, testing::ElementsAre(testing::HasSubstr("expected a semicolon-separated list"))) << bad;
     }
 }
 

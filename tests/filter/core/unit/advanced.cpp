@@ -101,8 +101,8 @@ TEST_F(FilterTest, RegexFilterInvalidPattern) {
     auto filter_res = RegexFilter::create("["); // Invalid regex pattern
     EXPECT_FALSE(filter_res.has_value());
     EXPECT_EQ(filter_res.error().code, Code::InvalidRegex);
-    // Error message varies by platform/compiler, just check it's not empty and related to regex if possible
-    EXPECT_FALSE(filter_res.error().message.empty());
+    // The rest of the message varies by platform and compiler.
+    EXPECT_TRUE(filter_res.error().message.starts_with("Invalid regex pattern '[': ")) << filter_res.error().message;
 }
 
 

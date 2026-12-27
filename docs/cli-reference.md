@@ -150,7 +150,7 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | :--- | :--- | :--- | :--- |
 | `--keyword TEXT` | | Matches entries whose message contains `TEXT`. Repeat to add multiple keywords; combined by `--logic`. | |
 | `--exclude-keyword TEXT` | | Excludes entries whose message contains `TEXT`. Repeat to exclude multiple keywords. | |
-| `--regex PATTERN` | | Matches entries whose message matches `PATTERN`. Repeat to add multiple patterns; combined by `--logic`. | |
+| `--regex PATTERN` | | Matches entries whose message matches the ECMAScript regular expression `PATTERN` (`disk.*full`, not `*full*`). Repeat to add multiple patterns; combined by `--logic`. | |
 | `--exclude-regex PATTERN` | | Excludes entries whose message matches `PATTERN`. Repeat to exclude multiple patterns. | |
 | `--logic [AND\|OR]` | | Combines `--keyword` and `--regex` inclusion filters. Case-insensitive. | `AND` |
 | `--case-sensitive` | | Makes `--keyword`, `--exclude-keyword`, `--regex`, and `--exclude-regex` case-sensitive. | `false` |

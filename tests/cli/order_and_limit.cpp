@@ -248,7 +248,7 @@ TEST_F(CliOrderAndLimitTest, CustomSortLeavesStandardAliasesAndDiagnosticsIntact
     for (const std::string name : {"priority", "custom."}) {
         const auto bad = runProgram({path, "--sort-by", "custom.ms", "--sort-by", name});
         EXPECT_EQ(bad.exitCode, 1);
-        EXPECT_EQ(bad.err, "--sort-by: " + name + " not in " + choices + "\n"
+        EXPECT_EQ(bad.err, "--sort-by: " + name + " not in " + choices + " or custom.KEY\n"
                            "Run with --help for more information.\n\n");
     }
     const auto missing = runProgram({path, "--sort-by"});

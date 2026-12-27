@@ -389,7 +389,7 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         es.customSortField = ExportSettings::customSortKey(name);
         if (es.customSortField.empty()) {
             es.sortBy = Utils::stringToSortBy(Utils::trim(name));
-            if (!es.sortBy) throw ExportException("Invalid 'sortBy' value.");
+            if (!es.sortBy) throw ExportException("Invalid 'sortBy' value. Use a standard field or custom.KEY.");
         }
     }
     if (const auto it = j.find("sortOrder"); it != j.end() && !it->is_null()) {

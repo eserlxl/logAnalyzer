@@ -220,9 +220,9 @@ bool KeywordFilter::matches(const LogEntry &entry) const {
 
 ErrorCode::Result<std::shared_ptr<RegexFilter>> RegexFilter::create(std::string pattern, bool caseSensitive) {
     try {
-        return std::shared_ptr<RegexFilter>(new RegexFilter(std::move(pattern), caseSensitive));
+        return std::shared_ptr<RegexFilter>(new RegexFilter(pattern, caseSensitive));
     } catch (const std::regex_error& e) {
-        return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern: " + std::string(e.what())));
+        return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern '" + pattern + "': " + e.what()));
     }
 }
 

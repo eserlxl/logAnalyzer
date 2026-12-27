@@ -233,7 +233,8 @@ TEST(CliConfigFileTest, CustomSortPreservesKeySpellingAndCommandLineOverrides) {
     EXPECT_EQ(custom.out, "c\nb\na\n") << custom.err;
     const auto empty = LogAnalyzerSettings::fromJson(R"({"exportSettings":{"sortBy":"custom."}})");
     ASSERT_FALSE(empty);
-    EXPECT_EQ(empty.error(), std::vector<std::string>{"Error parsing 'exportSettings': Invalid 'sortBy' value."});
+    EXPECT_EQ(empty.error(), std::vector<std::string>{
+        "Error parsing 'exportSettings': Invalid 'sortBy' value. Use a standard field or custom.KEY."});
 }
 
 TEST(CliConfigFileTest, StreamingWarnsOnceForConfiguredSorts) {

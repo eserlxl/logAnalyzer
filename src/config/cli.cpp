@@ -337,7 +337,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     static const CLI::Validator standardSort = oneOf(Config::SortByMap);
     static const CLI::Validator sortField([](std::string& name) {
         if (!ExportSettings::customSortKey(name).empty()) return std::string{};
-        return standardSort(name);
+        const auto error = standardSort(name);
+        return error.empty() ? error : error + " or custom.KEY";
     }, standardSort.get_description());
     const auto* sortOption = app.add_option("--sort-by", "Sort entries by a standard field or custom.KEY")
        ->type_name("TEXT")

@@ -56,14 +56,14 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
     try {
         groupCount = std::regex(lineParsePattern).mark_count();
     } catch (const std::regex_error& e) {
-        errors.push_back("Invalid regex pattern for 'lineParsePattern': " + std::string(e.what()));
+        errors.push_back("Invalid regex pattern for 'lineParsePattern': '" + lineParsePattern + "': " + e.what());
     }
 
     if (logEntryStartPattern) {
         try {
             std::regex re(*logEntryStartPattern);
         } catch (const std::regex_error& e) {
-            errors.push_back("Invalid regex pattern for 'logEntryStartPattern': " + std::string(e.what()));
+            errors.push_back("Invalid regex pattern for 'logEntryStartPattern': '" + *logEntryStartPattern + "': " + e.what());
         }
     }
 
@@ -176,7 +176,7 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
                 std::vector<double> parsed;
                 if (!stats::detail::parsePercentileList(it_pct->second, parsed)) {
                     errors.push_back("Statistic 'PERCENTILE_STATS' has invalid 'percentiles': "
-                                     "expected a comma- or semicolon-separated list of numbers in (0, 100].");
+                                     "expected a semicolon-separated list of numbers in (0, 100].");
                 }
             }
         }
