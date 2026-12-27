@@ -101,46 +101,12 @@ struct LogAnalyzerSettings {
         }
         return *this;
     }
-    LogAnalyzerSettings& addFieldMapping(LogEntryField f, int gi, const std::string& fmt = "") { 
-        if (gi <= 0) return *this; // Validation: groupIndex must be positive
-
-        // Overwrite if exists
-        auto it = std::find_if(fieldMappings.begin(), fieldMappings.end(),
-                               [&](const FieldMapping& m) {
-                                   return std::holds_alternative<LogEntryField>(m.field) &&
-                                          std::get<LogEntryField>(m.field) == f;
-                               });
-        if (it != fieldMappings.end()) {
-            it->groupIndex = std::make_optional(static_cast<size_t>(gi));
-            it->formats.clear();
-            if (!fmt.empty()) {
-                it->formats.push_back(fmt);
-            }
-        } else {
-            fieldMappings.emplace_back(f, std::make_optional(static_cast<size_t>(gi)), fmt.empty() ? std::vector<std::string>{} : std::vector<std::string>{fmt});
-        }
-        return *this;
+    LogAnalyzerSettings& addFieldMapping(LogEntryField f, int gi, const std::string& fmt = "") {
+        return replaceFieldMapping(f, gi, fmt);
     }
     LogAnalyzerSettings& addFieldMapping(const std::string& customFieldName, int gi, const std::string& fmt = "") {
         if (customFieldName.empty()) return *this; // Validation: customFieldName cannot be empty
-        if (gi <= 0) return *this; // Validation: groupIndex must be positive
-
-        // Overwrite if exists
-        auto it = std::find_if(fieldMappings.begin(), fieldMappings.end(),
-                               [&](const FieldMapping& m) {
-                                   return std::holds_alternative<std::string>(m.field) &&
-                                          std::get<std::string>(m.field) == customFieldName;
-                               });
-        if (it != fieldMappings.end()) {
-            it->groupIndex = std::make_optional(static_cast<size_t>(gi));
-            it->formats.clear();
-            if (!fmt.empty()) {
-                it->formats.push_back(fmt);
-            }
-        } else {
-            fieldMappings.emplace_back(customFieldName, std::make_optional(static_cast<size_t>(gi)), fmt.empty() ? std::vector<std::string>{} : std::vector<std::string>{fmt});
-        }
-        return *this;
+        return replaceFieldMapping(customFieldName, gi, fmt);
     }
     LogAnalyzerSettings& clearFieldMappings() { fieldMappings.clear(); return *this; }
     LogAnalyzerSettings& addCustomLogLevelMapping(std::string s, LogLevel l) { 
@@ -157,6 +123,19 @@ struct LogAnalyzerSettings {
     LogAnalyzerSettings& clearStatisticConfigs() { statisticConfigs.clear(); return *this; }
 
 private: // Helper for consistency
+    LogAnalyzerSettings& replaceFieldMapping(std::variant<LogEntryField, std::string> field, int groupIndex, const std::string& format) {
+        if (groupIndex <= 0) return *this; // Validation: groupIndex must be positive
+        FieldMapping mapping;
+        mapping.field = std::move(field);
+        mapping.groupIndex = static_cast<size_t>(groupIndex);
+        if (!format.empty()) mapping.formats.push_back(format);
+
+        const auto it = std::ranges::find(fieldMappings, mapping.field, &FieldMapping::field);
+        if (it == fieldMappings.end()) fieldMappings.push_back(std::move(mapping));
+        else *it = std::move(mapping);
+        return *this;
+    }
+
     // Helper to initialize default field mappings.
     void initializeDefaultFieldMappings() {
         fieldMappings.emplace_back(LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), std::vector<std::string>{"%Y-%m-%d %H:%M:%S"});

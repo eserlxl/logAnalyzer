@@ -328,7 +328,7 @@ CSV header before reading input. Streaming entries requires `text`, `csv` or `nd
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `format` | string or `null` | `PLAINTEXT` | `PLAINTEXT` (`TEXT`), `JSON`, `NDJSON`, `CSV`, or `XML` (case-insensitive). |
-| `outputPath` | string or `null` | `stdout` | Output file path. |
+| `outputPath` | string or `null` | `stdout` | Output file path. An empty path, such as an unset variable leaves, is an error. |
 | `fieldsToExport` | array of objects or `null` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus custom fields | Ordered list of fields to emit for `JSON`, `NDJSON`, `CSV`, and `XML`. Default `NDJSON` also includes `SOURCE_FILE`, `LINE_NUMBER`, `THREAD_ID`, `MODULE`, and `HOST`. Default `CSV` with `--stream` has the columns `Timestamp`, `Level`, `Message`, and `File` only. |
 | `includeHeader` | boolean or `null` | `true` | Writes a header row in `CSV` output. |
 | `jsonIndent` | integer from `0` to `1024` or `null` | `null` (compact) | Spaces per indentation level for JSON exports and statistics. Even `0` inserts line breaks. NDJSON entries stay on one line. |

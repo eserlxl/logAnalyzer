@@ -150,6 +150,11 @@ TEST(ExportSettingsTest, FromJsonInvalidOutputPathType) {
     ASSERT_THROW(j.get<ExportSettings>(), ExportException);
 }
 
+TEST(ExportSettingsTest, FromJsonRefusesAnEmptyOutputPath) {
+    const nlohmann::json j = {{"outputPath", ""}};
+    EXPECT_THROW(j.get<ExportSettings>(), ExportException);
+}
+
 TEST(ExportSettingsTest, FromJsonOutputPathNullResetsOptional) {
     json j = {{"outputPath", nullptr}};
     ExportSettings es;
@@ -171,6 +176,10 @@ TEST(ExportSettingsTest, FromJsonInvalidFormatType) {
 TEST(ExportSettingsTest, FromJsonInvalidFormatValue) {
     json j = {{"format", "UNKNOWN_FORMAT"}};
     ASSERT_THROW(j.get<ExportSettings>(), ExportException);
+}
+
+TEST(ExportSettingsTest, FromJsonIgnoresBlanksAroundTheFormat) {
+    EXPECT_EQ(nlohmann::json({{"format", " Json\n"}}).get<ExportSettings>().format, ExportFormat::JSON);
 }
 
 TEST(ExportSettingsTest, FromJsonFormatNullResetsOptional) {

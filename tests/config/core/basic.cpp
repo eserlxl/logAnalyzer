@@ -67,6 +67,23 @@ TEST_F(LogAnalyzerConfigTest, SetEmptyLogEntryStartPattern) {
     ASSERT_FALSE(settings.logEntryStartPattern.has_value());
 }
 
+TEST_F(LogAnalyzerConfigTest, AddFieldMappingReplacesTheWholeMapping) {
+    FieldMapping user("user", std::size_t{1});
+    user.customFieldType = "int";
+    FieldMapping pairs(LogEntryField::STRUCTURED_FIELD, std::optional<std::size_t>(2), std::vector<std::string>{R"((\w+)=(\w+))"});
+    pairs.compiledKvPattern = pairs.compileKvPattern(&pairs.compiledKvPatterns).value();
+    settings.fieldMappings = {user, pairs};
+
+    settings.addFieldMapping("user", 3).addFieldMapping(LogEntryField::STRUCTURED_FIELD, 4).addFieldMapping("user", 0);
+    ASSERT_EQ(settings.fieldMappings.size(), 2);
+    EXPECT_EQ(settings.fieldMappings[0].groupIndex, 3);
+    EXPECT_FALSE(settings.fieldMappings[0].customFieldType);
+    EXPECT_EQ(settings.fieldMappings[1].groupIndex, 4);
+    EXPECT_TRUE(settings.fieldMappings[1].formats.empty());
+    EXPECT_FALSE(settings.fieldMappings[1].compiledKvPattern);
+    EXPECT_TRUE(settings.fieldMappings[1].compiledKvPatterns.empty());
+}
+
 TEST_F(LogAnalyzerConfigTest, FieldMappingFluentApi) {
     settings.clearFieldMappings()
             .addFieldMapping(LogEntryField::MESSAGE, firstGroupIndex)

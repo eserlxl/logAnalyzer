@@ -304,6 +304,9 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
             es.outputPath.reset();
         } else if (j.at("outputPath").is_string()) {
             const auto& path = j.at("outputPath").get_ref<const std::string&>();
+            if (path.empty()) {
+                throw ExportException("'outputPath' cannot be empty. Use null for standard output.");
+            }
             if (path.contains('\0')) {
                 throw ExportException("'outputPath' cannot contain a NUL byte.");
             }
@@ -325,7 +328,7 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         if (j.at("format").is_null()) {
             es.format.reset();
         } else if (j.at("format").is_string()) {
-            auto formatOpt = Utils::stringToExportFormat(j.at("format").get<std::string>());
+            auto formatOpt = Utils::stringToExportFormat(Utils::trim(j.at("format").get<std::string>()));
             if (formatOpt) es.format = *formatOpt;
             else throw ExportException("Invalid format string provided.");
         } else {
