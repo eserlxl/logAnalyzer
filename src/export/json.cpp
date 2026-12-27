@@ -382,10 +382,10 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         if (!it->is_string()) {
             throw ExportException("'sortBy' must be a string or null.");
         }
-        const auto name = Utils::trim(it->get<std::string>());
+        const auto& name = it->get_ref<const std::string&>();
         es.customSortField = ExportSettings::customSortKey(name);
         if (es.customSortField.empty()) {
-            es.sortBy = Utils::stringToSortBy(name);
+            es.sortBy = Utils::stringToSortBy(Utils::trim(name));
             if (!es.sortBy) throw ExportException("Invalid 'sortBy' value.");
         }
     }

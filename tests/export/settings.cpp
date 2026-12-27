@@ -126,6 +126,7 @@ TEST(ExportSettingsTest, CustomFieldNamesRoundTrip) {
     settings.fieldsToExport.emplace_back("id", "custom ID");
     settings.fieldsToExport.emplace_back("custom.x");
     settings.fieldsToExport.emplace_back("user");
+    settings.customSortField = "user ";
 
     const json serialized = settings;
     const auto& fields = serialized.at("fieldsToExport");
@@ -141,6 +142,7 @@ TEST(ExportSettingsTest, CustomFieldNamesRoundTrip) {
     EXPECT_EQ(loaded.fieldsToExport[0].customHeader, "custom ID");
     EXPECT_EQ(loaded.fieldsToExport[1].customHeader, "custom.x");
     EXPECT_EQ(loaded.fieldsToExport[2].customHeader, "");
+    EXPECT_EQ(loaded.customSortField, settings.customSortField);
 }
 
 TEST(ExportSettingsTest, FromJsonInvalidOutputPathType) {
