@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "filter/condition_evaluation.h"
+#include "core/CaseInsensitiveLess.h"
 #include "filter/expression.h"
 #include "filter/enum_string_conversions.h"
 #include "utils/core.h"
@@ -31,7 +32,7 @@ using PreparedAutoValue = std::variant<
     bool>;
 
 struct PreparedInSet {
-    std::vector<std::string> values;
+    std::vector<std::string> values; // Sorted for the letter case of the condition
     std::vector<LogLevel> levels;
 };
 
@@ -246,9 +247,9 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                     return entry.level == level;
                 });
             } else {
-                found = std::ranges::any_of(set.values, [&](const auto& val) {
-                    return cond.caseSensitive ? (fieldValue == val) : Utils::caseInsensitiveEquals(fieldValue, val);
-                });
+                found = cond.caseSensitive
+                    ? std::ranges::binary_search(set.values, fieldValue)
+                    : std::ranges::binary_search(set.values, fieldValue, LogAnalyzerInternal::CaseInsensitiveLess{});
             }
             return (cond.op == FilterOperator::IN) ? found : !found;
         }
@@ -476,6 +477,8 @@ std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition&
                 }
             }
         }
+        if (cond.caseSensitive) std::ranges::sort(values);
+        else std::ranges::sort(values, LogAnalyzerInternal::CaseInsensitiveLess{});
         set.values = std::move(values);
         prepared->inSet = std::move(set);
         return prepared;

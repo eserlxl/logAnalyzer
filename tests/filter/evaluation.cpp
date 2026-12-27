@@ -447,6 +447,25 @@ TEST_F(FilterTestFixture, EvaluateInOperator) {
     EXPECT_TRUE(expr_not_in_no_match.evaluate(entry_date).value_or(false));
 }
 
+TEST_F(FilterTestFixture, PreparedListFindsTheSameValuesAsTheBareCondition) {
+    // The list is not sorted. "_" stands between the upper and the lower case letters.
+    const auto* list = R"(["b_2","Zoe","a","","B2","zoe","ab","\u00c4","A","ab","_"])";
+    for (const auto& [caseSensitive, matches] : {std::pair{true, 6}, {false, 11}}) {
+        const auto condition = createCondition(LogEntryField::CUSTOM, FilterOperator::IN, list, FilterValueType::STRING, caseSensitive, "item");
+        const FilterExpression expression(condition);
+        int found = 0;
+        for (const auto* value : {"", "A", "Ab", "B_2", "ZOE", "Zoe", "_", "aB", "b", "b2", "b_", "b_2", "z", "\u00c4", "\u00e4"}) {
+            SCOPED_TRACE(value);
+            LogEntry entry;
+            entry.customFields["item"] = value;
+            const auto result = expression.evaluate(entry);
+            EXPECT_EQ(result, evaluateCondition(condition, entry));
+            found += result.value_or(false);
+        }
+        EXPECT_EQ(found, matches);
+    }
+}
+
 TEST_F(FilterTestFixture, TextArrayPreservesPricesInBareAndPreparedConditions) {
     for (auto op : {FilterOperator::IN, FilterOperator::NOT_IN}) {
         const auto condition = createCondition(LogEntryField::CUSTOM, op, "[12345.67]", FilterValueType::STRING, true, "price");
