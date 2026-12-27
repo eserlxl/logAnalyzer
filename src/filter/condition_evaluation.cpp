@@ -110,7 +110,7 @@ detail::PreparedAutoValue classifyAutoConstant(const std::string& condValue, Fil
 
 ErrorCode::Result<bool> matchRegex(const FilterCondition& cond, const detail::PreparedCondition* prepared,
                                   const std::string& fieldValue, const std::string& condValue) {
-    if (cond.compiledRegex) return std::regex_search(fieldValue, *cond.compiledRegex);
+    if (cond.isCompiled(condValue)) return std::regex_search(fieldValue, *cond.compiledRegex);
     if (prepared && prepared->regex) {
         if (!*prepared->regex) return std::unexpected(prepared->regex->error());
         return std::regex_search(fieldValue, **prepared->regex);
@@ -490,7 +490,7 @@ std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition&
         return prepared;
     }
 
-    if (!cond.compiledRegex && (cond.op == FilterOperator::REGEX || cond.valueType == FilterValueType::REGEX)) {
+    if (!cond.isCompiled(*condValue) && (cond.op == FilterOperator::REGEX || cond.valueType == FilterValueType::REGEX)) {
         try {
             prepared->regex = std::regex(*condValue, cond.regexFlags());
         } catch (const std::regex_error& e) {

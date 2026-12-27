@@ -171,6 +171,7 @@ struct FilterCondition {
     std::optional<std::string> datetimeFormat;
     std::optional<std::string> customField;
     std::optional<std::regex> compiledRegex;
+    std::string compiledPattern; // The text that compiledRegex was built from
 
     FilterCondition() = default;
 
@@ -251,6 +252,11 @@ struct FilterCondition {
             ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase;
     }
 
+    // The pattern and the letter case setting can change after compileRegex().
+    bool isCompiled(const std::string& pattern) const {
+        return compiledRegex && compiledPattern == pattern && compiledRegex->flags() == regexFlags();
+    }
+
     ErrorCode::Result<void> compileRegex() {
         const auto* pattern = std::get_if<std::string>(&value);
         if (!pattern) {
@@ -258,6 +264,7 @@ struct FilterCondition {
         }
         try {
             compiledRegex.emplace(*pattern, regexFlags());
+            compiledPattern = *pattern;
         } catch (const std::regex_error& e) {
             return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern '" + *pattern + "': " + e.what()));
         }
