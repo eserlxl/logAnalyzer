@@ -109,8 +109,9 @@ std::string Exporter::formatEntryForText(
     size_t i = 0;
     while (i < formatString.size()) {
         if (formatString[i] == '{') {
-            const size_t close = formatString.find('}', i);
-            if (close != std::string::npos) {
+            // The outer brace of {timestamp: "{timestamp}"} is text, not a placeholder with a format.
+            const size_t close = formatString.find_first_of("{}", i + 1);
+            if (close != std::string::npos && formatString[close] == '}') {
                 const std::string_view token(formatString.data() + i, close - i + 1);
                 if (auto value = resolve(token)) {
                     result += *value;

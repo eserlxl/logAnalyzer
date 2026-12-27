@@ -219,6 +219,15 @@ TEST(ExporterTextTest, FieldValueContainingPlaceholderIsNotReinterpreted) {
     EXPECT_EQ(ss.str(), "literal {host} and {level}\n");
 }
 
+TEST(ExporterTextTest, BracesAroundPlaceholdersAreText) {
+    const auto entry = createLogEntry(1, LogLevel::INFO, "up", std::chrono::system_clock::time_point{}, {{"a", "1"}});
+    ExportSettings settings;
+    settings.textFormatString = R"({timestamp: "{timestamp:%YZ}", level: "{level}"} {custom.{custom.a}})";
+    std::ostringstream out;
+    Exporter{}.exportLogEntry(out, entry, settings);
+    EXPECT_EQ(out.str(), "{timestamp: \"1970Z\", level: \"INFO\"} {custom.1}\n");
+}
+
 TEST(ExporterTextTest, CustomKeyPlaceholderPresentAndAbsent) {
     Exporter exporter;
     const auto withKey = createLogEntry(1, LogLevel::INFO, "has key", std::nullopt, {{"user", "alice"}});
