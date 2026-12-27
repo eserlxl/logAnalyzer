@@ -65,6 +65,15 @@ TEST(JsonLogParserTest, AliasesConsumeOnlyTheFirstPresentKeyForEachField) {
     EXPECT_FALSE(alternate->structuredData);
 }
 
+TEST(JsonLogParserTest, ReadsTheKeysThatEcsLoggersWrite) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const auto entry = parser.parseLine(
+        R"({"@timestamp":"2026-01-01T10:00:00.000Z","log.level":"WARN","message":"disk","ecs.version":"1.2.0"})", 1, "app.jsonl");
+    ASSERT_TRUE(entry) << entry.error().toString();
+    EXPECT_EQ(entry->level, LogLevel::WARNING);
+    EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{{"ecs.version", "1.2.0"}}));
+}
+
 TEST(JsonLogParserTest, CanonicalKeysTakePrecedenceEvenWithAnInvalidValue) {
     ::setenv("TZ", "UTC0", 1);
     JsonLogParser parser({}, ParserErrorAction::Ignore);

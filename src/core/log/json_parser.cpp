@@ -126,7 +126,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'timestamp' field");
     }
 
-    if (const auto it = findField({"level", "lvl", "severity", "LEVEL"}); it != j.end()) {
+    if (const auto it = findField({"level", "log.level", "lvl", "severity", "LEVEL"}); it != j.end()) {
         const bool numeric = it->is_number();
         if (numeric || it->is_string()) {
             static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> pinoLevels{

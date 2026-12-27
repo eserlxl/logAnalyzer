@@ -68,7 +68,7 @@ and whole numbers in `LINE_NUMBER` and `ID` restore the original source, line nu
 | Field | JSON keys in priority order |
 | :--- | :--- |
 | Timestamp | `timestamp`, `time`, `ts`, `@timestamp` |
-| Level | `level`, `lvl`, `severity` |
+| Level | `level`, `log.level`, `lvl`, `severity` |
 | Message | `message`, `msg` |
 | Thread | `threadId`, `thread`, `thread_id` |
 | Host | `host`, `hostname` |
