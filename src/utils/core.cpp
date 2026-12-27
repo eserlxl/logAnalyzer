@@ -20,16 +20,8 @@ namespace Utils {
 
 // LogLevel functions (now correctly declared in LogTypes.h within Utils namespace)
 LogLevel stringToLogLevel(const std::string &levelStr) {
-    const auto upperLevelStr = toUpper(levelStr);
-
-    if (upperLevelStr == "TRACE") return LogLevel::TRACE;
-    if (upperLevelStr == "DEBUG") return LogLevel::DEBUG;
-    if (upperLevelStr == "INFO") return LogLevel::INFO;
-    if (upperLevelStr == "WARN" || upperLevelStr == "WARNING") return LogLevel::WARNING;
-    if (upperLevelStr == "ERROR") return LogLevel::ERROR;
-    if (upperLevelStr == "CRITICAL") return LogLevel::CRITICAL;
-    if (upperLevelStr == "FATAL") return LogLevel::FATAL;
-    return LogLevel::UNKNOWN;
+    const auto it = Config::LogLevelMap.find(levelStr);
+    return it != Config::LogLevelMap.end() ? it->second : LogLevel::UNKNOWN;
 }
 
 LogLevel stringToLogLevel(const std::string &levelStr, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> &customMappings) {

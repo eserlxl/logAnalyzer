@@ -12,10 +12,8 @@ void Exporter::exportAsText(
     const std::vector<LogEntry>& entries, 
     const ExportSettings& settings) {
     
-    ExportSettings textSettings = settings;
-    textSettings.format = ExportFormat::PLAINTEXT;
     for (const auto& entry : entries) {
-        exportLogEntry(os, entry, textSettings);
+        exportLogEntry(os, entry, settings);
     }
 }
 
@@ -86,8 +84,7 @@ std::string Exporter::formatEntryForText(
             return formatAllCustomFields();
         }
         if (!writer && token.size() > PLACEHOLDER_CUSTOM_PREFIX.size() + 1 &&
-            token.starts_with(PLACEHOLDER_CUSTOM_PREFIX) &&
-            token.back() == '}') {
+            token.starts_with(PLACEHOLDER_CUSTOM_PREFIX)) {
             const std::string key(token.substr(PLACEHOLDER_CUSTOM_PREFIX.size(),
                                                token.size() - PLACEHOLDER_CUSTOM_PREFIX.size() - 1));
             if (auto it = entry.customFields.find(key); it != entry.customFields.end()) {

@@ -10,13 +10,7 @@
 namespace CLIConfigHelpers {
 
 void trimInPlace(std::string& s) {
-    const auto first = s.find_first_not_of(" \t");
-    if (first == std::string::npos) {
-        s.clear();
-        return;
-    }
-    const auto last = s.find_last_not_of(" \t");
-    s = s.substr(first, last - first + 1);
+    s = Utils::trim(s, " \t");
 }
 
 std::optional<StatisticConfig> parseStatisticConfig(const std::string& statStr) {

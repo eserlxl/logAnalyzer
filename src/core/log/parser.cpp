@@ -275,11 +275,11 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     const auto mapped = customLevelMappings.find(extractedValue);
                     if (mapped != customLevelMappings.end()) {
                         entry.level = mapped->second;
+                    } else if (const auto known = Config::LogLevelMap.find(extractedValue); known != Config::LogLevelMap.end()) {
+                        entry.level = known->second;
                     } else {
-                        entry.level = Utils::stringToLogLevel(extractedValue);
-                        if (entry.level == LogLevel::UNKNOWN && !Config::LogLevelMap.contains(extractedValue)) {
-                            unknownLevel(extractedValue);
-                        }
+                        entry.level = LogLevel::UNKNOWN;
+                        unknownLevel(extractedValue);
                     }
                     break;
                 }
