@@ -543,6 +543,19 @@ TEST(LogParserTest, MissingTimestampAndLevelStillReportErrors) {
     EXPECT_EQ(entry->parsingErrors[1].message, "Unknown log level:  (Line: 4)");
 }
 
+TEST(LogParserTest, TheEmptyLevelNameCanBeMapped) {
+    auto parser = DefaultLogParser::create(
+        R"(^(?:\[(\w+)\] )?(.*)$)",
+        {{LogEntryField::LEVEL, std::make_optional(1)}, {LogEntryField::MESSAGE, std::make_optional(2)}},
+        {{"", LogLevel::INFO}}, std::nullopt, true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+    ASSERT_TRUE(parser);
+    for (const auto& [line, level] : {std::pair{"hello", LogLevel::INFO}, std::pair{"[ERROR] hello", LogLevel::ERROR}}) {
+        const auto entry = (*parser)->parseLine(line, 1, "app.log");
+        ASSERT_TRUE(entry) << entry.error().toString();
+        EXPECT_EQ(entry->level, level);
+    }
+}
+
 TEST(LogParserTest, OnlyMisspeltLevelsAreReported) {
     auto parser = DefaultLogParser::create(
         R"(^(\w+): (.*)$)",
