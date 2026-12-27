@@ -85,14 +85,15 @@ bool isAssignment(std::string_view text, size_t equals) noexcept {
     return next == "=?" || !(next.starts_with('=') || next.starts_with('>'));
 }
 
-bool startsPair(std::string_view text) noexcept {
+// The place of the equals sign if the text begins with "key =", otherwise 0.
+size_t pairAtStart(std::string_view text) noexcept {
     size_t pos = 0;
     while (const size_t length = keyCharLength(text.substr(pos))) {
         pos += length;
     }
-    if (pos == 0) return false;
+    if (pos == 0) return 0;
     while (pos < text.size() && isBlankInLine(text[pos])) ++pos;
-    return pos < text.size() && text[pos] == '=';
+    return pos < text.size() && text[pos] == '=' ? pos : 0;
 }
 
 } // namespace
@@ -314,7 +315,9 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                 continue;
             }
             // No closing quote: read as an unquoted word keeping the opening quote.
-        } else if (hadWhitespaceAfterEq && startsPair(sv.substr(valStart))) {
+        } else if (const size_t next = hadWhitespaceAfterEq ? pairAtStart(sv.substr(valStart)) : 0;
+                   next != 0 && (isBlankInLine(sv[valStart + next - 1]) || isAssignment(sv, valStart + next))) {
+            // Directly behind a word, == and => belong to the value: token = YQ== or rule = a=>b.
             targetMap.insert_or_assign(std::string(key), std::string{});
             i = valStart;
             continue;
@@ -329,7 +332,7 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                 size_t next = valEnd;
                 while (const size_t length = unicodeSpaceLength(sv.substr(next))) next += length;
                 if (next != valEnd) {
-                    if (startsPair(sv.substr(next))) break;
+                    if (pairAtStart(sv.substr(next)) != 0) break;
                     valEnd = next;
                     continue;
                 }

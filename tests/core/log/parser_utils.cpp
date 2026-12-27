@@ -333,6 +333,7 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_ComparisonsAndArrowsAreNoPairs) 
         {"state => done id=7 :name=>x", {{"id", "7"}}},
         {R"(token=YWJj== rule="a == b" flag=c==d)", {{"token", "YWJj=="}, {"rule", "a == b"}, {"flag", "c==d"}}},
         {"a=1\u00a0x==2", {{"a", "1"}}},
+        {R"(token = YWJj== rule = a=>b flag = c==d size = big == small)", {{"token", "YWJj=="}, {"rule", "a=>b"}, {"flag", "c==d"}, {"size", ""}}},
         {"subject==?utf-8?Q?hi?= last=", {{"subject", "=?utf-8?Q?hi?="}, {"last", ""}}},
     };
     for (const auto& [message, expected] : cases) {
