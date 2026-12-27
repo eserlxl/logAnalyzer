@@ -45,11 +45,21 @@ also apply to tests. Test targets use C++23 by default (`LOGANALYZER_TEST_CXX_ST
 
 ### Code Formatting and Quality
 
+Format only the lines that you change. `git clang-format` comes with `clang-format`
+and does this for staged changes:
+
+```bash
+git add -u
+git clang-format
+```
+
+It leaves its own edits unstaged, so you can look at them before you add them.
+
 Standalone builds look for `clang-format` and provide a `format` target when
 it is available. Embedded builds leave formatting to the parent project.
 
-From the repository root, the target formats `src/*.cpp` and `include/*.h`
-recursively in place. It skips the tests.
+The target formats `src/*.cpp` and `include/*.h` recursively in place, including
+lines that your work does not touch. It skips the tests.
 
 ```bash
 cmake --build build --target format
