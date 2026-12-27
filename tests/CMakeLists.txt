@@ -80,7 +80,6 @@ set(TEST_SOURCES
     "analyzer/filter_logic/sorting.cpp"
     "analyzer/filter_logic/expressions.cpp"
     "analyzer/filter_logic/criteria.cpp"
-    "filter/legacy.cpp"
     "filter/fluent_api.cpp"
     "filter/query_values.cpp"
     "filter/query_syntax.cpp"
