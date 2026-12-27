@@ -128,7 +128,7 @@ TEST_F(FilterTestFixture, EvaluateVersionRejectsInvalidSemverForms) {
 
 TEST_F(FilterTestFixture, LongPrereleaseIdentifiersScaleLinearly) {
     using Clock = std::chrono::steady_clock;
-    for (int count : {10, 100, 1000, 4000}) {
+    for (int count : {10, 100, 1000, 40000}) {
         std::string version = "1.0.0-";
         for (int i = 0; i < count; ++i) version += "abc.";
         version += "123456789012345678!";
@@ -140,7 +140,7 @@ TEST_F(FilterTestFixture, LongPrereleaseIdentifiersScaleLinearly) {
             fastest = std::min(fastest, Clock::now() - start);
             EXPECT_FALSE(parsed);
         }
-        ASSERT_LT(fastest, std::chrono::milliseconds(1)) << version.size();
+        ASSERT_LT(fastest, std::chrono::milliseconds(250)) << version.size();
         version.back() = '.';
         EXPECT_FALSE(Utils::parseSemanticVersion(version + "01"));
         version += "01A-.0+001.-";

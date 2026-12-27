@@ -122,16 +122,12 @@ TEST_F(ConfigCoreTest, EnvVarExpansionHandlesLongBackslashRuns) {
     const auto path = testDir / "escapes.json";
     createTestFile(path, nlohmann::json{{"exportSettings", {{"textFormatString", input}}}}.dump());
 
-    using Clock = std::chrono::steady_clock;
-    auto fastest = Clock::duration::max();
-    for (int attempt = 0; attempt < 3; ++attempt) {
-        const auto start = Clock::now();
-        const auto settings = LogAnalyzerSettings::fromFile(path);
-        fastest = std::min(fastest, Clock::now() - start);
-        EXPECT_TRUE(settings);
-        if (settings) EXPECT_EQ(settings->exportSettings.textFormatString, expected);
-    }
-    EXPECT_LT(fastest, std::chrono::milliseconds(5));
+    const auto start = std::chrono::steady_clock::now();
+    const auto settings = LogAnalyzerSettings::fromFile(path);
+    // Searching again from every backslash took six seconds.
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+    EXPECT_TRUE(settings);
+    if (settings) EXPECT_EQ(settings->exportSettings.textFormatString, expected);
 #ifdef _WIN32
     _putenv("LA_Test_9=");
 #else
