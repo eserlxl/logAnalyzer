@@ -73,6 +73,19 @@ TEST_F(FilterTestFixture, CaseInsensitiveEqualityRespectsTheLevelValueType) {
     }
 }
 
+TEST_F(FilterTestFixture, AutomaticLevelComparisonsFollowTheOrderOfLevels) {
+    const auto matches = [&](LogLevel level, FilterOperator op, const std::string& value) {
+        const auto condition = createCondition(LogEntryField::LEVEL, op, value, FilterValueType::AUTO);
+        EXPECT_TRUE(condition.validate());
+        return evaluateCondition(condition, createLogEntry(level, "request"));
+    };
+    EXPECT_EQ(matches(LogLevel::ERROR, FilterOperator::GREATER_THAN, "WARNING"), true);
+    EXPECT_EQ(matches(LogLevel::DEBUG, FilterOperator::LESS_THAN, "INFO"), true);
+    EXPECT_EQ(matches(LogLevel::WARNING, FilterOperator::EQUALS, "warn"), true);
+    EXPECT_EQ(matches(LogLevel::WARNING, FilterOperator::CONTAINS, "WARN"), true);
+    EXPECT_FALSE(createCondition(LogEntryField::LEVEL, FilterOperator::GREATER_THAN, "EROR", FilterValueType::AUTO).validate());
+}
+
 TEST_F(FilterTestFixture, EvaluateAutoTypeInferenceFromJson) {
     auto entryInt = createLogEntry(LogLevel::INFO, "message", "test.log", {{"value", "123"}});
     auto entryDbl = createLogEntry(LogLevel::INFO, "message", "test.log", {{"value", "123.45"}});

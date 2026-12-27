@@ -263,12 +263,9 @@ struct FilterCondition {
     }
 
     FilterValueType comparisonType() const {
-        // Directly constructed AUTO conditions also need level aliases for case-insensitive equality.
-        if (valueType == FilterValueType::AUTO && detail::isCaseInsensitiveOperator(op) &&
-            detail::isLevelComparison(field, op)) {
-            return FilterValueType::LOG_LEVEL;
-        }
-        return valueType;
+        // The JSON reader and the query parser store LOG_LEVEL here; a condition built in code can hold AUTO.
+        return valueType == FilterValueType::AUTO && detail::isLevelComparison(field, op)
+            ? FilterValueType::LOG_LEVEL : valueType;
     }
 
     ErrorCode::Result<void> validate() const {
