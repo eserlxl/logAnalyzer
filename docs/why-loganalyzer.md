@@ -30,7 +30,10 @@ that `--limit` or `--last` cuts; and `--dedup-field`, which keeps the entries of
 distinct keys.
 
 `--stats-interval N` prints cumulative reports. It leaves all counts, keys,
-samples and timestamps in place. See the [statistics options](cli-reference.md#statistics).
+samples and timestamps in place, and computes every report from all of them again.
+Choose a larger `N` for a longer input: `percentile_stats` on 1,000,000 lines takes
+about 36 seconds with `N` = 500 and 2 seconds with `N` = 10,000.
+See the [statistics options](cli-reference.md#statistics).
 
 ### Advanced Filtering and Querying
 

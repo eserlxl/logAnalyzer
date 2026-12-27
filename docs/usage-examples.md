@@ -125,8 +125,8 @@ logAnalyzer app.log --stats "moving_average_rate:30"
 # Count quiet minutes in the average error rate
 logAnalyzer app.log --level ERROR --stats "moving_average_rate:60"
 
-# Report cumulative percentiles to stderr every 500 results and at the end
-logAnalyzer app.log --stream --stats "percentile_stats:response_time" --stats-interval 500
+# Report cumulative percentiles to stderr every 10000 results and at the end
+logAnalyzer app.log --stream --stats "percentile_stats:response_time" --stats-interval 10000
 
 # Report cumulative rates in 60-second buckets every 1000 results and at the end
 logAnalyzer app.log --stream --stats "moving_average_rate:60" --stats-interval 1000
