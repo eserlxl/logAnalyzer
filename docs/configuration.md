@@ -180,7 +180,7 @@ All rules in `filterRules` must match. They are combined with `AND` alongside `r
 | :--- | :--- | :--- | :--- |
 | `field` | string | yes | Standard log entry field name. Custom fields are not accepted here; use `rootFilterExpression`. |
 | `op` | string | yes | Comparison operator (case-insensitive). |
-| `value` | string | yes | Value to compare against. For `IN` and `NOT_IN`, pass a string containing a JSON array (e.g. `"[\"ERROR\",\"FATAL\"]"`). For `ID` and `LINE_NUMBER` with relational operators, must be an integer string. |
+| `value` | string | yes | Value to compare against. For `IN` and `NOT_IN`, pass a string containing a JSON array (e.g. `"[\"ERROR\",\"FATAL\"]"`). For `ID` and `LINE_NUMBER` with relational operators, must be an integer string. Presence operators take no value: write `""`. They refuse `"false"`. |
 | `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
 
 In both `filterRules` and `rootFilterExpression`, inferred text is ordered lexicographically by byte. By default (`caseSensitive: false`), equality and ordering fold ASCII uppercase letters to lowercase, so `A` and `a` compare equal. With `caseSensitive: true`, `A` precedes `a`.
@@ -230,7 +230,7 @@ if any. Negation preserves errors.
 | `field` | string | yes | Standard field name, custom field name, or `"CUSTOM"` with `customField`. |
 | `customField` | string | no | Non-empty custom field name (use when a custom field collides with a standard field name). `field` must then be `"CUSTOM"` or the same name. |
 | `op` | string | yes | Any operator listed under `filterRules`. |
-| `value` | string, number, boolean, or array | conditional | Required except for `IS_PRESENT`, `IS_ABSENT`, `IS_NULL`, `IS_NOT_NULL`. Must be a JSON array for `IN` and `NOT_IN`. |
+| `value` | string, number, boolean, or array | conditional | Required except for `IS_PRESENT`, `IS_ABSENT`, `IS_NULL`, `IS_NOT_NULL`, which take no value and refuse `false`. Must be a JSON array for `IN` and `NOT_IN`. |
 | `value_type` | string or integer | no | Value type: `AUTO` (default), `STRING`, `INT`, `DOUBLE` (`FLOAT`), `BOOL`, `DATETIME`, `VERSION`, `IP_ADDRESS`, `REGEX`, `LOG_LEVEL`. |
 | `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
 | `datetimeFormat` | string | conditional | Required non-empty timestamp format when `value_type` is `DATETIME`. Without a `value_type` it selects `DATETIME`. |

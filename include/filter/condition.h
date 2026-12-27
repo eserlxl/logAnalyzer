@@ -300,7 +300,12 @@ struct FilterCondition {
             return {};
         }
         if (op == FilterOperator::IS_PRESENT || op == FilterOperator::IS_ABSENT ||
-            op == FilterOperator::IS_NULL || op == FilterOperator::IS_NOT_NULL) return {};
+            op == FilterOperator::IS_NULL || op == FilterOperator::IS_NOT_NULL) {
+            // Whoever writes false wants the opposite of what the operator selects.
+            if (value != ValueVariant(false) && !(text && *text == "false")) return {};
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument,
+                                                    toString(op) + " takes no value. Use the opposite operator instead of false."));
+        }
         const bool automaticBool = valueType == FilterValueType::AUTO && std::holds_alternative<bool>(value);
         if (auto result = detail::validateOperator(automaticBool ? FilterValueType::BOOL : comparisonType(), op); !result) return result;
         if (valueType == FilterValueType::DATETIME) {
@@ -475,9 +480,10 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
 
     // If operator is presence/absence, no value is needed.
     if (fc.op == FilterOperator::IS_PRESENT || fc.op == FilterOperator::IS_ABSENT || fc.op == FilterOperator::IS_NULL || fc.op == FilterOperator::IS_NOT_NULL) {
-        fc.value = std::monostate{};
+        if (j.contains("value") && (j.at("value") == false || j.at("value") == "false")) fc.value = false;
         if (auto result = fc.validate(); !result) {
-            return std::unexpected(makeError(result.error().code, result.error().message, current_path, "customField"));
+            return std::unexpected(makeError(result.error().code, result.error().message, current_path,
+                                             std::holds_alternative<bool>(fc.value) ? "value" : "customField"));
         }
         return {};
     }

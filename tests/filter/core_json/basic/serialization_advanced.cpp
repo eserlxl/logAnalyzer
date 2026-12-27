@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include "filter/condition.h"
+#include "filter/legacy.h"
 #include "filter/types.h"
 #include "core/log/types.h"
 #include <nlohmann/json.hpp>
@@ -122,4 +123,14 @@ TEST_F(FilterJsonTest, FilterConditionFromJson_IsNotNullOperator) {
     auto result = from_json(j, fc);
     ASSERT_TRUE(result) << result.error().message;
     EXPECT_EQ(fc.op, FilterOperator::IS_PRESENT);
+
+    // A false value would ask for the opposite.
+    for (const nlohmann::json value : {nlohmann::json(false), nlohmann::json("false")}) {
+        j["value"] = value;
+        result = from_json(j, fc);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().jsonPath, "/value");
+    }
+    EXPECT_FALSE(createFilterRuleCondition({LogEntryField::HOST, FilterOperator::IS_PRESENT, "false"}));
+    EXPECT_TRUE(createFilterRuleCondition({LogEntryField::HOST, FilterOperator::IS_PRESENT, ""}));
 }
