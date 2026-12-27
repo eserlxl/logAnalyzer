@@ -352,7 +352,7 @@ Text sorts by byte value. Equal keys keep timestamp order. The CLI uses the same
 
 For example, with `x=1 custom.x=A`, `{"field": "custom.x"}` exports `A`. With only `x=1` it exports `1`
 under the same name. The fallback checks one custom key, so `custom.level` can read a custom key named
-`level` and `custom.custom.x` can read `custom.x`. The same rule applies to `sortBy` and `--dedup-field`.
+`level` and `custom.custom.x` can read `custom.x`. The same rule applies to `sortBy`, `--dedup-field` and the `field` of `PERCENTILE_STATS`.
 
 If a custom field shares an output name with a standard field, the exporter adds `custom.` to the custom name until it is unique. The original key still supplies the value, including in CSV without a header.
 

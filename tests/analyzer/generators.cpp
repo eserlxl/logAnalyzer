@@ -420,6 +420,17 @@ TEST_F(GeneratorsTest, QueryGeneratorsKeepTemporaryFiltersAndProjectionsUntilIte
     EXPECT_EQ(rows, nlohmann::json::parse(R"([{"message":"second","level":"INFO"}])"));
 }
 
+TEST_F(GeneratorsTest, ProjectionsReadPrefixedCustomFields) {
+    std::istringstream input("2026-02-12 10:00:00 INFO: login user=ann\n");
+    ASSERT_TRUE(analyzer.streamIn(input, "input", kIgnore));
+    auto rows = nlohmann::json::array();
+    for (const auto& row : analyzer.project(analyzer.streamFilteredEntries(all),
+                                            FieldProjection{{"user", "custom.user", "custom.level"}})) {
+        rows.push_back(row);
+    }
+    EXPECT_EQ(rows, nlohmann::json::parse(R"([{"user":"ann","custom.user":"ann"}])"));
+}
+
 TEST_F(GeneratorsTest, ChangingQueryArgumentsBeforeIterationLeavesGeneratorsUnchanged) {
     using namespace filter;
     std::istringstream input(kLog);

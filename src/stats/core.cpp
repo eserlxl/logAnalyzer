@@ -5,6 +5,7 @@
 #include "stats/helpers.h"
 #include "core/log/parser_utils.h"
 #include "export/core.h"
+#include "utils/dedup.h"
 #include "utils/string.h"
 #include <algorithm>
 #include <charconv>
@@ -245,7 +246,7 @@ void PercentileStatsCollector::collect(const LogEntry& entry) {
     auto normalized = normalizeTargetFieldName(_fieldName);
     if (normalized == "id" || normalized == "lineNumber") {
         valueStr = extractFieldValue(entry, *normalized, "").value_or("");
-    } else if (const auto it = entry.customFields.find(_fieldName); it != entry.customFields.end()) {
+    } else if (const auto it = Utils::findCustomField(entry, _fieldName); it != entry.customFields.end()) {
         valueStr = Utils::trim(it->second);
     } else if (normalized == "message" || normalized == "threadId" || normalized == "module" || normalized == "host") {
         valueStr = Utils::trim(extractFieldValue(entry, *normalized, "").value_or(""));

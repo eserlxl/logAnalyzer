@@ -501,6 +501,23 @@ TEST_F(StatisticsTest, PercentileStatsCollectorBasic) {
     ASSERT_DOUBLE_EQ(report["p99"].get<double>(), 49.6);
 }
 
+TEST_F(StatisticsTest, PercentileStatsCollectorReadsPrefixedCustomFields) {
+    PercentileStatsCollector duration("custom.ms"), host("custom.host");
+    LogEntry entry;
+    entry.host = "7";
+    entry.customFields = {{"ms", "10"}};
+    for (const char* prefixed : {"", "30"}) {
+        if (*prefixed) entry.customFields["custom.ms"] = prefixed; // An exact name comes first, as in exports.
+        duration.collect(entry);
+        host.collect(entry);
+    }
+    const json report = duration.generateReport();
+    EXPECT_EQ(report["count"], 2);
+    EXPECT_EQ(report["min"], 10);
+    EXPECT_EQ(report["max"], 30);
+    EXPECT_EQ(host.generateReport()["count"], 0);
+}
+
 TEST_F(StatisticsTest, PercentilesMatchSortedSamplesAcrossReports) {
     const std::vector<double> percentiles{99, 12.5, 100, 50, 0.1, 80, 12.5};
     PercentileStatsCollector collector("sample", percentiles);

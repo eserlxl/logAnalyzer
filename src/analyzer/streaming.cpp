@@ -10,6 +10,7 @@
 #include "stats/core.h"
 #include "export/core.h"
 #include "utils/core.h"
+#include "utils/dedup.h"
 #include "core/error.h"
 #include <fstream>
 #include <iostream>
@@ -370,10 +371,8 @@ std::generator<nlohmann::json> LogAnalyzer::project(std::generator<const LogEntr
                      case LogEntryField::STRUCTURED_FIELD: if (entry.structuredData) j[fieldName] = *entry.structuredData; break;
                      default: break;
                  }
-             } else {
-                 if (entry.customFields.count(fieldName)) {
-                     j[fieldName] = entry.customFields.at(fieldName);
-                 }
+             } else if (const auto it = Utils::findCustomField(entry, fieldName); it != entry.customFields.end()) {
+                 j[fieldName] = it->second;
              }
         }
         co_yield j;

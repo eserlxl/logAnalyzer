@@ -25,10 +25,14 @@ inline auto findCustomField(const LogEntry& entry, const std::string& prefixedNa
     return entry.customFields.find(key);
 }
 
+// Looks up a name as the user wrote it: `custom.KEY` also finds the field KEY.
+inline auto findCustomField(const LogEntry& entry, const std::string& name) {
+    constexpr std::string_view prefix = "custom.";
+    return name.starts_with(prefix) ? findCustomField(entry, name, name.substr(prefix.size())) : entry.customFields.find(name);
+}
+
 inline std::optional<std::string> getDedupKey(const LogEntry& entry, const std::string& field) {
-    constexpr std::string_view customPrefix = "custom.";
-    const bool custom = field.starts_with(customPrefix);
-    if (!custom) {
+    if (!field.starts_with("custom.")) {
         const auto name = toLower(field);
         if (name == "level") return logLevelToString(entry.level);
         if (name == "message") return entry.message;
@@ -47,8 +51,7 @@ inline std::optional<std::string> getDedupKey(const LogEntry& entry, const std::
                                    : std::nullopt;
         }
     }
-    const auto it = custom ? findCustomField(entry, field, field.substr(customPrefix.size()))
-                           : entry.customFields.find(field);
+    const auto it = findCustomField(entry, field);
     if (it == entry.customFields.end()) return std::nullopt;
     return it->second;
 }
