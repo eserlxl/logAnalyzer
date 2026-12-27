@@ -87,7 +87,7 @@ struct FieldMapping {
   [[deprecated("Use constructor with std::optional<size_t> for groupIndex and std::vector<std::string> for formats")]]
   FieldMapping(LogEntryField f, int gi, const char* fmt)
       : field(f), groupIndex(gi == -1 ? std::nullopt : std::make_optional(static_cast<size_t>(gi))) {
-    if (fmt != nullptr) {
+    if (fmt != nullptr && *fmt != '\0') {
         formats.push_back(fmt);
     }
   }

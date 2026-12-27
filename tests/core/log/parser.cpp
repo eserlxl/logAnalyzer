@@ -1453,6 +1453,36 @@ TEST(LogParserTest, ClonedParserProducesSameEntries) {
     EXPECT_EQ(clonedEntries[1].customFields.at("code"), "500");
 }
 
+TEST(LogParserTest, ReadErrorsReachTheCallbackOfProcessStream) {
+    // Breaks off like a failing device.
+    struct BrokenBuffer : std::stringbuf {
+        using std::stringbuf::stringbuf;
+        int_type underflow() override {
+            const auto next = std::stringbuf::underflow();
+            if (traits_type::eq_int_type(next, traits_type::eof())) throw std::runtime_error("read error");
+            return next;
+        }
+    };
+    const LogAnalyzerSettings settings;
+    auto text = DefaultLogParser::create(settings.lineParsePattern, settings.fieldMappings, {}, R"(^\d{4}-)", true,
+                                         ParserErrorAction::Ignore, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(text) << text.error().message;
+    JsonLogParser json({}, ParserErrorAction::Ignore);
+    const auto check = [](ILogParser& parser, const std::string& input) {
+        BrokenBuffer buffer(input);
+        std::istream stream(&buffer);
+        std::vector<Result<LogEntry>> results;
+        parser.processStream(stream, [&](Result<LogEntry> result) { results.push_back(std::move(result)); }, "app.log");
+        ASSERT_EQ(results.size(), 2u);
+        ASSERT_TRUE(results[0]) << results[0].error().message;
+        EXPECT_EQ(results[0]->message, "first");
+        ASSERT_FALSE(results[1]);
+        EXPECT_EQ(results[1].error().code, Code::FileNotReadable);
+    };
+    check(**text, "2026-01-01 10:00:00 INFO: first\n2026-01-01 10:00:01 INFO: cut\n more");
+    check(json, "{\"message\":\"first\"}\n{\"message\":");
+}
+
 TEST(LogParserTest, ChangedStructuredFormatIsUsedAfterLoadingTheMapping) {
     auto mapping = nlohmann::json::parse(
         R"json({"field": "STRUCTURED_FIELD", "groupIndex": 1, "formats": ["(a)=(.*)"]})json").get<FieldMapping>();

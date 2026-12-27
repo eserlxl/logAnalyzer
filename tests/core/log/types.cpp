@@ -490,6 +490,7 @@ TEST(DeprecatedConstructors, FieldMappingLegacy) {
      EXPECT_EQ(fm2.groupIndex.value(), 2);
     EXPECT_EQ(fm2.formats[0], "%d");
 
+    EXPECT_TRUE(FieldMapping(LogEntryField::MESSAGE, 1, "").formats.empty());
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop

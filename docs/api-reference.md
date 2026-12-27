@@ -111,6 +111,7 @@ per-call action and warning limit. When feeding lines yourself, call `flushRemai
 at EOF to retrieve the last multi-line entry. Use `getCurrentBufferedContent()`
 and `getCurrentBufferedLineCount()` to inspect the pending entry. The default
 source for `ILogParser::processStream` is `stream`. A source capture overrides it.
+If reading fails, `processStream` passes a `FileNotReadable` error to the callback and drops the pending entry.
 
 `JsonLogParser` reads one JSON object per line. Register `JsonLogParserFactory`
 from `core/log/json_parser_factory.h` and call `selectParser("json")` to use

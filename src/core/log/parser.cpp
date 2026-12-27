@@ -479,8 +479,13 @@ void DefaultLogParser::processStream(
             onEntry(*optionalResult);
         }
     }
-    // Flush any remaining buffered log entries at the end of the stream
-    for (auto& result : flushRemaining()) {
+    const auto remaining = flushRemaining();
+    if (inputStream.bad()) {
+        // The pending entry can be incomplete.
+        onEntry(std::unexpected(ErrorCode::Error::fileNotReadable(sourceFile)));
+        return;
+    }
+    for (const auto& result : remaining) {
         onEntry(result);
     }
 }

@@ -254,4 +254,5 @@ void JsonLogParser::processStream(std::istream& inputStream,
             onEntry(*result);
         }
     }
+    if (inputStream.bad()) onEntry(std::unexpected(ErrorCode::Error::fileNotReadable(sourceFile)));
 }
