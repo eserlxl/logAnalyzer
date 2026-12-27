@@ -109,7 +109,7 @@ TEST_F(FilterTestFixture, EvaluateDoubleComparison) {
     EXPECT_TRUE(expr_exact.evaluate(entry).value_or(false));
 
     // Close match (within epsilon)
-    auto expr_close = createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, "123.456789", FilterValueType::FLOAT, true, "result");
+    auto expr_close = createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, "123.45678900000005", FilterValueType::FLOAT, true, "result");
     ASSERT_TRUE(expr_close.evaluate(entry).has_value()) << expr_close.evaluate(entry).error().toString();
     EXPECT_TRUE(expr_close.evaluate(entry).value_or(false));
 
@@ -214,27 +214,28 @@ TEST_F(FilterTestFixture, EvaluateDateTimeComparison) {
     auto entry_future = createLogEntry(LogLevel::INFO, "Event in the future", "time.log", {}, std::nullopt, now + std::chrono::hours(1));
     auto entry_now = createLogEntry(LogLevel::INFO, "Event now", "time.log", {}, std::nullopt, now);
 
-    const std::string format = "%Y-%m-%d %H:%M:%S";
-    std::string ts_past_str = Utils::formatTimestamp(entry_past.timestamp.value());
-    std::string ts_future_str = Utils::formatTimestamp(entry_future.timestamp.value());
-    std::string ts_now_str = Utils::formatTimestamp(entry_now.timestamp.value());
+    // Automatic detection cannot read this layout, so the stated format has to be used.
+    const std::string format = "%H.%M.%S on %d.%m.%Y";
+    std::string ts_past_str = Utils::formatTimestamp(entry_past.timestamp.value(), format);
+    std::string ts_future_str = Utils::formatTimestamp(entry_future.timestamp.value(), format);
+    std::string ts_now_str = Utils::formatTimestamp(entry_now.timestamp.value(), format);
 
     // EQUALS
-    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::EQUALS, ts_past_str, FilterValueType::DATETIME, false, format).evaluate(entry_past).value_or(false));
-    EXPECT_FALSE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::EQUALS, ts_future_str, FilterValueType::DATETIME, false, format).evaluate(entry_past).value_or(true));
+    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::EQUALS, ts_past_str, FilterValueType::DATETIME, false, std::nullopt, format).evaluate(entry_past).value_or(false));
+    EXPECT_FALSE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::EQUALS, ts_future_str, FilterValueType::DATETIME, false, std::nullopt, format).evaluate(entry_past).value_or(true));
 
     // GREATER_THAN
-    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::GREATER_THAN, ts_past_str, FilterValueType::DATETIME, false, format).evaluate(entry_future).value_or(false));
-    EXPECT_FALSE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::GREATER_THAN, ts_future_str, FilterValueType::DATETIME, false, format).evaluate(entry_future).value_or(true));
-    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::GREATER_THAN, ts_past_str, FilterValueType::DATETIME, false, format).evaluate(entry_now).value_or(false));
+    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::GREATER_THAN, ts_past_str, FilterValueType::DATETIME, false, std::nullopt, format).evaluate(entry_future).value_or(false));
+    EXPECT_FALSE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::GREATER_THAN, ts_future_str, FilterValueType::DATETIME, false, std::nullopt, format).evaluate(entry_future).value_or(true));
+    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::GREATER_THAN, ts_past_str, FilterValueType::DATETIME, false, std::nullopt, format).evaluate(entry_now).value_or(false));
 
     // LESS_THAN_OR_EQUAL
-    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::LESS_THAN_OR_EQUAL, ts_future_str, FilterValueType::DATETIME, false, format).evaluate(entry_future).value_or(false));
-    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::LESS_THAN_OR_EQUAL, ts_future_str, FilterValueType::DATETIME, false, format).evaluate(entry_now).value_or(false));
-    EXPECT_FALSE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::LESS_THAN_OR_EQUAL, ts_now_str, FilterValueType::DATETIME, false, format).evaluate(entry_future).value_or(true));
+    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::LESS_THAN_OR_EQUAL, ts_future_str, FilterValueType::DATETIME, false, std::nullopt, format).evaluate(entry_future).value_or(false));
+    EXPECT_TRUE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::LESS_THAN_OR_EQUAL, ts_future_str, FilterValueType::DATETIME, false, std::nullopt, format).evaluate(entry_now).value_or(false));
+    EXPECT_FALSE(createExpr(LogEntryField::TIMESTAMP, FilterOperator::LESS_THAN_OR_EQUAL, ts_now_str, FilterValueType::DATETIME, false, std::nullopt, format).evaluate(entry_future).value_or(true));
 
     // Test with invalid datetime string
-    auto expr_invalid_dt = createExpr(LogEntryField::TIMESTAMP, FilterOperator::EQUALS, "not_a_datetime", FilterValueType::DATETIME, false, format);
+    auto expr_invalid_dt = createExpr(LogEntryField::TIMESTAMP, FilterOperator::EQUALS, "not_a_datetime", FilterValueType::DATETIME, false, std::nullopt, format);
     ASSERT_FALSE(expr_invalid_dt.evaluate(entry_now).has_value());
 }
 
@@ -596,22 +597,9 @@ TEST_F(FilterTestFixture, EvaluateEmptyExpression) {
 }
 
 TEST_F(FilterTestFixture, EvaluateStringConversionsForNonStringTypes) {
-    // Ensure that string comparison logic in the default/auto/unknown handler is robust
-    // when passed to types that are not STRING, AUTO, or UNKNOWN.
-    // The refactored code should ensure these are handled by their specific types (INT, DOUBLE, etc.)
-    // or throw if the type is truly unhandled.
-
-    // Test INT comparison using string logic (should not happen due to correct type dispatch)
+    // As text, "100" comes before "20".
     auto entry_int = createLogEntry(LogLevel::INFO, "Int value", "int.log", {{"count", "100"}});
-    // This test case is more about ensuring the type dispatch works correctly.
-    // If it falls into string logic by mistake, it might yield unexpected results.
-    // The correct behavior is to use INT logic.
-    EXPECT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, "100", FilterValueType::INT, true, "count").evaluate(entry_int).value_or(false));
-    // This condition would be evaluated by the INT logic, not string logic.
-
-    // The refactoring of the default case ensures that if a type is not INT, DOUBLE, etc.,
-    // AND it's not STRING, AUTO, UNKNOWN, then it will throw.
-    // This test indirectly verifies that INT, DOUBLE, etc. are handled before the default.
+    EXPECT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::GREATER_THAN, "20", FilterValueType::INT, true, "count").evaluate(entry_int).value_or(false));
 }
 
 TEST_F(FilterTestFixture, CustomFieldAccess) {

@@ -264,8 +264,8 @@ TEST_F(ConfigCoreTest, CompactExportSettingsRoundTrip) {
     EXPECT_EQ(restored->exportSettings.fieldsToExport[0].field, settings.exportSettings.fieldsToExport[0].field);
 }
 
-TEST_F(ConfigCoreTest, IncludeOverridesRoot) {
-    std::string baseJson = R"({ "lineParsePattern": "^base (.+) ([A-Z]+): (.*)$", "caseSensitiveParsing": false })";
+TEST_F(ConfigCoreTest, RootOverridesInclude) {
+    std::string baseJson = R"({ "lineParsePattern": "^base (.+) ([A-Z]+): (.*)$", "caseSensitiveParsing": true })";
     std::string rootJson = R"({ "includes": ["base.json"], "lineParsePattern": "^root (.+) ([A-Z]+): (.*)$" })";
 
     auto rootPath = testDir / "root.json";
@@ -277,7 +277,7 @@ TEST_F(ConfigCoreTest, IncludeOverridesRoot) {
     // Root value should override included value
     ASSERT_EQ(settings.lineParsePattern, "^root (.+) ([A-Z]+): (.*)$");
     // Value from base should persist if not in root
-    ASSERT_FALSE(settings.caseSensitiveParsing.value_or(false));
+    ASSERT_EQ(settings.caseSensitiveParsing, true);
 }
 
 TEST_F(ConfigCoreTest, PartialMergePreservesValues) {

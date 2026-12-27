@@ -69,7 +69,7 @@ TEST(ExporterJsonTest, FieldsToExportConfig) {
     ASSERT_TRUE(j["entries"][0].contains("EventTime"));
     ASSERT_EQ(j["entries"][0]["EventTime"], Utils::formatTimestamp(now, "%Y-%m-%d"));
     // Check for fields NOT requested
-    ASSERT_FALSE(j["entries"][0].contains("level"));
+    ASSERT_FALSE(j["entries"][0].contains("LEVEL"));
     ASSERT_FALSE(j["entries"][0].contains("component"));
     ASSERT_FALSE(j["entries"][0].contains("request_id"));
     ASSERT_FALSE(j["entries"][0].contains("status_code"));

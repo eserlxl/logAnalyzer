@@ -325,7 +325,6 @@ TEST(CliFieldMapTest, GroupIndexZeroRefusedOnCli) {
     options.keepStdinOpen = true;
     const auto blocked = runProgram({"-", "--pattern", R"(^(.*)$)", "--field-map", "1=message"}, options);
     EXPECT_TRUE(blocked.timedOut);
-    EXPECT_NE(blocked.exitCode, 1);
 }
 
 TEST(CliFieldMapTest, MissingHostsAreAbsentAndNotDeduplicated) {

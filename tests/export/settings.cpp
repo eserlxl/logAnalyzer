@@ -152,7 +152,9 @@ TEST(ExportSettingsTest, FromJsonInvalidOutputPathType) {
 
 TEST(ExportSettingsTest, FromJsonOutputPathNullResetsOptional) {
     json j = {{"outputPath", nullptr}};
-    ExportSettings es = j.get<ExportSettings>();
+    ExportSettings es;
+    es.outputPath = "old.json";
+    j.get_to(es);
     ASSERT_FALSE(es.outputPath.has_value());
 }
 
@@ -173,7 +175,9 @@ TEST(ExportSettingsTest, FromJsonInvalidFormatValue) {
 
 TEST(ExportSettingsTest, FromJsonFormatNullResetsOptional) {
     json j = {{"format", nullptr}};
-    ExportSettings es = j.get<ExportSettings>();
+    ExportSettings es;
+    es.format = ExportFormat::CSV;
+    j.get_to(es);
     ASSERT_FALSE(es.format.has_value());
 }
 
@@ -184,7 +188,9 @@ TEST(ExportSettingsTest, FromJsonInvalidFieldsToExportType) {
 
 TEST(ExportSettingsTest, FromJsonFieldsToExportNullClearsFieldList) {
     json j = {{"fieldsToExport", nullptr}};
-    ExportSettings es = j.get<ExportSettings>();
+    ExportSettings es;
+    es.fieldsToExport.emplace_back(LogEntryField::MESSAGE);
+    j.get_to(es);
     ASSERT_TRUE(es.fieldsToExport.empty());
 }
 
@@ -195,7 +201,9 @@ TEST(ExportSettingsTest, FromJsonInvalidIncludeHeaderType) {
 
 TEST(ExportSettingsTest, FromJsonIncludeHeaderNullResetsOptional) {
     json j = {{"includeHeader", nullptr}};
-    ExportSettings es = j.get<ExportSettings>();
+    ExportSettings es;
+    es.includeHeader = false;
+    j.get_to(es);
     ASSERT_FALSE(es.includeHeader.has_value());
 }
 
@@ -206,7 +214,9 @@ TEST(ExportSettingsTest, FromJsonInvalidJsonIndentType) {
 
 TEST(ExportSettingsTest, FromJsonJsonIndentNullResetsOptional) {
     json j = {{"jsonIndent", nullptr}};
-    ExportSettings es = j.get<ExportSettings>();
+    ExportSettings es;
+    es.jsonIndent = 2;
+    j.get_to(es);
     ASSERT_FALSE(es.jsonIndent.has_value());
 }
 
@@ -259,7 +269,9 @@ TEST(ExportSettingsTest, FromJsonInvalidSeparatorLength) {
 
 TEST(ExportSettingsTest, FromJsonSeparatorNullResetsOptional) {
     json j = {{"separator", nullptr}};
-    ExportSettings es = j.get<ExportSettings>();
+    ExportSettings es;
+    es.separator = ';';
+    j.get_to(es);
     ASSERT_FALSE(es.separator.has_value());
 }
 
@@ -270,7 +282,9 @@ TEST(ExportSettingsTest, FromJsonInvalidTextFormatStringType) {
 
 TEST(ExportSettingsTest, FromJsonTextFormatStringNullResetsOptional) {
     json j = {{"textFormatString", nullptr}};
-    ExportSettings es = j.get<ExportSettings>();
+    ExportSettings es;
+    es.textFormatString = "{message}";
+    j.get_to(es);
     ASSERT_FALSE(es.textFormatString.has_value());
 }
 
@@ -281,7 +295,9 @@ TEST(ExportSettingsTest, FromJsonInvalidUseAnsiColorsType) {
 
 TEST(ExportSettingsTest, FromJsonUseAnsiColorsNullResetsOptional) {
     json j = {{"useAnsiColors", nullptr}};
-    ExportSettings es = j.get<ExportSettings>();
+    ExportSettings es;
+    es.useAnsiColors = true;
+    j.get_to(es);
     ASSERT_FALSE(es.useAnsiColors.has_value());
 }
 
