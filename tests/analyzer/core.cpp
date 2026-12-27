@@ -235,7 +235,7 @@ TEST_F(LogAnalyzerTest, LoadAndReplaceResetsStatisticsToCurrentDataset) {
     EXPECT_EQ(reports.at("log_level_count")["total_entries"], 1);
 }
 
-TEST_F(LogAnalyzerTest, ClearResetsStatistics) {
+TEST_F(LogAnalyzerTest, ClearResetsStatisticsAndFreesMemory) {
     analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
     const std::string filePath = "test_clear_stats.log";
     {
@@ -246,6 +246,7 @@ TEST_F(LogAnalyzerTest, ClearResetsStatistics) {
     std::remove(filePath.c_str());
     analyzer.clear();
     EXPECT_EQ(analyzer.getAllStatisticReports().at("log_level_count")["total_entries"], 0);
+    EXPECT_EQ(analyzer.getEntries().capacity(), 0u);
 }
 
 TEST_F(LogAnalyzerTest, StatisticCollectorLifecycleApisWork) {

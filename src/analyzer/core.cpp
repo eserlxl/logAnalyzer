@@ -159,7 +159,7 @@ LogAnalyzerSettings LogAnalyzer::getSettings() const {
 
 void LogAnalyzer::clear() {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
-    entries_.clear();
+    entries_ = std::vector<LogEntry>(); // Unlike entries_.clear(), this frees the memory.
     resetStatisticCollectors_NoLock();
     lastReport = {};
 }
