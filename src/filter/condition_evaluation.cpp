@@ -11,6 +11,7 @@
 #include "utils/string.h"
 #include "utils/version.h"
 #include "utils/ip_address.h"
+#include "../utils/log_json.h"
 #include <algorithm>
 #include <compare>
 #include <utility>
@@ -48,6 +49,14 @@ struct PreparedCondition {
     std::optional<ErrorCode::Result<std::regex>> regex;
     std::optional<PreparedAutoValue> autoValue;
 };
+
+ErrorCode::Result<std::vector<std::string>> parseInValues(const std::string& text) {
+    auto result = parseInValues(Utils::parseLogJson(text));
+    if (!result) {
+        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, result.error().message + " Got " + text));
+    }
+    return result;
+}
 
 std::partial_ordering compareNumbers(const FilterNumber& field, const FilterNumber& value) {
     return std::visit([](auto a, auto b) -> std::partial_ordering {

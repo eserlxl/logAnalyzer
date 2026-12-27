@@ -309,6 +309,21 @@ TEST_F(ConfigCoreTest, DeepNestingIsRefusedBeforeItUsesUpTheStack) {
     }
 }
 
+TEST_F(ConfigCoreTest, IntegersBeyond64BitsKeepTheirDigits) {
+    const std::string text = R"({"rootFilterExpression":{"condition":{"field":"user","op":"IN","value":[109876543210987654321]}}})";
+    createTestFile(testDir / "main.json", text);
+    LogEntry entry;
+    entry.customFields["user"] = "109876543210987654321";
+    for (const auto& settings : {LogAnalyzerSettings::fromJson(text), LogAnalyzerSettings::fromFile(testDir / "main.json")}) {
+        ASSERT_TRUE(settings) << settings.error().front();
+        EXPECT_EQ(settings->rootFilterExpression->evaluate(entry), true);
+    }
+    for (const auto* number : {R"({"version":109876543210987654321})",
+                               R"({"rootFilterExpression":{"condition":{"field":"user","op":"REGEX","value":4.5}}})"}) {
+        EXPECT_FALSE(LogAnalyzerSettings::fromJson(number)) << number;
+    }
+}
+
 TEST_F(ConfigCoreTest, CompactExportSettingsRoundTrip) {
     auto settings = LogAnalyzerSettings::createDefault();
     settings.exportSettings.format = ExportFormat::JSON;

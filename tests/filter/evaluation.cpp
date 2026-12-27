@@ -468,15 +468,18 @@ TEST_F(FilterTestFixture, PreparedListFindsTheSameValuesAsTheBareCondition) {
     }
 }
 
-TEST_F(FilterTestFixture, TextArrayPreservesPricesInBareAndPreparedConditions) {
-    for (auto op : {FilterOperator::IN, FilterOperator::NOT_IN}) {
-        const auto condition = createCondition(LogEntryField::CUSTOM, op, "[12345.67]", FilterValueType::STRING, true, "price");
+TEST_F(FilterTestFixture, TextArrayPreservesNumbersInBareAndPreparedConditions) {
+    for (const auto& [op, number, other] : {std::tuple{FilterOperator::IN, "12345.67", "12345.7"},
+                                            {FilterOperator::NOT_IN, "12345.67", "12345.7"},
+                                            {FilterOperator::IN, "109876543210987654321", "1.0987654321098765e+20"}}) {
+        const auto condition = createCondition(LogEntryField::CUSTOM, op, "[" + std::string(number) + "]",
+                                               FilterValueType::STRING, true, "price");
         const FilterExpression expression(condition);
         LogEntry entry;
-        entry.customFields["price"] = "12345.67";
+        entry.customFields["price"] = number;
         EXPECT_EQ(evaluateCondition(condition, entry), op == FilterOperator::IN);
         EXPECT_EQ(expression.evaluate(entry), op == FilterOperator::IN);
-        entry.customFields["price"] = "12345.7";
+        entry.customFields["price"] = other;
         EXPECT_EQ(evaluateCondition(condition, entry), op == FilterOperator::NOT_IN);
         EXPECT_EQ(expression.evaluate(entry), op == FilterOperator::NOT_IN);
     }

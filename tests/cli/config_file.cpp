@@ -445,6 +445,12 @@ TEST(CliConfigFileTest, ReadsAConfigurationFromAPipe) {
     options.input = R"({"exportSettings": {"format": "CSV", "fieldsToExport": [{"field": "MESSAGE"}]}})";
     const auto result = runProgram({logPath, "--config", "/dev/stdin"}, options);
     EXPECT_EQ(result.out, "MESSAGE\nMessage\n") << result.err;
+
+    // A log given by mistake can be long: its first error ends the reading.
+    const auto refused = runProgram({logPath, "--config", "/dev/stdin"},
+                                    {.input = "2026-01-01 10:00:00 INFO: Message\n", .keepStdinOpen = true});
+    EXPECT_FALSE(refused.timedOut);
+    EXPECT_EQ(refused.exitCode, 1);
 }
 
 TEST(CliConfigFileTest, InvalidConfigurationDiagnosticsNameTheFailingFile) {

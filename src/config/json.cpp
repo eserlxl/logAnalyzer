@@ -113,15 +113,54 @@ std::string findUnknownKey(const nlohmann::json& object, const std::string& sect
     return {};
 }
 
-// Copying and converting parsed JSON use stack space proportional to its depth.
-nlohmann::json parseConfiguration(auto&& input) {
+// Builds what nlohmann::json::parse builds, but limits the depth, because copying and converting parsed JSON use stack space
+// proportional to it, and keeps all digits of an integer beyond 64 bits in a "value" by making it text.
+struct ConfigurationReader {
     using Json = nlohmann::json;
-    return Json::parse(input, [](int depth, Json::parse_event_t, const Json&) {
-        if (depth > static_cast<int>(Utils::maxLogJsonDepth)) {
+
+    Json root{};
+    std::vector<Json*> open{};
+    std::string name{};
+
+    Json& add(Json value) {
+        auto& slot = open.empty() ? root : open.back()->is_array() ? open.back()->emplace_back() : (*open.back())[name];
+        return slot = std::move(value);
+    }
+
+    bool enter(Json container) {
+        if (open.size() == Utils::maxLogJsonDepth) {
             throw std::runtime_error("JSON nesting exceeds the limit of " + std::to_string(Utils::maxLogJsonDepth) + " levels.");
         }
+        open.push_back(&add(std::move(container)));
         return true;
-    });
+    }
+
+    bool leave() { open.pop_back(); return true; }
+
+    // The parser calls these functions.
+    bool null() { add(nullptr); return true; }
+    bool boolean(bool value) { add(value); return true; }
+    bool number_integer(std::int64_t value) { add(value); return true; }
+    bool number_unsigned(std::uint64_t value) { add(value); return true; }
+    bool number_float(double value, const std::string& text) {
+        const bool integer = text.find_first_not_of("-0123456789") == std::string::npos;
+        add(integer && name == "value" ? Json(text) : Json(value));
+        return true;
+    }
+    bool string(std::string& value) { add(std::move(value)); return true; }
+    bool binary(Json::binary_t&) { return false; }
+    bool key(std::string& value) { name = std::move(value); return true; }
+    bool start_object(std::size_t) { return enter(Json::object()); }
+    bool end_object() { return leave(); }
+    bool start_array(std::size_t) { return enter(Json::array()); }
+    bool end_array() { return leave(); }
+    bool parse_error(std::size_t, const std::string&, const auto& error) { throw error; }
+};
+
+nlohmann::json parseConfiguration(auto&& input) {
+    ConfigurationReader reader;
+    nlohmann::json::sax_parse(input, &reader);
+    return std::move(reader.root);
 }
 
 constexpr size_t maxIncludeDepth = 64;

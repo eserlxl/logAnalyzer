@@ -140,13 +140,7 @@ inline ErrorCode::Result<std::vector<std::string>> parseInValues(const nlohmann:
     return values;
 }
 
-inline ErrorCode::Result<std::vector<std::string>> parseInValues(const std::string& text) {
-    auto result = parseInValues(nlohmann::json::parse(text, nullptr, false));
-    if (!result) {
-        return std::unexpected(ErrorCode::Error(Code::InvalidArgument, result.error().message + " Got " + text));
-    }
-    return result;
-}
+ErrorCode::Result<std::vector<std::string>> parseInValues(const std::string& text);
 
 inline std::partial_ordering compareLogLevel(LogLevel entryLevel, LogLevel reference) {
     if ((entryLevel == LogLevel::UNKNOWN) != (reference == LogLevel::UNKNOWN)) {
