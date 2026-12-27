@@ -406,7 +406,7 @@ void LogAnalyzer::reportParseProgress(
         return;
     }
     if (totalSize > 0) {
-        const auto currentPos = is.tellg();
+        const auto currentPos = is.rdbuf()->pubseekoff(0, std::ios::cur, std::ios::in);
         if (currentPos != std::streampos(-1)) {
             double progress = (static_cast<double>(currentPos) / static_cast<double>(totalSize)) * 100.0;
             (*callback)(std::clamp(progress, 0.0, 100.0), "Parsing line " + std::to_string(lineNumber));

@@ -295,14 +295,7 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
     };
 
     std::string line;
-    while (!cancelled()) {
-        try {
-            if (!Utils::readLogLine(is, line, lineNumber == 0)) break;
-        } catch (...) {
-            // With badbit exceptions enabled the stream can rethrow the buffer's exception.
-            if (!is.bad()) throw;
-            break;
-        }
+    while (!cancelled() && Utils::readLogLine(is, line, lineNumber == 0)) {
         if (cancelled()) co_return;
         ++lineNumber;
         std::optional<ErrorCode::Result<LogEntry>> result;

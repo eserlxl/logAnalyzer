@@ -87,12 +87,21 @@ bool isBlank(std::string_view text) {
 }
 
 bool readLogLine(std::istream& input, std::string& line, bool firstLine) {
-    if (!std::getline(input, line)) {
+    // A stream with exceptions switched on throws after it has set its state, which decides here.
+    try {
+        std::getline(input, line);
+    } catch (...) {
+        if (input.good()) throw;
+    }
+    if (input.fail()) {
         // An unopened file buffer and a failed stdin read can both look like EOF.
         const auto* file = dynamic_cast<const std::filebuf*>(input.rdbuf());
         if (!input.eof() || (file && !file->is_open()) ||
             (&input == &std::cin && std::ferror(stdin) != 0)) {
-            input.setstate(std::ios::badbit);
+            try {
+                input.setstate(std::ios::badbit);
+            } catch (const std::ios_base::failure&) {
+            }
         }
         return false;
     }

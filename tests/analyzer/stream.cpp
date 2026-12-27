@@ -295,6 +295,39 @@ TEST_F(LogAnalyzerStreamTest, StreamInPreservesStateOnReadFailure) {
     }
 }
 
+TEST_F(LogAnalyzerStreamTest, StreamsWithExceptionsSwitchedOnAreReadLikeOthers) {
+    struct FailingBuffer : std::stringbuf {
+        using std::stringbuf::stringbuf;
+        int_type underflow() override { throw std::runtime_error("simulated read failure"); }
+    };
+    const std::string lines = "2026-01-01 10:00:00 INFO: first\n2026-01-01 10:00:01 INFO: last";
+    constexpr auto all = std::ios::badbit | std::ios::failbit | std::ios::eofbit;
+    for (const auto mask : {std::ios::goodbit, std::ios::badbit, std::ios::failbit, std::ios::eofbit, all}) {
+        SCOPED_TRACE(static_cast<int>(mask));
+        std::istringstream complete(lines);
+        complete.exceptions(mask);
+        std::vector<std::string> progress;
+        const auto report = analyzer.streamIn(complete, "complete.log", ParserErrorAction::Throw, std::nullopt,
+            [&](double, std::string_view message) { progress.emplace_back(message); });
+        ASSERT_TRUE(report) << report.error().toString();
+        EXPECT_EQ(report->successfulParses, 2u);
+        EXPECT_EQ(progress, (std::vector<std::string>{"Starting", "Parsing line 1", "Parsing line 2", "Complete"}));
+
+        FailingBuffer buffer(lines, std::ios::in);
+        std::istream failing(&buffer);
+        failing.exceptions(mask);
+        const auto failed = analyzer.streamIn(failing, "broken.log", ParserErrorAction::Throw);
+        ASSERT_FALSE(failed);
+        EXPECT_EQ(failed.error(), ErrorCode::Error::fileNotReadable("broken.log"));
+    }
+
+    std::ifstream missing("missing.log");
+    missing.exceptions(std::ios::badbit);
+    const auto failed = analyzer.streamIn(missing, "missing.log", ParserErrorAction::Throw);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error(), ErrorCode::Error::fileNotReadable("missing.log"));
+}
+
 TEST_F(LogAnalyzerStreamTest, ConcurrentAppendAndFilterIsStable) {
     const std::string filePath1 = "test_concurrent_append_1.log";
     const std::string filePath2 = "test_concurrent_append_2.log";
