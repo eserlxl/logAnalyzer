@@ -12,7 +12,6 @@
 #include "utils/version.h"
 #include <CLI/CLI.hpp>
 #include <charconv>
-#include <cctype>
 #include <algorithm>
 #include <iostream>
 #include <limits>
@@ -449,13 +448,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
             if (from.empty() || to.empty()) {
                 throw CLI::ValidationError("Invalid KEY=VALUE format for --map-level");
             }
-            std::string toUpper = to;
-            std::transform(toUpper.begin(), toUpper.end(), toUpper.begin(), [](unsigned char c) {
-                return static_cast<char>(std::toupper(c));
-            });
-            
-            if(Config::LogLevelMap.count(toUpper)) {
-                settings.customLogLevelMappings[from] = Config::LogLevelMap.at(toUpper);
+            if(Config::LogLevelMap.count(to)) {
+                settings.customLogLevelMappings[from] = Config::LogLevelMap.at(to);
             } else {
                 throw CLI::ValidationError("Invalid log level in --map-level: " + to);
             }

@@ -121,7 +121,6 @@ std::optional<StatisticConfig> parseStatisticConfig(const std::string& statStr) 
                 config.params[normalizedKey] = value;
             }
         } else {
-            trimInPlace(token);
             auto type = Utils::stringToStatisticType(token);
             if (type) {
                 if (typeFound) return std::nullopt;

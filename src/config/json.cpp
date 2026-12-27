@@ -228,11 +228,6 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
             if (settings.version.empty()) {
                 errors.push_back("Invalid value for 'version'. Expected non-empty string.");
             }
-            // Basic version check (example)
-            if (settings.version > "1.0") {
-                // For now, just a note. In the future, this could be a hard error for major versions.
-                // std::cout << "Warning: Configuration file version '" << settings.version << "' is newer than the supported version '1.0'." << std::endl;
-            }
         } else if (j.contains("version")) {
             errors.push_back("Invalid type for 'version'. Expected string.");
         }

@@ -79,34 +79,8 @@ ErrorCode::Result<void> writeExport(std::ostream& out, const char* failure, auto
 
 } // namespace
 
-LogAnalyzer::LogAnalyzer() {
-    auto parser_or_error = makePatternParserFromSettings(currentSettings_);
+LogAnalyzer::LogAnalyzer() : LogAnalyzer(LogAnalyzerSettings{}) {}
 
-    if (parser_or_error) {
-        currentParser_ = std::move(*parser_or_error);
-    } else {
-        // Fallback to known-good defaults so construction remains no-throw for user input issues.
-        std::cerr << "Warning: Failed to initialize parser with current settings in default constructor: "
-                  << parser_or_error.error().message << ". Falling back to built-in defaults." << '\n';
-        currentSettings_ = LogAnalyzerSettings{};
-        auto fallback_or_error = makePatternParserFromSettings(currentSettings_);
-        if (!fallback_or_error) {
-            std::cerr << "Fatal Error: Failed to initialize fallback parser in default constructor: "
-                      << fallback_or_error.error().message << '\n';
-            // Keep object constructible; operational APIs return structured errors
-            // when parser initialization is unavailable.
-            currentParser_.reset();
-            return;
-        }
-        currentParser_ = std::move(*fallback_or_error);
-    }
-
-    for (const auto& config : currentSettings_.statisticConfigs) {
-        if (auto collector = createStatisticCollector(config)) {
-            collectors_.push_back(collector);
-        }
-    }
-}
 LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
     : currentSettings_(settings)
 {
@@ -115,12 +89,12 @@ LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
     if (parser_or_error) {
         currentParser_ = std::move(*parser_or_error);
     } else {
-        std::cerr << "Warning: Failed to initialize parser in settings constructor: "
+        std::cerr << "Warning: Failed to initialize parser in constructor: "
                   << parser_or_error.error().message << ". Falling back to built-in defaults." << '\n';
         currentSettings_ = LogAnalyzerSettings{};
         auto fallback_or_error = makePatternParserFromSettings(currentSettings_);
         if (!fallback_or_error) {
-            std::cerr << "Fatal Error: Failed to initialize fallback parser in settings constructor: "
+            std::cerr << "Fatal Error: Failed to initialize fallback parser in constructor: "
                       << fallback_or_error.error().message << '\n';
             // Keep object constructible; operational APIs return structured errors
             // when parser initialization is unavailable.

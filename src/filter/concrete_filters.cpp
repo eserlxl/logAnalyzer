@@ -312,11 +312,6 @@ bool CompositeFilter::matches(const LogEntry &entry) const {
 
 // --- ExpressionFilter Implementation ---
 
-#include "filter/expression.h"
-// nlohmann/json.hpp and iostream are already included at the top of the file
-// #include <nlohmann/json.hpp>
-// #include <iostream>
-
 ExpressionFilter::ExpressionFilter(FilterExpression expression)
     : expression_(std::move(expression)) {}
 
@@ -342,8 +337,5 @@ bool ExpressionFilter::matches(const LogEntry &entry) const {
     }
     return *result;
 }
-
-
-
 
 } // namespace filter
