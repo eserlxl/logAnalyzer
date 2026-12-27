@@ -174,7 +174,7 @@ bool LogAnalyzer::sortByTimestamp(std::span<LogEntry> entries) {
     return true;
 }
 
-void LogAnalyzer::sortByCustomField(std::span<LogEntry> entries, const std::string& key, filter::SortOrder order) {
+bool LogAnalyzer::sortByCustomField(std::span<LogEntry> entries, const std::string& key, filter::SortOrder order) {
     struct Key {
         CustomSortValue value;
         std::size_t source;
@@ -191,6 +191,7 @@ void LogAnalyzer::sortByCustomField(std::span<LogEntry> entries, const std::stri
         if (lhs.index() != rhs.index()) return lhs.index() < rhs.index();
         return order == filter::SortOrder::ASCENDING ? lhs < rhs : rhs < lhs;
     }, &Key::value);
+    const bool found = !keys.empty() && !std::holds_alternative<std::monostate>(keys.front().value);
 
     // Follow each permutation cycle once to avoid allocating another batch of entries.
     for (std::size_t i = 0; i < keys.size(); ++i) {
@@ -202,6 +203,7 @@ void LogAnalyzer::sortByCustomField(std::span<LogEntry> entries, const std::stri
         }
         keys[dest].source = dest;
     }
+    return found;
 }
 
 void LogAnalyzer::replaceEntriesWithReport(std::vector<LogEntry> newEntries, AnalysisReport report) {

@@ -119,6 +119,26 @@ TEST(CliDedupTest, MissingFieldsAndLiteralValuesAreDistinctInBothModes) {
     }
 }
 
+TEST(CliDedupTest, WarnsWhenNoEntryHasTheField) {
+    // Batch mode cuts the only entry with `late` from the page while it reads.
+    ProgramOptions input{.input = "2026-01-01 10:00:01 INFO: late=1\n"};
+    for (int i = 0; i < 5000; ++i) input.input += "2026-01-01 10:00:00 INFO: user=a host=h\n";
+
+    for (const char* mode : {"--exit-code", "--dedup-keep-last", "--stream", "--count"}) {
+        SCOPED_TRACE(mode);
+        const auto messages = [&](std::vector<std::string> args) {
+            args.insert(args.end(), {"-", "--limit", "1", mode});
+            return runProgram(args, input).err;
+        };
+        const std::string warning = "Warning: --dedup-field kept every entry, because none has ";
+        EXPECT_EQ(messages({"--dedup-field", "user,host"}), warning + "'user,host'.\n");
+        EXPECT_EQ(messages({"--dedup-field", "user", "--dedup-field", "Host"}), warning + "'user' and 'Host'.\n");
+        EXPECT_EQ(messages({"--dedup-field", "late"}), "");
+        EXPECT_EQ(messages({"--dedup-field", "nope", "--keyword", "nothing"}), "");
+        EXPECT_EQ(messages({}), "");
+    }
+}
+
 TEST(CliDedupTest, StandardAndCustomFieldNamesInBothModes) {
     TempDir directory;
     const auto first = directory.write("first.log",

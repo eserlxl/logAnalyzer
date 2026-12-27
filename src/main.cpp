@@ -28,7 +28,9 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_set>
 #include <variant>
@@ -514,6 +516,13 @@ bool isRepeated(const LogEntry& entry, const CLIConfig::CLIOptions& options, std
     return key && !seen.insert(std::move(*key)).second;
 }
 
+// A misspelled name would otherwise give other results than expected without a word.
+void warnAboutMissingField(std::string_view effect, std::string_view field, std::span<const std::string> more = {}) {
+    std::cerr << "Warning: " << effect << ", because none has '" << field << '\'';
+    for (const auto& name : more) std::cerr << " and '" << name << '\'';
+    std::cerr << ".\n";
+}
+
 // Both modes return the number of entries that matched, or nothing after an error that they have reported.
 std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInput) {
     const auto& [analyzer, exportSettings, cliOptions, inputPaths, rootFilter, expression,
@@ -587,6 +596,9 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         return std::nullopt;
     }
     if (intervalWriteFailed) return std::nullopt;
+    if (!cliOptions.dedupField.empty() && streamDedupSeen.empty() && streamMatchCount + streamSkipCount != 0) {
+        warnAboutMissingField("--dedup-field kept every entry", cliOptions.dedupField, cliOptions.additionalDedupFields);
+    }
 
     if (cliOptions.countOnly) {
         *output.outputStream << streamMatchCount << '\n';
@@ -619,10 +631,12 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
     size_t filterFailures = 0;
     std::vector<LogEntry> filteredEntries;
     std::unordered_set<std::string> seenKeys;
+    bool sortFieldFound = false;
+    bool dedupFieldFound = false;
     const auto sortAndDeduplicate = [&] {
         LogAnalyzer::sortByTimestamp(filteredEntries);
         if (!exportSettings.customSortField.empty()) {
-            LogAnalyzer::sortByCustomField(filteredEntries, exportSettings.customSortField, sortOrder);
+            sortFieldFound |= LogAnalyzer::sortByCustomField(filteredEntries, exportSettings.customSortField, sortOrder);
         } else if (sortBy == SortBy::TIMESTAMP && sortOrder == SortOrder::DESCENDING) {
             // Reverse timestamp groups without reversing file and line order within ties.
             std::ranges::reverse(filteredEntries);
@@ -637,8 +651,8 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
                     : LogAnalyzer::lessByField(b, a, sortBy);
             });
         }
-        Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast,
-                               cliOptions.additionalDedupFields);
+        dedupFieldFound |= Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast,
+                                                  cliOptions.additionalDedupFields);
     };
 
     for (const auto& path : inputPaths) {
@@ -679,6 +693,12 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
     if (!countDirectly) {
         sortAndDeduplicate();
         matchCount = filteredEntries.size();
+        if (!exportSettings.customSortField.empty() && matchCount != 0 && !sortFieldFound) {
+            warnAboutMissingField("--sort-by left the entries in time order", "custom." + exportSettings.customSortField);
+        }
+    }
+    if (deduplicate && matchCount != 0 && !dedupFieldFound && seenKeys.empty()) {
+        warnAboutMissingField("--dedup-field kept every entry", cliOptions.dedupField, cliOptions.additionalDedupFields);
     }
 
     const auto skip = cliOptions.last ? matchCount - std::min(matchCount, *cliOptions.last)

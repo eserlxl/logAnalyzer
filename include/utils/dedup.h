@@ -71,9 +71,10 @@ inline std::optional<std::string> getDedupKey(const LogEntry& entry, const std::
     return key;
 }
 
-inline void applyDedupField(std::vector<LogEntry>& entries, std::string_view field,
+// Returns whether any entry has a value in every field.
+inline bool applyDedupField(std::vector<LogEntry>& entries, std::string_view field,
                             bool keepLast = false, std::span<const std::string> additionalFields = {}) {
-    if (field.empty()) return;
+    if (field.empty()) return false;
     const std::string fieldStr(field);
     std::unordered_set<std::string> seen;
     const auto isDuplicate = [&](const LogEntry& entry) {
@@ -82,7 +83,7 @@ inline void applyDedupField(std::vector<LogEntry>& entries, std::string_view fie
     };
     if (!keepLast) {
         entries.erase(std::remove_if(entries.begin(), entries.end(), isDuplicate), entries.end());
-        return;
+        return !seen.empty();
     }
     // Scan backward to keep the last occurrence without reordering the output.
     std::vector<bool> keep(entries.size(), false);
@@ -99,6 +100,7 @@ inline void applyDedupField(std::vector<LogEntry>& entries, std::string_view fie
         }
     }
     entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(write), entries.end());
+    return !seen.empty();
 }
 
 } // namespace Utils

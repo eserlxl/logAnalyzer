@@ -257,6 +257,22 @@ TEST_F(CliOrderAndLimitTest, CustomSortLeavesStandardAliasesAndDiagnosticsIntact
                            "Run with --help for more information.\n\n");
 }
 
+TEST_F(CliOrderAndLimitTest, WarnsWhenNoEntryHasTheSortField) {
+    // The only entry with `ms` is cut from the page of the last entry while the input is read.
+    ProgramOptions input{.input = "2026-01-01 10:00:01 INFO: ms=1\n"};
+    for (int i = 0; i < 5000; ++i) input.input += "2026-01-01 10:00:00 INFO: x\n";
+    const auto messages = [&](std::vector<std::string> args) {
+        args.insert(args.end(), {"-", "--last", "1"});
+        return runProgram(args, input).err;
+    };
+    EXPECT_EQ(messages({"--sort-by", "custom.MS"}),
+              "Warning: --sort-by left the entries in time order, because none has 'custom.MS'.\n");
+    EXPECT_EQ(messages({"--sort-by", "custom.ms"}), "");
+    EXPECT_EQ(messages({"--sort-by", "level"}), "");
+    EXPECT_EQ(messages({"--sort-by", "custom.MS", "--count"}), "");
+    EXPECT_EQ(messages({"--sort-by", "custom.MS", "--keyword", "nothing"}), "");
+}
+
 TEST_F(CliOrderAndLimitTest, StreamWarnsAndIgnoresCustomSort) {
     const std::string lines = "2026-01-01 10:00:01 INFO: ms=10\n2026-01-01 10:00:00 INFO: ms=1\n";
     const auto result = runProgram({"-", "--sort-by", "custom.ms", "--stream"}, {.input = lines});

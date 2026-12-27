@@ -278,7 +278,8 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 | `--order ORDER` | | Sort direction: `asc`/`ascending` or `desc`/`descending`. Ignored with a warning in `--stream` mode. | `ascending` |
 
 `logAnalyzer app.log --sort-by custom.ms --order desc --limit 2` shows the two slowest requests.
-Add `--dedup-field host` to keep the slowest request per host before applying the limit.
+Add `--dedup-field custom.host` to keep the slowest request per `host=` value before applying the limit.
+A warning tells when no entry has the custom field.
 
 In either direction, custom fields sort in three groups. Finite decimal numbers with or without
 a sign come first, then text in byte order, then entries without the field. Descending order reverses the
@@ -303,7 +304,8 @@ order. Empty strings, `NaN`, `inf` and `12ms` count as text.
 | `--dedup-field FIELD` | | Keeps the first entry for each distinct value. Repeat to group by several fields together. Entries missing any selected field are always kept. | `(disabled)` |
 | `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per key in batch sort order. Streaming warns and keeps the first. | `false` |
 
-For example, `--dedup-field host --dedup-field req` keeps one entry per request ID on each host.
+For example, `--dedup-field custom.host --dedup-field req` keeps one entry per request ID on each host when
+messages contain pairs such as `host=web1 req=7`. A warning tells when no entry has the fields.
 Standard names ignore case and include `level`, `message`, `sourceFile` (`source`, `source_file`), `id`,
 `lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host` and `timestamp` (`time`).
 Custom keys are case-sensitive. Use `custom.` when a custom key shares a standard name.

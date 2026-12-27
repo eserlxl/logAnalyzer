@@ -222,7 +222,8 @@ public:
 
     static bool lessByField(const LogEntry& lhs, const LogEntry& rhs, filter::SortBy key);
     static bool sortByTimestamp(std::span<LogEntry> entries);
-    static void sortByCustomField(std::span<LogEntry> entries, const std::string& key, filter::SortOrder order);
+    // Returns whether any entry has the field. Without it, the order stays.
+    static bool sortByCustomField(std::span<LogEntry> entries, const std::string& key, filter::SortOrder order);
 
     // Helper methods used by IO.cpp
     void setDefaultFieldMappings(LogAnalyzerSettings& settings);
