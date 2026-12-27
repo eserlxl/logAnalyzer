@@ -386,7 +386,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                 }
 
                 case FilterValueType::REGEX: {
-                    if (auto valid = detail::validateRegexOperator(cond.op); !valid) return std::unexpected(valid.error());
+                    if (auto valid = detail::validateOperator(FilterValueType::REGEX, cond.op); !valid) return std::unexpected(valid.error());
                     auto matched = matchRegex(cond, prepared, fieldValue, condValue);
                     if (!matched) return matched;
                     const bool negative = cond.op == FilterOperator::NOT_EQUALS || cond.op == FilterOperator::NOT_EQUALS_I ||

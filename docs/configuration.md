@@ -253,6 +253,11 @@ the comparison. Omit `value_type` or use `AUTO` to keep type inference.
 - `BOOL` accepts `true`, `false`, `yes`, `no`, `t`, `f`, `1` and `0`, ignoring case.
 - `LOG_LEVEL` accepts recognized level names, including `WARN` and the literal `UNKNOWN`, ignoring case. An unrecognized name is an error.
 
+An operator that does not fit the stated type prevents startup. `INT`, `DOUBLE`, `DATETIME`,
+`VERSION`, `IP_ADDRESS` and `LOG_LEVEL` take the equality and ordering operators, `BOOL` takes
+`EQUALS` and `NOT_EQUALS`, and `LOG_LEVEL` also takes `EQUALS_I` and `NOT_EQUALS_I`. With an
+inferred type, `CONTAINS` and the other text operators compare a number or boolean `value` as text.
+
 On `LEVEL`, relational operators, `EQUALS_I` and `NOT_EQUALS_I` use the same level checks as
 `filterRules` when `value_type` is `AUTO` or omitted. Set `value_type` to `STRING` to compare
 the level name as text. For example, `EQUALS_I` then matches `WARNING` against `warning` but not `warn`.

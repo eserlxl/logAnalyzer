@@ -211,6 +211,47 @@ TEST_F(FilterTestFixture, DeclaredTypesCheckTheFieldInJsonAndFactoryConditions) 
     testType(FilterValueType::LOG_LEVEL, FilterOperator::NOT_EQUALS_I, "INFO", "info", "garbage", "warn");
 }
 
+TEST_F(FilterTestFixture, OperatorsHaveToFitTheStatedType) {
+    const std::pair<FilterValueType, const char*> types[] = {
+        {FilterValueType::STRING, "a"}, {FilterValueType::AUTO, "a"}, {FilterValueType::REGEX, "a"},
+        {FilterValueType::INT, "1"}, {FilterValueType::DOUBLE, "1.5"}, {FilterValueType::BOOL, "true"},
+        {FilterValueType::VERSION, "1.2.3"}, {FilterValueType::IP_ADDRESS, "10.0.0.1"},
+        {FilterValueType::LOG_LEVEL, "INFO"}, {FilterValueType::DATETIME, "2026-01-01 10:00:00"}};
+    for (const auto& [type, value] : types) {
+        const auto entry = createLogEntry(LogLevel::INFO, value);
+        for (int number = 0; number <= static_cast<int>(FilterOperator::ENDS_WITH_I); ++number) {
+            const auto op = static_cast<FilterOperator>(number);
+            if (op == FilterOperator::IN || op == FilterOperator::NOT_IN) continue;
+            SCOPED_TRACE(toString(type) + " " + toString(op));
+            auto condition = createCondition(LogEntryField::MESSAGE, op, value, type);
+            nlohmann::json spec{{"field", "message"}, {"op", toString(op)}, {"value", value}, {"value_type", toString(type)}};
+            if (type == FilterValueType::DATETIME) {
+                condition.datetimeFormat = "%Y-%m-%d %H:%M:%S";
+                spec["datetimeFormat"] = *condition.datetimeFormat;
+            }
+            const bool usable = evaluateCondition(condition, entry).has_value();
+            EXPECT_EQ(condition.validate().has_value(), usable);
+            const auto loaded = from_json(spec, condition);
+            EXPECT_EQ(loaded.has_value(), usable);
+            if (!loaded) EXPECT_EQ(loaded.error().jsonPath, "/op");
+        }
+    }
+}
+
+TEST_F(FilterTestFixture, TextOperatorsTakeNumbersAndBooleansAsText) {
+    const auto entry = createLogEntry(LogLevel::INFO, "took 42.5 ms, cached=true, id 18446744073709551616");
+    const auto matches = [&](const char* op, const nlohmann::json& value) {
+        return createExprFromJson({{"field", "message"}, {"op", op}, {"value", value}}).evaluate(entry);
+    };
+    EXPECT_EQ(matches("CONTAINS", 42), true);
+    EXPECT_EQ(matches("CONTAINS", 42.5), true);
+    EXPECT_EQ(matches("CONTAINS", 43), false);
+    EXPECT_EQ(matches("CONTAINS", true), true);
+    EXPECT_EQ(matches("NOT_CONTAINS", true), false);
+    EXPECT_EQ(matches("REGEX", 42), true);
+    EXPECT_EQ(matches("EQUALS_I", 42), false);
+}
+
 TEST_F(FilterTestFixture, OnlyDeclaredIntegersRequireIntegerSyntax) {
     LogEntry entry;
     for (const auto& number : {nlohmann::json(1), nlohmann::json(1.0), nlohmann::json("1.0")}) {

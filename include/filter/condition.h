@@ -82,21 +82,26 @@ inline bool isCaseInsensitiveOperator(FilterOperator op) {
            op == FilterOperator::STARTS_WITH_I || op == FilterOperator::ENDS_WITH_I;
 }
 
-inline ErrorCode::Result<void> validateRegexOperator(FilterOperator op) {
-    switch (op) {
-        case FilterOperator::REGEX:
-        case FilterOperator::EQUALS:
-        case FilterOperator::NOT_EQUALS:
-        case FilterOperator::EQUALS_I:
-        case FilterOperator::NOT_EQUALS_I:
-        case FilterOperator::CONTAINS:
-        case FilterOperator::NOT_CONTAINS:
-        case FilterOperator::CONTAINS_I:
-        case FilterOperator::NOT_CONTAINS_I:
-            return {};
-        default:
-            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid operator for REGEX: " + toString(op)));
+// Refuses an operator that the type cannot apply: it would fail for every entry.
+inline ErrorCode::Result<void> validateOperator(FilterValueType type, FilterOperator op) {
+    const bool equality = op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS;
+    const bool equalityIgnoringCase = op == FilterOperator::EQUALS_I || op == FilterOperator::NOT_EQUALS_I;
+    bool fits = isRelationalOperator(op);
+    switch (type) {
+        case FilterValueType::AUTO:
+        case FilterValueType::STRING: fits = true; break;
+        case FilterValueType::BOOL: fits = equality; break;
+        case FilterValueType::LOG_LEVEL: fits = fits || equalityIgnoringCase; break;
+        case FilterValueType::REGEX:
+            fits = equality || equalityIgnoringCase || op == FilterOperator::REGEX ||
+                   op == FilterOperator::CONTAINS || op == FilterOperator::NOT_CONTAINS ||
+                   op == FilterOperator::CONTAINS_I || op == FilterOperator::NOT_CONTAINS_I;
+            break;
+        default: break;
     }
+    if (fits) return {};
+    return std::unexpected(ErrorCode::Error(Code::InvalidArgument,
+        "Invalid operator for " + toString(type) + ": " + toString(op)));
 }
 
 inline std::optional<bool> parseFilterBool(std::string_view text, bool allowAliases) {
@@ -293,6 +298,11 @@ struct FilterCondition {
             }
             return {};
         }
+        const bool presence = op == FilterOperator::IS_PRESENT || op == FilterOperator::IS_ABSENT ||
+                              op == FilterOperator::IS_NULL || op == FilterOperator::IS_NOT_NULL;
+        if (!presence) {
+            if (auto result = detail::validateOperator(comparisonType(), op); !result) return result;
+        }
         if (valueType == FilterValueType::DATETIME) {
             if (!datetimeFormat && std::holds_alternative<std::chrono::system_clock::time_point>(value)) return {};
             if (!datetimeFormat || datetimeFormat->empty()) {
@@ -311,9 +321,7 @@ struct FilterCondition {
         if (text && valueType == FilterValueType::VERSION && !Utils::parseSemanticVersion(*text)) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Invalid semantic version: " + *text));
         }
-        if (op == FilterOperator::IS_PRESENT || op == FilterOperator::IS_ABSENT ||
-            op == FilterOperator::IS_NULL || op == FilterOperator::IS_NOT_NULL) return {};
-        if (valueType == FilterValueType::REGEX) return detail::validateRegexOperator(op);
+        if (presence) return {};
         if (valueType == FilterValueType::INT && !std::holds_alternative<int64_t>(value)) {
             if (!text || !detail::parseFilterInteger(*text)) {
                 return std::unexpected(ErrorCode::Error(Code::InvalidArgument,
@@ -480,6 +488,9 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
     // Skip single value parsing for IN/NOT_IN as it will be handled separately
     const bool isSet = fc.op == FilterOperator::IN || fc.op == FilterOperator::NOT_IN;
     if (!isSet) {
+        if (auto result = detail::validateOperator(targetType, fc.op); !result) {
+            return std::unexpected(makeError(result.error().code, result.error().message, current_path, "op"));
+        }
         switch (targetType) {
             case FilterValueType::STRING:
                 if (valJson.is_string()) {
@@ -559,10 +570,11 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                     fc.valueType = FilterValueType::DATETIME;
                     fc.datetimeFormat = detail::timestampFormat;
                     fc.value = *timestamp;
-                } else if (valJson.is_boolean()) {
+                } else if (valJson.is_boolean() && detail::isRelationalOperator(fc.op)) {
                     fc.value = valJson.get<bool>();
-                } else if (wideInteger) {
-                    fc.value = valJson.dump(); // No alternative of the variant holds it; AUTO compares the digits as a number.
+                } else if (wideInteger || (!detail::isRelationalOperator(fc.op) && (valJson.is_number() || valJson.is_boolean()))) {
+                    // Text operators compare text, and no alternative of the variant holds a wide integer.
+                    fc.value = valJson.dump();
                 } else if (valJson.is_number_integer()) {
                     fc.value = valJson.get<int64_t>();
                 } else if (valJson.is_number()) {
@@ -583,13 +595,12 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
         fc.value = std::move(*values);
     }
 
-    const bool regexValue = fc.valueType == FilterValueType::REGEX && !isSet;
     if (auto result = fc.validate(); !result) {
-        return std::unexpected(makeError(result.error().code, result.error().message, current_path, regexValue ? "op" : "value"));
+        return std::unexpected(makeError(result.error().code, result.error().message, current_path, "value"));
     }
 
     // --- Pre-compile Regex ---
-    if (fc.op == FilterOperator::REGEX || regexValue) {
+    if (fc.op == FilterOperator::REGEX || (fc.valueType == FilterValueType::REGEX && !isSet)) {
         if (auto result = fc.compileRegex(); !result) {
             return std::unexpected(makeError(result.error().code, result.error().message, current_path, "value"));
         }
