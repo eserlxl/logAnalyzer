@@ -363,7 +363,8 @@ ErrorCode::Result<void> exportAllAsJson(const LogAnalyzer& analyzer, std::ostrea
 ### Statistics
 
 Register collectors before calling `load`, `append` or `streamIn`. These operations
-update the collectors as part of ingestion. Read the reports afterwards.
+update the collectors as part of ingestion. Read the reports afterwards. Their keys are the
+[report names](configuration.md#statisticconfigs); a second report with the same name gets `_2`.
 Your own collector must not call the analyzer, which is locked while the collector runs.
 For entries received in a callback, use `processEntryForStatistics`.
 `resetStatisticCollectors()` clears the counts and samples. To stop collecting,

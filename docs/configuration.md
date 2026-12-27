@@ -410,7 +410,8 @@ Each entry has a case-insensitive `type` string and an optional `params` object.
 
 Accepted `target_field` values (case-insensitive): `level`, `message`, `source` (`source_file`, `sourceFile`), `timestamp` (`time`), `line` (`line_number`, `lineNumber`), `thread` (`thread_id`, `threadId`, `tid`), `module`, `host`, `id`, `custom` (`custom_fields`, `customFields`).
 
-Each collector produces a separate JSON object. For [one report per line](usage-examples.md#reading-multiple-reports)
+Each collector produces a separate JSON object. Its `name` is the type in lower case. `FIND_GAPS` is `gap_detector` instead, and the
+two field statistics add the field, as in `field_value_count_sourceFile` or `top_n_field_values_customFields_user`. For [one report per line](usage-examples.md#reading-multiple-reports)
 in `--stats-output`, leave `exportSettings.jsonIndent` unset or `null` and omit `--pretty`.
 The file holds final reports only. Streaming interval reports go to stderr.
 
