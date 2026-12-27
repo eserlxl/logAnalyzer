@@ -37,7 +37,7 @@ LogAnalyzerSettings makeSettings() {
 
 - `static LogAnalyzerSettings createDefault()` returns the same defaults as `LogAnalyzerSettings{}`. When you construct settings with a different pattern, supply the field mappings too.
 - `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true, std::vector<std::string>* loadedFiles = nullptr)` resolves [includes](configuration.md#configuration-includes) relative to each file, optionally expands environment variables, and validates the merged settings. Pass a vector to record the canonical paths of the main file and its includes.
-- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)` parses and validates a JSON string. It rejects `includes` because the string has no file path. Use `fromFile` to load includes.
+- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)` parses and validates a JSON string. It rejects a non-empty `includes` list because the string has no file path. Use `fromFile` to load includes.
 - `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones.
 - `std::string toJson() const`: Serializes settings to JSON.
 - `std::vector<std::string> validate() const`: Returns validation error messages (empty when valid).
@@ -310,8 +310,9 @@ Export filtered logs directly from `LogAnalyzer` as JSON or CSV. For `PLAINTEXT`
 
 The analyzer's JSON uses `LogEntry::toJson()`. Its CSV columns are `id,timestamp,level,message,source_file`.
 `Exporter::exportLogEntries(out, entries, settings)` writes entries to the supplied stream in their original order.
-For text, CSV or NDJSON, use `exportLogEntry` for a single entry. For CSV, call
-`exportCsvHeader` once with the same fields and separator.
+For text, CSV or NDJSON, use `exportLogEntry` for a single entry. For CSV, set `fieldsToExport`
+and call `exportCsvHeader` once with the same fields and separator. Without `fieldsToExport`
+there is no header, and each row holds the custom fields of its own entry.
 The CLI opens `outputPath` in either mode and applies `sortBy` and `sortOrder` before batch export.
 
 | Output | `ExportSettings` members |
