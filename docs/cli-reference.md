@@ -398,7 +398,7 @@ Use a short name or a [parameter list](configuration.md#statisticconfigs). Unkno
   Quote a custom list in the shell, for example `--stats 'type=PERCENTILE_STATS,field=latency,percentiles=50;90;99.9'`.
 
 Percentile statistics read `id` and `lineNumber` (aliases `line`, `line_number`) directly.
-Write `custom.KEY` to read the custom field `KEY` only.
+Write `custom.KEY` to skip the standard field of that name.
 For other names, each entry uses the matching custom field first. If it is absent,
 `message`, `thread_id` (aliases `thread`, `threadId`, `tid`), `module`, and `host` use the corresponding standard field.
 
