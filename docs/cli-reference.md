@@ -248,7 +248,6 @@ the output file from opening. It buffers only entries that pass every filter, an
 `--count` stores none unless statistics or deduplication need them. With `--limit` or
 `--last`, the sorted list is trimmed to the requested entries plus any `--offset` while
 reading, except when deduplication needs the full list.
-Expression warnings follow timestamp order.
 
 ### Sorting
 

@@ -349,21 +349,22 @@ bool buildFilters(
     return true;
 }
 
-struct FilterWarning {
-    decltype(LogEntry::timestamp) timestamp;
-    std::string message;
-};
+constexpr std::size_t MAX_FILTER_WARNINGS = 10;
 
-bool expressionMatches(const FilterExpression& expression, const LogEntry& entry,
-                       std::vector<FilterWarning>* deferred = nullptr) {
-    auto evalResult = expression.evaluate(entry);
-    if (!evalResult) {
-        auto message = "Warning: Failed to evaluate filter for entry: " + evalResult.error().toString();
-        if (deferred) deferred->push_back({entry.timestamp, std::move(message)});
-        else std::cerr << message << '\n';
-        return false;
+bool expressionMatches(const FilterExpression& expression, const LogEntry& entry, std::size_t& failures) {
+    const auto matches = expression.evaluate(entry);
+    if (matches) return *matches;
+    if (++failures <= MAX_FILTER_WARNINGS) {
+        std::cerr << "Warning: Failed to evaluate filter for line " << entry.sourceLineNumber.value_or(0) << " in "
+                  << entry.sourceFile << ": " << matches.error().toString() << '\n';
     }
-    return *evalResult;
+    return false;
+}
+
+void countFurtherFilterFailures(std::size_t failures) {
+    if (failures > MAX_FILTER_WARNINGS) {
+        std::cerr << "Warning: " << failures - MAX_FILTER_WARNINGS << " more filter warning(s) suppressed.\n";
+    }
 }
 
 bool checkInputs(const CLIConfig::CLIOptions& cliOptions, bool& hasLiveInput) {
@@ -522,10 +523,11 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
 
     size_t streamMatchCount = 0;
     size_t streamSkipCount = 0;
+    size_t filterFailures = 0;
     bool intervalWriteFailed = false;
     std::unordered_set<std::string> streamDedupSeen;
     auto streamEntryCallback = [&](const LogEntry &entry) -> bool {
-        if (rootFilter.matches(entry) && expressionMatches(expression, entry)) {
+        if (rootFilter.matches(entry) && expressionMatches(expression, entry, filterFailures)) {
             if (!cliOptions.dedupField.empty()) {
                 auto key = Utils::getDedupKey(entry, cliOptions.dedupField, cliOptions.additionalDedupFields);
                 if (key && !streamDedupSeen.insert(std::move(*key)).second) return true;
@@ -556,7 +558,9 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         return true;
     };
 
-    if (auto res = analyzer.analyzeStream(inputPaths, streamEntryCallback, parserErrorAction); !res) {
+    const auto res = analyzer.analyzeStream(inputPaths, streamEntryCallback, parserErrorAction);
+    countFurtherFilterFailures(filterFailures);
+    if (!res) {
         std::cerr << "Error: " << res.error().message << '\n';
         return std::nullopt;
     }
@@ -585,7 +589,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
     const bool canTrim = keep != 0 && cliOptions.dedupField.empty();
 
     size_t matchCount = 0;
-    std::vector<FilterWarning> warnings;
+    size_t filterFailures = 0;
     std::vector<LogEntry> filteredEntries;
     const auto sortEntries = [&] {
         LogAnalyzer::sortByTimestamp(filteredEntries);
@@ -609,7 +613,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
 
     for (const auto& path : inputPaths) {
         auto res = analyzer.visitFile(path, parserErrorAction, [&](LogEntry&& entry) {
-            if (!rootFilter.matches(entry) || !expressionMatches(expression, entry, &warnings)) return;
+            if (!rootFilter.matches(entry) || !expressionMatches(expression, entry, filterFailures)) return;
             if (countDirectly) {
                 ++matchCount;
                 return;
@@ -638,9 +642,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
             return std::nullopt;
         }
     }
-    // The entries were read in the order of the files, their warnings follow the timestamps.
-    std::ranges::stable_sort(warnings, {}, &FilterWarning::timestamp);
-    for (const auto& warning : warnings) std::cerr << warning.message << '\n';
+    countFurtherFilterFailures(filterFailures);
 
     if (!countDirectly) {
         sortEntries();

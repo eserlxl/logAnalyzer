@@ -136,8 +136,11 @@ TEST_F(CliOrderAndLimitTest, LargePagesAndLateFiltersKeepAllCandidates) {
     const auto page = runProgram({errors, "--config", config, "--limit", "1"}, {.env = {"TZ=UTC0"}});
     ASSERT_EQ(page.exitCode, 0) << page.err;
     EXPECT_EQ(page.out, final);
-    const std::string warning = "Warning: Failed to evaluate filter for entry: ConversionError: Field value is not a valid INT: ";
-    EXPECT_EQ(page.err, warning + "early\n" + warning + "late\n");
+    const auto warning = [&](int line, const std::string& value) {
+        return "Warning: Failed to evaluate filter for line " + std::to_string(line) + " in " + errors +
+               ": ConversionError: Field value is not a valid INT: " + value + "\n";
+    };
+    EXPECT_EQ(page.err, warning(1, "late") + warning(5002, "early"));
 }
 
 TEST_F(CliOrderAndLimitTest, EqualTimestampsAndLevelsKeepFileOrder) {

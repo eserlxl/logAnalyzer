@@ -4,6 +4,7 @@
 #include "run_program.h"
 #include "utils/time.h"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -38,7 +39,7 @@ TEST(CliFilterOptionsTest, CountUsesTheSamePageAndExitCodeWithOrWithoutAnExpress
     }
 }
 
-TEST(CliFilterOptionsTest, CountReportsOnlyEligibleExpressionErrorsInTimestampOrder) {
+TEST(CliFilterOptionsTest, ExpressionErrorsAreReportedOnlyForEntriesThatPassTheOtherFilters) {
     TempDir dir;
     const auto config = dir.write("filter.json", R"({
         "rootFilterExpression":{"condition":{"field":"n","op":"GREATER_THAN","value_type":"INT","value":"0"}}
@@ -53,13 +54,37 @@ TEST(CliFilterOptionsTest, CountReportsOnlyEligibleExpressionErrorsInTimestampOr
                                     "--count", "--order", "desc"}, {.env = {"HOME=" + dir.path().string()}});
     EXPECT_EQ(result.exitCode, 0);
     EXPECT_EQ(result.out, "1\n");
-    const std::string warning = "Warning: Failed to evaluate filter for entry: ConversionError: Field value is not a valid INT: ";
-    EXPECT_EQ(result.err, warning + "early\n" + warning + "late\n");
+    const auto warning = [](const std::string& path, const std::string& value) {
+        return "Warning: Failed to evaluate filter for line 1 in " + path +
+               ": ConversionError: Field value is not a valid INT: " + value + "\n";
+    };
+    EXPECT_EQ(result.err, warning(first, "late") + warning(second, "early"));
 
     const auto printed = runProgram({first, second, "--config", config, "--level", "INFO", "--text-format", "{custom.n}"},
                                     {.env = {"HOME=" + dir.path().string()}});
     EXPECT_EQ(printed.out, "2\n");
     EXPECT_EQ(printed.err, result.err);
+}
+
+TEST(CliFilterOptionsTest, ExpressionErrorsBeyondTheTenthAreOnlyCounted) {
+    TempDir dir;
+    const auto config = dir.write("filter.json", R"({
+        "rootFilterExpression":{"condition":{"field":"n","op":"GREATER_THAN","value_type":"INT","value":"0"}}
+    })");
+    std::string lines = "2026-01-01 10:00:00 INFO: n=1\n";
+    for (int i = 0; i < 12; ++i) {
+        for (bool stream : {false, true}) {
+            SCOPED_TRACE(i);
+            std::vector<std::string> args{"-", "--config", config, "--count"};
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args, {.input = lines, .env = {"HOME=" + dir.path().string()}});
+            EXPECT_EQ(result.out, "1\n");
+            EXPECT_EQ(std::ranges::count(result.err, '\n'), std::min(i, 11));
+            EXPECT_EQ(result.err.contains(" more filter warning(s) suppressed.\n"), i > 10) << result.err;
+            if (i > 10) EXPECT_TRUE(result.err.ends_with("Warning: 1 more filter warning(s) suppressed.\n")) << result.err;
+        }
+        lines += "2026-01-01 10:00:00 INFO: n=-\n";
+    }
 }
 
 TEST(CliFilterOptionsTest, SavedOrWarnsOnlyWhenNoOperandMatches) {
@@ -87,7 +112,7 @@ TEST(CliFilterOptionsTest, SavedOrWarnsOnlyWhenNoOperandMatches) {
             const auto unmatched = runProgram(args, options);
             EXPECT_EQ(unmatched.exitCode, 0);
             EXPECT_TRUE(unmatched.out.empty());
-            EXPECT_EQ(unmatched.err, "Warning: Failed to evaluate filter for entry: ConversionError: "
+            EXPECT_EQ(unmatched.err, "Warning: Failed to evaluate filter for line 1 in stdin: ConversionError: "
                                      "Field value is not a valid INT: -\n");
         }
     }
@@ -114,7 +139,7 @@ TEST(CliFilterOptionsTest, SavedTypesWarnOnInvalidFieldsAndRejectInvalidRegexOpe
                 EXPECT_NE(result.err.find("REGEX"), std::string::npos) << result.err;
             } else {
                 EXPECT_EQ(result.exitCode, 0);
-                EXPECT_EQ(result.err, "Warning: Failed to evaluate filter for entry: ConversionError: "
+                EXPECT_EQ(result.err, "Warning: Failed to evaluate filter for line 1 in stdin: ConversionError: "
                                       "Field value is not a valid " + type + ": " + field + "\n");
             }
         }

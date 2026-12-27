@@ -244,8 +244,9 @@ With `value_type: "STRING"`, all four ordering operators use the same lexical or
 
 For scalar comparisons, `INT`, `DOUBLE`, `BOOL` and `LOG_LEVEL` apply to both the constant
 and the field. An invalid constant prevents startup. If a field fails to convert and
-the expression returns the error, the CLI warns and skips the entry. A missing field
-simply fails the comparison. Omit `value_type` or use `AUTO` to keep type inference.
+the expression returns the error, the CLI skips the entry. It warns with the line and the
+file for the first ten such entries and counts the others. A missing field simply fails
+the comparison. Omit `value_type` or use `AUTO` to keep type inference.
 
 - `INT` requires integer syntax. Use `DOUBLE` for values such as `1.0`, `1.5` or `1e3`.
 - `BOOL` accepts `true`, `false`, `yes`, `no`, `t`, `f`, `1` and `0`, ignoring case.
