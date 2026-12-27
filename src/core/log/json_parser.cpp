@@ -165,7 +165,10 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         return found;
     };
     readString({"message", "msg", "MESSAGE"}, entry.message, true);
-    readString({"threadId", "thread", "thread_id", "THREAD_ID"}, entry.threadId);
+    // Python's logging and Log4j write the thread as a number.
+    const std::initializer_list<const char*> threadNames = {"threadId", "thread", "thread_id", "THREAD_ID"};
+    if (const auto it = findField(threadNames); it != j.end() && it->is_number_integer()) *it = it->dump();
+    readString(threadNames, entry.threadId);
     readString({"module", "MODULE"}, entry.module);
     readString({"host", "hostname", "HOST"}, entry.host);
     // Other programs use such names for data of their own, so these count only in the type that the export writes.

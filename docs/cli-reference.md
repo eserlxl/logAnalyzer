@@ -86,7 +86,7 @@ Both `warn` and `skip` keep the entry with level `UNKNOWN`. Only `warn` prints t
 to it are valid. For example, use `--map-level NOTICE=INFO` or `--map-level 75=UNKNOWN`.
 A missing level produces a separate `Missing 'level' field` error.
 
-`message`, thread and host values are strings. `module` and `structuredData` are optional strings.
+`message` and host values are strings. A thread is a string or a whole number. `module` and `structuredData` are optional strings.
 Other non-null keys, including unused
 aliases, are [custom fields](#expression-filter-reference). Objects and arrays keep their
 compact JSON representation. See [Reading JSON Lines](usage-examples.md#reading-json-lines).

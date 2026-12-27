@@ -55,7 +55,7 @@ TEST(JsonLogParserTest, AliasesConsumeOnlyTheFirstPresentKeyForEachField) {
               nlohmann::json::parse(R"({"ts":2,"@timestamp":3,"severity":"INFO","thread_id":"b","context":{"code":7}})"));
 
     const auto alternate = parser.parseLine(
-        R"({"@timestamp":"1970-01-01T00:00:00Z","severity":"warn","msg":"ok","thread_id":"42"})",
+        R"({"@timestamp":"1970-01-01T00:00:00Z","severity":"warn","msg":"ok","thread_id":42})",
         9, "app.jsonl");
     ASSERT_TRUE(alternate) << alternate.error().message;
     EXPECT_EQ(alternate->timestamp, std::chrono::system_clock::time_point{});
