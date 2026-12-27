@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
+#include "parser_calls.h"
 #include "core/log/json_parser.h"
 #include "core/log/parser.h"
 #include "core/log/parser_utils.h"
@@ -476,7 +477,7 @@ AnalysisReport LogAnalyzer::visitStream(
         ++lineNumber;
         ++report.linesProcessed;
 
-        auto resOpt = parser->processLine(line, lineNumber, sourceIdentifier);
+        auto resOpt = LogAnalyzerInternal::processLine(*parser, line, lineNumber, sourceIdentifier);
         if (cancelled()) break;
         if (resOpt) {
             if (resOpt->has_value()) {
@@ -497,7 +498,7 @@ AnalysisReport LogAnalyzer::visitStream(
     }
 
     if (!cancelled()) {
-        auto flushResults = parser->flushRemaining();
+        auto flushResults = LogAnalyzerInternal::flushRemaining(*parser);
         for (auto& result : flushResults) {
             if (cancelled()) break;
             if (result.has_value()) {

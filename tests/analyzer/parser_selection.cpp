@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
+#include "core/log/json_parser.h"
 #include "core/log/json_parser_factory.h"
 #include "core/log/regex_parser_factory.h"
 #include "filter/expression.h"
@@ -14,6 +15,7 @@
 #include <fstream>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 namespace {
 
@@ -37,11 +39,13 @@ protected:
         }
     }
 
-    std::string writeJsonLog() const {
-        auto path = (dir / "input.jsonl").string();
-        std::ofstream(path) << kJsonLine << '\n';
+    std::string writeLog(std::string_view text) const {
+        auto path = (dir / "input.log").string();
+        std::ofstream(path) << text;
         return path;
     }
+
+    std::string writeJsonLog() const { return writeLog(std::string(kJsonLine) + '\n'); }
 
 private:
     std::filesystem::path dir;
@@ -151,6 +155,71 @@ TEST_F(ParserSelectionTest, NullFactoryLeavesParserIdentifierAndSettingsIntact) 
     auto loaded = analyzer.load(writeJsonLog(), kIgnore);
     ASSERT_TRUE(loaded) << loaded.error().toString();
     EXPECT_EQ(loaded->successfulParses, 1u);
+}
+
+// A program's own parser that takes each line as a message and fails on some of them.
+struct FailingParser : JsonLogParser {
+    FailingParser() : JsonLogParser({}, kIgnore) {}
+    std::unique_ptr<ILogParser> clone() const override { return std::make_unique<FailingParser>(); }
+    std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t, const std::string&) override {
+        if (line == "broken") throw std::runtime_error("parser failed");
+        if (line == "memory") throw std::bad_alloc();
+        if (line == "held") { held_.emplace_back(LogEntry{}); return std::nullopt; }
+        LogEntry entry;
+        entry.message = line;
+        return entry;
+    }
+    std::vector<ErrorCode::Result<LogEntry>> flushRemaining() override {
+        if (held_.empty()) throw std::runtime_error("flush failed");
+        return std::exchange(held_, {});
+    }
+    std::vector<ErrorCode::Result<LogEntry>> held_;
+};
+
+struct FailingParserFactory : ILogParserFactory {
+    std::unique_ptr<ILogParser> createParser(const LogAnalyzerSettings&) override { return std::make_unique<FailingParser>(); }
+    std::string_view getFormatIdentifier() const override { return "failing"; }
+};
+
+TEST_F(ParserSelectionTest, WhatAParserThrowsIsAnErrorOfItsLineInEveryMode) {
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory("failing", std::make_shared<FailingParserFactory>()));
+    ASSERT_TRUE(analyzer.selectParser("failing"));
+    const auto path = writeLog("first\nbroken\nlast\n");
+    const std::vector<std::string> expected{"first", "last"};
+    std::vector<std::string> messages;
+    const auto collect = [&](const LogEntry& entry) { messages.push_back(entry.message); return true; };
+
+    const auto report = analyzer.load(path, kIgnore);
+    ASSERT_TRUE(report) << report.error().toString();
+    EXPECT_EQ(report->status, ParseError::PARTIAL_FAILURE);
+    ASSERT_EQ(report->parseErrors.size(), 2u);
+    EXPECT_EQ(report->parseErrors[0].message, "parser failed");
+    EXPECT_EQ(report->parseErrors[0].lineNumber, 2u);
+    EXPECT_EQ(report->parseErrors[1].message, "flush failed");
+    for (const auto& entry : analyzer.getEntriesSnapshot()) collect(entry);
+    EXPECT_EQ(messages, expected);
+
+    messages.clear();
+    EXPECT_TRUE(analyzer.analyzeStream({path}, collect, kIgnore));
+    EXPECT_EQ(messages, expected);
+    const auto strict = analyzer.analyzeStream({path}, collect, ParserErrorAction::Throw);
+    ASSERT_FALSE(strict);
+    EXPECT_TRUE(strict.error().message.ends_with(" line 2: parser failed")) << strict.error().message;
+
+    messages.clear();
+    std::istringstream input("first\nbroken\nlast\n");
+    for (const auto& entry : analyzer.streamAnalyze(input, "input", kIgnore)) collect(entry);
+    EXPECT_EQ(messages, expected);
+
+    // The callback can end the stream between two entries that the parser held back.
+    const auto held = writeLog("held\nheld\n");
+    std::vector<std::string> sources;
+    EXPECT_TRUE(analyzer.analyzeStream({held}, [&](const LogEntry& entry) { sources.push_back(entry.sourceFile); return false; }, kIgnore));
+    EXPECT_EQ(sources, std::vector{std::string(held)});
+
+    const auto exhausted = writeLog("memory\n");
+    EXPECT_THROW((void)analyzer.load(exhausted, kIgnore), std::bad_alloc);
+    EXPECT_THROW((void)analyzer.analyzeStream({exhausted}, collect, kIgnore), std::bad_alloc);
 }
 
 TEST_F(ParserSelectionTest, RegexFactoryExtractsTheSameMessagePairsAsTheBuiltInParser) {

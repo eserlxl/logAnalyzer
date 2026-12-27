@@ -2,29 +2,20 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "analyzer/core.h"
-#include "analyzer/log/reader.h"
-#include "utils/string.h"
+#include "parser_calls.h"
 #include "core/log/parser.h"
 #include "core/log/parser_utils.h"
 #include "filter/core.h"
-#include "stats/core.h"
-#include "export/core.h"
 #include "utils/core.h"
 #include "utils/dedup.h"
 #include "core/error.h"
-#include <fstream>
-#include <iostream>
-#include <algorithm>
-#include <regex>
-#include <iomanip>
-#include <sstream>
-#include <memory> 
-#include <vector>
-#include <utility>
-#include <future>
-#include <functional>
-#include <map>
+#include <nlohmann/json.hpp>
 #include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <utility>
+#include <vector>
 
 ErrorCode::Result<AnalysisReport> LogAnalyzer::streamIn(
     std::istream& is, 
@@ -83,57 +74,31 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
             }
         };
 
-        auto makeStreamParseError = [&](Code code, size_t errLine, const std::string& reason) {
-            return ErrorCode::Error(
-                code,
-                displaySource + " line " + std::to_string(errLine) + ": " + reason,
-                std::to_string(errLine));
-        };
-
         std::string line;
         size_t lineNumber = 0;
         bool shouldContinue = true;
-        while (Utils::readLogLine(*input, line, lineNumber == 0)) {
-            lineNumber++;
-            std::optional<ErrorCode::Result<LogEntry>> parseResultOpt;
-            try {
-                parseResultOpt = parser.processLine(line, lineNumber, displaySource);
-            } catch (const std::exception& e) {
+        auto deliver = [&](ErrorCode::Result<LogEntry>& result) -> ErrorCode::Result<void> {
+            const ErrorCode::Error* error = result ? nullptr : &result.error();
+            if (result && result->hasParsingErrors()) error = &result->parsingErrors.front();
+            if (error) {
+                const size_t errLine = Utils::extractErrorLineNumber(*error, lineNumber);
+                const std::string reason = result ? result->getParsingErrorsAsString() : error->message;
                 if (errorAction == ParserErrorAction::Throw) {
-                    return std::unexpected(makeStreamParseError(Code::Unexpected, lineNumber, e.what()));
+                    return std::unexpected(ErrorCode::Error(
+                        error->code, displaySource + " line " + std::to_string(errLine) + ": " + reason, std::to_string(errLine)));
                 }
-                emitWarning(lineNumber, e.what());
-                continue;
+                emitWarning(errLine, reason);
             }
-
-            if (parseResultOpt) {
-                auto& result = *parseResultOpt;
-                if (result) {
-                    LogEntry entry = std::move(*result);
-                    if (useSourceFallback && entry.sourceFile.empty()) {
-                        entry.sourceFile = displaySource;
-                    }
-                    if (entry.hasParsingErrors()) {
-                        const size_t errLine = Utils::extractErrorLineNumber(entry.parsingErrors.front(), lineNumber);
-                        const std::string errSummary = entry.getParsingErrorsAsString();
-                        if (errorAction == ParserErrorAction::Throw) {
-                            return std::unexpected(makeStreamParseError(
-                                entry.parsingErrors.front().code, errLine, errSummary));
-                        }
-                        emitWarning(errLine, errSummary);
-                    }
-                    if (!entryCallback(entry)) {
-                        shouldContinue = false;
-                        break;
-                    }
-                } else {
-                    const size_t errLine = Utils::extractErrorLineNumber(result.error(), lineNumber);
-                    if (errorAction == ParserErrorAction::Throw) {
-                        return std::unexpected(makeStreamParseError(
-                            result.error().code, errLine, result.error().message));
-                    }
-                    emitWarning(errLine, result.error().message);
-                }
+            if (result) {
+                if (useSourceFallback && result->sourceFile.empty()) result->sourceFile = displaySource;
+                shouldContinue = entryCallback(*result);
+            }
+            return {};
+        };
+        while (shouldContinue && Utils::readLogLine(*input, line, lineNumber == 0)) {
+            lineNumber++;
+            if (auto result = LogAnalyzerInternal::processLine(parser, line, lineNumber, displaySource)) {
+                if (auto delivered = deliver(*result); !delivered) return delivered;
             }
         }
 
@@ -142,43 +107,9 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
         }
 
         if (shouldContinue) {
-            std::vector<ErrorCode::Result<LogEntry>> flushResults;
-            try {
-                flushResults = parser.flushRemaining();
-            } catch (const std::exception& e) {
-                if (errorAction == ParserErrorAction::Throw) {
-                    return std::unexpected(makeStreamParseError(Code::Unexpected, lineNumber, e.what()));
-                }
-                emitWarning(lineNumber, e.what());
-                flushResults.clear();
-            }
-            for (auto& result : flushResults) {
-                if (result) {
-                    LogEntry entry = std::move(*result);
-                    if (useSourceFallback && entry.sourceFile.empty()) {
-                        entry.sourceFile = displaySource;
-                    }
-                    if (entry.hasParsingErrors()) {
-                        const size_t errLine = Utils::extractErrorLineNumber(entry.parsingErrors.front(), lineNumber);
-                        const std::string errSummary = entry.getParsingErrorsAsString();
-                        if (errorAction == ParserErrorAction::Throw) {
-                            return std::unexpected(makeStreamParseError(
-                                entry.parsingErrors.front().code, errLine, errSummary));
-                        }
-                        emitWarning(errLine, errSummary);
-                    }
-                    if (!entryCallback(entry)) {
-                        shouldContinue = false;
-                        break;
-                    }
-                } else {
-                    const size_t errLine = Utils::extractErrorLineNumber(result.error(), lineNumber);
-                    if (errorAction == ParserErrorAction::Throw) {
-                        return std::unexpected(makeStreamParseError(
-                            result.error().code, errLine, result.error().message));
-                    }
-                    emitWarning(errLine, result.error().message);
-                }
+            for (auto& result : LogAnalyzerInternal::flushRemaining(parser)) {
+                if (auto delivered = deliver(result); !delivered) return delivered;
+                if (!shouldContinue) break;
             }
         }
 
@@ -299,12 +230,7 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
     while (!cancelled() && Utils::readLogLine(is, line, lineNumber == 0)) {
         if (cancelled()) co_return;
         ++lineNumber;
-        std::optional<ErrorCode::Result<LogEntry>> result;
-        try {
-            result = parser->processLine(line, lineNumber, sourceIdentifier);
-        } catch (const std::exception& e) {
-            handleError(Code::Unexpected, lineNumber, e.what());
-        }
+        auto result = LogAnalyzerInternal::processLine(*parser, line, lineNumber, sourceIdentifier);
         reportParseProgress(is, totalSize, lineNumber, progressCallback);
         if (result && !cancelled() && prepareEntry(*result) && !cancelled()) {
             co_yield **result;
@@ -315,13 +241,7 @@ std::generator<const LogEntry&> LogAnalyzer::streamAnalyzeOwned(
         throw ErrorCode::Error::fileNotReadable(sourceIdentifier);
     }
 
-    std::vector<ErrorCode::Result<LogEntry>> remaining;
-    try {
-        remaining = parser->flushRemaining();
-    } catch (const std::exception& e) {
-        handleError(Code::Unexpected, lineNumber, e.what());
-    }
-    for (auto& result : remaining) {
+    for (auto& result : LogAnalyzerInternal::flushRemaining(*parser)) {
         if (cancelled()) co_return;
         if (prepareEntry(result) && !cancelled()) {
             co_yield *result;
