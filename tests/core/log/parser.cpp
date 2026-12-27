@@ -561,6 +561,20 @@ TEST(LogParserTest, MissingTimestampAndLevelStillReportErrors) {
     EXPECT_EQ(entry->parsingErrors[1].message, "Unknown log level:  (Line: 4)");
 }
 
+TEST(LogParserTest, OnlyMisspeltLevelsAreReported) {
+    auto parser = DefaultLogParser::create(
+        R"(^(\w+): (.*)$)",
+        {{LogEntryField::LEVEL, std::make_optional(1)}, {LogEntryField::MESSAGE, std::make_optional(2)}},
+        {}, std::nullopt, true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+    ASSERT_TRUE(parser);
+    for (const auto* line : {"UNKNOWN: a", "Unknown: a"}) {
+        const auto entry = (*parser)->parseLine(line, 1, "app.log");
+        ASSERT_TRUE(entry) << entry.error().toString();
+        EXPECT_EQ(entry->level, LogLevel::UNKNOWN);
+    }
+    EXPECT_FALSE((*parser)->parseLine("UNKNOWNS: a", 1, "app.log"));
+}
+
 TEST(LogParserTest, RejectsPartialNumericLineNumberField) {
     std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (\w+): (.*) \[line=(\S+)\]$)";
     std::vector<FieldMapping> mappings = {

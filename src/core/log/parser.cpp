@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 // Default implementation of ILogParser using regex
+#include "config/common_types.h"
 #include "core/log/parser.h"
 #include "core/log/parser_utils.h"
 
@@ -286,7 +287,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                         entry.level = mapped->second;
                     } else {
                         entry.level = Utils::stringToLogLevel(extractedValue);
-                        if (entry.level == LogLevel::UNKNOWN) {
+                        if (entry.level == LogLevel::UNKNOWN && !Config::LogLevelMap.contains(extractedValue)) {
                             unknownLevel(extractedValue);
                         }
                     }
