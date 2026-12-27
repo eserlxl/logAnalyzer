@@ -14,7 +14,7 @@ This guide covers building `logAnalyzer` from source.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential g++-14 cmake git
+sudo apt-get install -y build-essential g++-14 cmake git tzdata
 ```
 
 **On macOS (using Homebrew):**

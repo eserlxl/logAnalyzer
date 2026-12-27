@@ -22,8 +22,10 @@ Before you begin, ensure you have the following dependencies installed on your s
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential g++-14 cmake git
+sudo apt-get install -y build-essential g++-14 cmake git tzdata
 ```
+
+`tzdata` holds the time zones that the tests use. Small container images come without it.
 
 #### On macOS
 
