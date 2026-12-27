@@ -609,7 +609,7 @@ TEST_F(StatisticsTest, PercentileStatsCollectorAcceptsUnitsAndRejectsInvalidNumb
              std::pair{" \t12ms\r\n", 12.0}, {"1.5s", 1.5}, {"85%", 85.0}, {"-2e2", -200.0},
              {"+12", 12.0}, {"+85%", 85.0}, {"12 ms", 12.0}, {"12µs", 12.0}, {"2x", 2.0},
              {"5MB/s", 5.0}, {"1.5 KiB/s", 1.5}, {"20req/s", 20.0}, {"5x/s", 5.0},
-             {"9 MB / s", 9.0}, {"5xfer/s", 5.0}}) {
+             {"9 MB / s", 9.0}, {"5xfer/s", 5.0}, {"5/s", 5.0}, {"12 / min", 12.0}}) {
         SCOPED_TRACE(text);
         entry.customFields["value"] = text;
         collector.collect(entry);
@@ -620,7 +620,7 @@ TEST_F(StatisticsTest, PercentileStatsCollectorAcceptsUnitsAndRejectsInvalidNumb
     }
 
     for (const char* text : {"192.168.1.1", "10:00:00", "nan", "inf", "-inf", "1e999",
-                             "5/8", "5/s", "5MB/", "5MB//s", "5MB/s/s", "5MB/2", "5%/s", "5M B/s", "0xFF/s",
+                             "5/8", "5/", "5//s", "5MB/", "5MB//s", "5MB/s/s", "5MB/2", "5%/s", "5M B/s", "0xFF/s",
                              "12ms2", "12%%", "12ms%", "12 34", "0xFF", "0x10", "-0XFF", "+-5", "++5", "+", " \t "}) {
         SCOPED_TRACE(text);
         entry.customFields["value"] = text;

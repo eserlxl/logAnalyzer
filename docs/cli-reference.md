@@ -416,6 +416,6 @@ For other names, each entry uses the matching custom field first. If it is absen
 `message`, `thread_id` (aliases `thread`, `threadId`, `tid`), `module`, and `host` use the corresponding standard field.
 
 Values must be finite decimal numbers. The collector ignores unit suffixes without
-converting them, so `12ms`, `40µs`, `85%`, `5MB/s`, and `1.5 KiB/s` contribute
-`12`, `40`, `85`, `5`, and `1.5`. A slash requires a unit name on each side.
+converting them, so `12ms`, `40µs`, `85%`, `5MB/s`, `1.5 KiB/s`, and `7/s` contribute
+`12`, `40`, `85`, `5`, `1.5`, and `7`. A slash requires a unit name after it.
 The collector skips fractions such as `5/8`, addresses, times, and incomplete rates such as `5MB/`.

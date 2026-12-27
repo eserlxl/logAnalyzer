@@ -274,7 +274,7 @@ void PercentileStatsCollector::collect(const LogEntry& entry) {
         // from_chars stops at the x in a hexadecimal literal. Units like xfer are valid.
         const auto magnitude = text.starts_with('-') ? text.substr(1) : text;
         if (unit.size() > 1 && (magnitude.starts_with("0x") || magnitude.starts_with("0X"))) return;
-        if (!isUnitName(unit)) return;
+        if (!unit.empty() && !isUnitName(unit)) return;
     }
     _values.push_back(value);
 }
