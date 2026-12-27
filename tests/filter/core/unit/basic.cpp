@@ -320,6 +320,24 @@ TEST_F(FilterTest, BoolFilterWhitespaceAndMixedCaseValues) {
     EXPECT_FALSE(filter_false.matches(createLogEntry(10, "log", now, LogLevel::INFO, "msg", {{"flag", "-1"}})));
 }
 
+TEST_F(FilterTest, CaseSensitiveBoolFilterTakesOnlyTheExactWords) {
+    const auto matches = [&](bool wanted, const char* text) {
+        return BoolFilter("flag", wanted, true).matches(createLogEntry(1, "log", now, LogLevel::INFO, "msg", {{"flag", text}}));
+    };
+    for (const auto* text : {"true", "1"}) {
+        EXPECT_TRUE(matches(true, text)) << text;
+        EXPECT_FALSE(matches(false, text)) << text;
+    }
+    for (const auto* text : {"false", "0"}) {
+        EXPECT_TRUE(matches(false, text)) << text;
+        EXPECT_FALSE(matches(true, text)) << text;
+    }
+    for (const auto* text : {"TRUE", " true", "yes", "False", "0 ", "no", ""}) {
+        EXPECT_FALSE(matches(true, text)) << text;
+        EXPECT_FALSE(matches(false, text)) << text;
+    }
+}
+
 TEST_F(FilterTest, KeywordFilterEmptyLogMessage) {
     KeywordFilter filter_any({"error"}, KeywordFilter::Logic::OR);
     KeywordFilter filter_all({"error"}, KeywordFilter::Logic::AND);

@@ -113,25 +113,6 @@ bool FieldValueFilter::matches(const LogEntry &entry) const {
     }
 }
 
-// --- Dotted-Key Filters: Implemented by passing the dotted path to the base filter ---
-
-DottedKeyFieldValueFilter::DottedKeyFieldValueFilter(std::string fieldPath,
-                                               std::string valuePattern,
-                                               PatternType type,
-                                               bool caseSensitive)
-    : FieldValueFilter(std::move(fieldPath), std::move(valuePattern), type, caseSensitive) {}
-
-
-DottedKeyNumericComparisonFilter::DottedKeyNumericComparisonFilter(std::string fieldPath,
-                                                           double value,
-                                                           NumericComparisonFilter::Operator op)
-    : NumericComparisonFilter(std::move(fieldPath), value, op) {}
-
-
-DottedKeyBoolFilter::DottedKeyBoolFilter(std::string fieldPath, bool value)
-    : BoolFilter(std::move(fieldPath), value, false) {} // Keep original behavior: case-insensitive
-
-
 ValueSetFilter::ValueSetFilter(std::string fieldKey, std::set<std::string> values, bool caseSensitive)
     : fieldKey_(std::move(fieldKey)), caseSensitive_(caseSensitive) {
     if (caseSensitive_) {
@@ -156,9 +137,6 @@ bool ValueSetFilter::matches(const LogEntry &entry) const {
         return valueSetInsensitive_.count(*actualValueOpt) > 0;
     }
 }
-
-DottedKeyValueSetFilter::DottedKeyValueSetFilter(std::string fieldPath, std::set<std::string> values, bool caseSensitive)
-    : ValueSetFilter(std::move(fieldPath), std::move(values), caseSensitive) {}
 
 
 SourceFileFilter::SourceFileFilter(std::string pattern, PatternType type, bool caseSensitive)

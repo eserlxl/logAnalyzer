@@ -298,51 +298,11 @@ protected:
     bool caseSensitive_;
 };
 
-// --- Dotted-Key Filters: Support dot-notation for flat map key lookup ---
-
-///
-/// @brief A filter that matches a field value from the `customFields` map using a dotted key.
-///
-/// This filter does not perform a true nested lookup into a JSON object. Instead, it treats the
-/// `fieldPath` as a single key to be looked up in the `customFields` map. For example, a `fieldPath`
-/// of `"a.b.c"` will match the key `"a.b.c"` in the map, not a nested field `c` inside `b` inside `a`.
-///
-class DottedKeyFieldValueFilter : public FieldValueFilter {
-public:
-    DottedKeyFieldValueFilter(std::string fieldPath,
-                              std::string valuePattern,
-                              PatternType type = PatternType::Literal,
-                              bool caseSensitive = false);
-};
-
-///
-/// @brief A filter that performs a numeric comparison on a field from the `customFields` map using a dotted key.
-///
-/// This filter does not perform a true nested lookup. It treats `fieldPath` as a single key.
-///
-class DottedKeyNumericComparisonFilter : public NumericComparisonFilter {
-public:
-    DottedKeyNumericComparisonFilter(std::string fieldPath, double value, NumericComparisonFilter::Operator op);
-};
-
-///
-/// @brief A filter that performs a boolean check on a field from the `customFields` map using a dotted key.
-///
-/// This filter does not perform a true nested lookup. It treats `fieldPath` as a single key.
-///
-class DottedKeyBoolFilter : public BoolFilter {
-public:
-    explicit DottedKeyBoolFilter(std::string fieldPath, bool value);
-};
-
-///
-/// @brief A filter that checks if a field's value is in a set, using a dotted key from the `customFields` map.
-///
-/// This filter does not perform a true nested lookup. It treats `fieldPath` as a single key.
-///
-class DottedKeyValueSetFilter : public ValueSetFilter {
-public:
-    DottedKeyValueSetFilter(std::string fieldPath, std::set<std::string> values, bool caseSensitive = false);
-};
+// Other names for the filters above. A key such as "a.b.c" is one key of `customFields`,
+// never a field "c" inside "b" inside "a".
+using DottedKeyFieldValueFilter = FieldValueFilter;
+using DottedKeyNumericComparisonFilter = NumericComparisonFilter;
+using DottedKeyBoolFilter = BoolFilter;
+using DottedKeyValueSetFilter = ValueSetFilter;
 
 } // namespace filter
