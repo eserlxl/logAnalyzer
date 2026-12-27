@@ -171,16 +171,23 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedTokenEndsInEquals) {
 TEST(ParserUtilsTest, ParseLegacyStructuredData_QuotedFolderBeforeSpacedAssignment) {
     for (const std::string q : {"\"", "'"}) {
         for (const std::string separator : {" user = ", ",user =  \t"}) {
-            for (const std::string user : {"ann", " ann", ", ann"}) {
-                const std::string line = "path=" + q + R"(C:\Tmp\)" + q + separator + q + user + q;
-                SCOPED_TRACE(line);
-                std::map<std::string, std::string> results;
-                Utils::parseLegacyStructuredData(line, results);
-                EXPECT_EQ(results.size(), 2u);
-                expectEntry(results, "path", R"(C:\Tmp\)");
-                expectEntry(results, "user", user);
+            for (const std::string& user : {std::string("ann"), std::string(" ann"), std::string(", ann"),
+                                            std::string(" YWJj=="), std::string(R"( C:\x\)"), " a\\" + q + "b"}) {
+                for (const std::string& next : {std::string(), " next=" + q + "x" + q}) {
+                    const std::string line = "path=" + q + R"(C:\Tmp\)" + q + separator + q + user + q + next;
+                    SCOPED_TRACE(line);
+                    std::map<std::string, std::string> results;
+                    Utils::parseLegacyStructuredData(line, results);
+                    EXPECT_EQ(results.size(), next.empty() ? 2u : 3u);
+                    expectEntry(results, "path", R"(C:\Tmp\)");
+                    expectEntry(results, "user", user);
+                }
             }
         }
+        std::map<std::string, std::string> results;
+        Utils::parseLegacyStructuredData("path=" + q + R"(C:\Tmp\)" + q + " user=" + q + " ann" + q + " said " + q + "x" + q,
+                                         results);
+        expectEntry(results, "user", " ann");
     }
 }
 
@@ -243,9 +250,9 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_EmptyValue) {
 TEST(ParserUtilsTest, ParseLegacyStructuredData_PairsEndWithTheirLine) {
     std::map<std::string, std::string> results;
     Utils::parseLegacyStructuredData(
-        "Report\n======\nrows = 3\ntotal\n = 5\nempty = \n  at frame()\nlast= word\n=x\nnote=\"two\nlines\"", results);
+        "Report\n======\nrows = 3\ntotal\n = 5\nempty = \n  at frame()\nstep =\r60%\nlast= word\n=x\nnote=\"two\nlines\"", results);
     EXPECT_EQ(results, (std::map<std::string, std::string>{
-        {"rows", "3"}, {"empty", ""}, {"last", "word"}, {"note", "two\nlines"}}));
+        {"rows", "3"}, {"empty", ""}, {"step", ""}, {"last", "word"}, {"note", "two\nlines"}}));
 }
 
 TEST(ParserUtilsTest, ParseLegacyStructuredData_EmptyQuotedValue) {

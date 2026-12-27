@@ -67,7 +67,7 @@ bool isAsciiSpace(unsigned char c) noexcept {
 
 // A key, its equals sign and an unquoted value stand on one line.
 bool isBlankInLine(unsigned char c) noexcept {
-    return c != '\n' && isAsciiSpace(c);
+    return c == ' ' || c == '\t';
 }
 
 bool startsPair(std::string_view text) noexcept {
@@ -260,9 +260,14 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                 size_t prev = closeQuote - 1;
                 while (prev > folderEnd && isAsciiSpace(data[prev])) --prev;
                 const auto opensValue = [&] {
-                    const size_t next = sv.find(quote, closeQuote + 1);
-                    return !endsValue(closeQuote + 1) ||
-                           (next != std::string_view::npos && sv[next - 1] != '=' && endsValue(next + 1));
+                    if (!endsValue(closeQuote + 1)) return true;
+                    size_t next = sv.find(quote, closeQuote + 1);
+                    while (next < n && sv[next - 1] == '\\' && !endsValue(next + 1)) next = sv.find(quote, next + 1);
+                    if (next >= n || !endsValue(next + 1)) return false;
+                    if (sv[next - 1] != '=') return true;
+                    // A quote after an equals sign closes a value when no quote follows that would close its own.
+                    const size_t after = sv.find(quote, next + 1);
+                    return after == std::string_view::npos || sv[after - 1] == '=';
                 };
                 if (closeQuote == n || (sv[prev] == '=' && opensValue())) {
                     closeQuote = folderEnd;
