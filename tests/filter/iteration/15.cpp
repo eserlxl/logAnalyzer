@@ -194,58 +194,6 @@ TEST_F(FilterIteration15Test, ParseQueryMalformedDiagnostics) {
     EXPECT_THAT(missingRhs.error().message, testing::HasSubstr("Expected field name in condition."));
 }
 
-TEST_F(FilterIteration15Test, ParseQuerySupportsOperatorTokenAliases) {
-    LogEntry entry = createEntry(LogLevel::WARNING, "alpha world", {
-        {"scope", "backend"},
-        {"tag", "World"},
-        {"opt", "yes"},
-    });
-
-    auto notInRes = parseQuery("message NOT_IN ('x', 'y')");
-    ASSERT_TRUE(notInRes.has_value()) << notInRes.error().toString();
-    EXPECT_TRUE(notInRes->evaluate(entry).value_or(false));
-
-    auto regexAliasRes = parseQuery("message REGEX_MATCH 'alpha.*'");
-    ASSERT_TRUE(regexAliasRes.has_value()) << regexAliasRes.error().toString();
-    EXPECT_TRUE(regexAliasRes->evaluate(entry).value_or(false));
-
-    auto containsIRes = parseQuery("custom.tag CONTAINS_I 'world'");
-    ASSERT_TRUE(containsIRes.has_value()) << containsIRes.error().toString();
-    EXPECT_TRUE(containsIRes->evaluate(entry).value_or(false));
-
-    auto equalsIRes = parseQuery("custom.tag EQUALS_I 'world'");
-    ASSERT_TRUE(equalsIRes.has_value()) << equalsIRes.error().toString();
-    EXPECT_TRUE(equalsIRes->evaluate(entry).value_or(false));
-
-    auto notEqualsIRes = parseQuery("custom.tag NOT_EQUALS_I 'w0rld'");
-    ASSERT_TRUE(notEqualsIRes.has_value()) << notEqualsIRes.error().toString();
-    EXPECT_TRUE(notEqualsIRes->evaluate(entry).value_or(false));
-
-    auto startsWithIRes = parseQuery("custom.tag STARTS_WITH_I 'wo'");
-    ASSERT_TRUE(startsWithIRes.has_value()) << startsWithIRes.error().toString();
-    EXPECT_TRUE(startsWithIRes->evaluate(entry).value_or(false));
-
-    auto endsWithIRes = parseQuery("custom.tag ENDS_WITH_I 'LD'");
-    ASSERT_TRUE(endsWithIRes.has_value()) << endsWithIRes.error().toString();
-    EXPECT_TRUE(endsWithIRes->evaluate(entry).value_or(false));
-
-    auto isPresentRes = parseQuery("custom.scope IS_PRESENT");
-    ASSERT_TRUE(isPresentRes.has_value()) << isPresentRes.error().toString();
-    EXPECT_TRUE(isPresentRes->evaluate(entry).value_or(false));
-
-    auto isAbsentRes = parseQuery("custom.missing IS_ABSENT");
-    ASSERT_TRUE(isAbsentRes.has_value()) << isAbsentRes.error().toString();
-    EXPECT_TRUE(isAbsentRes->evaluate(entry).value_or(false));
-
-    auto isNotNullRes = parseQuery("custom.scope IS_NOT_NULL");
-    ASSERT_TRUE(isNotNullRes.has_value()) << isNotNullRes.error().toString();
-    EXPECT_TRUE(isNotNullRes->evaluate(entry).value_or(false));
-
-    auto isNullRes = parseQuery("custom.missing IS_NULL");
-    ASSERT_TRUE(isNullRes.has_value()) << isNullRes.error().toString();
-    EXPECT_TRUE(isNullRes->evaluate(entry).value_or(false));
-}
-
 TEST_F(FilterIteration15Test, FilterOperatorToStringCoversAllIteration15Operators) {
     EXPECT_EQ(toString(FilterOperator::EQUALS_I), "EQUALS_I");
     EXPECT_EQ(toString(FilterOperator::NOT_EQUALS_I), "NOT_EQUALS_I");
@@ -263,143 +211,27 @@ TEST_F(FilterIteration15Test, FilterValueTypeUnknownRoundTripAliases) {
     EXPECT_EQ(fromStringToFilterValueType("UNKNOWN_VALUE_TYPE"), FilterValueType::UNKNOWN);
 }
 
-TEST_F(FilterIteration15Test, ParseQueryFieldAliasesMapToStandardFields) {
-    LogEntry entry{};
+TEST_F(FilterIteration15Test, ParseQueryKnowsEveryOperatorAndFieldAlias) {
+    LogEntry entry = createEntry(LogLevel::WARNING, "alpha world", {{"scope", "Backend"}, {"tag", "World"}});
     entry.sourceFile = "app.log";
     entry.sourceLineNumber = 42;
     entry.threadId = "worker-1";
     entry.timestamp = std::chrono::system_clock::now();
-    entry.level = LogLevel::INFO;
-    entry.message = "ok";
-
-    auto sourceRes = parseQuery("source = 'app.log'");
-    ASSERT_TRUE(sourceRes.has_value()) << sourceRes.error().toString();
-    EXPECT_TRUE(sourceRes->evaluate(entry).value_or(false));
-
-    auto lineRes = parseQuery("line = 42");
-    ASSERT_TRUE(lineRes.has_value()) << lineRes.error().toString();
-    EXPECT_TRUE(lineRes->evaluate(entry).value_or(false));
-
-    auto threadRes = parseQuery("thread = 'worker-1'");
-    ASSERT_TRUE(threadRes.has_value()) << threadRes.error().toString();
-    EXPECT_TRUE(threadRes->evaluate(entry).value_or(false));
-}
-
-TEST_F(FilterIteration15Test, ParseQuerySupportsRelationalShorthandTokens) {
-    LogEntry entry{};
-    entry.level = LogLevel::INFO;
-    entry.message = "ok";
-    entry.sourceLineNumber = 42;
-
-    auto eqRes = parseQuery("line EQ 42");
-    ASSERT_TRUE(eqRes.has_value()) << eqRes.error().toString();
-    EXPECT_TRUE(eqRes->evaluate(entry).value_or(false));
-
-    auto neRes = parseQuery("line NE 43");
-    ASSERT_TRUE(neRes.has_value()) << neRes.error().toString();
-    EXPECT_TRUE(neRes->evaluate(entry).value_or(false));
-
-    auto gtRes = parseQuery("line GT 41");
-    ASSERT_TRUE(gtRes.has_value()) << gtRes.error().toString();
-    EXPECT_TRUE(gtRes->evaluate(entry).value_or(false));
-
-    auto ltRes = parseQuery("line LT 43");
-    ASSERT_TRUE(ltRes.has_value()) << ltRes.error().toString();
-    EXPECT_TRUE(ltRes->evaluate(entry).value_or(false));
-
-    auto gteRes = parseQuery("line GTE 42");
-    ASSERT_TRUE(gteRes.has_value()) << gteRes.error().toString();
-    EXPECT_TRUE(gteRes->evaluate(entry).value_or(false));
-
-    auto lteRes = parseQuery("line LTE 42");
-    ASSERT_TRUE(lteRes.has_value()) << lteRes.error().toString();
-    EXPECT_TRUE(lteRes->evaluate(entry).value_or(false));
-
-    auto gteEqualsRes = parseQuery("line GREATER_THAN_OR_EQUALS 42");
-    ASSERT_TRUE(gteEqualsRes.has_value()) << gteEqualsRes.error().toString();
-    EXPECT_TRUE(gteEqualsRes->evaluate(entry).value_or(false));
-
-    auto lteEqualsRes = parseQuery("line LESS_THAN_OR_EQUALS 42");
-    ASSERT_TRUE(lteEqualsRes.has_value()) << lteEqualsRes.error().toString();
-    EXPECT_TRUE(lteEqualsRes->evaluate(entry).value_or(false));
-}
-
-TEST_F(FilterIteration15Test, ParseQuerySupportsStringAndPresenceShorthandAliases) {
-    LogEntry entry{};
-    entry.level = LogLevel::INFO;
-    entry.message = "alpha world";
-    entry.customFields["scope"] = "Backend";
-
-    auto ct = parseQuery("message CT 'world'");
-    ASSERT_TRUE(ct.has_value()) << ct.error().toString();
-    EXPECT_TRUE(ct->evaluate(entry).value_or(false));
-
-    auto nct = parseQuery("message NCT 'error'");
-    ASSERT_TRUE(nct.has_value()) << nct.error().toString();
-    EXPECT_TRUE(nct->evaluate(entry).value_or(false));
-
-    auto sw = parseQuery("message SW 'alpha'");
-    ASSERT_TRUE(sw.has_value()) << sw.error().toString();
-    EXPECT_TRUE(sw->evaluate(entry).value_or(false));
-
-    auto ew = parseQuery("message EW 'world'");
-    ASSERT_TRUE(ew.has_value()) << ew.error().toString();
-    EXPECT_TRUE(ew->evaluate(entry).value_or(false));
-
-    auto rx = parseQuery("message RX 'alpha.*'");
-    ASSERT_TRUE(rx.has_value()) << rx.error().toString();
-    EXPECT_TRUE(rx->evaluate(entry).value_or(false));
-
-    auto cti = parseQuery("custom.scope CTI 'backend'");
-    ASSERT_TRUE(cti.has_value()) << cti.error().toString();
-    EXPECT_TRUE(cti->evaluate(entry).value_or(false));
-
-    auto swi = parseQuery("custom.scope SWI 'back'");
-    ASSERT_TRUE(swi.has_value()) << swi.error().toString();
-    EXPECT_TRUE(swi->evaluate(entry).value_or(false));
-
-    auto ewi = parseQuery("custom.scope EWI 'END'");
-    ASSERT_TRUE(ewi.has_value()) << ewi.error().toString();
-    EXPECT_TRUE(ewi->evaluate(entry).value_or(false));
-
-    auto exists = parseQuery("custom.scope EXISTS");
-    ASSERT_TRUE(exists.has_value()) << exists.error().toString();
-    EXPECT_TRUE(exists->evaluate(entry).value_or(false));
-
-    auto missing = parseQuery("custom.nope MISSING");
-    ASSERT_TRUE(missing.has_value()) << missing.error().toString();
-    EXPECT_TRUE(missing->evaluate(entry).value_or(false));
-
-    auto nonNull = parseQuery("custom.scope NON_NULL");
-    ASSERT_TRUE(nonNull.has_value()) << nonNull.error().toString();
-    EXPECT_TRUE(nonNull->evaluate(entry).value_or(false));
-}
-
-TEST_F(FilterIteration15Test, ParseQuerySupportsExtendedFieldAliases) {
-    LogEntry entry{};
-    entry.level = LogLevel::WARNING;
-    entry.message = "alpha world";
-    entry.sourceFile = "app.log";
-    entry.sourceLineNumber = 42;
-    entry.threadId = "worker-1";
-
-    auto lvlRes = parseQuery("lvl = warning");
-    ASSERT_TRUE(lvlRes.has_value()) << lvlRes.error().toString();
-    EXPECT_TRUE(lvlRes->evaluate(entry).value_or(false));
-
-    auto msgRes = parseQuery("msg CONTAINS 'world'");
-    ASSERT_TRUE(msgRes.has_value()) << msgRes.error().toString();
-    EXPECT_TRUE(msgRes->evaluate(entry).value_or(false));
-
-    auto fileRes = parseQuery("file = 'app.log'");
-    ASSERT_TRUE(fileRes.has_value()) << fileRes.error().toString();
-    EXPECT_TRUE(fileRes->evaluate(entry).value_or(false));
-
-    auto lineNoRes = parseQuery("lineno = 42");
-    ASSERT_TRUE(lineNoRes.has_value()) << lineNoRes.error().toString();
-    EXPECT_TRUE(lineNoRes->evaluate(entry).value_or(false));
-
-    auto tidRes = parseQuery("tid = 'worker-1'");
-    ASSERT_TRUE(tidRes.has_value()) << tidRes.error().toString();
-    EXPECT_TRUE(tidRes->evaluate(entry).value_or(false));
+    for (const char* query : {
+             "message NOT_IN ('x', 'y')", "message REGEX_MATCH 'alpha.*'", "custom.tag CONTAINS_I 'world'",
+             "custom.tag EQUALS_I 'world'", "custom.tag NOT_EQUALS_I 'w0rld'", "custom.tag STARTS_WITH_I 'wo'",
+             "custom.tag ENDS_WITH_I 'LD'", "custom.scope IS_PRESENT", "custom.missing IS_ABSENT",
+             "custom.scope IS_NOT_NULL", "custom.missing IS_NULL",
+             "line EQ 42", "line NE 43", "line GT 41", "line LT 43", "line GTE 42", "line LTE 42",
+             "line GREATER_THAN_OR_EQUALS 42", "line LESS_THAN_OR_EQUALS 42",
+             "message CT 'world'", "message NCT 'error'", "message SW 'alpha'", "message EW 'world'", "message RX 'alpha.*'",
+             "custom.scope CTI 'backend'", "custom.scope SWI 'back'", "custom.scope EWI 'END'",
+             "custom.scope EXISTS", "custom.nope MISSING", "custom.scope NON_NULL",
+             "source = 'app.log'", "file = 'app.log'", "line = 42", "lineno = 42", "thread = 'worker-1'", "tid = 'worker-1'",
+             "lvl = warning", "msg CONTAINS 'world'"}) {
+        SCOPED_TRACE(query);
+        const auto expression = parseQuery(query);
+        ASSERT_TRUE(expression) << expression.error().toString();
+        EXPECT_EQ(expression->evaluate(entry), true);
+    }
 }

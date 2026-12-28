@@ -12,109 +12,29 @@
 
 using namespace filter;
 
-TEST_F(FilterJsonTest, FilterConditionToJson_ThreadId) {
-    FilterCondition fc;
-    fc.field = LogEntryField::THREAD_ID;
-    fc.op = FilterOperator::EQUALS;
-    fc.value = static_cast<int64_t>(12345);
-    fc.valueType = FilterValueType::INT;
-    nlohmann::json j;
-    to_json(j, fc);
-    EXPECT_EQ(j["field"], "THREAD_ID");
-    EXPECT_EQ(j["op"], "EQUALS");
-    EXPECT_EQ(j["value"].get<int64_t>(), 12345);
-    EXPECT_EQ(j["value_type"], "INT");
-}
-
-TEST_F(FilterJsonTest, FilterConditionFromJson_ThreadId) {
-    nlohmann::json j = { {"field", "THREAD_ID"}, {"op", "EQUALS"}, {"value", 12345}, {"value_type", "INT"} };
-    FilterCondition fc;
-    auto result = from_json(j, fc);
-    ASSERT_TRUE(result) << result.error().message;
-    EXPECT_EQ(fc.field, LogEntryField::THREAD_ID);
-    EXPECT_EQ(fc.op, FilterOperator::EQUALS);
-    EXPECT_EQ(std::get<int64_t>(fc.value), 12345);
-}
-
-TEST_F(FilterJsonTest, FilterConditionToJson_LogLevel) {
-    auto createResult = FilterCondition::createTyped(LogEntryField::LEVEL, FilterOperator::EQUALS, "ERROR", FilterValueType::LOG_LEVEL);
-    ASSERT_TRUE(createResult) << createResult.error().message;
-    nlohmann::json j;
-    to_json(j, createResult.value());
-    EXPECT_EQ(j["field"], "LEVEL");
-    EXPECT_EQ(j["value_type"], "LOG_LEVEL");
-}
-
-TEST_F(FilterJsonTest, FilterConditionFromJson_LogLevel) {
-    nlohmann::json j = { {"field", "LEVEL"}, {"op", "EQUALS"}, {"value", "ERROR"}, {"value_type", "LOG_LEVEL"} };
-    FilterCondition fc;
-    auto result = from_json(j, fc);
-    ASSERT_TRUE(result) << result.error().message;
-    EXPECT_EQ(fc.valueType, FilterValueType::LOG_LEVEL);
-}
-
-TEST_F(FilterJsonTest, FilterConditionToJson_IpAddress) {
-    auto createResult = FilterCondition::createCustomTyped("client_ip", FilterOperator::EQUALS, "127.0.0.1", FilterValueType::IP_ADDRESS);
-    ASSERT_TRUE(createResult) << createResult.error().message;
-    nlohmann::json j;
-    to_json(j, createResult.value());
-    EXPECT_EQ(j["field"], "client_ip");
-    EXPECT_EQ(j["value_type"], "IP_ADDRESS");
-}
-
-TEST_F(FilterJsonTest, FilterConditionFromJson_IpAddress) {
-    nlohmann::json j = { {"field", "client_ip"}, {"op", "EQUALS"}, {"value", "127.0.0.1"}, {"value_type", "IP_ADDRESS"} };
-    FilterCondition fc;
-    auto result = from_json(j, fc);
-    ASSERT_TRUE(result) << result.error().message;
-    EXPECT_EQ(fc.valueType, FilterValueType::IP_ADDRESS);
-}
-
-TEST_F(FilterJsonTest, FilterConditionToJson_Version) {
-    auto createResult = FilterCondition::createCustomTyped("app_version", FilterOperator::GREATER_THAN, "1.2.3", FilterValueType::VERSION);
-    ASSERT_TRUE(createResult) << createResult.error().message;
-    nlohmann::json j;
-    to_json(j, createResult.value());
-    EXPECT_EQ(j["field"], "app_version");
-    EXPECT_EQ(j["value_type"], "VERSION");
-}
-
-TEST_F(FilterJsonTest, FilterConditionFromJson_Version) {
-    nlohmann::json j = { {"field", "app_version"}, {"op", "GREATER_THAN"}, {"value", "1.2.3"}, {"value_type", "VERSION"} };
-    FilterCondition fc;
-    auto result = from_json(j, fc);
-    ASSERT_TRUE(result) << result.error().message;
-    EXPECT_EQ(fc.valueType, FilterValueType::VERSION);
-}
-
-TEST_F(FilterJsonTest, FilterConditionToJson_SetOperator) {
-    std::vector<std::string> values = {"debug", "trace"};
-    auto createResult = FilterCondition::createSet(LogEntryField::LEVEL, FilterOperator::NOT_IN, values);
-    ASSERT_TRUE(createResult) << createResult.error().message;
-    nlohmann::json j;
-    to_json(j, createResult.value());
-    EXPECT_EQ(j["op"], "NOT_IN");
-    EXPECT_EQ(j["value"].get<std::vector<std::string>>(), values);
-}
-
-TEST_F(FilterJsonTest, FilterConditionFromJson_SetOperator) {
-    nlohmann::json j = { {"field", "MESSAGE"}, {"op", "IN"}, {"value", {"value1", "value2"}}, {"value_type", "AUTO"} };
-    FilterCondition fc;
-    auto result = from_json(j, fc);
-    ASSERT_TRUE(result) << result.error().message;
-    EXPECT_EQ(fc.op, FilterOperator::IN);
-    ASSERT_TRUE(std::holds_alternative<std::vector<std::string>>(fc.value));
-}
-
-TEST_F(FilterJsonTest, FilterConditionToJson_IsNotNullOperator) {
-    FilterCondition fc;
-    fc.field = LogEntryField::HOST;
-    fc.op = FilterOperator::IS_PRESENT;
-    fc.valueType = FilterValueType::STRING;
-    nlohmann::json j;
-    to_json(j, fc);
-    EXPECT_EQ(j["op"], "IS_PRESENT");
-    EXPECT_FALSE(j.contains("value"));
+TEST_F(FilterJsonTest, SavedConditionsReadBackUnchanged) {
+    for (const char* text : {
+             R"({"field":"TIMESTAMP","op":"GREATER_THAN","value":"2023-01-01T00:00:00Z","value_type":"DATETIME","datetimeFormat":"%Y-%m-%dT%H:%M:%SZ"})",
+             R"({"field":"MESSAGE","op":"CONTAINS","value":"error message","value_type":"STRING"})",
+             R"({"field":"LINE_NUMBER","op":"GREATER_THAN","value":100,"value_type":"INT"})",
+             R"({"field":"THREAD_ID","op":"EQUALS","value":12345,"value_type":"INT"})",
+             R"({"field":"duration","op":"LESS_THAN","value":5.5,"value_type":"DOUBLE"})",
+             R"({"field":"is_error","op":"EQUALS","value":true,"value_type":"BOOL"})",
+             R"({"field":"LEVEL","op":"EQUALS","value":"ERROR","value_type":"LOG_LEVEL"})",
+             R"({"field":"client_ip","op":"EQUALS","value":"127.0.0.1","value_type":"IP_ADDRESS"})",
+             R"({"field":"app_version","op":"GREATER_THAN","value":"1.2.3","value_type":"VERSION"})",
+             R"({"field":"MESSAGE","op":"IN","value":["value1","value2"],"value_type":"AUTO"})",
+             R"({"field":"LEVEL","op":"NOT_IN","value":["debug","trace"],"value_type":"STRING"})",
+             R"({"field":"HOST","op":"IS_PRESENT","value_type":"STRING"})"}) {
+        SCOPED_TRACE(text);
+        auto json = nlohmann::json::parse(text);
+        FilterCondition condition;
+        const auto result = from_json(json, condition);
+        ASSERT_TRUE(result) << result.error().message;
+        EXPECT_EQ(json["value_type"], toString(condition.valueType));
+        json["caseSensitive"] = false;
+        EXPECT_EQ(nlohmann::json(condition), json);
+    }
 }
 
 TEST_F(FilterJsonTest, FilterConditionFromJson_IsNotNullOperator) {

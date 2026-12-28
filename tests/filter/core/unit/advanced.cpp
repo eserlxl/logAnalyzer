@@ -22,6 +22,7 @@ constexpr double EPSILON = 1e-9;
 class FilterTest : public ::testing::Test {
 protected:
     std::chrono::system_clock::time_point now = std::chrono::system_clock::now();
+    static LogEntry entryAt(const char* time) { return createLogEntry(1, LogLevel::INFO, "msg", Utils::parseTime(time).value()); }
 };
 
 TEST_F(FilterTest, SourceFileFilterRegex) {
@@ -143,35 +144,6 @@ TEST_F(FilterTest, NumericComparisonFilter) {
     EXPECT_FALSE(non_numeric_filter.matches(entry_non_numeric));
 }
 
-TEST_F(FilterTest, DottedKeyNumericComparisonFilter) {
-    // EQ
-    DottedKeyNumericComparisonFilter eq_filter("request.duration_ms", 50.5, NumericComparisonFilter::Operator::EQ);
-    auto entry_match = createLogEntry(1, LogLevel::INFO, "Request processed", now, {{"request.duration_ms", "50.5"}}, "api.log");
-    auto entry_mismatch = createLogEntry(2, LogLevel::INFO, "Request processed", now, {{"request.duration_ms", "100.0"}}, "api.log");
-    auto entry_nested_mismatch = createLogEntry(3, LogLevel::INFO, "Request processed", now, {{"response.duration_ms", "50.5"}}, "api.log");
-    EXPECT_TRUE(eq_filter.matches(entry_match));
-    EXPECT_FALSE(eq_filter.matches(entry_mismatch));
-    EXPECT_FALSE(eq_filter.matches(entry_nested_mismatch));
-
-    // GT
-    DottedKeyNumericComparisonFilter gt_filter("request.duration_ms", 40.0, NumericComparisonFilter::Operator::GT);
-    EXPECT_TRUE(gt_filter.matches(entry_match)); // 50.5 > 40.0
-    EXPECT_TRUE(gt_filter.matches(entry_mismatch)); // 100.0 is > 40.0, so this should be true
-
-    // LTE
-    DottedKeyNumericComparisonFilter lte_filter("request.duration_ms", 50.5, NumericComparisonFilter::Operator::LTE);
-    EXPECT_TRUE(lte_filter.matches(entry_match)); // 50.5 <= 50.5
-    EXPECT_FALSE(lte_filter.matches(entry_mismatch)); // 100.0 is not <= 50.5
-
-    // Field not found
-    DottedKeyNumericComparisonFilter missing_field_filter("request.non_existent", 10.0, NumericComparisonFilter::Operator::EQ);
-    EXPECT_FALSE(missing_field_filter.matches(entry_match));
-
-    // Non-numeric field
-    auto entry_non_numeric = createLogEntry(4, LogLevel::INFO, "Request processed", now, {{"request.duration_ms", "fast"}}, "api.log");
-    EXPECT_FALSE(eq_filter.matches(entry_non_numeric));
-}
-
 TEST_F(FilterTest, NumericComparisonFilterFloatingPointPrecision) {
     // Test EQ with values very close
     NumericComparisonFilter eq_filter("value", 100.0, NumericComparisonFilter::Operator::EQ);
@@ -188,72 +160,23 @@ TEST_F(FilterTest, NumericComparisonFilterFloatingPointPrecision) {
     EXPECT_TRUE(neq_filter.matches(createLogEntry(6, LogLevel::INFO, "msg", now, {{"value", "100.000001"}}, "log")));
 }
 
-TEST_F(FilterTest, DottedKeyNumericComparisonFilterFloatingPointPrecision) {
-    // Test EQ with values very close
-    DottedKeyNumericComparisonFilter eq_filter("metric.value", 100.0, NumericComparisonFilter::Operator::EQ);
-    EXPECT_TRUE(eq_filter.matches(createLogEntry(1, LogLevel::INFO, "msg", now, {{"metric.value", "100.00000000000001"}}, "log")));
-    EXPECT_FALSE(eq_filter.matches(createLogEntry(1, LogLevel::INFO, "msg", now, {{"metric.value", "100.0000000001"}}, "log")));
-    EXPECT_FALSE(eq_filter.matches(createLogEntry(2, LogLevel::INFO, "msg", now, {{"metric.value", "99.9999999999"}}, "log")));
-    EXPECT_FALSE(eq_filter.matches(createLogEntry(3, LogLevel::INFO, "msg", now, {{"metric.value", "100.000001"}}, "log")));
+// The dotted names are other names for the same classes. A dot in a key has no meaning of its own.
+static_assert(std::is_same_v<DottedKeyFieldValueFilter, FieldValueFilter>);
+static_assert(std::is_same_v<DottedKeyNumericComparisonFilter, NumericComparisonFilter>);
+static_assert(std::is_same_v<DottedKeyBoolFilter, BoolFilter>);
+static_assert(std::is_same_v<DottedKeyValueSetFilter, ValueSetFilter>);
 
-    // Test NEQ with values very close
-    DottedKeyNumericComparisonFilter neq_filter("metric.value", 100.0, NumericComparisonFilter::Operator::NEQ);
-    EXPECT_FALSE(neq_filter.matches(createLogEntry(4, LogLevel::INFO, "msg", now, {{"metric.value", "100.00000000000001"}}, "log")));
-    EXPECT_TRUE(neq_filter.matches(createLogEntry(4, LogLevel::INFO, "msg", now, {{"metric.value", "100.0000000001"}}, "log")));
-    EXPECT_TRUE(neq_filter.matches(createLogEntry(5, LogLevel::INFO, "msg", now, {{"metric.value", "99.9999999999"}}, "log")));
-    EXPECT_TRUE(neq_filter.matches(createLogEntry(6, LogLevel::INFO, "msg", now, {{"metric.value", "100.000001"}}, "log")));
-}
-
-TEST_F(FilterTest, DottedKeyBoolFilter) {
-    DottedKeyBoolFilter filter_true("user.is_admin", true);
-    auto entry_true_match = createLogEntry(1, LogLevel::INFO, "User info", now, {{"user.is_admin", "true"}}, "user.log");
-    auto entry_true_mismatch = createLogEntry(2, LogLevel::INFO, "User info", now, {{"user.is_admin", "false"}}, "user.log");
-    auto entry_true_numeric = createLogEntry(3, LogLevel::INFO, "User info", now, {{"user.is_admin", "1"}}, "user.log");
-    auto entry_true_nested_mismatch = createLogEntry(4, LogLevel::INFO, "User info", now, {{"account.is_admin", "true"}}, "user.log");
-
-    EXPECT_TRUE(filter_true.matches(entry_true_match));
-    EXPECT_FALSE(filter_true.matches(entry_true_mismatch));
-    EXPECT_TRUE(filter_true.matches(entry_true_numeric)); // Should handle "1" as true
-    EXPECT_FALSE(filter_true.matches(entry_true_nested_mismatch));
-
-    DottedKeyBoolFilter filter_false("user.is_admin", false);
-    EXPECT_TRUE(filter_false.matches(createLogEntry(5, LogLevel::INFO, "User info", now, {{"user.is_admin", "0"}}, "user.log")));
-    EXPECT_TRUE(filter_false.matches(createLogEntry(6, LogLevel::INFO, "User info", now, {{"user.is_admin", "false"}}, "user.log")));
-    EXPECT_FALSE(filter_false.matches(entry_true_match));
-    EXPECT_FALSE(filter_false.matches(entry_true_numeric));
-
-    // Field not found
-    DottedKeyBoolFilter missing_field_filter("user.non_existent", true);
-    EXPECT_FALSE(missing_field_filter.matches(entry_true_match));
-}
-
-TEST_F(FilterTest, DottedKeyFieldValueFilter) {
-    // Literal, case-insensitive
-    const DottedKeyFieldValueFilter filter_literal = {"user.role", "admin"};
-    auto entry_match = createLogEntry(1, LogLevel::INFO, "User role", now, {{"user.role", "Admin"}}, "user.log");
-    auto entry_mismatch = createLogEntry(2, LogLevel::INFO, "User role", now, {{"user.role", "user"}}, "user.log");
-    auto entry_nested_mismatch = createLogEntry(3, LogLevel::INFO, "User role", now, {{"account.role", "Admin"}}, "user.log");
-    EXPECT_TRUE(filter_literal.matches(entry_match));
-    EXPECT_FALSE(filter_literal.matches(entry_mismatch));
-    EXPECT_FALSE(filter_literal.matches(entry_nested_mismatch));
-
-    // Regex
-    DottedKeyFieldValueFilter filter_regex("user.id", R"(U\d{3})", PatternType::Regex);
-    auto entry_regex_match = createLogEntry(4, LogLevel::INFO, "User ID", now, {{"user.id", "U123"}}, "user.log");
-    auto entry_regex_mismatch = createLogEntry(5, LogLevel::INFO, "User ID", now, {{"user.id", "123"}}, "user.log");
-    EXPECT_TRUE(filter_regex.matches(entry_regex_match));
-    EXPECT_FALSE(filter_regex.matches(entry_regex_mismatch));
-
-    // Wildcard
-    DottedKeyFieldValueFilter filter_wildcard("request.path", "/api/v1/*", PatternType::Wildcard);
-    auto entry_wildcard_match = createLogEntry(6, LogLevel::INFO, "API call", now, {{"request.path", "/api/v1/users"}}, "api.log");
-    auto entry_wildcard_mismatch = createLogEntry(7, LogLevel::INFO, "API call", now, {{"request.path", "/api/v2/users"}}, "api.log");
-    EXPECT_TRUE(filter_wildcard.matches(entry_wildcard_match));
-    EXPECT_FALSE(filter_wildcard.matches(entry_wildcard_mismatch));
-
-    // Field not found
-    DottedKeyFieldValueFilter missing_field_filter("user.non_existent", "any", PatternType::Literal);
-    EXPECT_FALSE(missing_field_filter.matches(entry_match));
+TEST_F(FilterTest, KeysWithDotsAreWholeNames) {
+    const auto entry = createLogEntry(1, LogLevel::INFO, "msg", now, {{"user.id", "1"}});
+    for (const auto& [key, found] : {std::pair{"user.id", true}, {"account.id", false}, {"id", false}}) {
+        SCOPED_TRACE(key);
+        EXPECT_EQ(FieldValueFilter(key, "1").matches(entry), found);
+        EXPECT_EQ(NumericComparisonFilter(key, 1, NumericComparisonFilter::Operator::EQ).matches(entry), found);
+        EXPECT_EQ(BoolFilter(key, true).matches(entry), found);
+        EXPECT_EQ(ValueSetFilter(key, {"1"}, true).matches(entry), found);
+    }
+    const DottedKeyFieldValueFilter admins = {"user.role", "admin"};
+    EXPECT_TRUE(admins.matches(createLogEntry(2, LogLevel::INFO, "msg", now, {{"user.role", "Admin"}})));
 }
 
 TEST_F(FilterTest, DottedKeyFieldValueFilterWildcardSubstringMatch) {
@@ -278,22 +201,8 @@ TEST_F(FilterTest, TimeRangeFilterFromStrings) {
     ASSERT_TRUE(filter_res.has_value()) << filter_res.error();
     auto filter = filter_res.value();
     
-    std::tm tm = {};
-    std::stringstream ss_in("2023-01-15 10:30:00");
-    ss_in >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
-    tm.tm_isdst = -1;
-    auto time_in = std::chrono::system_clock::from_time_t(std::mktime(&tm));
-
-    std::stringstream ss_out("2023-01-15 12:00:00");
-    ss_out >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
-    tm.tm_isdst = -1;
-    auto time_out = std::chrono::system_clock::from_time_t(std::mktime(&tm));
-
-    auto entry1 = createLogEntry(1, LogLevel::INFO, "In time", time_in, {}, "time.log");
-    auto entry2 = createLogEntry(2, LogLevel::INFO, "Out of time", time_out, {}, "time.log");
-
-    EXPECT_TRUE(filter.matches(entry1));
-    EXPECT_FALSE(filter.matches(entry2));
+    EXPECT_TRUE(filter.matches(entryAt("2023-01-15 10:30:00")));
+    EXPECT_FALSE(filter.matches(entryAt("2023-01-15 12:00:00")));
 
     // Invalid start time
     auto invalid_start_res = TimeRangeFilter::fromStrings("invalid-date", "2023-01-15 11:00:00");
@@ -312,43 +221,17 @@ TEST_F(FilterTest, TimeRangeFilterForDay) {
     ASSERT_TRUE(filter_res_ymd.has_value()) << filter_res_ymd.error();
     auto filter_ymd = filter_res_ymd.value();
 
-    std::tm tm = {};
-    std::stringstream ss_day_in_morning("2023-03-10 08:30:00");
-    ss_day_in_morning >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
-    tm.tm_isdst = -1;
-    auto day_in_morning = std::chrono::system_clock::from_time_t(std::mktime(&tm));
-    EXPECT_TRUE(filter_ymd.matches(createLogEntry(1, LogLevel::INFO, "Morning log", day_in_morning, {}, "day.log")));
-
-    std::stringstream ss_day_in_evening("2023-03-10 22:15:00");
-    ss_day_in_evening >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
-    tm.tm_isdst = -1;
-    auto day_in_evening = std::chrono::system_clock::from_time_t(std::mktime(&tm));
-    EXPECT_TRUE(filter_ymd.matches(createLogEntry(2, LogLevel::INFO, "Evening log", day_in_evening, {}, "day.log")));
-
-    std::stringstream ss_day_before("2023-03-09 23:59:59");
-    ss_day_before >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
-    tm.tm_isdst = -1;
-    auto day_before = std::chrono::system_clock::from_time_t(std::mktime(&tm));
-    EXPECT_FALSE(filter_ymd.matches(createLogEntry(3, LogLevel::INFO, "Day before", day_before, {}, "day.log")));
-
-    std::stringstream ss_day_after("2023-03-11 00:00:00");
-    ss_day_after >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
-    tm.tm_isdst = -1;
-    auto day_after = std::chrono::system_clock::from_time_t(std::mktime(&tm));
-    EXPECT_FALSE(filter_ymd.matches(createLogEntry(4, LogLevel::INFO, "Day after", day_after, {}, "day.log")));
-    
-    // Test end of day boundary (fixed bug)
-    std::stringstream ss_day_end("2023-03-10 23:59:59");
-    ss_day_end >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
-    tm.tm_isdst = -1;
-    auto day_end = std::chrono::system_clock::from_time_t(std::mktime(&tm));
-    EXPECT_TRUE(filter_ymd.matches(createLogEntry(5, LogLevel::INFO, "End of day", day_end, {}, "day.log")));
+    EXPECT_TRUE(filter_ymd.matches(entryAt("2023-03-10 08:30:00")));
+    EXPECT_TRUE(filter_ymd.matches(entryAt("2023-03-10 22:15:00")));
+    EXPECT_TRUE(filter_ymd.matches(entryAt("2023-03-10 23:59:59")));
+    EXPECT_FALSE(filter_ymd.matches(entryAt("2023-03-09 23:59:59")));
+    EXPECT_FALSE(filter_ymd.matches(entryAt("2023-03-11 00:00:00")));
 
     // Valid case MM/DD/YYYY
     auto filter_res_mdy = TimeRangeFilter::forDay("03/10/2023");
     ASSERT_TRUE(filter_res_mdy.has_value()) << filter_res_mdy.error();
     auto filter_mdy = filter_res_mdy.value();
-    EXPECT_TRUE(filter_mdy.matches(createLogEntry(6, LogLevel::INFO, "Morning log MM/DD/YYYY", day_in_morning, {}, "day.log")));
+    EXPECT_TRUE(filter_mdy.matches(entryAt("2023-03-10 08:30:00")));
 
     // Invalid date format
     auto invalid_date_res = TimeRangeFilter::forDay("not-a-date");

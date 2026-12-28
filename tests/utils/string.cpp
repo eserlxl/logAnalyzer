@@ -109,96 +109,19 @@ TEST_F(StringUtilsTest, Trim) {
 }
 
 TEST_F(StringUtilsTest, Split) {
-    // Original behavior (skipEmptyTokens = false by default)
-    std::string str1 = "a,b,c";
-    std::vector<std::string> expected1 = {"a", "b", "c"};
-    EXPECT_EQ(Utils::split(str1, ','), expected1);
-
-    std::string str2 = "a,,b";
-    std::vector<std::string> expected2 = {"a", "", "b"};
-    EXPECT_EQ(Utils::split(str2, ','), expected2);
-
-    std::string str3 = ",a,b";
-    std::vector<std::string> expected3 = {"", "a", "b"};
-    EXPECT_EQ(Utils::split(str3, ','), expected3);
-
-    std::string str4 = "a,b,";
-    std::vector<std::string> expected4 = {"a", "b", ""};
-    EXPECT_EQ(Utils::split(str4, ','), expected4);
-
-    std::string str5 = "abc";
-    std::vector<std::string> expected5 = {"abc"};
-    EXPECT_EQ(Utils::split(str5, ','), expected5);
-
-    std::string str6 = "";
-    std::vector<std::string> expected6 = {};
-    EXPECT_EQ(Utils::split(str6, ','), expected6);
-
-    // Tests for multiple consecutive delimiters, leading/trailing
-    std::string str7 = ",,a,b,,";
-    std::vector<std::string> expected7 = {"", "", "a", "b", "", ""};
-    EXPECT_EQ(Utils::split(str7, ','), expected7);
-
-    std::string str8 = "a,,,b";
-    std::vector<std::string> expected8 = {"a", "", "", "b"};
-    EXPECT_EQ(Utils::split(str8, ','), expected8);
-    
-    std::string str9 = ",,,";
-    std::vector<std::string> expected9 = {"", "", "", ""};
-    EXPECT_EQ(Utils::split(str9, ','), expected9);
-
-    std::string str10 = ",";
-    std::vector<std::string> expected10 = {"", ""};
-    EXPECT_EQ(Utils::split(str10, ','), expected10);
-}
-
-TEST_F(StringUtilsTest, SplitSkipEmptyTokens) {
-    // With skipEmptyTokens = true
-    std::string str1 = "a,b,c";
-    std::vector<std::string> expected1 = {"a", "b", "c"};
-    EXPECT_EQ(Utils::split(str1, ',', true), expected1);
-
-    std::string str2 = "a,,b";
-    std::vector<std::string> expected2 = {"a", "b"};
-    EXPECT_EQ(Utils::split(str2, ',', true), expected2);
-
-    std::string str3 = ",a,b";
-    std::vector<std::string> expected3 = {"a", "b"};
-    EXPECT_EQ(Utils::split(str3, ',', true), expected3);
-
-    std::string str4 = "a,b,";
-    std::vector<std::string> expected4 = {"a", "b"};
-    EXPECT_EQ(Utils::split(str4, ',', true), expected4);
-
-    std::string str5 = "abc";
-    std::vector<std::string> expected5 = {"abc"};
-    EXPECT_EQ(Utils::split(str5, ',', true), expected5);
-
-    std::string str6 = "";
-    std::vector<std::string> expected6 = {};
-    EXPECT_EQ(Utils::split(str6, ',', true), expected6);
-
-    // Tests for multiple consecutive delimiters, leading/trailing (skipped)
-    std::string str7 = ",,a,b,,";
-    std::vector<std::string> expected7 = {"a", "b"};
-    EXPECT_EQ(Utils::split(str7, ',', true), expected7);
-
-    std::string str8 = "a,,,b";
-    std::vector<std::string> expected8 = {"a", "b"};
-    EXPECT_EQ(Utils::split(str8, ',', true), expected8);
-    
-    std::string str9 = ",,,";
-    std::vector<std::string> expected9 = {};
-    EXPECT_EQ(Utils::split(str9, ',', true), expected9);
-
-    std::string str10 = ",";
-    std::vector<std::string> expected10 = {};
-    EXPECT_EQ(Utils::split(str10, ',', true), expected10);
-
-    // Test string with only empty tokens
-    std::string str11 = ",,,,,,";
-    std::vector<std::string> expected11 = {};
-    EXPECT_EQ(Utils::split(str11, ',', true), expected11);
+    struct Case {
+        const char* text;
+        std::vector<std::string> all, filled;
+    };
+    for (const auto& [text, all, filled] : std::vector<Case>{
+             {"a,b,c", {"a", "b", "c"}, {"a", "b", "c"}}, {"a,,b", {"a", "", "b"}, {"a", "b"}},
+             {",a,b", {"", "a", "b"}, {"a", "b"}}, {"a,b,", {"a", "b", ""}, {"a", "b"}},
+             {",,a,b,,", {"", "", "a", "b", "", ""}, {"a", "b"}}, {"a,,,b", {"a", "", "", "b"}, {"a", "b"}},
+             {"abc", {"abc"}, {"abc"}}, {"", {}, {}}, {",", {"", ""}, {}}, {",,,", {"", "", "", ""}, {}}}) {
+        SCOPED_TRACE(text);
+        EXPECT_EQ(Utils::split(text, ','), all);
+        EXPECT_EQ(Utils::split(text, ',', true), filled);
+    }
 }
 
 

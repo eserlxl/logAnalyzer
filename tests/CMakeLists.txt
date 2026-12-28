@@ -90,7 +90,6 @@ set(TEST_SOURCES
     "filter/advanced.cpp"
     "filter/version.cpp"
     "filter/ip_address.cpp"
-    "filter/core_json/basic/serialization.cpp"
     "filter/core_json/basic/serialization_advanced.cpp"
     "filter/core_json/basic/deserialization.cpp"
     "filter/core_json/condition/serialization.cpp"

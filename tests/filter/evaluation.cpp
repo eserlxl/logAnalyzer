@@ -323,6 +323,9 @@ TEST_F(FilterTestFixture, PresenceAndTextComparisonsDoNotAllocate) {
         condition.value = std::vector<std::string>{text};
         check(condition, entry, true);
     }
+    LogEntry blank;
+    blank.customFields[key] = "";
+    check(createCondition(LogEntryField::CUSTOM, FilterOperator::IS_PRESENT, "", FilterValueType::STRING, true, key), blank, true);
 }
 
 TEST_F(FilterTestFixture, TimeConstantComparesTheNamedField) {
@@ -569,42 +572,6 @@ TEST_F(FilterTestFixture, EvaluateRegexMatch) {
     // Invalid regex pattern
     auto expr_invalid_regex = createExpr(LogEntryField::MESSAGE, FilterOperator::REGEX, R"([)", FilterValueType::STRING, true);
     ASSERT_FALSE(expr_invalid_regex.evaluate(entry_email).has_value()); // Invalid regex should return error
-}
-
-TEST_F(FilterTestFixture, EvaluateIsPresentAndIsAbsent) {
-    auto entry_with_id = createLogEntry(LogLevel::INFO, "Message with ID", "log.log", {{"custom_field", "value"}}, 123, std::nullopt, 45);
-    
-    // Manually create entry without ID to bypass helper's auto-ID generation
-    LogEntry entry_without_id;
-    entry_without_id.id = std::nullopt;
-    entry_without_id.level = LogLevel::INFO;
-    entry_without_id.message = "Message without ID";
-    entry_without_id.sourceFile = "log.log";
-    entry_without_id.customFields = {{"custom_field", "value"}};
-    entry_without_id.sourceLineNumber = 45;
-
-    auto entry_with_custom = createLogEntry(LogLevel::INFO, "Message with custom field", "log.log", {{"custom_field", "value"}});
-    auto entry_without_custom = createLogEntry(LogLevel::INFO, "Message without custom field", "log.log", {});
-
-    // IS_PRESENT tests for built-in fields (use default valueType and caseSensitive)
-    EXPECT_TRUE(createExpr(LogEntryField::ID, FilterOperator::IS_PRESENT, "").evaluate(entry_with_id).value_or(false));
-    EXPECT_FALSE(createExpr(LogEntryField::ID, FilterOperator::IS_PRESENT, "").evaluate(entry_without_id).value_or(true));
-    EXPECT_TRUE(createExpr(LogEntryField::LINE_NUMBER, FilterOperator::IS_PRESENT, "").evaluate(entry_with_id).value_or(false)); // Line number is set
-    EXPECT_TRUE(createExpr(LogEntryField::LINE_NUMBER, FilterOperator::IS_PRESENT, "").evaluate(entry_without_id).value_or(false)); // Line number is set even if ID is not
-
-    // IS_PRESENT tests for custom fields (correctly pass valueType, caseSensitive, and customField name)
-    EXPECT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::IS_PRESENT, "", FilterValueType::STRING, true, "custom_field").evaluate(entry_with_custom).value_or(false));
-    EXPECT_FALSE(createExpr(LogEntryField::CUSTOM, FilterOperator::IS_PRESENT, "", FilterValueType::STRING, true, "custom_field").evaluate(entry_without_custom).value_or(true));
-    EXPECT_FALSE(createExpr(LogEntryField::CUSTOM, FilterOperator::IS_PRESENT, "", FilterValueType::STRING, true, "non_existent_custom").evaluate(entry_with_custom).value_or(true));
-
-    // IS_ABSENT tests for built-in fields
-    EXPECT_TRUE(createExpr(LogEntryField::ID, FilterOperator::IS_ABSENT, "").evaluate(entry_without_id).value_or(false));
-    EXPECT_FALSE(createExpr(LogEntryField::ID, FilterOperator::IS_ABSENT, "").evaluate(entry_with_id).value_or(true));
-
-    // IS_ABSENT tests for custom fields (correctly pass valueType, caseSensitive, and customField name)
-    EXPECT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::IS_ABSENT, "", FilterValueType::STRING, true, "custom_field").evaluate(entry_without_custom).value_or(false));
-    EXPECT_FALSE(createExpr(LogEntryField::CUSTOM, FilterOperator::IS_ABSENT, "", FilterValueType::STRING, true, "custom_field").evaluate(entry_with_custom).value_or(true));
-    EXPECT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::IS_ABSENT, "", FilterValueType::STRING, true, "non_existent_custom").evaluate(entry_with_custom).value_or(false));
 }
 
 TEST_F(FilterTestFixture, EvaluateStringOperatorsEdgeCases) {
