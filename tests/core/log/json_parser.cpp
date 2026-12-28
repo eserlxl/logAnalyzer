@@ -104,6 +104,11 @@ TEST(JsonLogParserTest, NamesOfTheExportComeFirst) {
     EXPECT_FALSE(entry->threadId);
     EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{
         {"@timestamp", "x"}, {"severity", "x"}, {"msg", "x"}, {"thread_id", "x"}, {"module", "x"}, {"hostname", "x"}}));
+    // The export writes null for an entry without a time.
+    const auto undated = parser.parseLine(R"({"TIMESTAMP":null,"ts":0,"LEVEL":"INFO","MESSAGE":"a"})", 1, "app.ndjson");
+    ASSERT_TRUE(undated) << undated.error().toString();
+    EXPECT_FALSE(undated->timestamp);
+    EXPECT_FALSE(parser.parseLine(R"({"timestamp":null,"level":"INFO","message":"a"})", 1, "app.ndjson"));
 }
 
 TEST(JsonLogParserTest, AnObjectOrArrayUnderAnOptionalKeyIsACustomField) {

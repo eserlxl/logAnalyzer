@@ -117,6 +117,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         return j.end();
     };
 
+    const bool exported = j.contains("TIMESTAMP"); // The export writes null for an entry without a time.
     if (const auto it = findField({"TIMESTAMP", "timestamp", "time", "ts", "@timestamp"}); it != j.end()) {
         if (it->is_string() || it->is_number()) {
             auto tsRes = parseJsonTime(*it);
@@ -129,7 +130,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
             entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
         }
         j.erase(it);
-    } else {
+    } else if (!exported) {
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'timestamp' field");
     }
 

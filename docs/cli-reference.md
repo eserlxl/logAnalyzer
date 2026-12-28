@@ -63,8 +63,9 @@ follow `--on-parse-error`. The text layout options `--pattern`, `--field-map` an
 
 The first key in each row that is present and not `null` supplies the field. Key names are case-sensitive.
 The names that `--format ndjson` writes, such as `TIMESTAMP` and `THREAD_ID`, come before these keys, even with
-`null`, so `logAnalyzer errors.ndjson --input-format json` reads an earlier result again. A string in `SOURCE_FILE`
-and whole numbers in `LINE_NUMBER` and `ID` restore the original source, line number and ID.
+`null`, so `logAnalyzer errors.ndjson --input-format json` reads an earlier result again. `"TIMESTAMP":null` stands
+for an entry without a time and is no error. A string in `SOURCE_FILE` and whole numbers in `LINE_NUMBER` and `ID`
+restore the original source, line number and ID.
 
 | Field | JSON keys in priority order |
 | :--- | :--- |
