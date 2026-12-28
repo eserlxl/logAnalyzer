@@ -353,7 +353,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     // Input format
     app.add_option("--input-format", appOptions.inputFormat, "Input format (text by default, or json for one object per line)")
        ->transform(CLI::IsMember({"text", "json"}, CLI::ignore_case));
-    app.add_option("--pattern", appOptions.lineParsePattern, "Custom regex for parsing log lines");
+    app.add_option("--pattern", appOptions.lineParsePattern, "Custom regex that matches the whole log line");
     app.add_option("--multiline-start-pattern", appOptions.multilineStartPattern, "Regex to identify the start of a multi-line log entry");
     
     // Validate before the generic empty-value check, and keep the parsed size.

@@ -41,7 +41,7 @@ LogAnalyzerSettings makeSettings() {
 - `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones.
 - `std::string toJson() const`: Serializes settings to JSON.
 - `std::vector<std::string> validate() const`: Returns validation error messages (empty when valid).
-- `setLineParsePattern(std::string p)`: Sets the regex for parsing lines.
+- `setLineParsePattern(std::string p)`: Sets the regex for parsing lines. It must match the whole line.
 - `setCaseSensitiveParsing(bool b)`: Enables or disables case sensitivity for parsing.
 - `setLogEntryStartPattern(std::optional<std::string> p)`: Sets the regex for multi-line entry starts (`""` clears it).
 - `addFieldMapping(LogEntryField f, int gi, const std::string& fmt = "")`: Maps a 1-based capture group to a standard field.

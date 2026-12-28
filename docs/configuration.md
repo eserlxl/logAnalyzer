@@ -78,7 +78,7 @@ This configuration parses a custom log format with a custom `session` field, map
 | :--- | :--- | :--- | :--- |
 | `version` | string | `"1.0"` | Configuration schema version (non-empty after trimming). |
 | `includes` | array of strings | none | Other JSON configuration files to load and merge before this file. An empty array lists no files. |
-| `lineParsePattern` | string | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` | Regular expression used to parse each log entry. |
+| `lineParsePattern` | string | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` | Regular expression used to parse each log entry. It must match the whole line, like [`--pattern`](cli-reference.md#parsing). |
 | `fieldMappings` | array of objects | `TIMESTAMP` (1), `LEVEL` (2), `MESSAGE` (3) | Maps capture groups in `lineParsePattern` to entry fields. Replaces defaults when specified. Must not be empty. |
 | `customLogLevelMappings` | object | `{}` | Maps custom level strings to internal log levels. |
 | `logEntryStartPattern` | string or `null` | `null` | Regular expression matching the first line of a multi-line entry. |
