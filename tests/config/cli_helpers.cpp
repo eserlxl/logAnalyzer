@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Eser KUBALI
 
 // Focused tests for src/config/cli_helpers.cpp's two untested parsing helpers:

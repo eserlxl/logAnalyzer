@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Eser KUBALI
 
 cmake_minimum_required(VERSION 3.21)
@@ -74,7 +74,7 @@ endfunction()
 set(_probe "${_tmp_root}/probe")
 file(WRITE "${_probe}/live/bin/logAnalyzer" "existing executable")
 file(WRITE "${_probe}/CMakeLists.txt" [=[
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Eser KUBALI
 cmake_minimum_required(VERSION 3.21)
 project(absolute_destination NONE)
@@ -154,10 +154,10 @@ if(CONFIG)
 endif()
 
 set(_host "${_tmp_root}/host")
-file(WRITE "${_host}/src/sample.cpp" "// SPDX-License-Identifier: GPL-3.0-only\n// Copyright (c) 2026 Eser KUBALI\nint   sample;\n")
+file(WRITE "${_host}/src/sample.cpp" "// SPDX-License-Identifier: GPL-3.0-or-later\n// Copyright (c) 2026 Eser KUBALI\nint   sample;\n")
 file(SHA256 "${_host}/src/sample.cpp" _original)
 file(WRITE "${_host}/provider/CMakeLists.txt" [=[
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Eser KUBALI
 # Keep the imported names local so the parent can expose aliases with the same names.
 find_package(GTest 1.14 CONFIG REQUIRED)
@@ -167,7 +167,7 @@ foreach(name IN ITEMS gtest gtest_main gmock)
 endforeach()
 ]=])
 file(WRITE "${_host}/CMakeLists.txt" [=[
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Eser KUBALI
 cmake_minimum_required(VERSION 3.21)
 project(host LANGUAGES CXX)

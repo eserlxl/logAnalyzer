@@ -1,5 +1,5 @@
 # cmake/compiler_settings.cmake
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Eser KUBALI
 
 # Options applied to test executables' ctest environment when ASan is enabled.

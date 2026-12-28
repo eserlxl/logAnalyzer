@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Eser KUBALI
 
 // Counts the allocations of each thread. It defines global functions: include it in one file of a test program.
