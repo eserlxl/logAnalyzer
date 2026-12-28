@@ -177,6 +177,7 @@ Bounds, timestamp filters, timestamp captures without a format and JSON timestam
 all use these rules.
 
 `--start` or `--since` alone sets only a lower bound, so future entries also match.
+An entry without a time matches no time range.
 For the last hour, use `--since 1h --duration 1h`. The start (one hour ago) is
 inclusive and the end (now) is exclusive. Both bounds stay fixed while streaming.
 The same date for both bounds, such as `--start 2026-01-01 --end 2026-01-01`, selects nothing.
@@ -226,7 +227,7 @@ so `{custom.x}` always reads `x`.
 | Presence / null | `is present`, `is absent`, `is null`, `is not null` | `is_present`, `present`, `exists`, `is_absent`, `absent`, `missing`, `is_null`, `null`, `is_not_null`, `not_null`, `non_null` | Unary (no value). `is present` and `is not null` match when the field exists; `is absent` and `is null` match when it is missing. |
 
 **Case sensitivity and automatic type inference:**
-- `=` and `in` respect letter case on text fields (use `equals_i` for case-insensitive equality). On the standard `level` field, `=`, `!=`, `equals_i`, `not_equals_i`, `in` and `not in` treat `WARN` and `WARNING` as the same severity in any case. On `custom.level`, `equals_i` ignores case but keeps those spellings distinct.
+- `=` and `in` respect letter case on text fields (use `equals_i` for case-insensitive equality). On the standard `level` field, `=`, `!=`, `equals_i`, `not_equals_i`, `in` and `not in` treat `WARN` and `WARNING` as the same severity in any case. The other text operators and `regex` see the built-in name, so `level regex "^WARN$"` never matches: `WARN` is stored as `WARNING`. On `custom.level`, `equals_i` ignores case but keeps those spellings distinct.
 - There are no cast functions. For relational operators (`=`, `!=`, `<`, `>`, `<=`, `>=`) on non-`timestamp`/non-`level` fields, the value type is inferred automatically in this order: semantic version (`X.Y.Z`), IPv4/IPv6 address, decimal number with or without a sign, boolean (`true`/`false`, with `=` and `!=` only), then plain text. Ordering also reads a version behind a `v`, as in `v1.10.0` or `v2`. There, and in a value that is compared with one, missing parts are 0. A number with a unit is plain text, so a warning tells that `took > 500ms` compares letters.
 - Semantic versions compare major, minor and patch components numerically, even beyond the native integer range. For example, `1.0.4294967296` follows `1.0.4294967295`. Ordering ignores build metadata (`+build`), while `=` and `!=` include it.
 - IP comparisons require the entire field to be a valid IPv4 or IPv6 address. An embedded zero byte invalidates the address. Compressed and expanded forms of the same IPv6 address compare equal. IPv4 addresses sort before IPv6 addresses.
@@ -276,7 +277,7 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 
 | Option | Shorthand | Description | Default |
 | :--- | :--- | :--- | :--- |
-| `--sort-by FIELD` | | Sorts by `custom.KEY` or a standard field. Standard fields include `time`/`timestamp`, `level`, `msg`/`message`, `source`/`source_file`, `thread`/`thread_id`, `module`, `host`, `id`, `line`/`line_number`/`linenumber`. Missing standard fields sort first in ascending order. Both `id` and `line_number` sort numerically. | `timestamp` |
+| `--sort-by FIELD` | | Sorts by `custom.KEY` or a standard field. Standard fields include `time`/`timestamp`, `level`, `msg`/`message`, `source`/`source_file`, `thread`/`thread_id`, `module`, `host`, `id`, `line`/`line_number`/`linenumber`. Missing standard fields sort first in ascending order. Both `id` and `line_number` sort numerically. If the option is repeated, only the last field counts. | `timestamp` |
 | `--order ORDER` | | Sort direction: `asc`/`ascending` or `desc`/`descending`. Ignored with a warning in `--stream` mode. | `ascending` |
 
 `logAnalyzer app.log --sort-by custom.ms --order desc --limit 2` shows the two slowest requests.

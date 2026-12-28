@@ -87,6 +87,8 @@ void initAnalyzers() {
 `getSettings()` returns a copy. Edit the copy and pass it to `setSettings()` to
 replace the parser and statistic collectors. A successful update leaves loaded
 entries in place. The new collectors start empty.
+The analyzer does not apply `filterRules`, `rootFilterExpression` and `exportSettings` itself.
+[Filter](#filtering) the entries and pass the settings to the [`Exporter`](#exporting) in your own code.
 Use `setDefaultFieldMappings(settings)` to restore the three built-in capture mappings on the copy.
 
 Register a factory with `registerParserFactory()` and activate it with
@@ -272,10 +274,13 @@ of the matching stored entries when iteration starts, so the analyzer can then c
 Pass the names to include in `FieldProjection::fieldsToInclude`. Missing fields are omitted.
 
 The sorted queries reorder only the matching entries in their own result. Equal keys retain
-their input order in both directions. If filtering fails, `getSortedFilteredEntries` returns
-the filter error and `streamSortedFilteredEntries` yields no entries. The other generators also yield
-none for an invalid filter, such as an `AND` without operands. Use `LogAnalyzer::lessByField`
-for the same ascending comparison in your own sort.
+their input order in both directions. Use `LogAnalyzer::lessByField` for the same ascending
+comparison in your own sort.
+
+If the filter cannot compare an entry, such as `n=x` with an `INT` condition, `getFilteredEntries` and
+`getSortedFilteredEntries` return the error and `streamSortedFilteredEntries` yields no entries.
+`streamFilteredEntries`, `filter` and `streamAnalyze` leave out only that entry. An invalid filter, such as an `AND`
+without operands, makes every generator yield nothing.
 
 ```cpp
 virtual ErrorCode::Result<std::vector<LogEntry>> getFilteredEntries(const filter::FilterExpression& expression) const;
