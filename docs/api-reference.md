@@ -112,7 +112,7 @@ For both regex and JSON, `parseLine` and `processLine` keep successfully
 parsed fields and attach field errors to `parsingErrors` under `Ignore` and `Warn`.
 `Warn` also sends one warning to the configured logger or standard error.
 `Throw` returns the first error in `std::unexpected`. When the entire line
-fails to parse, `processLine` returns the error for all actions. Direct
+fails to parse, `processLine` returns the error for all actions, or nothing for a blank line. Direct
 `parseLine` calls under `Ignore` or `Warn` return an `UNKNOWN` entry containing
 the original line and the error. Analyzer ingestion methods apply their own
 per-call action and warning limit. When feeding lines yourself, call `flushRemaining()`

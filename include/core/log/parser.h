@@ -169,6 +169,7 @@ public:
 
 private:
 
+    bool isSkipped(std::string_view text) const;
     ErrorCode::Result<LogEntry> parseBufferedEntry() const;
 };
 #endif // LOG_PARSER_H

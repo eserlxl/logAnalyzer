@@ -373,6 +373,13 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLine(std::string_view line, s
     return entry;
 }
 
+// A blank line holds no entry, as in JSON input, unless the pattern accepts it.
+bool DefaultLogParser::isSkipped(std::string_view text) const {
+    if (currentLogEntryTruncated || !Utils::isBlank(text)) return false;
+    const auto firstLine = text.substr(0, text.find('\n'));
+    return useDefaultLayout || !std::regex_match(firstLine.begin(), firstLine.end(), logPattern);
+}
+
 ErrorCode::Result<LogEntry> DefaultLogParser::parseBufferedEntry() const {
     return parseLineInternal(currentLogEntryBuffer, currentLogEntryStartLineNumber, currentLogEntrySourceFile, currentLogEntryTruncated);
 }
@@ -381,12 +388,13 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseBufferedEntry() const {
 std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) {
     // Without a start pattern, parse each line immediately with no buffering.
     if (!logEntryStartRegex) {
+        if (isSkipped(line)) return std::nullopt;
         return parseLineInternal(line, lineNumber, sourceFile);
     }
 
     std::optional<ErrorCode::Result<LogEntry>> result;
     if (bufferedLineCount == 0 || std::regex_search(line.begin(), line.end(), *logEntryStartRegex)) {
-        if (bufferedLineCount != 0) result = parseBufferedEntry();
+        if (bufferedLineCount != 0 && !isSkipped(currentLogEntryBuffer)) result = parseBufferedEntry();
         // Keep the start line whole regardless of _maxMultiLineBufferSize.
         currentLogEntryBuffer.assign(line);
         bufferedLineCount = 1;
@@ -414,7 +422,7 @@ std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::st
 
 std::vector<ErrorCode::Result<LogEntry>> DefaultLogParser::flushRemaining() {
     std::vector<ErrorCode::Result<LogEntry>> flushedEntries;
-    if (bufferedLineCount != 0) {
+    if (bufferedLineCount != 0 && !isSkipped(currentLogEntryBuffer)) {
         if ((bufferedLineCount > 1 || currentLogEntryTruncated) && currentLogEntryStartLineNumber == 1) {
             const auto firstLine = std::string_view(currentLogEntryBuffer).substr(0, currentLogEntryBuffer.find('\n'));
             if (!std::regex_search(firstLine.begin(), firstLine.end(), *logEntryStartRegex)) {
@@ -423,12 +431,12 @@ std::vector<ErrorCode::Result<LogEntry>> DefaultLogParser::flushRemaining() {
             }
         }
         flushedEntries.push_back(parseBufferedEntry());
-        currentLogEntryBuffer.clear();
-        bufferedLineCount = 0;
-        currentLogEntryStartLineNumber = 0;
-        currentLogEntrySourceFile.clear();
-        currentLogEntryTruncated = false;
     }
+    currentLogEntryBuffer.clear();
+    bufferedLineCount = 0;
+    currentLogEntryStartLineNumber = 0;
+    currentLogEntrySourceFile.clear();
+    currentLogEntryTruncated = false;
     return flushedEntries;
 }
 

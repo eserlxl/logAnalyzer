@@ -99,6 +99,8 @@ compact JSON representation. An integer beyond 64 bits keeps its digits as text.
 
 #### Text input
 
+Blank lines are skipped, unless the pattern matches them. Inside a multi-line entry they belong to the entry.
+
 Without a configuration file, or together with `--pattern`, `--field-map` replaces all three default mappings.
 With the built-in pattern, group 1 is the timestamp, group 2 keeps the level's original spelling,
 and group 3 contains every byte after the required space following the colon. Group 3 can be empty.

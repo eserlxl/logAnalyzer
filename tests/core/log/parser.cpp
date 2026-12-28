@@ -1570,6 +1570,23 @@ TEST(LogParserTest, StreamAfterAnExceptionInTheCallbackStartsEmpty) {
     EXPECT_EQ(messages, std::vector<std::string>{"d"});
 }
 
+TEST(LogParserTest, AcceptedBlankLinesCanStillHaveFieldErrors) {
+    for (const char* start : {"", "^X"}) {
+        SCOPED_TRACE(start);
+        auto parser = DefaultLogParser::create("^(\\w*)$", {{LogEntryField::LEVEL, std::make_optional(1)}}, {}, start, true,
+                                               ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+        ASSERT_TRUE(parser) << parser.error().message;
+        const auto errors = [&](const std::string& text) {
+            std::istringstream input(text);
+            std::vector<std::string> messages;
+            (*parser)->processStream(input, [&](const auto& entry) { messages.push_back(entry ? "no error" : entry.error().message); }, "app.log");
+            return messages;
+        };
+        EXPECT_EQ(errors(" \n"), std::vector<std::string>{});
+        EXPECT_EQ(errors("\n \n"), std::vector<std::string>{"Unknown log level:  (Line: 1)"});
+    }
+}
+
 TEST(LogParserTest, ReadErrorsReachTheCallbackOfProcessStream) {
     // Breaks off like a failing device.
     struct BrokenBuffer : std::stringbuf {
