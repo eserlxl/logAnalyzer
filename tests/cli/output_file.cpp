@@ -40,7 +40,7 @@ protected:
     }
 
     void expectAppend(std::vector<std::string> args, const std::string& input, const std::string& output,
-                      int exitCode) const {
+                      int exitCode, const char* message = "standard output") const {
         args = withMode(std::move(args));
         SCOPED_TRACE(::testing::PrintToString(args));
         args.insert(args.begin(), LOGANALYZER_PROGRAM);
@@ -56,7 +56,7 @@ protected:
             ::setenv("TZ", "UTC0", 1);
             ::execv(argv[0], argv.data());
             ::_exit(127);
-        }, ::testing::ExitedWithCode(exitCode), exitCode == 0 ? "" : "standard output");
+        }, ::testing::ExitedWithCode(exitCode), exitCode == 0 ? "" : message);
     }
 
     static constexpr const char* kSampleLog =
@@ -480,6 +480,48 @@ TEST_P(CliOutputFileTest, RefusesStdoutAppendedToActiveStatisticsFile) {
 
     expectAppend({log, "--stats-output", stats, "--count"}, "/dev/null", stats, 0);
     EXPECT_EQ(readFileBytes(stats), std::string(kExistingContent) + "2\n");
+}
+
+TEST_P(CliOutputFileTest, HyphenAndTheNameOfStandardOutputKeepWhatIsThere) {
+    TempDir dir;
+    const auto log = dir.write("app.log", kSampleLog);
+    const auto config = dir.write("config.json", R"({"exportSettings":{"outputPath":"-"}})");
+    const std::string report = R"({"counts":{"First line":1,"Second line":1},"name":"unique_messages","total_unique_messages":2})" "\n";
+    const std::vector<std::string> count{log, "--count", "--stats", "unique_messages", "--stats-output", "-"};
+    EXPECT_EQ(runProgram(withMode({log, "--output", "-"})).out, kSampleLog);
+    EXPECT_EQ(runProgram(withMode({log, "--config", config})).out, kSampleLog);
+    EXPECT_EQ(runProgram(withMode(count)).out, GetParam() ? "2\n" + report : report + "2\n");
+    // A file or folder with the name of a hyphen does not matter.
+    std::filesystem::create_directory(dir.path() / "-");
+    const auto startDir = std::filesystem::current_path();
+    std::filesystem::current_path(dir.path());
+    const auto piped = runProgram(withMode({"-", "--output", "-", "--stats", "unique_messages", "--stats-output", "-"}), {.input = kSampleLog});
+    std::filesystem::current_path(startDir);
+    EXPECT_EQ(piped.out, GetParam() ? kSampleLog + report : report + kSampleLog) << piped.err;
+
+    const auto output = dir.write("out.txt", kExistingContent);
+    expectAppend({log, "--output", "/dev/stdout"}, "/dev/null", output, 0);
+    EXPECT_EQ(readFileBytes(output), std::string(kExistingContent) + kSampleLog);
+
+    const auto rows = (dir.path() / "rows.txt").string();
+    const auto stats = dir.write("stats.json", kExistingContent);
+    for (const char* name : {"-", "/dev/stdout"}) {
+        expectAppend({log, "--output", rows, "--stats", "unique_messages", "--stats-output", name}, "/dev/null", stats, 0);
+    }
+    EXPECT_EQ(readFileBytes(rows), kSampleLog);
+    EXPECT_EQ(readFileBytes(stats), kExistingContent + report + report);
+    if (::access("/dev/full", W_OK) == 0) {
+        expectAppend({log, "--output", rows, "--stats", "unique_messages", "--stats-output", "-"}, "/dev/null", "/dev/full", 1,
+                     "failed to write stats output to standard output");
+    }
+
+    expectAppend({"-", "--output", "-"}, log, log, 1);
+    for (const std::string input : {"-", log.c_str()}) {
+        expectAppend({input, "--output", rows, "--stats", "unique_messages", "--stats-output", "-"}, log, log, 1);
+        expectAppend({input, "--output", rows, "--stats-output", "-"}, log, log, 0); // No statistics, no report
+    }
+    EXPECT_EQ(readFileBytes(log), kSampleLog);
+    expectAppend({log, "--config", config, "--output", rows, "--stats", "unique_messages", "--stats-output", "-"}, "/dev/null", config, 1);
 }
 
 TEST_P(CliOutputFileTest, AllowsSharedDevicesAndUnusedStandardStreams) {

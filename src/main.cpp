@@ -144,9 +144,7 @@ struct OutputTarget {
         if (outputStream->good()) {
             return true;
         }
-        std::cerr << "Error: failed to write output"
-                  << (outputPath.empty() ? "" : " to " + outputPath)
-                  << '\n';
+        std::cerr << "Error: failed to write output to " << (outputPath.empty() ? "standard output" : outputPath) << '\n';
         return false;
     }
 };
@@ -226,17 +224,17 @@ void prepareExportSettings(ExportSettings& exportSettings, const CLIConfig::CLIO
 
 bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOptions& cliOptions,
                          const std::vector<std::string>& pathsToKeep, bool statisticsEnabled) {
+    const std::string statsPath = cliOptions.statsOutputPath == "-" ? "" : cliOptions.statsOutputPath;
+    const bool usesStandardOutput = outputPath.empty() || (statisticsEnabled && cliOptions.statsOutputPath == "-");
     // Refuse conflicting output paths before opening or truncating any file.
-    if (outputPath.empty()) {
-        if (cliOptions.readFromStdin && sameRegularFile(stdout, stdin)) {
-            std::cerr << "Error: standard output and standard input cannot refer to the same file\n";
-            return false;
-        }
-        if (statisticsEnabled && sameRegularFile(stdout, cliOptions.statsOutputPath)) {
-            std::cerr << "Error: standard output and --stats-output cannot refer to the same file: "
-                      << cliOptions.statsOutputPath << '\n';
-            return false;
-        }
+    if (usesStandardOutput && cliOptions.readFromStdin && sameRegularFile(stdout, stdin)) {
+        std::cerr << "Error: standard output and standard input cannot refer to the same file\n";
+        return false;
+    }
+    if (outputPath.empty() && statisticsEnabled && sameRegularFile(stdout, statsPath)) {
+        std::cerr << "Error: standard output and --stats-output cannot refer to the same file: "
+                  << statsPath << '\n';
+        return false;
     }
     const auto conflict = [](const std::string& other, const std::string& path, const char* message) {
         if (other.empty() || path.empty()) return false;
@@ -248,16 +246,16 @@ bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOpti
         if (*same) std::cerr << "Error: " << message << path << '\n';
         return *same;
     };
-    if (conflict(outputPath, cliOptions.statsOutputPath, "--output and --stats-output cannot refer to the same file: ")) {
+    if (conflict(outputPath, statsPath, "--output and --stats-output cannot refer to the same file: ")) {
         return false;
     }
     for (const auto& inputPath : pathsToKeep) {
-        if (outputPath.empty() && sameRegularFile(stdout, inputPath)) {
+        if (usesStandardOutput && sameRegularFile(stdout, inputPath)) {
             std::cerr << "Error: standard output cannot overwrite input file: " << inputPath << '\n';
             return false;
         }
         if (conflict(inputPath, outputPath, "--output cannot overwrite input file: ") ||
-            conflict(inputPath, cliOptions.statsOutputPath, "--stats-output cannot overwrite input file: ")) {
+            conflict(inputPath, statsPath, "--stats-output cannot overwrite input file: ")) {
             return false;
         }
     }
@@ -266,22 +264,22 @@ bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOpti
             std::cerr << "Error: --output cannot overwrite standard input file: " << outputPath << '\n';
             return false;
         }
-        if (sameRegularFile(stdin, cliOptions.statsOutputPath)) {
+        if (sameRegularFile(stdin, statsPath)) {
             std::cerr << "Error: --stats-output cannot overwrite standard input file: "
-                      << cliOptions.statsOutputPath << '\n';
+                      << statsPath << '\n';
             return false;
         }
     }
 #if !defined(_WIN32)
     // The report is written last. Opening its file here would give the reader of a named pipe an early end.
-    if (statisticsEnabled && !cliOptions.statsOutputPath.empty()) {
-        std::filesystem::path target = cliOptions.statsOutputPath;
+    if (statisticsEnabled && !statsPath.empty()) {
+        std::filesystem::path target = statsPath;
         std::error_code ec;
         const auto status = std::filesystem::status(target, ec);
         if (!std::filesystem::exists(status)) target = prospectivePath(target).value_or("").parent_path();
         if (std::filesystem::is_directory(status) || std::filesystem::is_socket(status) ||
             ::faccessat(AT_FDCWD, target.c_str(), W_OK, AT_EACCESS) != 0) {
-            std::cerr << "Error: Could not open stats output file: " << cliOptions.statsOutputPath << '\n';
+            std::cerr << "Error: Could not open stats output file: " << statsPath << '\n';
             return false;
         }
     }
@@ -441,13 +439,15 @@ bool writeStatistics(
     int jsonIndent) {
     auto reports = analyzer.getAllStatisticReports();
     if (!cliOptions.statsOutputPath.empty()) {
-        std::ofstream statsFile(cliOptions.statsOutputPath);
-        if (!statsFile.is_open()) {
+        const bool standardOutput = cliOptions.statsOutputPath == "-" || sameRegularFile(stdout, cliOptions.statsOutputPath);
+        std::ofstream statsFile;
+        if (!standardOutput) statsFile.open(cliOptions.statsOutputPath);
+        if (!standardOutput && !statsFile.is_open()) {
             std::cerr << "Error: Could not open stats output file: " << cliOptions.statsOutputPath << '\n';
             return false;
         }
-        if (!writeReports(statsFile, reports, jsonIndent)) {
-            std::cerr << "Error: failed to write stats output to " << cliOptions.statsOutputPath << '\n';
+        if (!writeReports(standardOutput ? std::cout : statsFile, reports, jsonIndent)) {
+            std::cerr << "Error: failed to write stats output to " << (standardOutput ? "standard output" : cliOptions.statsOutputPath) << '\n';
             return false;
         }
         return true;
@@ -773,7 +773,9 @@ int main(int argc, char *argv[]) {
 
     const auto parserErrorAction = analyzerSettings.parserErrorAction.value_or(ParserErrorAction::Warn);
     auto& exportSettings = analyzerSettings.exportSettings;
-    const auto outputPath = exportSettings.outputPath.value_or("");
+    auto outputPath = exportSettings.outputPath.value_or("");
+    // Opening the file behind standard output by its name would empty it: --output /dev/stdout >>all.txt
+    if (outputPath == "-" || sameRegularFile(stdout, outputPath)) outputPath.clear();
     prepareExportSettings(exportSettings, cliOptions);
 
     if (!validateOutputPaths(outputPath, cliOptions, pathsToKeep, !analyzerSettings.statisticConfigs.empty())) {

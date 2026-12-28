@@ -21,7 +21,7 @@ Only `--offset` accepts zero, including `+0`.
 | `--help` | `-h` | Prints the help message and exits. | |
 | `--version` | | Prints the version and exits. | |
 | `--config FILE` | | Loads settings from a JSON configuration file or a pipe, as in `--config <(command)`. Command-line options override file settings. | |
-| `--output FILE` | | Writes matching entries (or `--count`) to `FILE` instead of standard output. | `(stdout)` |
+| `--output FILE` | | Writes matching entries (or `--count`) to `FILE` instead of standard output. `-` means standard output. | `(stdout)` |
 | `--color OPT` | | Controls ANSI color: `always`, `auto` (colors when stdout is a TTY, not redirected to a file, and `NO_COLOR` is unset or empty), or `never`. | `auto` |
 | `--stream` | | Reads one entry at a time. Writes entries in `text`, `csv`, or `ndjson` format. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
@@ -394,7 +394,7 @@ of distinct keys, occupied time buckets, numeric samples or timestamps retained.
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `--stats NAME` | Enables one collector in either mode. Repeat for more reports. See the names and parameters below. | |
-| `--stats-output PATH` | Writes the final reports to `PATH`, one JSON object per enabled collector, even when no entries match. | `(stderr)` |
+| `--stats-output PATH` | Writes the final reports to `PATH`, one JSON object per enabled collector, even when no entries match. `-` means standard output. | `(stderr)` |
 | `--stats-interval N` | In `--stream` mode, writes cumulative reports to stderr every `N` results (`N > 0`) without resetting the collectors. Ignored with a warning in batch mode. | |
 | `--top-n N` | Deprecated. Supplies a fallback size for every `TOP_MESSAGES` collector from the configuration file or `--stats`. A collector's own `top_n` or inline size (e.g., `top_messages:5`) takes precedence. | `10` |
 | `--stats-window SEC` | Counts entries in `SEC`-second buckets. Equivalent to `--stats time_bucket_histogram:SEC`. Deprecated. | |
