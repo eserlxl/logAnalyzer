@@ -98,7 +98,7 @@ tail -F app.log | logAnalyzer - --stream --keyword "error"
 ```
 
 In one stream, an entry can go on in the next file, such as a stack trace with `--multiline-start-pattern`.
-The last line of a file does so too if its line break is missing.
+If the last line of a file has no line break, the first line of the next file is joined to it.
 Among several named files, each file ends its last entry.
 
 To stop after the first match on a live pipe, use `--stream --limit 1`.

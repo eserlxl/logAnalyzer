@@ -167,8 +167,8 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--logic [AND\|OR]` | | Combines `--keyword` and `--regex` inclusion filters. Case-insensitive. | `AND` |
 | `--case-sensitive` | | Makes `--keyword`, `--exclude-keyword`, `--regex`, and `--exclude-regex` case-sensitive. | `false` |
 | `--level LEVEL` | | Includes entries of `LEVEL` (`TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, `CRITICAL`, `FATAL`, `UNKNOWN`). Repeat for multiple levels (e.g., `--level WARNING --level ERROR`). Case-insensitive. | |
-| `--min-level LEVEL` | | Includes entries at or above `LEVEL` (e.g., `--min-level WARNING` includes `WARNING`, `ERROR`, `CRITICAL`, `FATAL`). Case-insensitive. | |
-| `--max-level LEVEL` | | Includes entries at or below `LEVEL` (e.g., `--max-level WARNING` includes `TRACE`, `DEBUG`, `INFO`, `WARNING`). Case-insensitive. | |
+| `--min-level LEVEL` | | Includes entries at or above `LEVEL` (e.g., `--min-level WARNING` includes `WARNING`, `ERROR`, `CRITICAL`, `FATAL`). Case-insensitive. Leaves out entries with an unknown level such as `SEVERE`; give it a rank with `--map-level SEVERE=ERROR`. | |
+| `--max-level LEVEL` | | Includes entries at or below `LEVEL` (e.g., `--max-level WARNING` includes `TRACE`, `DEBUG`, `INFO`, `WARNING`). Case-insensitive. Leaves out unknown levels too. | |
 | `--map-level KEY=LEVEL` | | Maps a custom level string (`KEY`) in log lines to a built-in `LEVEL` (e.g., `WRN=WARNING`). Repeat as needed. Surrounding whitespace is trimmed; `LEVEL` is case-insensitive. `=INFO` sets the level of entries that have none. | |
 | `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYYMMDD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, optionally followed by `Z` or an offset), Unix timestamps (seconds or 13-digit milliseconds), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
 | `--end TIME` | | Includes entries before `TIME`; an entry at exactly `TIME` is not included. Accepts the same formats as `--start`. | |
