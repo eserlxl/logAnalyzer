@@ -18,6 +18,7 @@
 #include "filter/types.h"
 #include "stats/helpers.h"
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -55,7 +56,8 @@ CompositeFilter::Logic toCompositeLogic(filter::FilterLogicalOperator op) {
         : CompositeFilter::Logic::AND;
 }
 
-std::expected<std::filesystem::path, std::error_code> prospectivePath(const std::filesystem::path& path) {
+// Where a new file at this path would appear, or the path as written if a folder above is closed to this user.
+std::filesystem::path prospectivePath(const std::filesystem::path& path) {
     namespace fs = std::filesystem;
     std::error_code ec;
     auto current = fs::absolute(path, ec);
@@ -68,13 +70,11 @@ std::expected<std::filesystem::path, std::error_code> prospectivePath(const std:
         if (ec == std::errc::no_such_file_or_directory) return current;
         if (ec) break;
         if (!fs::is_symlink(status)) return current;
-        if (!visited.insert(current).second) {
-            return std::unexpected(std::make_error_code(std::errc::too_many_symbolic_link_levels));
-        }
+        if (!visited.insert(current).second) break;
         const auto target = fs::read_symlink(current, ec);
         current = current.parent_path() / target;
     }
-    return std::unexpected(ec);
+    return path.lexically_normal();
 }
 
 // Whether writing to outputPath would write to the file otherPath. Devices and pipes hold no content that could be lost.
@@ -92,11 +92,7 @@ std::expected<bool, std::error_code> pathsReferToSameFile(const std::filesystem:
     }
     // A file that exists is not the new one, and a pipe behind /dev/stdin has no path to compare.
     if (fs::exists(otherPath, ec)) return false;
-    const auto other = prospectivePath(otherPath);
-    if (!other) return std::unexpected(other.error());
-    const auto output = prospectivePath(outputPath);
-    if (!output) return std::unexpected(output.error());
-    return *other == *output;
+    return prospectivePath(otherPath) == prospectivePath(outputPath);
 }
 
 template <typename T>
@@ -288,18 +284,28 @@ bool validateOutputPaths(const std::string& outputPath, const CLIConfig::CLIOpti
         }
     }
 #if !defined(_WIN32)
-    // The report is written last. Opening its file here would give the reader of a named pipe an early end.
-    if (statisticsEnabled && !statsPath.empty()) {
-        std::filesystem::path target = statsPath;
+    // The files are written last. Opening one here would empty it and give the reader of a named pipe an early end.
+    const auto unusable = [](const std::string& path, const char* name) {
+        if (path.empty()) return false;
+        // An old container runtime answers EPERM to every call that it does not know.
+        const auto writable = [](const std::filesystem::path& target, int mode) {
+            return ::faccessat(AT_FDCWD, target.c_str(), mode, AT_EACCESS) == 0 || errno == EPERM;
+        };
+        std::filesystem::path target = path;
         std::error_code ec;
         const auto status = std::filesystem::status(target, ec);
-        if (!std::filesystem::exists(status)) target = prospectivePath(target).value_or("").parent_path();
-        if (std::filesystem::is_directory(status) || std::filesystem::is_socket(status) ||
-            ::faccessat(AT_FDCWD, target.c_str(), W_OK, AT_EACCESS) != 0) {
-            std::cerr << "Error: Could not open stats output file: " << statsPath << '\n';
-            return false;
+        if (!std::filesystem::is_directory(status) && !std::filesystem::is_socket(status)) {
+            if (writable(target, W_OK)) return false;
+            if (errno == ENOENT) {
+                // The folder of a new file decides, for a dangling link the one that the link names.
+                if (std::filesystem::is_symlink(target, ec)) target = prospectivePath(target);
+                if (writable(target.has_parent_path() ? target.parent_path() : ".", W_OK | X_OK)) return false;
+            }
         }
-    }
+        std::cerr << "Error: Could not open " << name << ": " << path << '\n';
+        return true;
+    };
+    if (unusable(outputPath, "output file") || (statisticsEnabled && unusable(statsPath, "stats output file"))) return false;
 #endif
     return true;
 }

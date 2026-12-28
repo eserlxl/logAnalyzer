@@ -37,6 +37,7 @@ truncating `>` may already have erased the file. Pipes, devices and unused stand
 Neither can overwrite a log, the main configuration file or any direct or nested include.
 Before opening either file, the program checks existing hard links and follows symbolic links on both paths.
 If both paths lead to the same new file, or a link forms a loop, the program exits without creating the file.
+A path that is a folder, lies in a missing folder or may not be written also ends the program before it reads the input.
 
 After checking options, paths and inputs, `--stream` opens and truncates the output file
 before reading the first line. It flushes the CSV header immediately when enabled, even
@@ -414,8 +415,7 @@ lines. Use a parser that reads successive JSON values in that case.
 Without `--stats-output`, the final reports go to stderr after a line `--- Statistics ---`.
 When batch results go to stdout, the program writes the reports before the first row or count.
 Piping the results to `head` leaves the full report intact.
-If the `--stats-output` path is a folder, lies in a missing folder or may not be written, the program exits with an error status
-before reading the input. If writing the file fails later, the program still exits before printing batch results.
+If writing the `--stats-output` file fails, the program exits with an error status before printing batch results.
 With `--output` or `--stream`, the program writes the final reports only after writing
 the results successfully.
 

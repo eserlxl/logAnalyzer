@@ -359,18 +359,22 @@ TEST(CliBatchOutputTest, TheReportPrecedesTheRows) {
     }
 }
 
-TEST_P(CliOutputFileTest, StatisticsOpenAndWriteFailuresSetAnErrorStatus) {
+TEST_P(CliOutputFileTest, OpenAndWriteFailuresSetAnErrorStatus) {
     TempDir dir;
     const auto path = (dir.path() / "counts.json").string();
     std::filesystem::create_symlink("missing/report", dir.path() / "alias");
+    std::filesystem::create_symlink("loop", dir.path() / "loop");
     ASSERT_EQ(::mknod((dir.path() / "socket").c_str(), S_IFSOCK | 0600, 0), 0);
-    for (const auto* name : {"", "missing/report", "alias", "socket"}) {
+    for (const auto* name : {"", "missing/report", "missing/../report", "alias", "loop", "socket"}) {
         const auto unusable = (dir.path() / name).string();
         const auto open = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", unusable}),
                                      {.input = kSampleLog});
         EXPECT_EQ(open.exitCode, 1);
         EXPECT_EQ(open.out, ""); // A stream would print its rows and then lose the report.
         EXPECT_EQ(open.err, "Error: Could not open stats output file: " + unusable + "\n");
+        const auto rows = runProgram(withMode({"-", "--output", unusable}), {.input = "broken line\n"});
+        EXPECT_EQ(rows.exitCode, 1);
+        EXPECT_EQ(rows.err, "Error: Could not open output file: " + unusable + "\n"); // No warning: the line has not been read.
         EXPECT_EQ(runProgram(withMode({"-", "--stats-output", unusable}), {.input = kSampleLog}).exitCode, 0); // No report, no file
     }
 
@@ -379,6 +383,37 @@ TEST_P(CliOutputFileTest, StatisticsOpenAndWriteFailuresSetAnErrorStatus) {
     EXPECT_EQ(write.exitCode, 1) << write.err;
     EXPECT_EQ(write.out, GetParam() ? kSampleLog : "");
     EXPECT_NE(write.err.find("failed to write stats output"), std::string::npos) << write.err;
+}
+
+TEST_P(CliOutputFileTest, OnlyTheFolderOfANewFileHasToBeOpen) {
+    using std::filesystem::perms;
+    TempDir dir;
+    const auto closed = dir.path() / "closed", open = closed / "open";
+    std::filesystem::create_directories(open);
+    std::filesystem::create_symlink("rows", open / "alias");
+    const auto run = [&](std::vector<std::string> args, const char* input = kSampleLog) {
+        args.insert(args.begin(), "-");
+        return runProgram(withMode(std::move(args)), {.input = input});
+    };
+    const auto before = std::filesystem::current_path();
+    std::filesystem::current_path(open);
+    std::filesystem::permissions(closed, perms::none);
+    const auto conflict = run({"--output", "rows", "--stats", "count_by_level", "--stats-output", "./rows"});
+    const auto written = run({"--output", "alias", "--stats", "count_by_level", "--stats-output", "./counts"});
+    std::filesystem::permissions(".", perms::owner_read | perms::owner_exec);
+    const auto refused = run({"--output", "new"}, "broken line\n");
+    const auto printed = run({});
+    std::filesystem::permissions(".", perms::owner_all);
+    std::filesystem::permissions(closed, perms::owner_all);
+    std::filesystem::current_path(before);
+
+    EXPECT_EQ(conflict.err, "Error: --output and --stats-output cannot refer to the same file: ./rows\n");
+    EXPECT_EQ(written.exitCode, 0) << written.err;
+    EXPECT_EQ(readFileBytes(open / "rows"), kSampleLog);
+    EXPECT_NE(readFileBytes(open / "counts"), "");
+    if (::geteuid() != 0) EXPECT_EQ(refused.err, "Error: Could not open output file: new\n");
+    EXPECT_EQ(printed.err, "");
+    EXPECT_EQ(printed.out, kSampleLog);
 }
 
 TEST_P(CliOutputFileTest, FailedStderrWritesAffectStatisticsButNotWarnings) {
