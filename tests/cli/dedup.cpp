@@ -130,9 +130,9 @@ TEST(CliDedupTest, WarnsWhenNoEntryHasTheField) {
             args.insert(args.end(), {"-", "--limit", "1", mode});
             return runProgram(args, input).err;
         };
-        const std::string warning = "Warning: --dedup-field kept every entry, because none has ";
+        const std::string warning = "Warning: --dedup-field kept every entry read, because none has ";
         EXPECT_EQ(messages({"--dedup-field", "user,host"}), warning + "'user,host'.\n");
-        EXPECT_EQ(messages({"--dedup-field", "user", "--dedup-field", "Host"}), warning + "'user' and 'Host'.\n");
+        EXPECT_EQ(messages({"--dedup-field", "user", "--dedup-field", "Host"}), warning + "'user' and 'Host'. A pair NAME=VALUE in a message is custom.NAME.\n");
         EXPECT_EQ(messages({"--dedup-field", "late"}), "");
         EXPECT_EQ(messages({"--dedup-field", "nope", "--keyword", "nothing"}), "");
         EXPECT_EQ(messages({}), "");

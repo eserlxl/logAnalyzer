@@ -12,6 +12,7 @@
 #include "config/cli_helpers.h"
 #include "config/utils.h"
 #include "filter/concrete_filters.h"
+#include "filter/condition_evaluation.h"
 #include "filter/legacy.h"
 #include "filter/parser.h"
 #include "filter/types.h"
@@ -28,6 +29,7 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -113,6 +115,14 @@ bool sameRegularFile(std::FILE* stream, const T& other) {
         return false;
     }
     return S_ISREG(second.st_mode) && first.st_dev == second.st_dev && first.st_ino == second.st_ino;
+#endif
+}
+
+bool isTerminal(std::FILE* stream) {
+#if defined(_WIN32)
+    return _isatty(_fileno(stream)) != 0;
+#else
+    return ::isatty(::fileno(stream)) != 0;
 #endif
 }
 
@@ -366,24 +376,6 @@ bool buildFilters(
     return true;
 }
 
-constexpr std::size_t MAX_FILTER_WARNINGS = 10;
-
-bool expressionMatches(const FilterExpression& expression, const LogEntry& entry, std::size_t& failures) {
-    const auto matches = expression.evaluate(entry);
-    if (matches) return *matches;
-    if (++failures <= MAX_FILTER_WARNINGS) {
-        std::cerr << "Warning: Failed to evaluate filter for line " << entry.sourceLineNumber.value_or(0) << " in "
-                  << entry.sourceFile << ": " << matches.error().toString() << '\n';
-    }
-    return false;
-}
-
-void countFurtherFilterFailures(std::size_t failures) {
-    if (failures > MAX_FILTER_WARNINGS) {
-        std::cerr << "Warning: " << failures - MAX_FILTER_WARNINGS << " more filter warning(s) suppressed.\n";
-    }
-}
-
 bool checkInputs(const CLIConfig::CLIOptions& cliOptions, bool& hasLiveInput) {
     // A pipe can deliver its next line much later, so its entries must not wait in a buffer.
     hasLiveInput = cliOptions.readFromStdin;
@@ -456,6 +448,10 @@ bool writeStatistics(
     return writeReports(std::cerr, reports, jsonIndent);
 }
 
+bool isOrdering(FilterOperator op) {
+    return filter::detail::isRelationalOperator(op) && op != FilterOperator::EQUALS && op != FilterOperator::NOT_EQUALS;
+}
+
 // Settings that are valid but do not do what they seem to say.
 void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLIOptions& options,
                        const FilterExpression& expression) {
@@ -513,6 +509,112 @@ struct RunContext {
     OutputTarget& output;
 };
 
+// For a standard field that no entry has: host=a in a message does not fill it, and neither does "tid": 7 in a JSON log.
+std::string_view hintAboutPairs(const CLIConfig::CLIOptions& options) {
+    return options.inputFormat == "json" ? " A key NAME that fills no standard field is custom.NAME."
+                                         : " A pair NAME=VALUE in a message is custom.NAME.";
+}
+
+// Chooses the entries of a run. A misspelled field looks like a log without matches, so if nothing matches, a person at a
+// terminal learns which fields no entry has.
+class EntryFilter {
+public:
+    explicit EntryFilter(const RunContext& context) : run(context) {
+        if (!isTerminal(stderr)) return;
+        const auto& options = run.cliOptions;
+        if (options.startTime || options.endTime) {
+            watched.push_back({FilterCondition(LogEntryField::TIMESTAMP, FilterOperator::IS_PRESENT, {}, FilterValueType::STRING), {}, {}, false});
+        }
+        if (options.minLogLevel || options.maxLogLevel || !options.filterLevels.empty()) {
+            const bool withoutLevel = std::ranges::contains(options.filterLevels, LogLevel::UNKNOWN);
+            watched.push_back({FilterCondition(LogEntryField::LEVEL, FilterOperator::IS_PRESENT, {}, FilterValueType::STRING), {}, {}, withoutLevel});
+        }
+        watch(run.expression, false);
+    }
+
+    bool matches(const LogEntry& entry) {
+        if (!matched) lookAt(entry);
+        if (!run.rootFilter.matches(entry)) return false;
+        const auto result = run.expression.evaluate(entry);
+        if (!result && ++failures <= MAX_WARNINGS) {
+            std::cerr << "Warning: Failed to evaluate filter for line " << entry.sourceLineNumber.value_or(0) << " in "
+                      << entry.sourceFile << ": " << result.error().toString() << '\n';
+        }
+        matched |= result.value_or(false);
+        return result.value_or(false);
+    }
+
+    // After an error the rest was not read.
+    void report(bool complete) const {
+        if (failures > MAX_WARNINGS) {
+            std::cerr << "Warning: " << failures - MAX_WARNINGS << " more filter warning(s) suppressed.\n";
+        }
+        if (matched || !seen || !complete) return;
+        std::set<std::string> told;
+        for (const auto& [condition, sides, example, comparable] : watched) {
+            if (comparable) continue;
+            const bool custom = condition.field == LogEntryField::CUSTOM;
+            const auto field = custom ? Utils::stringToLogEntryField(*condition.customField) : condition.field;
+            const auto name = !custom ? Utils::toLower(Utils::logEntryFieldToString(field))
+                : (field == LogEntryField::UNKNOWN ? "" : "custom.") + *condition.customField;
+            if (!told.insert(name).second) continue;
+            if (example) {
+                std::cerr << "Warning: The filter can compare no value of '" << name << "', for example '"
+                          << Utils::formatErrorPreview(*example) << "'.\n";
+            } else if (condition.field == LogEntryField::LEVEL) {
+                std::cerr << "Warning: No entry has a known level. Use --map-level for other names.\n";
+            } else {
+                std::cerr << "Warning: No entry has the field '" << name << "' that the filter asks for."
+                          << (custom || field == LogEntryField::TIMESTAMP ? "" : hintAboutPairs(run.cliOptions)) << '\n';
+            }
+        }
+    }
+
+private:
+    struct WatchedField {
+        FilterCondition condition;
+        std::vector<FilterExpression> sides; // One of them accepts each entry that the condition can judge.
+        std::optional<std::string> example;
+        bool comparable;
+    };
+
+    void watch(const FilterExpression& expression, bool negated) {
+        if (expression.isNegated()) negated = !negated;
+        for (const auto& part : expression.getExpressions()) watch(part, negated);
+        const auto& condition = expression.getCondition();
+        // Behind 'not', a condition that no entry meets excludes none. A field that has to be absent may be missing.
+        if (negated || !condition || condition->op == FilterOperator::IS_NULL || condition->op == FilterOperator::IS_ABSENT) return;
+        watched.push_back({*condition, {}, {}, false});
+        std::vector ops{condition->op}; // An entry without a level meets level != ERROR.
+        // Text such as 950ms is neither above nor below a number.
+        if (isOrdering(condition->op)) ops = {FilterOperator::LESS_THAN_OR_EQUAL, FilterOperator::GREATER_THAN_OR_EQUAL};
+        for (const auto op : ops) {
+            auto side = *condition;
+            side.op = op;
+            watched.back().sides.push_back(FilterExpression::makeCondition(std::move(side)));
+        }
+    }
+
+    void lookAt(const LogEntry& entry) {
+        seen = true;
+        for (auto& field : watched) {
+            if (field.comparable) continue;
+            if (!field.example && (field.condition.field != LogEntryField::LEVEL || entry.level != LogLevel::UNKNOWN)) {
+                field.example = getFieldValue(entry, field.condition);
+            }
+            field.comparable = (field.example && !isOrdering(field.condition.op)) ||
+                               std::ranges::any_of(field.sides, [&](const FilterExpression& side) { return side.evaluate(entry).value_or(true); });
+        }
+    }
+
+    static constexpr std::size_t MAX_WARNINGS = 10;
+    const RunContext& run;
+    std::vector<WatchedField> watched;
+    std::size_t failures = 0;
+    bool seen = false;
+    bool matched = false;
+};
+
 bool needsMessagePairs(const RunContext& run) {
     const auto& options = run.cliOptions;
     const auto& settings = run.exportSettings;
@@ -561,10 +663,12 @@ bool isRepeated(const LogEntry& entry, const CLIConfig::CLIOptions& options, std
 }
 
 // A misspelled name would otherwise give other results than expected without a word.
-void warnAboutMissingField(std::string_view effect, std::string_view field, std::span<const std::string> more = {}) {
+void warnAboutMissingField(std::string_view effect, const CLIConfig::CLIOptions& options, const std::string& field,
+                           std::span<const std::string> more = {}) {
+    const auto isStandard = [](const std::string& name) { return Utils::stringToLogEntryField(name) != LogEntryField::UNKNOWN; };
     std::cerr << "Warning: " << effect << ", because none has '" << field << '\'';
     for (const auto& name : more) std::cerr << " and '" << name << '\'';
-    std::cerr << ".\n";
+    std::cerr << '.' << (isStandard(field) || std::ranges::any_of(more, isStandard) ? hintAboutPairs(options) : "") << '\n';
 }
 
 // Both modes return the number of entries that matched, or nothing after an error that they have reported.
@@ -601,11 +705,11 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
 
     size_t streamMatchCount = 0;
     size_t streamSkipCount = 0;
-    size_t filterFailures = 0;
+    EntryFilter filter(run);
     bool intervalWriteFailed = false;
     std::unordered_set<std::string> streamDedupSeen;
     auto streamEntryCallback = [&](const LogEntry &entry) -> bool {
-        if (rootFilter.matches(entry) && expressionMatches(expression, entry, filterFailures)) {
+        if (filter.matches(entry)) {
             if (isRepeated(entry, cliOptions, streamDedupSeen)) return true;
             if (cliOptions.offset && streamSkipCount < *cliOptions.offset) {
                 ++streamSkipCount;
@@ -634,14 +738,14 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     };
 
     const auto res = analyzer.analyzeStream(inputPaths, streamEntryCallback, parserErrorAction);
-    countFurtherFilterFailures(filterFailures);
+    filter.report(res.has_value());
     if (!res) {
         std::cerr << "Error: " << res.error().message << '\n';
         return std::nullopt;
     }
     if (intervalWriteFailed) return std::nullopt;
     if (!cliOptions.dedupField.empty() && streamDedupSeen.empty() && streamMatchCount + streamSkipCount != 0) {
-        warnAboutMissingField("--dedup-field kept every entry", cliOptions.dedupField, cliOptions.additionalDedupFields);
+        warnAboutMissingField("--dedup-field kept every entry read", cliOptions, cliOptions.dedupField, cliOptions.additionalDedupFields);
     }
 
     if (cliOptions.countOnly) {
@@ -672,10 +776,12 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
         (statisticConfigs.empty() || (!deduplicate && keep == 0 && offset == 0));
 
     size_t matchCount = 0;
-    size_t filterFailures = 0;
+    EntryFilter filter(run);
     std::vector<LogEntry> filteredEntries;
     std::unordered_set<std::string> seenKeys;
-    bool sortFieldFound = false;
+    bool sortFieldFound = exportSettings.customSortField.empty() && sortBy == SortBy::TIMESTAMP;
+    const FilterCondition sortField(Utils::stringToLogEntryField(Utils::sortByToString(sortBy)), FilterOperator::IS_PRESENT,
+                                    {}, FilterValueType::STRING);
     bool dedupFieldFound = false;
     const auto sortAndDeduplicate = [&] {
         LogAnalyzer::sortByTimestamp(filteredEntries);
@@ -689,6 +795,9 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
                 std::ranges::reverse(group);
             }
         } else if (sortBy != SortBy::TIMESTAMP) {
+            sortFieldFound = sortFieldFound || std::ranges::any_of(filteredEntries, [&](const LogEntry& entry) {
+                return getFieldValue(entry, sortField).has_value();
+            });
             std::stable_sort(filteredEntries.begin(), filteredEntries.end(), [&](const LogEntry& a, const LogEntry& b) {
                 return sortOrder == SortOrder::ASCENDING
                     ? LogAnalyzer::lessByField(a, b, sortBy)
@@ -701,7 +810,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
 
     for (const auto& path : inputPaths) {
         auto res = analyzer.visitFile(path, parserErrorAction, [&](LogEntry&& entry) {
-            if (!rootFilter.matches(entry) || !expressionMatches(expression, entry, filterFailures)) return;
+            if (!filter.matches(entry)) return;
             if (countDirectly) {
                 if (isRepeated(entry, cliOptions, seenKeys)) return;
                 ++matchCount;
@@ -732,17 +841,19 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
             return std::nullopt;
         }
     }
-    countFurtherFilterFailures(filterFailures);
+    filter.report(true);
 
     if (!countDirectly) {
         sortAndDeduplicate();
         matchCount = filteredEntries.size();
-        if (!exportSettings.customSortField.empty() && matchCount != 0 && !sortFieldFound) {
-            warnAboutMissingField("--sort-by left the entries in time order", "custom." + exportSettings.customSortField);
+        if (matchCount != 0 && !sortFieldFound) {
+            const auto& custom = exportSettings.customSortField;
+            warnAboutMissingField("--sort-by left the entries in time order", cliOptions,
+                                  custom.empty() ? Utils::toLower(Utils::sortByToString(sortBy)) : "custom." + custom);
         }
     }
     if (deduplicate && matchCount != 0 && !dedupFieldFound && seenKeys.empty()) {
-        warnAboutMissingField("--dedup-field kept every entry", cliOptions.dedupField, cliOptions.additionalDedupFields);
+        warnAboutMissingField("--dedup-field kept every entry read", cliOptions, cliOptions.dedupField, cliOptions.additionalDedupFields);
     }
 
     const auto skip = cliOptions.last ? matchCount - std::min(matchCount, *cliOptions.last)
@@ -843,20 +954,13 @@ int main(int argc, char *argv[]) {
     }
     OutputTarget output(outputPath);
 
-    const bool isTerminalOutput =
-#if defined(_WIN32)
-        _isatty(_fileno(stdout)) != 0;
-#else
-        isatty(fileno(stdout)) != 0;
-#endif
-
     // An explicit --color auto overrides the file setting once the destination is known.
     const char* noColorEnv = std::getenv("NO_COLOR");
     const bool noColor = (noColorEnv != nullptr && noColorEnv[0] != '\0');
     if (cliOptions.colorOption == CLIConfig::ColorOption::AUTO &&
         (cliSettings.exportSettings.useAnsiColors.has_value() || !exportSettings.useAnsiColors)) {
         exportSettings.useAnsiColors = CLIConfigHelpers::shouldUseColor(
-            cliOptions.colorOption, isTerminalOutput, !outputPath.empty(), noColor);
+            cliOptions.colorOption, isTerminal(stdout), !outputPath.empty(), noColor);
     }
 
     CompositeFilter rootFilter(CompositeFilter::Logic::AND);

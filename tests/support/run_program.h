@@ -35,6 +35,7 @@ struct ProgramOptions {
     bool failFileWrites = false;
     rlim_t dataLimit = 0; // Bytes of memory the program may request; 0 sets no limit.
     bool terminalOutput = false; // Standard output is a terminal, which turns "\n" into "\r\n".
+    bool terminalErrors = false; // The same for standard error.
 };
 
 struct ProgramResult {
@@ -207,6 +208,15 @@ inline void makePipe(ScopedFd& readEnd, ScopedFd& writeEnd) {
     setCloexec(writeEnd.get());
 }
 
+inline void makeTerminal(ScopedFd& readEnd, ScopedFd& writeEnd) {
+    readEnd.reset(::posix_openpt(O_RDWR | O_NOCTTY));
+    if (!readEnd.valid() || ::grantpt(readEnd.get()) != 0 || ::unlockpt(readEnd.get()) != 0) {
+        throw std::runtime_error("cannot open a terminal: " + std::string(std::strerror(errno)));
+    }
+    setCloexec(readEnd.get());
+    writeEnd.reset(::open(::ptsname(readEnd.get()), O_RDWR | O_CLOEXEC | O_NOCTTY));
+}
+
 inline void redirectStdFd(int srcFd, int targetFd) {
     if (srcFd == targetFd) {
         int flags = ::fcntl(targetFd, F_GETFD);
@@ -297,17 +307,8 @@ inline ProgramResult runProgram(const std::vector<std::string>& args, const Prog
             throw std::runtime_error("cannot open " + options.stdinFile + ": " + std::strerror(errno));
         }
     }
-    if (options.terminalOutput) {
-        outRead.reset(::posix_openpt(O_RDWR | O_NOCTTY));
-        if (!outRead.valid() || ::grantpt(outRead.get()) != 0 || ::unlockpt(outRead.get()) != 0) {
-            throw std::runtime_error("cannot open a terminal: " + std::string(std::strerror(errno)));
-        }
-        setCloexec(outRead.get());
-        outWrite.reset(::open(::ptsname(outRead.get()), O_RDWR | O_CLOEXEC | O_NOCTTY));
-    } else {
-        makePipe(outRead, outWrite);
-    }
-    makePipe(errRead, errWrite);
+    options.terminalOutput ? makeTerminal(outRead, outWrite) : makePipe(outRead, outWrite);
+    options.terminalErrors ? makeTerminal(errRead, errWrite) : makePipe(errRead, errWrite);
 
     std::vector<std::string> argvStorage;
     argvStorage.reserve(args.size() + 1);

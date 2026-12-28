@@ -266,6 +266,90 @@ TEST(CliFilterOptionsTest, RangesThatNoEntryCanMatchWarn) {
     EXPECT_TRUE(matched.err.empty()) << matched.err;
 }
 
+TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
+    TempDir tmp;
+    const std::string lines =
+        "2026-01-01 10:00:00 INFO: status=200 host=web-1\n"
+        "2026-01-01 10:00:01 INFO: status=404 host=web-2 took=950ms\n"
+        "2026-01-01 10:00:02 INFO: status=404 host=web-2 took=1.2s\n";
+    const auto config = tmp.write("filter.json",
+        R"({"rootFilterExpression": {"condition": {"field":"custom","customField":"statsu","op":"GTE","value":500}}})");
+    const auto typed = tmp.write("typed.json",
+        R"({"rootFilterExpression": {"condition": {"field":"custom","customField":"took","op":"GTE","value":500,"value_type":"INT"}}})");
+    const std::string noStatsu = "Warning: No entry has the field 'statsu' that the filter asks for.\r\n";
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        const auto messages = [&](std::vector<std::string> args, const std::string& input, bool terminal = true) {
+            args.push_back("-");
+            if (stream) args.push_back("--stream");
+            const auto result = runProgram(args, {.input = input, .env = {"HOME=" + tmp.path().string()}, .terminalErrors = terminal});
+            EXPECT_EQ(result.exitCode, 0) << result.err;
+            return result.err;
+        };
+        const auto hint = [&](const std::string& expression) { return messages({"--expression", expression}, lines); };
+        EXPECT_EQ(hint("statsu >= 500"), noStatsu);
+        EXPECT_EQ(hint("statsu >= 500 and statsu < 600"), noStatsu);
+        EXPECT_EQ(messages({"--config", config}, lines), noStatsu);
+        const auto failures = messages({"--config", typed}, lines); // They say why already.
+        EXPECT_TRUE(failures.contains("Failed to evaluate filter") && !failures.contains("no value of")) << failures;
+        for (const auto& [expression, field] : {std::pair{"host = web-1 and status = 200", "host"}, {"thread = 7", "thread_id"}}) {
+            EXPECT_EQ(hint(expression), "Warning: No entry has the field '" + std::string(field) + "' that the filter asks for. "
+                                        "A pair NAME=VALUE in a message is custom.NAME.\r\n");
+        }
+        for (const std::string op : {">", "<", ">=", "<="}) {
+            EXPECT_EQ(hint("took " + op + " 500"),
+                      "Warning: The filter can compare no value of 'took', for example '950ms'.\r\n") << op;
+        }
+        EXPECT_EQ(messages({"--expression", "message > 5"}, "2026-01-01 10:00:00 INFO: \x1b[2J" + std::string(300, 'x') + '\n'),
+                  "Warning: The filter can compare no value of 'message', for example '\\x1b[2J" + std::string(196, 'x') + "...'.\r\n");
+        // The field exists, some entry matches, there is no entry, or nobody watches.
+        for (const char* expression : {"status >= 500", "status > 500", "status < 100", "status <= 100", "status > 100 and status < 100", "status = 500", "took = 950", "custom.host contains x",
+                                       "statsu >= 500 or status = 200", "statsu is null and status = 404",
+                                       "statsu is null and status = 500", "statsu is absent and status = 500",
+                                       "not (statsu = 5) and status = 500", "not (statsu = 5 or not (status = 500))"}) {
+            EXPECT_EQ(hint(expression), "") << expression;
+        }
+        EXPECT_EQ(hint("not (status > 1 and not (statsu = 5))"), noStatsu);
+        EXPECT_EQ(messages({"--expression", "statsu >= 500"}, ""), "");
+        EXPECT_EQ(messages({"--expression", "statsu >= 500"}, lines, false), "");
+
+        const std::vector<std::string> onlyMessages{"--pattern", "^(.*)$", "--field-map", "1=message"};
+        const auto messagesOnly = [&](const std::string& option, const std::string& value) {
+            auto args = onlyMessages;
+            args.insert(args.end(), {option, value});
+            return messages(args, lines);
+        };
+        EXPECT_EQ(messagesOnly("--start", "2026-01-01"), "Warning: No entry has the field 'timestamp' that the filter asks for.\r\n");
+        EXPECT_EQ(messagesOnly("--end", "2026-01-02"), "Warning: No entry has the field 'timestamp' that the filter asks for.\r\n");
+        for (const char* option : {"--level", "--min-level", "--max-level"}) {
+            EXPECT_EQ(messagesOnly(option, "INFO"), "Warning: No entry has a known level. Use --map-level for other names.\r\n");
+        }
+        EXPECT_EQ(messagesOnly("--level", "UNKNOWN"), "");
+        EXPECT_EQ(messagesOnly("--expression", "level = ERROR"), "Warning: No entry has a known level. Use --map-level for other names.\r\n");
+        for (const char* expression : {"level = UNKNOWN and message = x", "level != ERROR and message = x", "level not in (ERROR) and message = x",
+                                       "level is null", "level is absent"}) {
+            EXPECT_EQ(messagesOnly("--expression", expression), "") << expression;
+        }
+        EXPECT_EQ(messages({"--pattern", "^(.*)$", "--field-map", "1=message", "--level", "UNKNOWN", "--keyword", "xyz"}, lines), "");
+        EXPECT_EQ(messages({"--level", "ERROR", "--start", "2026-01-01"}, lines), "");
+
+        const auto json = [&](const std::string& expression) {
+            return messages({"--input-format", "json", "--expression", expression},
+                            R"({"timestamp":"2026-01-01 10:00:00","level":"INFO","message":"x module=a","host":"web"})" "\n");
+        };
+        EXPECT_EQ(json("custom.host = web"), "Warning: No entry has the field 'custom.host' that the filter asks for.\r\n");
+        EXPECT_EQ(json("module = a"), "Warning: No entry has the field 'module' that the filter asks for. "
+                                      "A key NAME that fills no standard field is custom.NAME.\r\n");
+
+        // The rest was not read.
+        std::vector<std::string> stopped{"-", "--on-parse-error", "fail", "--expression", "statsu >= 500"};
+        if (stream) stopped.push_back("--stream");
+        const auto result = runProgram(stopped, {.input = lines + "broken\n" + lines, .terminalErrors = true});
+        EXPECT_EQ(result.exitCode, 1);
+        EXPECT_TRUE(result.err.starts_with("Error: ") && !result.err.contains("statsu")) << result.err;
+    }
+}
+
 TEST(CliFilterOptionsTest, OrWithoutMessageFiltersKeepsEligibleEntries) {
     TempDir dir;
     const auto contents = warningTimeout + errorRefused + infoTimeout + warningOther;

@@ -205,7 +205,8 @@ Use `2026-10-25T02:00:00+01:00` to select the occurrence one hour later.
 - `host`
 - `structured_field`
 
-Any other name looks up a custom field key (exact case).
+Any other name looks up a custom field key (exact case). If nothing matches and standard error is a terminal,
+a warning names the fields that no entry has.
 In `--expression`, the first `custom.` is part of the syntax. Use `custom.level` for the custom key `level`
 and `custom.custom.x` for the literal key `custom.x`. A key that is a word of the syntax needs
 the prefix too, such as `custom.not`. Text placeholders work the same way,
@@ -232,7 +233,7 @@ so `{custom.x}` always reads `x`.
 - Quoting a number or boolean with `=` or `!=` (for example, `code = "007"` or `flag = "true"`) forces an exact case-sensitive text comparison.
 - Inside single or double quotes, a backslash escapes either quote character or another backslash and stays literal before any other character, as in `msg regex "\d+"`.
 - Integers compare exactly, even beyond 64 bits. Floating-point comparisons allow a relative difference of four times double precision epsilon (about `8.9e-16`). Only zero compares equal to zero.
-- With automatic typing, `status != 200` matches `status=abc` and skips entries without a `status` field. An explicit `INT` or `DOUBLE` in a JSON condition reports a conversion error for a nonnumeric field.
+- With automatic typing, `ms > 500` skips values such as `950ms`, and a warning on a terminal shows one if nothing matches. `status != 200` matches `status=abc` and skips entries without a `status` field. An explicit `INT` or `DOUBLE` in a JSON condition reports a conversion error for a nonnumeric field.
 - For `timestamp`, relational operators accept the same times as `--start`, for example `timestamp >= "2026-01-01 10:30"`.
 
 **Logic and precedence:** `not` / `!` > `and` / `&&` > `or` / `||`. Parentheses override precedence: `(A or B) and C`.
@@ -280,7 +281,7 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 
 `logAnalyzer app.log --sort-by custom.ms --order desc --limit 2` shows the two slowest requests.
 Add `--dedup-field custom.host` to keep the slowest request per `host=` value before applying the limit.
-A warning tells when no entry has the custom field.
+A warning tells when no entry has the field.
 
 In either direction, custom fields sort in three groups. Finite decimal numbers with or without
 a sign come first, then text in byte order, then entries without the field. Descending order reverses the

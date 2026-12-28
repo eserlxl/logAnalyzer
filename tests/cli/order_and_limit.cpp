@@ -268,7 +268,16 @@ TEST_F(CliOrderAndLimitTest, WarnsWhenNoEntryHasTheSortField) {
     EXPECT_EQ(messages({"--sort-by", "custom.MS"}),
               "Warning: --sort-by left the entries in time order, because none has 'custom.MS'.\n");
     EXPECT_EQ(messages({"--sort-by", "custom.ms"}), "");
-    EXPECT_EQ(messages({"--sort-by", "level"}), "");
+    for (const std::string field : {"host", "module", "thread_id", "id"}) {
+        EXPECT_EQ(messages({"--sort-by", field}),
+                  "Warning: --sort-by left the entries in time order, because none has '" + field +
+                      "'. A pair NAME=VALUE in a message is custom.NAME.\n");
+    }
+    for (const char* field : {"timestamp", "level", "message", "source", "line_number"}) {
+        EXPECT_EQ(messages({"--sort-by", field}), "") << field;
+    }
+    EXPECT_EQ(messages({"--sort-by", "host", "--pattern", R"(^(\S+ \S+) INFO: (?:(m)s=\d)?.*$)",
+                        "--field-map", "1=timestamp", "--field-map", "2=host"}), "");
     EXPECT_EQ(messages({"--sort-by", "custom.MS", "--count"}), "");
     EXPECT_EQ(messages({"--sort-by", "custom.MS", "--keyword", "nothing"}), "");
 }
