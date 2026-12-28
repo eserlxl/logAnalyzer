@@ -116,12 +116,14 @@ backslashes stay in the value. In `user=a note="say \"hi\" user=b now" next=yes`
 
 With a custom `--pattern`, use `--field-map 1=timestamp` to read the same times as `--start` from group 1.
 If you specify a format, `--field-map` tries it as written first. It also accepts a dot or comma
-and one to nine digits immediately after the seconds (`%S` or the seconds in `%T`).
+and one to nine digits immediately after the seconds (`%S` or the seconds in `%T`), so leave them out
+of the format: `%S.%f` and `%S.%N` match no time.
 For example, `%a %b %d %H:%M:%S %Y` reads both `Sun Dec 06 10:03:00 2026` and
 `Sun Dec 06 10:03:00.123456 2026`. Both need the year. If the format does not
 match, the parser also tries the [standard time formats](#filtering).
 Repeat the option to accept several formats for one group, such as
 `--field-map '1=timestamp:%d/%b/%Y:%H:%M:%S' --field-map '1=timestamp:%d.%m.%Y %H:%M:%S'`.
+The last one given is tried first.
 
 At the end of a timestamp format, `%Z` requires `UTC` or `GMT`. Both select UTC.
 For example, `--field-map '1=timestamp:%Y-%m-%d %H:%M:%S %Z'` reads

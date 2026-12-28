@@ -241,7 +241,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     }
                     auto result = Utils::parseTimeWithFormats(extractedValue, mapping.formats);
                     if (!result && result.error().code != Code::ConversionError && !mapping.formats.empty()) {
-                        result = Utils::parseTime(extractedValue);
+                        // The user can compare the text with the formats, so their error stays.
+                        auto standard = Utils::parseTime(extractedValue);
+                        if (standard || standard.error().code == Code::ConversionError) result = std::move(standard);
                     }
                     if (result.has_value()) {
                         entry.timestamp = result.value();

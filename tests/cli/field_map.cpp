@@ -116,6 +116,8 @@ TEST(CliFieldMapTest, WarnsAboutMappingsAndPatternsThatMeanSomethingElse) {
         return warnings({"--pattern", pattern, "--field-map", mapping, "--field-map", "2=message"});
     };
     EXPECT_EQ(map("1=timestamp:%d.%m.%Y %H:%M:%S"), "");
+    EXPECT_EQ(map("1=timestamp:%d.%m.%Y %H:%M:%S.%f"), "Warning: Failed to parse line 1 in " + log +
+              ": The time '03.07.2026 10:15:00' does not exist or does not match '%d.%m.%Y %H:%M:%S.%f'\n");
     EXPECT_EQ(map("1=structured_field:([0-9]+)[.]([0-9]+)"), "");
     EXPECT_TRUE(map(R"(2=structured_field:(\w+)=\[([^]]*)\])").starts_with(R"(Warning: [^] in the pattern '(\w+)=\[([^]]*)\]')"));
     EXPECT_EQ(map("1=when"), "");

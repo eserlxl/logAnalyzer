@@ -465,10 +465,10 @@ TEST(TimeParserWithFormats, DayRangeEndsAtADayThatTheCalendarSkips) {
 }
 
 TEST(TimeParserWithFormats, AllFormatsFailReturnsError) {
-    auto result = Utils::parseTimeWithFormats("not-a-date", {"%Y-%m-%d", "%H:%M:%S"});
+    auto result = Utils::parseTimeWithFormats("not-a\tdate", {"%Y-%m-%d", "%H:%M:%S"});
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().message,
-              "Failed to parse time with provided formats: not-a-date");
+              "The time 'not-a\\tdate' does not exist or does not match '%Y-%m-%d', '%H:%M:%S'");
 }
 
 TEST(TimeParserWithFormats, EmptyFormatsDelegatesToParseTime) {

@@ -288,6 +288,17 @@ TEST(LogParserErrorHandling, VariousActions) {
     }
 }
 
+TEST(LogParserErrorHandling, TimeThatFitsNoGivenFormatNamesTheFormatOrTheBetterReason) {
+    const auto parser = DefaultLogParser::create("(.*)", {{LogEntryField::TIMESTAMP, std::make_optional(1), {"%d.%m.%Y"}}},
+                                                 {}, std::nullopt, std::nullopt, ParserErrorAction::Throw,
+                                                 DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false, std::nullopt);
+    ASSERT_TRUE(parser) << parser.error().toString();
+    const auto error = [&](const std::string& time) { return (*parser)->parseLine(time, 1, "app.log").error().message; };
+    EXPECT_EQ(error("28/12/2026"), "The time '28/12/2026' does not exist or does not match '%d.%m.%Y'");
+    EXPECT_EQ(error("30.02.2026"), "The time '30.02.2026' does not exist or does not match '%d.%m.%Y'");
+    EXPECT_EQ(error("99999999999999999999"), "Unix timestamp out of range: 99999999999999999999");
+}
+
 TEST(LogParserErrorHandling, ThrowReturnsFirstFieldErrorForImpossibleDateAndUnknownLevel) {
     ::setenv("TZ", "UTC0", 1);
     ::tzset();

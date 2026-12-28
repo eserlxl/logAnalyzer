@@ -699,7 +699,10 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
         if (!firstConversionError) firstConversionError = std::move(result.error());
     }
     if (firstConversionError) return std::unexpected(std::move(*firstConversionError));
-    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to parse time with provided formats: " + formatErrorPreview(timeStr)));
+    std::string tried;
+    for (const auto& format : formats) tried += (tried.empty() ? "'" : ", '") + format + "'";
+    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed,
+                                            "The time '" + formatErrorPreview(timeStr) + "' does not exist or does not match " + tried));
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> validateTimestampCliOption(const std::string &tsStr) {
