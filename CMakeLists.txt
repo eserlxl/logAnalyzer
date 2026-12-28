@@ -231,10 +231,13 @@ target_link_libraries(LogAnalyzerLib
         $<BUILD_INTERFACE:CLI11::CLI11>
 )
 
+# Warnings do not stop the build: other compilers and build types can print new ones. CMAKE_COMPILE_WARNING_AS_ERROR does.
 if(MSVC)
-    target_compile_options(LogAnalyzerLib PRIVATE /W4 /WX)
+    target_compile_options(LogAnalyzerLib PRIVATE /W4)
 else()
-    target_compile_options(LogAnalyzerLib PRIVATE -Wall -Wextra -Wpedantic -Werror -Wno-uninitialized)
+    # GCC takes the memory of an inlined std::generator for one that operator delete must not free.
+    target_compile_options(LogAnalyzerLib PRIVATE -Wall -Wextra -Wpedantic -Wno-uninitialized
+        $<$<CXX_COMPILER_ID:GNU>:-Wno-mismatched-new-delete>)
 endif()
 # GCC prints a note about long double for every file that includes filter/condition.h.
 target_compile_options(LogAnalyzerLib PUBLIC $<$<CXX_COMPILER_ID:GNU>:-Wno-psabi>)
@@ -244,9 +247,9 @@ add_executable(logAnalyzer src/main.cpp)
 target_link_libraries(logAnalyzer PRIVATE LogAnalyzerLib)
 loganalyzer_apply_sanitizers_and_coverage(logAnalyzer)
 if(MSVC)
-    target_compile_options(logAnalyzer PRIVATE /W4 /WX)
+    target_compile_options(logAnalyzer PRIVATE /W4)
 else()
-    target_compile_options(logAnalyzer PRIVATE -Wall -Wextra -Wpedantic -Werror -Wno-uninitialized)
+    target_compile_options(logAnalyzer PRIVATE -Wall -Wextra -Wpedantic -Wno-uninitialized)
 endif()
 
 # Formatting target

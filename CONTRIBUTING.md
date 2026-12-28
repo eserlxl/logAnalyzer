@@ -30,6 +30,9 @@ ctest --test-dir build -j4 --no-tests=error --output-on-failure
 Add `--verbose` to see output from passing tests. See the [build guide](docs/build.md#running-tests)
 for running a subset or using a multi-configuration generator.
 
+Compiler warnings do not stop the build. With CMake 3.24 or newer, `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`
+on the first command makes them errors, as in the CI.
+
 #### Test Data and Advanced Configuration
 
 Tests use `tests/data` in the logAnalyzer source tree, including when a parent
