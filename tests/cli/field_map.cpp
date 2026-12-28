@@ -135,8 +135,8 @@ TEST(CliFieldMapTest, WarnsAboutMappingsAndPatternsThatMeanSomethingElse) {
         EXPECT_FALSE(map("1=time:" + format).contains("seems to mix up")) << format;
     }
 
-    const auto anyCharacter = [](const std::string& pattern) {
-        return "Warning: [^] in the pattern '" + pattern + "' matches any character. Write [^\\]] for all but ].\n";
+    const auto anyCharacter = [](const std::string& pattern, const std::string& end = ".\n") {
+        return "Warning: [^] in the pattern '" + pattern + "' matches any character. Write [^\\]] for all but ]" + end;
     };
     EXPECT_TRUE(map("1=when", R"(^\[([^]]+)\] (.*)$)").starts_with(anyCharacter(R"(^\[([^]]+)\] (.*)$)")));
     for (const std::string option : {"--regex", "--exclude-regex"}) {
@@ -153,10 +153,10 @@ TEST(CliFieldMapTest, WarnsAboutMappingsAndPatternsThatMeanSomethingElse) {
     EXPECT_TRUE(warnings({"--expression", "message regex 'a[^]]b'"}).starts_with(anyCharacter("a[^]]b")));
     EXPECT_EQ(warnings({"--config", config}),
               "Warning: The format '%d.%m.%Y %H:%M:%S' has no effect. Only the fields timestamp and structured_field use one.\n" +
-              anyCharacter("^[^]]+$"));
+              anyCharacter("^[^]]+$", ", or [^\\\\]] in a JSON file.\n"));
     // JSON input does not use the pattern and the mappings.
     EXPECT_EQ(runProgram({"-", "--config", config, "--input-format", "json", "--on-parse-error", "skip"}, {.input = "{}\n"}).err,
-              anyCharacter("^[^]]+$"));
+              anyCharacter("^[^]]+$", ", or [^\\\\]] in a JSON file.\n"));
 }
 
 TEST(CliFieldMapTest, OneGroupAcceptsSeveralTimeFormatsInAnyOrder) {

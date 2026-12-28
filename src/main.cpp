@@ -505,7 +505,8 @@ void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLI
     static const std::regex closedTwice(R"(\[\^\](\[[\]:]|([^\[\]\\*+?{()|]|\\[A-Za-z])*\]))");
     for (const auto& pattern : patterns) {
         if (std::regex_search(pattern, closedTwice)) {
-            std::cerr << "Warning: [^] in the pattern '" << pattern << "' matches any character. Write [^\\]] for all but ].\n";
+            std::cerr << "Warning: [^] in the pattern '" << pattern << "' matches any character. Write [^\\]] for all but ]"
+                      << (options.configPath.empty() ? ".\n" : ", or [^\\\\]] in a JSON file.\n");
         }
     }
 }
@@ -563,9 +564,9 @@ public:
             std::cerr << "Warning: " << failures - MAX_WARNINGS << " more filter warning(s) suppressed.\n";
         }
         if (matched || !seen || !complete) return;
-        // Without --expression, a condition on a field comes from the configuration, where custom.NAME is the key itself.
+        // In the configuration, custom.NAME is the key itself, and its rules cannot name a pair at all.
         const auto pairs = hintAboutPairs(run.cliOptions, run.cliOptions.complexFilterExpression.empty()
-            ? R"("field": "CUSTOM", "customField": "NAME" in rootFilterExpression)" : "custom.NAME");
+            ? R"("field": "CUSTOM", "customField": "NAME" in rootFilterExpression)" : "custom.NAME in --expression");
         std::set<std::string> told;
         for (const auto& [condition, sides, example, comparable] : watched) {
             if (comparable) continue;

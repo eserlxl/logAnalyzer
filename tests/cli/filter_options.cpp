@@ -297,7 +297,7 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
         EXPECT_TRUE(failures.contains("Failed to evaluate filter") && !failures.contains("no value of")) << failures;
         for (const auto& [expression, field] : {std::pair{"host = web-1 and status = 200", "host"}, {"thread = 7", "thread_id"}}) {
             EXPECT_EQ(hint(expression), "Warning: No entry has the field '" + std::string(field) + "' that the filter asks for. "
-                                        "A pair NAME=VALUE in a message is custom.NAME.\r\n");
+                                        "A pair NAME=VALUE in a message is custom.NAME in --expression.\r\n");
         }
         // A file cannot use the name custom.host, but --expression can, next to the rules of a file.
         for (const auto& [file, field] : {std::pair{rule, "host"}, {prefixed, "custom.host"}}) {
@@ -349,7 +349,7 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
         };
         EXPECT_EQ(json("custom.host = web"), "Warning: No entry has the field 'custom.host' that the filter asks for.\r\n");
         EXPECT_EQ(json("module = a"), "Warning: No entry has the field 'module' that the filter asks for. "
-                                      "A key NAME that fills no standard field is custom.NAME.\r\n");
+                                      "A key NAME that fills no standard field is custom.NAME in --expression.\r\n");
 
         // The rest was not read.
         std::vector<std::string> stopped{"-", "--on-parse-error", "fail", "--expression", "statsu >= 500"};
