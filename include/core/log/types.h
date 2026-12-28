@@ -37,6 +37,9 @@ enum class LogLevel {
 namespace Utils {
     LogLevel stringToLogLevel(const std::string &levelStr, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> &customMappings);
     LogLevel stringToLogLevel(const std::string &levelStr);
+    // The level of a name in a log, first as written, then without the blanks around it: log4j and logback write "[INFO ]".
+    std::optional<LogLevel> findLogLevel(const std::string& name, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& custom,
+                                         const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& known);
     std::string logLevelToString(LogLevel level);
 }
 

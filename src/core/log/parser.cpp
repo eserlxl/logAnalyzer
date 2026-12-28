@@ -205,7 +205,8 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         entry.parsingErrors.emplace_back(Code::MalformedLogEntry,
             "Unknown log level: " + Utils::formatErrorPreview(value) + " (Line: " + std::to_string(lineNumber) + ")");
     };
-    const auto readNumber = [&](const std::string& text, std::optional<size_t>& target, const char* name) {
+    const auto readNumber = [&](const std::string& captured, std::optional<size_t>& target, const char* name) {
+        const auto text = Utils::trim(captured);
         if (text.empty()) return;
         size_t number = 0;
         const char* end = text.data() + text.size();
@@ -258,15 +259,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                 }
                 case LogEntryField::LEVEL: {
                     matchedLevel = true;
-                    const auto mapped = customLevelMappings.find(extractedValue);
-                    if (mapped != customLevelMappings.end()) {
-                        entry.level = mapped->second;
-                    } else if (const auto known = Config::LogLevelMap.find(extractedValue); known != Config::LogLevelMap.end()) {
-                        entry.level = known->second;
-                    } else {
-                        entry.level = LogLevel::UNKNOWN;
-                        unknownLevel(extractedValue);
-                    }
+                    const auto level = Utils::findLogLevel(extractedValue, customLevelMappings, Config::LogLevelMap);
+                    entry.level = level.value_or(LogLevel::UNKNOWN);
+                    if (!level) unknownLevel(extractedValue);
                     break;
                 }
                 case LogEntryField::MESSAGE:

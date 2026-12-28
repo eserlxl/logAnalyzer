@@ -34,6 +34,15 @@ LogLevel stringToLogLevel(const std::string &levelStr, const std::map<std::strin
     return stringToLogLevel(levelStr);
 }
 
+std::optional<LogLevel> findLogLevel(const std::string& name, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& custom,
+                                     const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& known) {
+    for (const auto* names : {&custom, &known}) {
+        if (const auto found = names->find(name); found != names->end()) return found->second;
+    }
+    const auto trimmed = trim(name);
+    return trimmed == name ? std::nullopt : findLogLevel(trimmed, custom, known);
+}
+
 std::string logLevelToString(LogLevel level) {
     switch (level) {
         case LogLevel::DEBUG: return "DEBUG";

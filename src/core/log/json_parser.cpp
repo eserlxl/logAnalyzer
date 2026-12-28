@@ -139,15 +139,12 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
             static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> pinoLevels{
                 {"10", LogLevel::TRACE}, {"20", LogLevel::DEBUG}, {"30", LogLevel::INFO},
                 {"40", LogLevel::WARNING}, {"50", LogLevel::ERROR}, {"60", LogLevel::FATAL}};
-            const auto& defaults = numeric ? pinoLevels : Config::LogLevelMap;
-            const auto level = numeric ? decimalText(*it) : std::move(it->get_ref<std::string&>());
-            if (const auto mapped = customLevelMappings_.find(level); mapped != customLevelMappings_.end()) {
-                entry.level = mapped->second;
-            } else if (const auto known = defaults.find(level); known != defaults.end()) {
-                entry.level = known->second;
+            const auto name = numeric ? decimalText(*it) : std::move(it->get_ref<std::string&>());
+            if (const auto level = Utils::findLogLevel(name, customLevelMappings_, numeric ? pinoLevels : Config::LogLevelMap)) {
+                entry.level = *level;
             } else {
                 entry.parsingErrors.emplace_back(Code::MalformedLogEntry,
-                    "Unknown log level: " + Utils::formatErrorPreview(level) + " (Line: " + std::to_string(lineNumber) + ")");
+                    "Unknown log level: " + Utils::formatErrorPreview(name) + " (Line: " + std::to_string(lineNumber) + ")");
             }
         } else {
             entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");

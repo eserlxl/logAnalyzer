@@ -98,6 +98,26 @@ TEST(CliFieldMapTest, TimestampAndLevelAlternativesWorkInEitherMappingOrder) {
     }
 }
 
+TEST(CliFieldMapTest, PaddedLevelsAndLineNumbersAreRead) {
+    // The layout of %-5p and %5p in Log4j, and of %(lineno)4d in Python.
+    const std::string input = "2026-03-02 09:15:01 [INFO ] [app.py:   7] start\n"
+                              "2026-03-02 09:15:02 [ WARN] [app.py:  42] low disk\n"
+                              "2026-03-02 09:15:03 [AUDIT ] [app.py:1042] login\n";
+    std::vector<std::string> args{"-", "--pattern", R"(^(\S+ \S+) \[([^\]]+)\] \[([^:]+):([^\]]+)\] (.*)$)",
+        "--field-map", "1=timestamp", "--field-map", "2=level", "--field-map", "3=source", "--field-map", "4=line",
+        "--field-map", "5=message", "--map-level", "AUDIT=ERROR", "--min-level", "WARN", "--on-parse-error", "fail",
+        "--format", "ndjson", "--json-fields", "level,line,message"};
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args, {.input = input});
+        EXPECT_EQ(result.exitCode, 0);
+        EXPECT_EQ(result.err, "");
+        EXPECT_EQ(result.out, "{\"LEVEL\":\"WARNING\",\"LINE_NUMBER\":42,\"MESSAGE\":\"low disk\"}\n"
+                              "{\"LEVEL\":\"ERROR\",\"LINE_NUMBER\":1042,\"MESSAGE\":\"login\"}\n");
+    }
+}
+
 TEST(CliFieldMapTest, WarnsAboutMappingsAndPatternsThatMeanSomethingElse) {
     TempDir tmp;
     const auto log = tmp.write("app.log", "[03.07.2026 10:15:00] one\n");

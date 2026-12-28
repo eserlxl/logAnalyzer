@@ -588,6 +588,43 @@ TEST(LogParserTest, MissingTimestampAndLevelStillReportErrors) {
     EXPECT_EQ(entry->parsingErrors[1].message, "Unknown log level:  (Line: 4)");
 }
 
+TEST(LogParserTest, BlanksAroundLevelsAndNumbersDoNotCount) {
+    auto parser = DefaultLogParser::create(
+        R"(^\[([^\]]*)\]\[([^\]]*)\]\[([^\]]*)\] (.*)$)",
+        {{LogEntryField::LEVEL, std::make_optional(1)}, {LogEntryField::LINE_NUMBER, std::make_optional(2)},
+         {LogEntryField::ID, std::make_optional(3)}, {LogEntryField::MESSAGE, std::make_optional(4)}},
+        {{"NOTICE", LogLevel::WARNING}, {"INFO ", LogLevel::TRACE}}, std::nullopt, true, ParserErrorAction::Ignore,
+        DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
+    ASSERT_TRUE(parser);
+    const struct {
+        const char* line;
+        LogLevel level;
+        size_t number;
+        std::optional<size_t> id;
+        std::vector<std::string> errors;
+    } cases[] = {
+        {"[ERROR ][  42][ 7] m", LogLevel::ERROR, 42, 7, {}},
+        {"[\twarn ][42 ][7\t] m", LogLevel::WARNING, 42, 7, {}},
+        {"[ notice][ ][] m", LogLevel::WARNING, 5, std::nullopt, {}},
+        {"[INFO ][1][1] m", LogLevel::TRACE, 1, 1, {}}, // A name counts as written first.
+        {"[ INFO][1][1] m", LogLevel::INFO, 1, 1, {}},
+        {"[BOGUS ][ 4 2][1] m", LogLevel::UNKNOWN, 5, 1,
+         {"Unknown log level: BOGUS  (Line: 5)", "Failed to convert line number to unsigned integer: '4 2'"}},
+        {"[ ][1][1] m", LogLevel::UNKNOWN, 1, 1, {"Unknown log level:   (Line: 5)"}},
+    };
+    for (const auto& [line, level, number, id, errors] : cases) {
+        SCOPED_TRACE(line);
+        const auto entry = (*parser)->parseLine(line, 5, "app.log");
+        ASSERT_TRUE(entry);
+        EXPECT_EQ(entry->level, level);
+        EXPECT_EQ(entry->sourceLineNumber, number);
+        EXPECT_EQ(entry->id, id);
+        std::vector<std::string> messages;
+        for (const auto& error : entry->parsingErrors) messages.push_back(error.message);
+        EXPECT_EQ(messages, errors);
+    }
+}
+
 TEST(LogParserTest, TheEmptyLevelNameCanBeMapped) {
     auto parser = DefaultLogParser::create(
         R"(^(?:\[(\w+)\] )?(.*)$)",

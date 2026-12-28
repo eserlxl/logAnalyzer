@@ -125,6 +125,9 @@ Repeat the option to accept several formats for one group, such as
 `--field-map '1=timestamp:%d/%b/%Y:%H:%M:%S' --field-map '1=timestamp:%d.%m.%Y %H:%M:%S'`.
 The last one given is tried first.
 
+Log4j and Logback pad level names, as in `[INFO ]`. Blanks around a captured time, level, line number
+or ID do not count. Other fields keep the captured text.
+
 At the end of a timestamp format, `%Z` requires `UTC` or `GMT`. Both select UTC.
 For example, `--field-map '1=timestamp:%Y-%m-%d %H:%M:%S %Z'` reads
 `2026-01-01 00:00:00.123 UTC` as `2026-01-01T00:00:00.123Z`.

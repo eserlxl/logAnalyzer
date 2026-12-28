@@ -204,6 +204,9 @@ TEST(JsonLogParserTest, NumericPinoLevelsHaveDefaultsAndRespectExplicitMappings)
     const auto fraction = custom.parseLine(R"({"time":0,"level":7.5,"msg":"test"})", 3, "app.jsonl");
     ASSERT_TRUE(fraction);
     EXPECT_EQ(fraction->level, LogLevel::ERROR);
+    const auto padded = custom.parseLine(R"({"time":0,"level":"WARN ","msg":"test"})", 4, "app.jsonl");
+    ASSERT_TRUE(padded);
+    EXPECT_EQ(padded->level, LogLevel::WARNING);
 }
 
 TEST(JsonLogParserTest, RejectsBytesHiddenAfterANulButAcceptsAnEscapedNul) {
