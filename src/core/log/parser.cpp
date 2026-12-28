@@ -16,15 +16,18 @@
 
 namespace {
 
-void warnParseError(const std::optional<std::function<void(const std::string&)>>& logger,
-                    size_t lineNumber, const std::string& sourceFile, const std::string& message) {
-    const std::string warning = "Warning: Failed to parse line " + std::to_string(lineNumber) +
-                                " in " + sourceFile + ": " + message;
+using WarningLogger = std::optional<std::function<void(const std::string&)>>;
+
+void warn(const WarningLogger& logger, const std::string& warning) {
     if (logger) {
         (*logger)(warning);
     } else {
         std::cerr << warning << '\n';
     }
+}
+
+void warnParseError(const WarningLogger& logger, size_t lineNumber, const std::string& sourceFile, const std::string& message) {
+    warn(logger, "Warning: Failed to parse line " + std::to_string(lineNumber) + " in " + sourceFile + ": " + message);
 }
 
 // A future change to the configured default must fall back to its own regex.
@@ -159,11 +162,7 @@ DefaultLogParser::DefaultLogParser(
         } else {
             mapping.compiledKvPattern.reset();
             if (pattern.error().code != Code::InvalidRegex) continue;
-            if (_warningLogger) {
-                (*_warningLogger)("Warning: " + pattern.error().message);
-            } else {
-                std::cerr << "Warning: " << pattern.error().message << '\n';
-            }
+            warn(_warningLogger, "Warning: " + pattern.error().message);
         }
     }
 }
@@ -442,6 +441,13 @@ std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::st
 std::vector<ErrorCode::Result<LogEntry>> DefaultLogParser::flushRemaining() {
     std::vector<ErrorCode::Result<LogEntry>> flushedEntries;
     if (bufferedLineCount != 0) {
+        if ((bufferedLineCount > 1 || currentLogEntryTruncated) && currentLogEntryStartLineNumber == 1) {
+            const auto firstLine = std::string_view(currentLogEntryBuffer).substr(0, currentLogEntryBuffer.find('\n'));
+            if (!std::regex_search(firstLine.begin(), firstLine.end(), *logEntryStartRegex)) {
+                warn(_warningLogger, "Warning: No line of " + currentLogEntrySourceFile +
+                                     " matches the multi-line start pattern, so all lines form one entry.");
+            }
+        }
         flushedEntries.push_back(parseBufferedEntry());
         currentLogEntryBuffer.clear();
         bufferedLineCount = 0;

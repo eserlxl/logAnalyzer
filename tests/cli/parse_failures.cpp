@@ -119,6 +119,37 @@ TEST(CliParseFailuresTest, StackTraceDefaultKeepsErrorAndMultilineStartKeepsTrac
               "  at frame2()\n");
 }
 
+TEST(CliParseFailuresTest, WarnsWhenTheStartPatternMatchesNoLineOfAnInput) {
+    TempDir tmp;
+    const std::string first = "2026-01-01 10:00:00 ERROR: boom\n";
+    const auto one = tmp.write("one.log", first);
+    const auto trace = tmp.write("trace.log", first + "  at a()\n");
+    const auto two = tmp.write("two.log", first + "  at a()\n" + first);
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        const auto run = [&](const std::string& pattern, std::vector<std::string> more = {}) {
+            std::vector<std::string> args{one, trace, two, "--multiline-start-pattern", pattern, "--count", "--on-parse-error", "skip"};
+            args.insert(args.end(), more.begin(), more.end());
+            if (stream) args.push_back("--stream");
+            return runProgram(args);
+        };
+        const auto right = run(R"(^\d{4}-)");
+        EXPECT_EQ(right.out, "4\n");
+        EXPECT_EQ(right.err, "");
+        const auto wrong = run(R"(^\d{4}/)");
+        const auto warning = [](const std::string& path) {
+            return "Warning: No line of " + path + " matches the multi-line start pattern, so all lines form one entry.\n";
+        };
+        EXPECT_EQ(wrong.out, "3\n");
+        EXPECT_EQ(wrong.err, warning(trace) + warning(two));
+        EXPECT_EQ(run(R"(boom\s+at)").err, warning(trace) + warning(two)); // Each line is compared on its own.
+        // The buffer is full behind the first line.
+        EXPECT_EQ(run(R"(^\d{4}/)", {"--max-multiline-buffer", "32"}).err, warning(trace) + warning(two));
+        // The first line starts an entry anyway, so a pattern that matches later lines is in use.
+        EXPECT_EQ(run("^  at").err, "");
+    }
+}
+
 TEST(CliParseFailuresTest, BufferLimitKeepsSurroundingEntriesAndLongStartLineWhole) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
