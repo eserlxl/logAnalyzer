@@ -1,37 +1,7 @@
 ## Building from Source
 
-This guide covers building `logAnalyzer` from source.
-
-### Prerequisites
-
-- **C++ Compiler**: GCC 14 or later, or Clang 19 or later with the standard library of GCC 14 or later (libstdc++). See the [Installation Guide](installation.md#prerequisites) for the reason.
-- **Build System**: CMake 3.21 or higher.
-- **Version Control**: Git.
-
-#### Installing Dependencies
-
-**On Debian/Ubuntu:**
-
-```bash
-sudo apt-get update
-sudo apt-get install -y build-essential g++-14 cmake git tzdata
-```
-
-**On macOS (using Homebrew):**
-
-```bash
-brew install gcc cmake git
-```
-
-**On Arch Linux:**
-
-```bash
-sudo pacman -Syu gcc cmake git
-```
-
-**On Windows:**
-
-Use the Windows Subsystem for Linux (WSL) with a Linux distribution such as Ubuntu, then follow the Debian/Ubuntu instructions above. Native Windows (MSVC) builds are not supported because the codebase uses POSIX networking headers (`<arpa/inet.h>` and `<sys/socket.h>`).
+This guide covers the build options, the dependencies and the tests.
+See the [Installation Guide](installation.md) for the compilers, the packages to install and how to get the sources.
 
 ### Dependencies
 
@@ -52,13 +22,6 @@ Consumers of the default build do not need CLI11. If a static
 CLI11 package for consumers as well. For a private installation, set
 `CLI11_DIR` to the directory containing `CLI11Config.cmake`. Linking
 `logAnalyzer::LogAnalyzerLib` then supplies the CLI11 library at link time.
-
-### Clone the Repository
-
-```bash
-git clone https://github.com/eserlxl/logAnalyzer.git
-cd logAnalyzer
-```
 
 ### Build
 

@@ -18,7 +18,6 @@
 - [Getting Started](#getting-started)
   - [Installation](#installation)
   - [Quick Start](#quick-start)
-- [Usage](#usage)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
@@ -102,47 +101,12 @@ By default, `logAnalyzer` reads `YYYY-MM-DD HH:MM:SS LEVEL: message` and extract
   logAnalyzer system.log --level ERROR --since 30m --duration 30m --format json --pretty
   ```
 
-- **Export errors from [JSON Lines](docs/usage-examples.md#reading-json-lines) to CSV**:
+- **Export errors from [JSON Lines](docs/usage-examples.md#reading-json-lines) to a CSV file**:
   ```bash
-  logAnalyzer app.jsonl --input-format json --level ERROR --format csv
+  logAnalyzer app.jsonl --input-format json --level ERROR --format csv --output errors.csv
   ```
 
 For more examples, see the [Quick Start Guide](docs/quick-start.md) and [Usage Examples](docs/usage-examples.md).
-
-## Usage
-
-### Basic Filtering
-
-Filter by a single log level:
-
-```bash
-logAnalyzer app.log --level INFO
-```
-
-### Multiple Keywords
-
-Search for logs containing either "error" or "warning":
-
-```bash
-logAnalyzer app.log --keyword error --keyword warning --logic OR
-```
-
-### Time-Based Filtering
-
-Show logs from the last 2 hours:
-
-```bash
-logAnalyzer app.log --since 2h --duration 2h
-```
-
-### Output Formatting
-
-Export results to a CSV file:
-
-```bash
-logAnalyzer app.log --level WARN --format csv --output warnings.csv
-```
-
 For all options, see the [CLI Reference](docs/cli-reference.md).
 
 ## Documentation

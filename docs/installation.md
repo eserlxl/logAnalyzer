@@ -27,6 +27,12 @@ sudo apt-get install -y build-essential g++-14 cmake git tzdata
 
 `tzdata` holds the time zones that the tests use. Small container images come without it.
 
+#### On Arch Linux
+
+```bash
+sudo pacman -Syu gcc cmake git
+```
+
 #### On macOS
 
 Using [Homebrew](https://brew.sh/):
