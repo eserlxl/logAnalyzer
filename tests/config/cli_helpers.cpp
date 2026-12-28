@@ -113,14 +113,17 @@ TEST(ParseStatisticConfig, LegacyBareTypeNameResolves) {
 }
 
 TEST(ParseStatisticConfig, CommaDelimitedKeyValueForm) {
-    auto cfg = parseStatisticConfig("type=top_messages,top_n=7");
-    ASSERT_TRUE(cfg.has_value());
-    EXPECT_EQ(cfg->type, StatisticType::TOP_MESSAGES);
-    EXPECT_EQ(cfg->params.at("top_n"), "7");
-}
-
-TEST(ParseStatisticConfig, DuplicateTypeRejected) {
-    EXPECT_FALSE(parseStatisticConfig("type=top_messages,type=find_gaps").has_value());
+    for (const std::string words : {"type=top_messages,top_n=7", " Type = top_messages , TOP_N = 7 ,", "top_n=7,top_messages"}) {
+        SCOPED_TRACE(words);
+        auto cfg = parseStatisticConfig(words);
+        ASSERT_TRUE(cfg.has_value());
+        EXPECT_EQ(cfg->type, StatisticType::TOP_MESSAGES);
+        EXPECT_EQ(cfg->params, (std::map<std::string, std::string>{{"top_n", "7"}}));
+    }
+    for (const std::string words : {"top_n=7", "type=nonsense,top_messages", "top_messages,nonsense", "top_messages,=7",
+                                    "type=top_messages,type=find_gaps"}) {
+        EXPECT_FALSE(parseStatisticConfig(words)) << words;
+    }
 }
 
 TEST(ParseStatisticConfig, EmptyInputRejected) {

@@ -55,33 +55,21 @@ std::optional<StatisticConfig> parseStatisticConfig(const std::string& statStr) 
     while (std::getline(tokenStream, token, ',')) {
         trimInPlace(token);
         if (token.empty()) continue;
-        auto pos = token.find('=');
-        if (pos != std::string::npos) {
-            std::string key = token.substr(0, pos);
-            std::string value = token.substr(pos + 1);
-            trimInPlace(key);
-            trimInPlace(value);
-            if (key.empty()) return std::nullopt;
-            const std::string normalizedKey = Utils::toLower(key);
-            
-            if (normalizedKey == "type") {
-                if (typeFound) return std::nullopt;
-                auto type = Utils::stringToStatisticType(value);
-                if (type) {
-                    config.type = *type;
-                    typeFound = true;
-                } else return std::nullopt; 
-            } else {
-                config.params[normalizedKey] = value;
-            }
-        } else {
-            auto type = Utils::stringToStatisticType(token);
-            if (type) {
-                if (typeFound) return std::nullopt;
-                config.type = *type;
-                typeFound = true;
-            } else return std::nullopt;
+        // A word without '=' is the name of the statistic.
+        const auto pos = token.find('=');
+        std::string key = pos == std::string::npos ? "type" : Utils::toLower(token.substr(0, pos));
+        std::string value = token.substr(pos + 1);
+        trimInPlace(key);
+        trimInPlace(value);
+        if (key.empty()) return std::nullopt;
+        if (key != "type") {
+            config.params[key] = value;
+            continue;
         }
+        const auto type = Utils::stringToStatisticType(value);
+        if (!type || typeFound) return std::nullopt;
+        config.type = *type;
+        typeFound = true;
     }
     return typeFound ? std::optional<StatisticConfig>(config) : std::nullopt;
 }

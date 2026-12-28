@@ -1274,6 +1274,7 @@ TEST_F(StatisticsTest, GapDetectorRoundTrip) {
 TEST_F(StatisticsTest, CreateCollectorFactoryGapDetectorThresholdParam) {
     StatisticConfig config;
     config.type = StatisticType::FIND_GAPS;
+    EXPECT_EQ(Statistics::createCollector(config)->generateReport()["threshold_ms"], 1000); // the documented default
     // The second threshold, 35 days, does not fit into an int.
     for (const long long threshold : {200LL, 3'000'000'000LL}) {
         config.params["threshold_ms"] = std::to_string(threshold);

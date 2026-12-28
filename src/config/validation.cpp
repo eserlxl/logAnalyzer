@@ -15,12 +15,6 @@ using stats::detail::normalizeTargetFieldName;
 namespace {
 
 template <typename T>
-bool isStrictPositiveInteger(const std::string& value) {
-    T parsed;
-    return stats::detail::tryParseStrictPositiveInt(value, parsed);
-}
-
-template <typename T>
 void validateOptionalPositiveIntParam(const StatisticConfig& sc,
                                       const std::string& typeStr,
                                       const std::string& paramName,
@@ -29,7 +23,7 @@ void validateOptionalPositiveIntParam(const StatisticConfig& sc,
     if (it == sc.params.end()) {
         return;
     }
-    if (!isStrictPositiveInteger<T>(it->second)) {
+    if (T parsed; !stats::detail::tryParseStrictPositiveInt(it->second, parsed)) {
         errors.push_back("Parameter '" + paramName + "' for statistic '" + typeStr +
                          "' has invalid value '" + it->second + "': must be a positive integer.");
     }
@@ -118,14 +112,10 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
         auto it_target_field = sc.params.find(std::string(config_keys::TARGET_FIELD));
         bool has_target_field = (it_target_field != sc.params.end());
 
-        if (sc.type == StatisticType::TOP_N_FIELD_VALUES) {
-            if (!has_top_n) {
-                errors.push_back("Statistic '" + typeStr + "' requires a 'top_n' parameter.");
-            } else {
-                validateOptionalPositiveIntParam<int>(sc, typeStr, std::string(config_keys::TOP_N), errors);
-            }
+        if (sc.type == StatisticType::TOP_N_FIELD_VALUES && !has_top_n) {
+            errors.push_back("Statistic '" + typeStr + "' requires a 'top_n' parameter.");
         }
-        if (sc.type == StatisticType::TOP_MESSAGES) {
+        if (sc.type == StatisticType::TOP_N_FIELD_VALUES || sc.type == StatisticType::TOP_MESSAGES) {
             validateOptionalPositiveIntParam<int>(sc, typeStr, std::string(config_keys::TOP_N), errors);
         }
         if (sc.type == StatisticType::TIME_BUCKET_HISTOGRAM || sc.type == StatisticType::MOVING_AVERAGE_RATE) {
@@ -161,15 +151,9 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
         }
 
         if (sc.type == StatisticType::PERCENTILE_STATS) {
-            auto it_field = sc.params.find("field");
-            if (it_field == sc.params.end()) {
+            const auto field = sc.params.find("field");
+            if (field == sc.params.end() || Utils::trim(field->second, " \t").empty()) {
                 errors.push_back("Statistic 'PERCENTILE_STATS' requires a 'field' parameter.");
-            } else {
-                std::string trimmedField = it_field->second;
-                stats::detail::trimInPlace(trimmedField);
-                if (trimmedField.empty()) {
-                    errors.push_back("Statistic 'PERCENTILE_STATS' requires a 'field' parameter.");
-                }
             }
             auto it_pct = sc.params.find("percentiles");
             if (it_pct != sc.params.end()) {

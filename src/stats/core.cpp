@@ -19,7 +19,6 @@
 #include <vector>
 
 using stats::detail::normalizeTargetFieldName;
-using stats::detail::trimInPlace;
 using stats::detail::tryParseStrictPositiveInt;
 using stats::detail::extractFieldValue;
 using stats::detail::parsePercentileList;
@@ -411,117 +410,53 @@ namespace Statistics {
     // This function is responsible for instantiating the correct collector
     // based on the provided StatisticConfig.
     std::unique_ptr<IStatisticCollector> createCollector(const StatisticConfig& config) {
+        const auto text = [&](const char* name) {
+            const auto it = config.params.find(name);
+            return it == config.params.end() ? std::string{} : it->second;
+        };
+        // A missing or malformed number keeps the default. LogAnalyzerSettings::validate() reports it.
+        const auto number = [&](const char* name, auto value) {
+            tryParseStrictPositiveInt(text(name), value);
+            return value;
+        };
         switch (config.type) {
             case StatisticType::UNIQUE_MESSAGES:
                 return std::make_unique<UniqueMessagesCollector>();
-            case StatisticType::TOP_MESSAGES: {
-                int topN = kDefaultTopN;
-                if (config.params.count("top_n")) {
-                    int parsedTopN = 0;
-                    if (tryParseStrictPositiveInt(config.params.at("top_n"), parsedTopN)) {
-                        topN = parsedTopN;
-                    }
-                }
-                return std::make_unique<TopMessagesCollector>(topN);
-            }
+            case StatisticType::TOP_MESSAGES:
+                return std::make_unique<TopMessagesCollector>(number("top_n", kDefaultTopN));
             case StatisticType::ENTRY_RATE:
                 return std::make_unique<EntryRateCollector>();
             case StatisticType::LOG_LEVEL_COUNT:
                 return std::make_unique<LogLevelCountCollector>();
-            case StatisticType::FIELD_VALUE_COUNT: {
-                if (!config.params.count("target_field")) {
-                    // Error: target_field is required. Return nullptr to indicate failure.
-                    return nullptr; 
-                }
-                const auto targetFieldOpt = normalizeTargetFieldName(config.params.at("target_field"));
-                if (!targetFieldOpt) {
-                    return nullptr;
-                }
-                const std::string targetField = *targetFieldOpt;
-                if (targetField == "customFields" && config.params.count("custom_field_key")) {
-                    std::string customFieldKey = config.params.at("custom_field_key");
-                    trimInPlace(customFieldKey);
-                    if (customFieldKey.empty()) {
-                        return nullptr;
-                    }
-                    return std::make_unique<FieldValueCountCollector>(targetField, customFieldKey);
-                } else {
-                    if (targetField == "customFields") {
-                        return nullptr;
-                    }
-                    return std::make_unique<FieldValueCountCollector>(targetField);
-                }
-            }
+            case StatisticType::FIELD_VALUE_COUNT:
             case StatisticType::TOP_N_FIELD_VALUES: {
-                if (!config.params.count("target_field") || !config.params.count("top_n")) {
-                    // Error: target_field and top_n are required. Return nullptr.
-                    return nullptr;
+                const auto field = normalizeTargetFieldName(text("target_field"));
+                if (!field) return nullptr;
+                const auto key = *field == "customFields" ? Utils::trim(text("custom_field_key"), " \t") : std::string{};
+                if (*field == "customFields" && key.empty()) return nullptr;
+                if (config.type == StatisticType::FIELD_VALUE_COUNT) {
+                    return std::make_unique<FieldValueCountCollector>(*field, key);
                 }
-                int topN = 0;
-                if (!tryParseStrictPositiveInt(config.params.at("top_n"), topN)) {
-                    return nullptr;
-                }
-                
-                const auto targetFieldOpt = normalizeTargetFieldName(config.params.at("target_field"));
-                if (!targetFieldOpt) {
-                    return nullptr;
-                }
-                const std::string targetField = *targetFieldOpt;
-                if (targetField == "customFields" && config.params.count("custom_field_key")) {
-                    std::string customFieldKey = config.params.at("custom_field_key");
-                    trimInPlace(customFieldKey);
-                    if (customFieldKey.empty()) {
-                        return nullptr;
-                    }
-                    return std::make_unique<TopNFieldValuesCollector>(topN, targetField, customFieldKey);
-                } else {
-                    if (targetField == "customFields") {
-                        return nullptr;
-                    }
-                    return std::make_unique<TopNFieldValuesCollector>(topN, targetField);
-                }
+                const int topN = number("top_n", 0);
+                if (topN == 0) return nullptr;
+                return std::make_unique<TopNFieldValuesCollector>(topN, *field, key);
             }
-            case StatisticType::TIME_BUCKET_HISTOGRAM: {
-                int bucketSeconds = 60;
-                if (const auto it = config.params.find("bucket"); it != config.params.end()) {
-                    tryParseStrictPositiveInt(it->second, bucketSeconds);
-                }
-                return std::make_unique<TimeBucketHistogramCollector>(bucketSeconds);
-            }
+            case StatisticType::TIME_BUCKET_HISTOGRAM:
+                return std::make_unique<TimeBucketHistogramCollector>(number("bucket", 60));
+            case StatisticType::MOVING_AVERAGE_RATE:
+                return std::make_unique<MovingAverageRateCollector>(number("bucket", 60));
+            case StatisticType::FIND_GAPS:
+                return std::make_unique<GapDetectorCollector>(number("threshold_ms", 1000LL));
             case StatisticType::PERCENTILE_STATS: {
-                auto it = config.params.find("field");
-                if (it == config.params.end()) return nullptr;
-                std::string fieldName = it->second;
-                trimInPlace(fieldName);
-                if (fieldName.empty()) return nullptr;
-                auto pIt = config.params.find("percentiles");
-                if (pIt != config.params.end()) {
-                    std::vector<double> percentiles;
-                    if (parsePercentileList(pIt->second, percentiles)) {
-                        return std::make_unique<PercentileStatsCollector>(std::move(fieldName), std::move(percentiles));
-                    }
-                    // Malformed percentiles fall back to the default set; validation
-                    // (validateSettings) reports the error before this point.
+                auto field = Utils::trim(text("field"), " \t");
+                if (field.empty()) return nullptr;
+                std::vector<double> percentiles;
+                if (!parsePercentileList(text("percentiles"), percentiles)) {
+                    return std::make_unique<PercentileStatsCollector>(std::move(field));
                 }
-                return std::make_unique<PercentileStatsCollector>(std::move(fieldName));
+                return std::make_unique<PercentileStatsCollector>(std::move(field), std::move(percentiles));
             }
-            case StatisticType::MOVING_AVERAGE_RATE: {
-                int bucketSeconds = 60;
-                if (const auto it = config.params.find("bucket"); it != config.params.end()) {
-                    tryParseStrictPositiveInt(it->second, bucketSeconds);
-                }
-                return std::make_unique<MovingAverageRateCollector>(bucketSeconds);
-            }
-            case StatisticType::FIND_GAPS: {
-                long long thresholdMs = 1000;
-                if (const auto it = config.params.find("threshold_ms"); it != config.params.end()) {
-                    tryParseStrictPositiveInt(it->second, thresholdMs);
-                }
-                return std::make_unique<GapDetectorCollector>(thresholdMs);
-            }
-            case StatisticType::UNKNOWN:
             default:
-                // Handle unknown statistic type. Return nullptr.
                 return nullptr;
         }
     }
