@@ -177,17 +177,21 @@ TEST(UtilsHelpersTest, ParseZoneHandlesZoneOffsetsAndRejectsTrailingText) {
 TEST(UtilsHelpersTest, IpAddressAllComparisonOperatorsAndSetKey) {
     const Utils::IpAddress def1;
     const Utils::IpAddress def2;
+    const auto v4Zero = Utils::parseIpAddress("0.0.0.0");
     const auto v4Low = Utils::parseIpAddress("10.0.0.1");
     const auto v4High = Utils::parseIpAddress("192.168.1.1");
     const auto v6Low = Utils::parseIpAddress("::1");
     const auto v6High = Utils::parseIpAddress("2001:db8::1");
-    ASSERT_TRUE(v4Low && v4High && v6Low && v6High);
+    ASSERT_TRUE(v4Zero && v4Low && v4High && v6Low && v6High);
     EXPECT_TRUE(v4Low->isIPv4());
     EXPECT_FALSE(v4Low->isIPv6());
     EXPECT_EQ(v4Low->toString(), "10.0.0.1");
     EXPECT_TRUE(v6Low->isIPv6());
     EXPECT_FALSE(v6Low->isIPv4());
     EXPECT_EQ(v6Low->toString(), "::1");
+    Utils::IpAddress misfit = *v4Low;
+    misfit.family = v6Low->family;
+    EXPECT_EQ(misfit.toString(), "");
 
     // Default addresses are equal to themselves and each other.
     EXPECT_TRUE(def1 == def1);
@@ -198,8 +202,8 @@ TEST(UtilsHelpersTest, IpAddressAllComparisonOperatorsAndSetKey) {
     EXPECT_FALSE(def1 > def2);
     EXPECT_TRUE(def1 >= def2);
 
-    // Ordered sequence: default < IPv4 low < IPv4 high < IPv6 low < IPv6 high.
-    const std::vector<Utils::IpAddress> ordered = {def1, *v4Low, *v4High, *v6Low, *v6High};
+    // Ordered sequence: default < IPv4 zero < IPv4 low < IPv4 high < IPv6 low < IPv6 high.
+    const std::vector<Utils::IpAddress> ordered = {def1, *v4Zero, *v4Low, *v4High, *v6Low, *v6High};
     for (size_t i = 0; i < ordered.size(); ++i) {
         for (size_t j = 0; j < ordered.size(); ++j) {
             const auto& a = ordered[i];
@@ -214,8 +218,8 @@ TEST(UtilsHelpersTest, IpAddressAllComparisonOperatorsAndSetKey) {
     }
 
     // Strict weak ordering works with std::set, deduplicating default and parsed addresses.
-    std::set<Utils::IpAddress> ipSet = {*v6High, def1, *v4High, *v6Low, def2, *v4Low, *v4High};
-    ASSERT_EQ(ipSet.size(), 5u);
+    std::set<Utils::IpAddress> ipSet = {*v6High, def1, *v4High, *v6Low, def2, *v4Low, *v4Zero, *v4High};
+    ASSERT_EQ(ipSet.size(), 6u);
     const std::vector<Utils::IpAddress> fromSet(ipSet.begin(), ipSet.end());
     EXPECT_EQ(fromSet, ordered);
 }

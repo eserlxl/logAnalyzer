@@ -515,4 +515,12 @@ TEST(CliFilterOptionsTest, SinceAndDurationBoundTheMessageMatches) {
     EXPECT_EQ(result.out, within);
 }
 
+TEST(CliFilterOptionsTest, EveryExclusionDropsLinesOnItsOwn) {
+    const auto line = [](const std::string& message) { return "2026-01-01 00:00:00 INFO: " + message + "\n"; };
+    const auto result = runProgram({"-", "--exclude-keyword", "cache", "--exclude-keyword", "ping", "--exclude-regex", "^GET /static"},
+                                   {.input = line("cache hit") + line("login ok") + line("ping") + line("GET /static/a.css") + line("GET /cart")});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, line("login ok") + line("GET /cart"));
+}
+
 } // namespace

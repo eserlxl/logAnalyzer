@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/ip_address.h"
-#include <cstring> // For memset
+#include <tuple>
 
 namespace Utils {
 
@@ -26,34 +26,16 @@ std::optional<IpAddress> parseIpAddress(const std::string& ipStr) {
 }
 
 std::string IpAddress::toString() const {
-    char str[INET6_ADDRSTRLEN]; // Max length for IPv6 address string
-    if (family == AF_INET) {
-        if (inet_ntop(AF_INET, std::get<std::array<unsigned char, 4>>(addressBytes).data(), str, INET_ADDRSTRLEN) != nullptr) {
-            return str;
-        }
-    } else if (family == AF_INET6) {
-        if (inet_ntop(AF_INET6, std::get<std::array<unsigned char, 16>>(addressBytes).data(), str, INET6_ADDRSTRLEN) != nullptr) {
-            return str;
-        }
-    }
-    return ""; // Error or unknown family
+    char str[INET6_ADDRSTRLEN];
+    // The members are public, so the family may not fit the bytes.
+    const void* bytes = std::get_if<std::array<unsigned char, 4>>(&addressBytes);
+    if (family != AF_INET) bytes = std::get_if<std::array<unsigned char, 16>>(&addressBytes);
+    return bytes && inet_ntop(family, bytes, str, sizeof(str)) ? str : "";
 }
 
 // Comparison operators
 bool IpAddress::operator==(const IpAddress& other) const {
-    if (family != other.family) {
-        return false;
-    }
-    if (family == AF_UNSPEC) {
-        return true;
-    }
-    if (family == AF_INET) {
-        return std::get<std::array<unsigned char, 4>>(addressBytes) == std::get<std::array<unsigned char, 4>>(other.addressBytes);
-    }
-    if (family == AF_INET6) {
-        return std::get<std::array<unsigned char, 16>>(addressBytes) == std::get<std::array<unsigned char, 16>>(other.addressBytes);
-    }
-    return true;
+    return family == other.family && addressBytes == other.addressBytes;
 }
 
 bool IpAddress::operator!=(const IpAddress& other) const {
@@ -61,17 +43,7 @@ bool IpAddress::operator!=(const IpAddress& other) const {
 }
 
 bool IpAddress::operator<(const IpAddress& other) const {
-    if (family != other.family) {
-        return family < other.family;
-    }
-
-    if (family == AF_INET) {
-        return std::get<std::array<unsigned char, 4>>(addressBytes) < std::get<std::array<unsigned char, 4>>(other.addressBytes);
-    }
-    if (family == AF_INET6) {
-        return std::get<std::array<unsigned char, 16>>(addressBytes) < std::get<std::array<unsigned char, 16>>(other.addressBytes);
-    }
-    return false;
+    return std::tie(family, addressBytes) < std::tie(other.family, other.addressBytes);
 }
 
 bool IpAddress::operator<=(const IpAddress& other) const {

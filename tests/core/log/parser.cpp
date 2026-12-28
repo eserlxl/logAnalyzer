@@ -709,9 +709,10 @@ TEST(LogParserTest, MultiLineSingleEntryFile) {
 }
 
 TEST(LogParserTest, TheLetterCaseSettingAppliesToTheStartPattern) {
-    for (const bool caseSensitive : {false, true}) {
+    for (const std::optional<bool> setting : {std::optional(false), std::optional(true), std::optional<bool>()}) {
+        const bool caseSensitive = setting.value_or(true);
         auto parser = DefaultLogParser::create(
-            R"(^entry ([\s\S]*)$)", {{LogEntryField::MESSAGE, std::make_optional(1)}}, {}, "^entry ", caseSensitive,
+            R"(^entry ([\s\S]*)$)", {{LogEntryField::MESSAGE, std::make_optional(1)}}, {}, "^entry ", setting,
             ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, true);
         ASSERT_TRUE(parser);
         EXPECT_FALSE((*parser)->processLine("entry one", 1, "app.log"));

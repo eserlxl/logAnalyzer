@@ -22,28 +22,6 @@
 
 namespace filter {
 
-namespace { // Unnamed namespace for internal helper functions
-
-std::string join(const std::vector<std::string>& elements, const std::string& delimiter) {
-    if (elements.empty()) {
-        return "";
-    }
-    size_t totalSize = 0;
-    for (const auto& s : elements) totalSize += s.size();
-    totalSize += delimiter.size() * (elements.size() - 1);
-    
-    std::string result;
-    result.reserve(totalSize);
-    result += elements[0];
-    for (size_t i = 1; i < elements.size(); ++i) {
-        result += delimiter;
-        result += elements[i];
-    }
-    return result;
-}
-
-} // Unnamed namespace
-
 ErrorCode::Result<FilterCondition> createFilterRuleCondition(const FilterRule& rule) {
     if (rule.field == LogEntryField::UNKNOWN) {
         return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "FilterRule has an unrecognized field."));
@@ -158,23 +136,17 @@ ErrorCode::Result<void> FilterExpression::validate() const {
 
 FilterExpression FilterExpression::simplify() const {
     if (isLogical()) {
-        std::vector<FilterExpression> newExpressions;
-        newExpressions.reserve(expressions_.size());
-for (const auto& child : expressions_) {
-            newExpressions.push_back(child.simplify());
-        }
         // Basic simplification: flatten nested AND/OR of the same type
-        std::vector<FilterExpression> flattenedExpressions;
-        for (auto&& expr : newExpressions) {
+        std::vector<FilterExpression> flattened;
+        for (const auto& child : expressions_) {
+            auto expr = child.simplify();
             if (expr.isLogical() && expr.getLogicalOperator() == logicalOperator_ && !expr.isNegated()) {
-                for (auto&& subExpr : expr.expressions_) {
-                    flattenedExpressions.push_back(std::move(subExpr));
-                }
+                std::ranges::move(expr.expressions_, std::back_inserter(flattened));
             } else {
-                flattenedExpressions.push_back(std::move(expr));
+                flattened.push_back(std::move(expr));
             }
         }
-        return {*logicalOperator_, std::move(flattenedExpressions), negated_};
+        return {*logicalOperator_, std::move(flattened), negated_};
     }
     return *this;
 }
@@ -199,17 +171,9 @@ std::string FilterExpression::toString() const {
             coreStr = conditionToString(*condition_);
             break;
         case ExpressionType::LOGICAL: {
-            if (expressions_.empty()) {
-                coreStr = "EMPTY";
-            } else {
-                std::string opStr = " " + filter::toString(*logicalOperator_) + " ";
-                std::vector<std::string> parts;
-                parts.reserve(expressions_.size());
-for (const auto& expr : expressions_) {
-                    parts.push_back(expr.toString());
-                }
-                coreStr = "(" + join(parts, opStr) + ")";
-            }
+            const std::string opStr = " " + filter::toString(*logicalOperator_) + " ";
+            for (const auto& expr : expressions_) coreStr += (coreStr.empty() ? "(" : opStr) + expr.toString();
+            coreStr = expressions_.empty() ? "EMPTY" : coreStr + ")";
             break;
         }
         default:

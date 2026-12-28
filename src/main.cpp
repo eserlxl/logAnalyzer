@@ -50,12 +50,6 @@
 using namespace filter;
 
 namespace {
-CompositeFilter::Logic toCompositeLogic(filter::FilterLogicalOperator op) {
-    return op == filter::FilterLogicalOperator::OR
-        ? CompositeFilter::Logic::OR
-        : CompositeFilter::Logic::AND;
-}
-
 // Where a new file at this path would appear, or the path as written if a folder above is closed to this user.
 std::filesystem::path prospectivePath(const std::filesystem::path& path) {
     namespace fs = std::filesystem;
@@ -332,40 +326,28 @@ bool buildFilters(
         rootFilter.add(levelSet);
     }
 
+    const auto addTexts = [&](CompositeFilter& target, const auto& keywords, const auto& patterns, const char* kind) {
+        for (const auto& keyword : keywords) target.add(std::make_shared<KeywordFilter>(keyword, cliOptions.keywordCaseSensitive));
+        for (const auto& pattern : patterns) {
+            auto regexFilter = RegexFilter::create(pattern, cliOptions.keywordCaseSensitive);
+            if (!regexFilter) {
+                std::cerr << "Error: Invalid regex pattern for " << kind << " filter: " << regexFilter.error().toString() << '\n';
+                return false;
+            }
+            target.add(*regexFilter);
+        }
+        return true;
+    };
     if (!cliOptions.filterKeywords.empty() || !cliOptions.regexPatterns.empty()) {
-        const auto inclusionLogic = toCompositeLogic(cliOptions.filterLogic.value_or(FilterLogicalOperator::AND));
-        auto inclusionFilters = std::make_shared<CompositeFilter>(inclusionLogic);
-        for (const auto& keyword : cliOptions.filterKeywords) {
-            inclusionFilters->add(std::make_shared<KeywordFilter>(keyword, cliOptions.keywordCaseSensitive));
-        }
-        for (const auto& regex : cliOptions.regexPatterns) {
-            auto regexFilterResult = RegexFilter::create(regex, cliOptions.keywordCaseSensitive);
-            if (!regexFilterResult) {
-                std::cerr << "Error: Invalid regex pattern for inclusion filter: " << regexFilterResult.error().toString() << '\n';
-                return false;
-            }
-            inclusionFilters->add(*regexFilterResult);
-        }
-        rootFilter.add(inclusionFilters);
+        auto included = std::make_shared<CompositeFilter>(cliOptions.filterLogic == FilterLogicalOperator::OR
+            ? CompositeFilter::Logic::OR : CompositeFilter::Logic::AND);
+        if (!addTexts(*included, cliOptions.filterKeywords, cliOptions.regexPatterns, "inclusion")) return false;
+        rootFilter.add(included);
     }
-
-    // Exclusion filters (always ANDed)
-    if (!cliOptions.excludeKeywords.empty()) {
-        auto exclusionSet = std::make_shared<CompositeFilter>(CompositeFilter::Logic::OR);
-        for (const auto& keyword : cliOptions.excludeKeywords) exclusionSet->add(std::make_shared<KeywordFilter>(keyword, cliOptions.keywordCaseSensitive));
-        rootFilter.add(std::make_shared<ExclusionFilter>(exclusionSet));
-    }
-    if (!cliOptions.excludeRegexPatterns.empty()) {
-        auto exclusionSet = std::make_shared<CompositeFilter>(CompositeFilter::Logic::OR);
-        for (const auto& regex : cliOptions.excludeRegexPatterns) {
-            auto regexFilterResult = RegexFilter::create(regex, cliOptions.keywordCaseSensitive);
-            if (!regexFilterResult) {
-                std::cerr << "Error: Invalid regex pattern for exclusion filter: " << regexFilterResult.error().toString() << '\n';
-                return false;
-            }
-            exclusionSet->add(*regexFilterResult);
-        }
-        rootFilter.add(std::make_shared<ExclusionFilter>(exclusionSet));
+    if (!cliOptions.excludeKeywords.empty() || !cliOptions.excludeRegexPatterns.empty()) {
+        auto excluded = std::make_shared<CompositeFilter>(CompositeFilter::Logic::OR);
+        if (!addTexts(*excluded, cliOptions.excludeKeywords, cliOptions.excludeRegexPatterns, "exclusion")) return false;
+        rootFilter.add(std::make_shared<ExclusionFilter>(excluded));
     }
 
     if (cliOptions.startTime || cliOptions.endTime) {

@@ -280,6 +280,11 @@ TEST_F(FilterTestFixture, SimplifyPreservesNegatedAndOrGroups) {
     const std::vector<FilterLogicalOperator> ops = {FilterLogicalOperator::AND, FilterLogicalOperator::OR};
 
     for (const auto op : ops) {
+        const auto other = op == FilterLogicalOperator::AND ? FilterLogicalOperator::OR : FilterLogicalOperator::AND;
+        const FilterExpression otherInner(op, {a, FilterExpression(other, {a, b}, false)}, false);
+        const FilterExpression chain(op, {a, FilterExpression(op, {b, FilterExpression(op, {a, b}, false)}, false)}, false);
+        EXPECT_EQ(chain.simplify().getExpressions().size(), 4u);
+
         const FilterExpression negGroup(op, {a, b}, true);
         const FilterExpression nestedNegInner(op, {a, FilterExpression(op, {a, b}, true)}, false);
         const FilterExpression negOuterNestedPlain(op, {a, FilterExpression(op, {a, b}, false)}, true);
@@ -289,7 +294,9 @@ TEST_F(FilterTestFixture, SimplifyPreservesNegatedAndOrGroups) {
             negGroup,
             nestedNegInner,
             negOuterNestedPlain,
-            negOuterNestedNeg
+            negOuterNestedNeg,
+            otherInner,
+            chain
         };
 
         for (size_t caseIdx = 0; caseIdx < cases.size(); ++caseIdx) {

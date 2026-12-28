@@ -69,6 +69,7 @@ TEST_F(Iteration13ExpressionTest, CloneIsDeepCopy) {
 TEST_F(Iteration13ExpressionTest, MakeEmpty) {
     FilterExpression emptyExpr = FilterExpression::makeEmpty();
     EXPECT_EQ(emptyExpr.toString(), "EMPTY");
+    EXPECT_EQ(FilterExpression(FilterLogicalOperator::AND).toString(), "EMPTY");
     EXPECT_TRUE(emptyExpr.evaluate(LogEntry{}).value());
 
     FilterExpression negatedEmpty = FilterExpression::makeEmpty(true);

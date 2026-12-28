@@ -77,11 +77,9 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
     bool retainRaw) {
 
     std::regex compiledLogPattern;
+    auto flags = std::regex::optimize;
+    if (!caseSensitive.value_or(true)) flags |= std::regex::icase;
     try {
-        std::regex::flag_type flags = std::regex::optimize;
-        if (caseSensitive.has_value() && !caseSensitive.value()) {
-            flags |= std::regex::icase;
-        }
         compiledLogPattern = Utils::compileRegex(pattern, flags);
     } catch (const std::regex_error& e) {
         return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid main regex pattern: " + std::string(e.what())));
@@ -92,11 +90,7 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
     if (logEntryStartPattern == "") logEntryStartPattern.reset();
     if (logEntryStartPattern) {
         try {
-            std::regex::flag_type startFlags = std::regex::optimize;
-            if (caseSensitive.has_value() && !caseSensitive.value()) {
-                startFlags |= std::regex::icase;
-            }
-            compiledLogEntryStartRegex = Utils::compileRegex(*logEntryStartPattern, startFlags);
+            compiledLogEntryStartRegex = Utils::compileRegex(*logEntryStartPattern, flags);
         } catch (const std::regex_error& e) {
             return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid log entry start regex pattern: " + std::string(e.what())));
         }
@@ -211,7 +205,17 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         entry.parsingErrors.emplace_back(Code::MalformedLogEntry,
             "Unknown log level: " + Utils::formatErrorPreview(value) + " (Line: " + std::to_string(lineNumber) + ")");
     };
-
+    const auto readNumber = [&](const std::string& text, std::optional<size_t>& target, const char* name) {
+        if (text.empty()) return;
+        size_t number = 0;
+        const char* end = text.data() + text.size();
+        if (const auto [ptr, ec] = std::from_chars(text.data(), end, number); ec == std::errc{} && ptr == end) {
+            target = number;
+        } else {
+            entry.parsingErrors.emplace_back(Code::ConversionError,
+                "Failed to convert " + std::string(name) + " to unsigned integer: '" + Utils::formatErrorPreview(text) + "'");
+        }
+    };
     for (const auto& mapping : fieldMappings) {
         const auto* standardField = std::get_if<LogEntryField>(&mapping.field);
         const size_t groupIndex = mapping.groupIndex.value_or(0);
@@ -280,22 +284,9 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                 case LogEntryField::SOURCE_FILE:
                     entry.sourceFile = std::move(extractedValue);
                     break;
-                case LogEntryField::LINE_NUMBER: {
-                    if (!extractedValue.empty()) {
-                        size_t parsedLineNumber = 0;
-                        const char* begin = extractedValue.data();
-                        const char* end = begin + extractedValue.size();
-                        auto [ptr, ec] = std::from_chars(begin, end, parsedLineNumber);
-                        if (ec == std::errc{} && ptr == end) {
-                            entry.sourceLineNumber = parsedLineNumber;
-                        } else {
-                            entry.parsingErrors.emplace_back(
-                                Code::ConversionError,
-                                "Failed to convert line number to unsigned integer: '" + Utils::formatErrorPreview(extractedValue) + "'");
-                        }
-                    }
+                case LogEntryField::LINE_NUMBER:
+                    readNumber(extractedValue, entry.sourceLineNumber, "line number");
                     break;
-                }
                 case LogEntryField::MODULE:
                     entry.module = std::move(extractedValue);
                     break;
@@ -310,19 +301,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
                 }
                 case LogEntryField::ID:
-                    if (!extractedValue.empty()) {
-                        size_t parsedId = 0;
-                        const char* begin = extractedValue.data();
-                        const char* end = begin + extractedValue.size();
-                        auto [ptr, ec] = std::from_chars(begin, end, parsedId);
-                        if (ec == std::errc{} && ptr == end) {
-                            entry.id = parsedId;
-                        } else {
-                            entry.parsingErrors.emplace_back(
-                                Code::ConversionError,
-                                "Failed to convert ID to unsigned integer: '" + Utils::formatErrorPreview(extractedValue) + "'");
-                        }
-                    }
+                    readNumber(extractedValue, entry.id, "ID");
                     break;
                 case LogEntryField::CUSTOM:
                     // Custom fields as LogEntryField::CUSTOM should not happen,

@@ -577,12 +577,12 @@ TEST_P(CliOutputFileTest, BadRegexPreservesExistingOutputFile) {
     const std::string logPath = dir.write("app.log", kSampleLog);
     const std::string outPath = dir.write("old.txt", kExistingContent);
 
-    for (const auto* option : {"--regex", "--exclude-regex"}) {
+    for (const auto& [option, kind] : {std::pair{"--regex", "inclusion"}, std::pair{"--exclude-regex", "exclusion"}}) {
         SCOPED_TRACE(option);
         const auto res = runProgram(withMode({logPath, option, "[", "--output", outPath}));
         ASSERT_FALSE(res.timedOut);
         EXPECT_NE(res.exitCode, 0);
-        EXPECT_FALSE(res.err.empty());
+        EXPECT_TRUE(res.err.contains(std::string("Invalid regex pattern for ") + kind + " filter")) << res.err;
         EXPECT_EQ(readFileBytes(outPath), kExistingContent);
     }
 }
