@@ -211,14 +211,14 @@ TIMESTAMP,LEVEL,MESSAGE,HOST
 
 ### Parsing syslog and nginx logs
 
-For a syslog line such as `Dec 26 12:00:00 host app: x`, capture the timestamp, host, program, and message. The timestamp uses the [year inference rule](configuration.md#fieldmappings).
+For a syslog line such as `Dec 26 12:00:00 host sshd[42]: x`, capture the time, host, program, process ID and message. The first group also takes an ISO 8601 time, which rsyslog writes by default and `journalctl -o short-iso` prints. A time without a year uses the [year inference rule](configuration.md#fieldmappings).
 
 ```bash
 logAnalyzer syslog \
-  --pattern '^(\w{3}\s+\d{1,2} \d\d:\d\d:\d\d) (\S+) ([^:]+): (.*)$' \
+  --pattern '^(\w{3}\s+\d+ \d\d:\S+|[\d-]+T\S+) (\S+) ([^:]+?)(?:\[(\d+)\])?: (.*)$' \
   --field-map '1=timestamp:%b %d %H:%M:%S' \
-  --field-map 2=host --field-map 3=module --field-map 4=message \
-  --format json --json-fields timestamp,host,module,message
+  --field-map 2=host --field-map 3=module --field-map 4=id --field-map 5=message \
+  --format json --json-fields timestamp,host,module,id,message
 ```
 
 For an nginx combined log line such as `192.0.2.1 - - [26/Dec/2026:12:00:00 +0300] "GET / HTTP/1.1" 200 123 "-" "client"`, map the client address to `host`, the request to `message`, and the response code to a custom `status` field. With `TZ=UTC`, the timestamp appears as `2026-12-26 09:00:00`.

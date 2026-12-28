@@ -220,33 +220,37 @@ TEST(CliFieldMapTest, ConfiguredYearFormatsWorkInEitherOrder) {
     }
 }
 
-TEST(CliFieldMapTest, SyslogTimestampPassesStartFilter) {
+TEST(CliFieldMapTest, SyslogLinesOfBothLayoutsPassTheStartFilter) {
     using namespace std::chrono;
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
-    const auto logFile = tmp.write("syslog", "Dec 26 12:00:00 host app: x\n");
-    const auto decemberYear = [](system_clock::time_point now) {
+    const auto decemberYear = [] {
+        const auto now = system_clock::now();
         auto year = year_month_day{floor<days>(now)}.year();
-        if (sys_days{year/December/26} + 12h > now + 24h) year -= years{1};
+        if (sys_days{year/December/6} + 12h > now + 24h) year -= years{1};
         return std::to_string(int(year));
     };
-    const auto before = decemberYear(system_clock::now());
+    const auto year = decemberYear();
+    const auto logFile = tmp.write("syslog", "Dec  6 12:00:00 host sshd[42]: x: [1]\n"
+                                             "Dec  6 12:00:01 host kernel: [12.5] y\n"
+                                             "Dec  6 12:00:01 host sssd[be[home]]: up\n" +
+                                             year + "-12-06T15:00:02.123456+03:00 host postfix/smtpd[43]: z\n");
 
     const auto res = runProgram({
         logFile,
-        "--pattern", R"(^(\w{3}\s+\d{1,2} \d\d:\d\d:\d\d) (\S+) ([^:]+): (.*)$)",
+        "--pattern", R"(^(\w{3}\s+\d+ \d\d:\S+|[\d-]+T\S+) (\S+) ([^:]+?)(?:\[(\d+)\])?: (.*)$)",
         "--field-map", "1=timestamp:%b %d %H:%M:%S",
-        "--field-map", "2=host", "--field-map", "3=module", "--field-map", "4=message",
-        "--start", before + "-12-01", "--format", "json"
+        "--field-map", "2=host", "--field-map", "3=module", "--field-map", "4=id", "--field-map", "5=message",
+        "--start", year + "-12-01", "--text-format", "{timestamp}|{host}|{module}|{id}|{message}"
     }, {.env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
 
+    if (decemberYear() != year) return; // The guess of the year changed while the test ran.
     ASSERT_EQ(res.exitCode, 0) << res.err;
-    const auto entries = nlohmann::json::parse(res.out).at("entries");
-    ASSERT_EQ(entries.size(), 1u) << res.err;
-    const auto after = decemberYear(system_clock::now());
-    EXPECT_TRUE(entries[0]["TIMESTAMP"] == before + "-12-26 12:00:00" ||
-                entries[0]["TIMESTAMP"] == after + "-12-26 12:00:00") << entries[0];
-    EXPECT_EQ(entries[0]["MESSAGE"], "x");
+    EXPECT_TRUE(res.err.empty()) << res.err;
+    EXPECT_EQ(res.out, year + "-12-06 12:00:00|host|sshd|42|x: [1]\n" +
+                       year + "-12-06 12:00:01|host|kernel||[12.5] y\n" +
+                       year + "-12-06 12:00:01|host|sssd[be[home]]||up\n" +
+                       year + "-12-06 12:00:02|host|postfix/smtpd|43|z\n");
 }
 
 TEST(CliFieldMapTest, ApacheErrorFallsInExactlyOneMicrosecondInBothModes) {
