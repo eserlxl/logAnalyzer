@@ -87,12 +87,15 @@ logAnalyzer large_log.log --stream --level ERROR --output filtered_errors.txt
 ### Example 5: Process Logs from Standard Input
 
 ```bash
-# Pipe logs from another command and filter for errors
-cat app.log | logAnalyzer - --level ERROR
+# Read rotated logs, compressed or not, from the oldest to the newest
+gunzip -cf app.log.2.gz app.log.1 app.log | logAnalyzer - --level ERROR
 
 # Follow a growing log file and filter in stream mode
 tail -F app.log | logAnalyzer - --stream --keyword "error"
 ```
+
+In one stream, an entry can go on in the next file, such as a stack trace with `--multiline-start-pattern`.
+Among several named files, each file ends its last entry.
 
 To stop after the first match on a live pipe, use `--stream --limit 1`.
 Here the later timestamp arrives first.

@@ -148,6 +148,17 @@ TEST(CliInputTest, DirectoryInputFailsWithMessageNamingDirectory) {
     EXPECT_EQ(streamRes.error().code, Code::FileNotReadable);
 }
 
+TEST(CliInputTest, TheWarningNamesCompressedInput) {
+    TempDir dir;
+    const ProgramOptions options{.input = "\x1f\x8b\x08"};
+    const auto path = dir.write("app.log.1.gz", options.input);
+    for (const auto& args : std::vector<std::vector<std::string>>{{path}, {"-"}, {"-", "--input-format", "json"}}) {
+        const auto result = runProgram(args, options);
+        EXPECT_TRUE(result.err.contains(": (gzip data, read it through gunzip -c) \\x1f")) << result.err;
+    }
+    EXPECT_FALSE(runProgram({"-"}, {.input = "\x1f\x08\x8b"}).err.contains("gzip"));
+}
+
 TEST(CliInputTest, TerminalWithoutFilesStopsWithUsageError) {
     run_program_detail::ScopedFd master, slave;
     run_program_detail::makeTerminal(master, slave);

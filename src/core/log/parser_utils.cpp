@@ -221,6 +221,7 @@ std::string formatErrorPreview(std::string_view text, size_t maxBytes) {
     const std::string_view slice = truncateUtf8(text, maxBytes);
     std::string preview;
     preview.reserve(slice.size() + (truncated ? 3 : 0));
+    if (text.starts_with("\x1f\x8b")) preview = "(gzip data, read it through gunzip -c) "; // logrotate packs old logs.
     constexpr std::string_view hex = "0123456789abcdef";
     for (unsigned char c : slice) {
         switch (c) {
