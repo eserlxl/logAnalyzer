@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include <gtest/gtest.h>
+#include <tuple>
 #include "core/log/types.h"
 #include "core/error.h"
 #include "utils/time.h"
@@ -221,15 +222,6 @@ TEST_F(FieldMappingTest, FromJson_CustomFieldTypeNullRejectedForStandardField) {
     EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::parse_error);
 }
 
-TEST_F(FieldMappingTest, FromJson_CustomFieldTypeMustBeStringOrNull) {
-    nlohmann::json j = {
-        {"field", "my_custom"},
-        {"groupIndex", 1},
-        {"customFieldType", 123}
-    };
-    EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::type_error);
-}
-
 TEST_F(FieldMappingTest, FromJson_CustomFieldTypeIsTrimmed) {
     nlohmann::json j = {
         {"field", "my_custom"},
@@ -386,29 +378,31 @@ TEST_F(FieldMappingTest, FromJson_MissingGroupIndex) {
     EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::parse_error);
 }
 
-TEST_F(FieldMappingTest, FromJson_InvalidGroupIndexType) {
-    nlohmann::json j = {
-        {"field", "MESSAGE"},
-        {"groupIndex", "one"}
-    };
-    EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::type_error);
-}
+TEST_F(FieldMappingTest, FromJson_NullCountsAsLeftOutAndWrongTypesAreNamed) {
+    const auto mapping = nlohmann::json::parse(
+        R"({"field": "user", "groupIndex": null, "formats": null, "customFieldType": null})").get<FieldMapping>();
+    EXPECT_EQ(std::get<std::string>(mapping.field), "user");
+    EXPECT_FALSE(mapping.groupIndex.has_value());
+    EXPECT_TRUE(mapping.formats.empty());
+    EXPECT_FALSE(mapping.customFieldType.has_value());
 
-TEST_F(FieldMappingTest, FromJson_NegativeGroupIndexRejected) {
-    nlohmann::json j = {
-        {"field", "MESSAGE"},
-        {"groupIndex", -1}
+    const std::vector<std::tuple<std::string, nlohmann::json, std::string>> wrong = {
+        {"groupIndex", "one", "'groupIndex' must be an integer or null"},
+        {"groupIndex", -1, "'groupIndex' must be non-negative"},
+        {"formats", "not-an-array", "'formats' must be an array or null"},
+        {"customFieldType", 123, "'customFieldType' must be a string or null"},
     };
-    EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::type_error);
-}
-
-TEST_F(FieldMappingTest, FromJson_InvalidFormatsType) {
-    nlohmann::json j = {
-        {"field", "MESSAGE"},
-        {"groupIndex", 1},
-        {"formats", "not-an-array"}
-    };
-    EXPECT_THROW(j.get<FieldMapping>(), nlohmann::json::type_error);
+    for (const auto& [key, value, message] : wrong) {
+        SCOPED_TRACE(message);
+        nlohmann::json j = {{"field", "user"}, {"groupIndex", 1}};
+        j[key] = value;
+        try {
+            (void)j.get<FieldMapping>();
+            ADD_FAILURE() << "accepted";
+        } catch (const nlohmann::json::type_error& error) {
+            EXPECT_TRUE(std::string(error.what()).contains(message)) << error.what();
+        }
+    }
 }
 
 TEST_F(FieldMappingTest, FromJson_NullFormatsClearsFormats) {

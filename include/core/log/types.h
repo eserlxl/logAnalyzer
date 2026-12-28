@@ -176,21 +176,16 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
             throw nlohmann::json::type_error::create(302, "FieldMapping 'groupIndex' must be non-negative when provided", &j);
         }
         fm.groupIndex = groupIndex.get<size_t>();
-    } else if (j.at("groupIndex").is_null()) {
-        fm.groupIndex = std::nullopt;
-    } else {
+    } else if (!groupIndex.is_null()) {
         throw nlohmann::json::type_error::create(302, "FieldMapping 'groupIndex' must be an integer or null", &j);
     }
 
-    if (j.contains("formats")) {
-        if (j.at("formats").is_null()) {
-            fm.formats.clear();
-        } else if (j.at("formats").is_array()) {
-            fm.formats = j.at("formats").get<std::vector<std::string>>();
-        } else {
+    if (const auto formats = j.find("formats"); formats != j.end() && !formats->is_null()) {
+        if (!formats->is_array()) {
             throw nlohmann::json::type_error::create(302, "FieldMapping 'formats' must be an array or null", &j);
         }
-    } // 'formats' is optional
+        fm.formats = formats->get<std::vector<std::string>>();
+    }
 
     // Field identifier (enum or string)
     if (!j.contains("field")) {
@@ -217,17 +212,13 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
             }
         } else {
             fm.field = fieldStr; // It's a custom field name
-            if (j.contains("customFieldType")) {
-                if (j.at("customFieldType").is_null()) {
-                    fm.customFieldType = std::nullopt;
-                } else if (j.at("customFieldType").is_string()) {
-                    auto typeValue = Utils::trim(j.at("customFieldType").get_ref<const std::string&>());
-                    if (typeValue.empty()) {
-                        throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'customFieldType' cannot be empty", &j);
-                    }
-                    fm.customFieldType = std::move(typeValue);
-                } else {
+            if (const auto type = j.find("customFieldType"); type != j.end() && !type->is_null()) {
+                if (!type->is_string()) {
                     throw nlohmann::json::type_error::create(302, "FieldMapping 'customFieldType' must be a string or null", &j);
+                }
+                fm.customFieldType = Utils::trim(type->get_ref<const std::string&>());
+                if (fm.customFieldType->empty()) {
+                    throw nlohmann::json::parse_error::create(101, 0, "FieldMapping 'customFieldType' cannot be empty", &j);
                 }
             }
         }

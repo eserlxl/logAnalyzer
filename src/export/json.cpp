@@ -71,27 +71,19 @@ void from_json(const nlohmann::json& j, ExportFieldMapping& efm) {
         }
     }
 
-    if (j.contains("datetimeFormat")) {
-        if (j.at("datetimeFormat").is_null()) {
-            efm.datetimeFormat.reset();
-        } else if (j.at("datetimeFormat").is_string()) {
-            const std::string trimmedFormat = Utils::trim(j.at("datetimeFormat").get<std::string>());
-            if (trimmedFormat.empty()) {
-                throw ExportException("ExportFieldMapping 'datetimeFormat' cannot be empty.");
-            }
-            efm.datetimeFormat = trimmedFormat;
-        } else {
+    if (const auto it = j.find("datetimeFormat"); it != j.end() && !it->is_null()) {
+        if (!it->is_string()) {
             throw ExportException("ExportFieldMapping has invalid 'datetimeFormat' type; expected string or null.");
         }
-    }
-
-    if (efm.datetimeFormat && std::holds_alternative<LogEntryField>(efm.field)) {
-        if (std::get<LogEntryField>(efm.field) != LogEntryField::TIMESTAMP) {
+        efm.datetimeFormat = Utils::trim(it->get<std::string>());
+        if (efm.datetimeFormat->empty()) {
+            throw ExportException("ExportFieldMapping 'datetimeFormat' cannot be empty.");
+        }
+        const auto* field = std::get_if<LogEntryField>(&efm.field);
+        if (!field) throw ExportException("ExportFieldMapping 'datetimeFormat' is not supported for custom fields.");
+        if (*field != LogEntryField::TIMESTAMP) {
             throw ExportException("ExportFieldMapping 'datetimeFormat' is only valid for TIMESTAMP field.");
         }
-    }
-    if (efm.datetimeFormat && std::holds_alternative<std::string>(efm.field)) {
-        throw ExportException("ExportFieldMapping 'datetimeFormat' is not supported for custom fields.");
     }
 }
 
@@ -299,50 +291,25 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         throw ExportException("ExportSettings must be a JSON object.");
     }
     es = ExportSettings(); 
-    if (j.contains("outputPath")) {
-        if (j.at("outputPath").is_null()) {
-            es.outputPath.reset();
-        } else if (j.at("outputPath").is_string()) {
-            const auto& path = j.at("outputPath").get_ref<const std::string&>();
-            if (path.empty()) {
-                throw ExportException("'outputPath' cannot be empty. Use null for standard output.");
-            }
-            if (path.contains('\0')) {
-                throw ExportException("'outputPath' cannot contain a NUL byte.");
-            }
-            es.outputPath = path;
-        } else {
-            throw ExportException("'outputPath' must be a string or null.");
-        }
+    if (const auto it = j.find("outputPath"); it != j.end() && !it->is_null()) {
+        const auto* path = it->get_ptr<const std::string*>();
+        if (!path) throw ExportException("'outputPath' must be a string or null.");
+        if (path->empty()) throw ExportException("'outputPath' cannot be empty. Use null for standard output.");
+        if (path->contains('\0')) throw ExportException("'outputPath' cannot contain a NUL byte.");
+        es.outputPath = *path;
     }
-    if (j.contains("fieldsToExport")) {
-        if (j.at("fieldsToExport").is_null()) {
-            es.fieldsToExport.clear();
-        } else if (j.at("fieldsToExport").is_array()) {
-            es.fieldsToExport = j.at("fieldsToExport").get<std::vector<ExportFieldMapping>>();
-        } else {
-            throw ExportException("'fieldsToExport' must be an array or null.");
-        }
+    if (const auto it = j.find("fieldsToExport"); it != j.end() && !it->is_null()) {
+        if (!it->is_array()) throw ExportException("'fieldsToExport' must be an array or null.");
+        es.fieldsToExport = it->get<std::vector<ExportFieldMapping>>();
     }
-    if (j.contains("format")) {
-        if (j.at("format").is_null()) {
-            es.format.reset();
-        } else if (j.at("format").is_string()) {
-            auto formatOpt = Utils::stringToExportFormat(Utils::trim(j.at("format").get<std::string>()));
-            if (formatOpt) es.format = *formatOpt;
-            else throw ExportException("Invalid format string provided.");
-        } else {
-            throw ExportException("'format' must be a string or null.");
-        }
+    if (const auto it = j.find("format"); it != j.end() && !it->is_null()) {
+        if (!it->is_string()) throw ExportException("'format' must be a string or null.");
+        es.format = Utils::stringToExportFormat(Utils::trim(it->get<std::string>()));
+        if (!es.format) throw ExportException("Invalid format string provided.");
     }
-    if (j.contains("includeHeader")) {
-        if (j.at("includeHeader").is_null()) {
-            es.includeHeader.reset();
-        } else if (j.at("includeHeader").is_boolean()) {
-            es.includeHeader = j.at("includeHeader").get<bool>();
-        } else {
-            throw ExportException("'includeHeader' must be a boolean or null.");
-        }
+    if (const auto it = j.find("includeHeader"); it != j.end() && !it->is_null()) {
+        if (!it->is_boolean()) throw ExportException("'includeHeader' must be a boolean or null.");
+        es.includeHeader = it->get<bool>();
     }
     if (const auto it = j.find("jsonIndent"); it != j.end() && !it->is_null()) {
         if (!it->is_number_integer() ||
@@ -363,23 +330,13 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         }
         es.separator = sep;
     }
-    if (j.contains("textFormatString")) {
-        if (j.at("textFormatString").is_null()) {
-            es.textFormatString.reset();
-        } else if (j.at("textFormatString").is_string()) {
-            es.textFormatString = j.at("textFormatString").get<std::string>();
-        } else {
-            throw ExportException("'textFormatString' must be a string or null.");
-        }
+    if (const auto it = j.find("textFormatString"); it != j.end() && !it->is_null()) {
+        if (!it->is_string()) throw ExportException("'textFormatString' must be a string or null.");
+        es.textFormatString = it->get<std::string>();
     }
-    if (j.contains("useAnsiColors")) {
-        if (j.at("useAnsiColors").is_null()) {
-            es.useAnsiColors.reset();
-        } else if (j.at("useAnsiColors").is_boolean()) {
-            es.useAnsiColors = j.at("useAnsiColors").get<bool>();
-        } else {
-            throw ExportException("'useAnsiColors' must be a boolean or null.");
-        }
+    if (const auto it = j.find("useAnsiColors"); it != j.end() && !it->is_null()) {
+        if (!it->is_boolean()) throw ExportException("'useAnsiColors' must be a boolean or null.");
+        es.useAnsiColors = it->get<bool>();
     }
     if (const auto it = j.find("sortBy"); it != j.end() && !it->is_null()) {
         if (!it->is_string()) {

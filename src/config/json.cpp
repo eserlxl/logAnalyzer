@@ -288,35 +288,35 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
             errors.push_back("Invalid top-level JSON type. Expected object.");
             return std::unexpected(errors);
         }
-        if (j.contains("version") && j["version"].is_string()) {
-            settings.version = Utils::trim(j["version"].get<std::string>());
+        // Returns the value of a key when it has the wanted type, and reports any other type.
+        using Type = nlohmann::json::value_t;
+        const auto find = [&](const char* key, Type type, const char* expected, bool nullable = false) {
+            const auto it = j.find(key);
+            const nlohmann::json* found = it != j.end() && it->type() == type ? &*it : nullptr;
+            if (it != j.end() && !found && !(nullable && it->is_null())) {
+                errors.push_back("Invalid type for '" + std::string(key) + "'. Expected " + expected + ".");
+            }
+            return found;
+        };
+
+        if (const auto* version = find("version", Type::string, "string")) {
+            settings.version = Utils::trim(version->get<std::string>());
             if (settings.version.empty()) {
                 errors.push_back("Invalid value for 'version'. Expected non-empty string.");
             }
-        } else if (j.contains("version")) {
-            errors.push_back("Invalid type for 'version'. Expected string.");
         }
-
-        if (j.contains("lineParsePattern") && j.at("lineParsePattern").is_string()) {
-            settings.lineParsePattern = j.at("lineParsePattern").get<std::string>();
-        } else if (j.contains("lineParsePattern")) {
-            errors.push_back("Invalid type for 'lineParsePattern'. Expected string.");
+        if (const auto* pattern = find("lineParsePattern", Type::string, "string")) {
+            settings.lineParsePattern = pattern->get<std::string>();
         }
-
-        if (j.contains("fieldMappings") && j.at("fieldMappings").is_array()) {
+        if (const auto* mappings = find("fieldMappings", Type::array, "array")) {
             try {
-                // Overwrite default mappings if provided.
-                settings.fieldMappings = j.at("fieldMappings").get<std::vector<FieldMapping>>();
+                settings.fieldMappings = mappings->get<std::vector<FieldMapping>>();
             } catch (const std::exception& e) {
                 errors.push_back("Error parsing 'fieldMappings': " + std::string(e.what()));
             }
-        } else if (j.contains("fieldMappings")) {
-            errors.push_back("Invalid type for 'fieldMappings'. Expected array.");
         }
-        
-        if (j.contains("customLogLevelMappings") && j.at("customLogLevelMappings").is_object()) {
-            settings.customLogLevelMappings.clear(); // Clear defaults before adding new ones
-            for (auto const& [levelStr, levelVal] : j.at("customLogLevelMappings").items()) {
+        if (const auto* levels = find("customLogLevelMappings", Type::object, "object")) {
+            for (auto const& [levelStr, levelVal] : levels->items()) {
                 const std::string normalizedKey = Utils::trim(levelStr);
                 if (normalizedKey.empty() && !levelStr.empty()) {
                     errors.push_back("Invalid customLogLevelMappings key: key cannot be blank.");
@@ -333,27 +333,15 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
                     errors.push_back("Invalid type for customLogLevelMapping value for key '" + levelStr + "'. Expected string.");
                 }
             }
-        } else if (j.contains("customLogLevelMappings")) {
-            errors.push_back("Invalid type for 'customLogLevelMappings'. Expected object.");
         }
-
-        if (j.contains("logEntryStartPattern") && j.at("logEntryStartPattern").is_string()) {
-            settings.logEntryStartPattern = j.at("logEntryStartPattern").get<std::string>();
-        } else if (j.contains("logEntryStartPattern") && !j.at("logEntryStartPattern").is_null()) {
-            errors.push_back("Invalid type for 'logEntryStartPattern'. Expected string or null.");
-        } else if (j.contains("logEntryStartPattern") && j.at("logEntryStartPattern").is_null()) {
-            settings.logEntryStartPattern = std::nullopt;
+        if (const auto* pattern = find("logEntryStartPattern", Type::string, "string or null", true)) {
+            settings.logEntryStartPattern = pattern->get<std::string>();
         }
-
-        if (j.contains("caseSensitiveParsing") && j.at("caseSensitiveParsing").is_boolean()) {
-            settings.caseSensitiveParsing = j.at("caseSensitiveParsing").get<bool>();
-        } else if (j.contains("caseSensitiveParsing")) {
-            errors.push_back("Invalid type for 'caseSensitiveParsing'. Expected boolean.");
+        if (const auto* sensitive = find("caseSensitiveParsing", Type::boolean, "boolean")) {
+            settings.caseSensitiveParsing = sensitive->get<bool>();
         }
-
-        if (j.contains("filterRules") && j.at("filterRules").is_array()) {
-            settings.filterRules.clear();
-            for (const auto& ruleJson : j.at("filterRules")) {
+        if (const auto* rules = find("filterRules", Type::array, "array")) {
+            for (const auto& ruleJson : *rules) {
                 auto result = filter::from_json(ruleJson);
                 if (!result.has_value()) {
                     errors.push_back("Error parsing 'filterRules': " + result.error().message);
@@ -361,76 +349,55 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
                     settings.filterRules.push_back(result.value());
                 }
             }
-        } else if (j.contains("filterRules")) {
-            errors.push_back("Invalid type for 'filterRules'. Expected array.");
         }
-        
-        if (j.contains("exportSettings") && j.at("exportSettings").is_object()) {
+        if (const auto* exports = find("exportSettings", Type::object, "object")) {
             try {
-                settings.exportSettings = j.at("exportSettings").get<ExportSettings>();
+                settings.exportSettings = exports->get<ExportSettings>();
             } catch (const std::exception& e) {
                 errors.push_back("Error parsing 'exportSettings': " + std::string(e.what()));
             }
-        } else if (j.contains("exportSettings")) {
-            errors.push_back("Invalid type for 'exportSettings'. Expected object.");
+        }
+        if (const auto* action = find("parserErrorAction", Type::string, "string")) {
+            const auto name = Utils::trim(action->get<std::string>());
+            if (const auto it = Config::ParserErrorActionMap.find(name); it != Config::ParserErrorActionMap.end()) {
+                settings.parserErrorAction = it->second;
+            } else {
+                errors.push_back("Invalid value for 'parserErrorAction': " + name);
+            }
         }
 
-        if (j.contains("parserErrorAction") && j.at("parserErrorAction").is_string()) {
-            std::string actionStr = Utils::trim(j.at("parserErrorAction").get<std::string>());
-            if (Config::ParserErrorActionMap.count(actionStr)) {
-                settings.parserErrorAction = Config::ParserErrorActionMap.at(actionStr);
+        if (const auto size = j.find("maxMultilineBufferSize"); size != j.end() && !size->is_null()) {
+            if (size->is_number_integer()) {
+                if (!size->is_number_unsigned() && size->get<long long>() < 0) {
+                    errors.push_back("Invalid value for 'maxMultilineBufferSize'. Expected non-negative integer or size string.");
+                } else {
+                    settings.maxMultilineBufferSize = size->get<size_t>();
+                }
+            } else if (size->is_string()) {
+                if (const auto bytes = Utils::parseHumanReadableSize(size->get<std::string>())) {
+                    settings.maxMultilineBufferSize = *bytes;
+                } else {
+                    errors.push_back("Invalid human-readable size for 'maxMultilineBufferSize': " + size->get<std::string>());
+                }
             } else {
-                errors.push_back("Invalid value for 'parserErrorAction': " + actionStr);
+                errors.push_back("Invalid type for 'maxMultilineBufferSize'. Expected non-negative integer, size string, or null.");
             }
-        } else if (j.contains("parserErrorAction")) {
-            errors.push_back("Invalid type for 'parserErrorAction'. Expected string.");
         }
 
-        if (j.contains("maxMultilineBufferSize") && j.at("maxMultilineBufferSize").is_number_integer()) {
-            const auto& size = j.at("maxMultilineBufferSize");
-            if (!size.is_number_unsigned() && size.get<long long>() < 0) {
-                errors.push_back("Invalid value for 'maxMultilineBufferSize'. Expected non-negative integer or size string.");
-            } else {
-                settings.maxMultilineBufferSize = size.get<size_t>();
-            }
-        } else if (j.contains("maxMultilineBufferSize") && j.at("maxMultilineBufferSize").is_string()) {
-            auto sizeRes = Utils::parseHumanReadableSize(j.at("maxMultilineBufferSize").get<std::string>());
-            if (sizeRes) {
-                settings.maxMultilineBufferSize = *sizeRes;
-            } else {
-                errors.push_back("Invalid human-readable size for 'maxMultilineBufferSize': " + j.at("maxMultilineBufferSize").get<std::string>());
-            }
-        } else if (j.contains("maxMultilineBufferSize") && j.at("maxMultilineBufferSize").is_null()) {
-            settings.maxMultilineBufferSize = std::nullopt;
-        } else if (j.contains("maxMultilineBufferSize")) {
-            errors.push_back("Invalid type for 'maxMultilineBufferSize'. Expected non-negative integer, size string, or null.");
-        }
-
-        if (j.contains("statisticConfigs") && j.at("statisticConfigs").is_array()) {
-            settings.statisticConfigs.clear();
+        if (const auto* statistics = find("statisticConfigs", Type::array, "array", true)) {
             try {
-                settings.statisticConfigs = j.at("statisticConfigs").get<std::vector<StatisticConfig>>();
+                settings.statisticConfigs = statistics->get<std::vector<StatisticConfig>>();
             } catch (const std::exception& e) {
                 errors.push_back("Error parsing 'statisticConfigs': " + std::string(e.what()));
             }
-        } else if (j.contains("statisticConfigs") && j.at("statisticConfigs").is_null()) {
-            settings.statisticConfigs.clear();
-        } else if (j.contains("statisticConfigs")) {
-            errors.push_back("Invalid type for 'statisticConfigs'. Expected array.");
         }
-
-        if (j.contains("rootFilterExpression") && j.at("rootFilterExpression").is_object()) {
+        if (const auto* root = find("rootFilterExpression", Type::object, "object", true)) {
             filter::FilterExpression fe;
-            auto result = filter::from_json(j.at("rootFilterExpression"), fe);
-            if (result) {
+            if (auto result = filter::from_json(*root, fe)) {
                 settings.rootFilterExpression = fe;
             } else {
                 errors.push_back("Error parsing 'rootFilterExpression': " + result.error().message);
             }
-        } else if (j.contains("rootFilterExpression") && j.at("rootFilterExpression").is_null()) {
-            settings.rootFilterExpression = std::nullopt;
-        } else if (j.contains("rootFilterExpression")) {
-            errors.push_back("Invalid type for 'rootFilterExpression'. Expected object.");
         }
 
     } catch (const nlohmann::json::exception& e) {
@@ -439,16 +406,9 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
         errors.push_back("Exception during JSON processing: " + std::string(e.what()));
     }
 
-    if (errors.empty()) {
-        std::vector<std::string> validationErrors = settings.validate();
-        if (!validationErrors.empty()) {
-            errors.insert(errors.end(), validationErrors.begin(), validationErrors.end());
-            return std::unexpected(errors);
-        }
-        return settings;
-    } else {
-        return std::unexpected(errors);
-    }
+    if (errors.empty()) errors = settings.validate();
+    if (!errors.empty()) return std::unexpected(errors);
+    return settings;
 }
 
 } // namespace

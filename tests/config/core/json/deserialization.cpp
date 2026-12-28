@@ -269,6 +269,10 @@ TEST_F(LogAnalyzerConfigTest, FromJsonMalformedInternalStructures) {
 }
 
 TEST_F(LogAnalyzerConfigTest, FromJsonIncorrectFieldType) {
+    const auto null = LogAnalyzerSettings::fromJson(R"({"version": null})");
+    ASSERT_FALSE(null);
+    EXPECT_THAT(null.error()[0], testing::HasSubstr("Invalid type for 'version'. Expected string."));
+
     std::string jsonContent1 = R"({
         "lineParsePattern": 123,
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
