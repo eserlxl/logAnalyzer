@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "cli_helper.h"
-#include <pty.h>
+#include <cstdlib>
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace {
@@ -39,12 +40,13 @@ TEST_F(CLIConfigTest, EmptyArgumentListReturnsDefaults) {
 }
 
 TEST_F(CLIConfigTest, NoArgsReturnsError) {
-    int masterFd = -1;
-    int slaveFd = -1;
-    ASSERT_EQ(::openpty(&masterFd, &slaveFd, nullptr, nullptr, nullptr), 0);
-    {
+    const int masterFd = ::posix_openpt(O_RDWR | O_NOCTTY);
+    ASSERT_TRUE(masterFd >= 0 && ::grantpt(masterFd) == 0 && ::unlockpt(masterFd) == 0);
+    const int slaveFd = ::open(::ptsname(masterFd), O_RDWR | O_NOCTTY);
+    ASSERT_GE(slaveFd, 0);
+    for (const std::vector<std::string>& args : {std::vector<std::string>{"log_analyzer"}, {"log_analyzer", "--format", "json"}}) {
         ScopedStdinFd guard(slaveFd);
-        auto result = parse({"log_analyzer"});
+        auto result = parse(args);
         ASSERT_FALSE(result.has_value());
         ASSERT_EQ(result.error().code, Code::InvalidArgument);
         EXPECT_NE(result.error().message.find("or pipe data into the program"), std::string::npos);

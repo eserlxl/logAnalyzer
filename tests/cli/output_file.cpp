@@ -364,8 +364,10 @@ TEST_P(CliOutputFileTest, OpenAndWriteFailuresSetAnErrorStatus) {
     const auto path = (dir.path() / "counts.json").string();
     std::filesystem::create_symlink("missing/report", dir.path() / "alias");
     std::filesystem::create_symlink("loop", dir.path() / "loop");
-    ASSERT_EQ(::mknod((dir.path() / "socket").c_str(), S_IFSOCK | 0600, 0), 0);
-    for (const auto* name : {"", "missing/report", "missing/../report", "alias", "loop", "socket"}) {
+    std::vector<const char*> names{"", "missing/report", "missing/../report", "alias", "loop"};
+    // macOS makes no socket with mknod.
+    if (::mknod((dir.path() / "socket").c_str(), S_IFSOCK | 0600, 0) == 0) names.push_back("socket");
+    for (const auto* name : names) {
         const auto unusable = (dir.path() / name).string();
         const auto open = runProgram(withMode({"-", "--stats", "count_by_level", "--stats-output", unusable}),
                                      {.input = kSampleLog});
@@ -647,7 +649,7 @@ TEST_P(CliOutputFileTest, UnreadableInputPreservesExistingOutputFile) {
 TEST_P(CliOutputFileTest, SocketInputPreservesExistingOutputFile) {
     TempDir dir;
     const auto path = (dir.path() / "input.sock").string();
-    ASSERT_EQ(::mknod(path.c_str(), S_IFSOCK | 0600, 0), 0);
+    if (::mknod(path.c_str(), S_IFSOCK | 0600, 0) != 0) GTEST_SKIP() << "Requires mknod for sockets";
     const auto log = dir.write("good.log", kSampleLog);
     const auto output = dir.write("old.txt", kExistingContent);
     const auto res = runProgram(withMode({log, path, "--output", output}), {.env = {"HOME=" + dir.path().string()}});

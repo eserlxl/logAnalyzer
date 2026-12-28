@@ -7,7 +7,6 @@
 #include <gtest/gtest.h>
 #include <chrono>
 #include <fstream>
-#include <pty.h>
 #include <stdexcept>
 #include <streambuf>
 #include <string>
@@ -150,14 +149,8 @@ TEST(CliInputTest, DirectoryInputFailsWithMessageNamingDirectory) {
 }
 
 TEST(CliInputTest, TerminalWithoutFilesStopsWithUsageError) {
-    int masterFd = -1;
-    int slaveFd = -1;
-    ASSERT_EQ(::openpty(&masterFd, &slaveFd, nullptr, nullptr, nullptr), 0);
-    run_program_detail::ScopedFd master(masterFd);
-    run_program_detail::ScopedFd slave(slaveFd);
-    run_program_detail::setCloexec(master.get());
-    run_program_detail::setCloexec(slave.get());
-
+    run_program_detail::ScopedFd master, slave;
+    run_program_detail::makeTerminal(master, slave);
     const char* terminal = ::ttyname(slave.get());
     ASSERT_NE(terminal, nullptr);
     const auto res = runProgram({}, {.stdinFile = terminal, .limit = std::chrono::seconds(5)});

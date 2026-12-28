@@ -2,8 +2,6 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "cli_helper.h"
-#include <pty.h>
-#include <unistd.h>
 #include "config/cli_helpers.h"
 #include "config/common_types.h"
 #include "utils/core.h"
@@ -257,24 +255,6 @@ TEST_F(CLIConfigTest, MalformedCsvFields) {
 TEST_F(CLIConfigTest, MissingCsvSeparator) {
     // --csv-sep option requires a value
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--csv-sep"});
-    ASSERT_FALSE(result.has_value());
-}
-
-TEST_F(CLIConfigTest, MissingLogFileArgument) {
-    int masterFd = -1;
-    int slaveFd = -1;
-    ASSERT_EQ(::openpty(&masterFd, &slaveFd, nullptr, nullptr, nullptr), 0);
-    const int savedStdin = ::dup(STDIN_FILENO);
-    ASSERT_GE(savedStdin, 0);
-    ASSERT_GE(::dup2(slaveFd, STDIN_FILENO), 0);
-
-    auto result = parse({"log_analyzer", "--format", "json"});
-
-    ::dup2(savedStdin, STDIN_FILENO);
-    ::close(savedStdin);
-    ::close(masterFd);
-    ::close(slaveFd);
-
     ASSERT_FALSE(result.has_value());
 }
 
