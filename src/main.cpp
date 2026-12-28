@@ -456,6 +456,50 @@ bool writeStatistics(
     return writeReports(std::cerr, reports, jsonIndent);
 }
 
+// Settings that are valid but do not do what they seem to say.
+void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLIOptions& options,
+                       const FilterExpression& expression) {
+    auto patterns = options.regexPatterns;
+    patterns.insert(patterns.end(), options.excludeRegexPatterns.begin(), options.excludeRegexPatterns.end());
+    expression.visit([&](const FilterCondition& condition) {
+        const auto* text = std::get_if<std::string>(&condition.value);
+        if (text && condition.op == FilterOperator::REGEX) patterns.push_back(*text);
+    });
+    if (options.inputFormat != "json") {
+        patterns.push_back(settings.lineParsePattern);
+        patterns.push_back(settings.logEntryStartPattern.value_or(""));
+        for (const auto& mapping : settings.fieldMappings) {
+            const auto* field = std::get_if<LogEntryField>(&mapping.field);
+            if (field && *field == LogEntryField::STRUCTURED_FIELD) {
+                patterns.insert(patterns.end(), mapping.formats.begin(), mapping.formats.end());
+                continue;
+            }
+            for (const auto& format : mapping.formats) {
+                if (!field || *field != LogEntryField::TIMESTAMP) {
+                    std::cerr << "Warning: The format '" << format
+                              << "' has no effect. Only the fields timestamp and structured_field use one.\n";
+                    continue;
+                }
+                // Only the letters: dMYHMS for %d.%M.%Y %H:%M:%S. The month stands beside a day or a year, the minute beside an
+                // hour or a second, and each of them once.
+                static const std::regex other("%[nt%]|%[EO]?(.)|[^%]");
+                static const std::regex mixedUp("M.*[MTR]|[TR].*M|^(?!.*[MTR]).*(m.*[mDFbB]|[DFbB].*m)|(^|[^HIklpSTRz])M(?![HIklpSTRz])|"
+                                                "(^|[^aAbBdejuwyYCgGUVW])m(?![aAbBdejuwyYCgGUVW])");
+                if (std::regex_search(std::regex_replace(format, other, "$1"), mixedUp)) {
+                    std::cerr << "Warning: The time format '" << format << "' seems to mix up %m, the month, and %M, the minute.\n";
+                }
+            }
+        }
+    }
+    // [^]]+, [^] ], [^][] or [^][:space:]], but not [^]* or ([^]) for any character
+    static const std::regex closedTwice(R"(\[\^\](\[[\]:]|([^\[\]\\*+?{()|]|\\[A-Za-z])*\]))");
+    for (const auto& pattern : patterns) {
+        if (std::regex_search(pattern, closedTwice)) {
+            std::cerr << "Warning: [^] in the pattern '" << pattern << "' matches any character. Write [^\\]] for all but ].\n";
+        }
+    }
+}
+
 // The checked options and the objects that both modes work with.
 struct RunContext {
     LogAnalyzer& analyzer;
@@ -821,6 +865,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     const FilterExpression expression(FilterLogicalOperator::AND, std::move(expressions));
+    warnAboutSettings(analyzerSettings, cliOptions, expression);
 
     bool hasLiveInput = false;
     if (!checkInputs(cliOptions, hasLiveInput)) {

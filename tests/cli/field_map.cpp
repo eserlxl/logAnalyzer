@@ -98,6 +98,67 @@ TEST(CliFieldMapTest, TimestampAndLevelAlternativesWorkInEitherMappingOrder) {
     }
 }
 
+TEST(CliFieldMapTest, WarnsAboutMappingsAndPatternsThatMeanSomethingElse) {
+    TempDir tmp;
+    const auto log = tmp.write("app.log", "[03.07.2026 10:15:00] one\n");
+    const auto config = tmp.write("config.json", R"json({
+        "lineParsePattern": "^\\[([^\\]]+)\\] (.*)$",
+        "fieldMappings": [{"field": "when", "groupIndex": 1, "formats": ["%d.%m.%Y %H:%M:%S"]}, {"field": "message", "groupIndex": 2}],
+        "rootFilterExpression": {"condition": {"field": "message", "op": "REGEX", "value": "^[^]]+$"}}
+    })json");
+    const auto warnings = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), log);
+        const auto result = runProgram(args, {.env = {"HOME=" + tmp.path().string()}});
+        EXPECT_EQ(result.exitCode, 0) << result.err;
+        return result.err;
+    };
+    const auto map = [&](const std::string& mapping, const std::string& pattern = R"(^\[([^\]]+)\] (.*)$)") {
+        return warnings({"--pattern", pattern, "--field-map", mapping, "--field-map", "2=message"});
+    };
+    EXPECT_EQ(map("1=timestamp:%d.%m.%Y %H:%M:%S"), "");
+    EXPECT_EQ(map("1=structured_field:([0-9]+)[.]([0-9]+)"), "");
+    EXPECT_TRUE(map(R"(2=structured_field:(\w+)=\[([^]]*)\])").starts_with(R"(Warning: [^] in the pattern '(\w+)=\[([^]]*)\]')"));
+    EXPECT_EQ(map("1=when"), "");
+    EXPECT_EQ(map("1=when:%d.%m.%Y %H:%M:%S"),
+              "Warning: The format '%d.%m.%Y %H:%M:%S' has no effect. Only the fields timestamp and structured_field use one.\n");
+    EXPECT_EQ(map("1=host:%d"), "Warning: The format '%d' has no effect. Only the fields timestamp and structured_field use one.\n");
+    for (const std::string format : {"%d.%M.%Y %H:%M:%S", "%d.%M.%Y %T", "%d.%M.%Y", "%Y-%M-%d %T", "%e/%M %T", "%M/%y", "%d.%m.%Y %H:%m:%S",
+                                     "%d.%M.%Y %H:%m:%S", "%F %I:%m %p", "%H%m%S", "%d.%m.%Y %H Uhr %m", "%d %b %Y %H:%m", "%D %T %M", "%M-%F %R",
+                                     "%d.%M. %H:%M", "%d.%M. %T", "%d.%M. %R", "%H:%m %d.%m.%Y", "%H:%m %d %b %Y", "%b %d %m:%S", "%Od.%OM.%y"}) {
+        EXPECT_TRUE(map("1=time:" + format).starts_with(
+            "Warning: The time format '" + format + "' seems to mix up %m, the month, and %M, the minute.\n")) << format;
+    }
+    for (const std::string format : {"%H:%M %d.%m.%Y", "%d/%b/%Y:%H:%M:%S %z", "%Hh%M, %e %B %Y", "%OH:%OM %Od.%Om.%y", "%M:%S", "%y%m%d %H%M%S", "%F %T",
+                                     "%D %I:%M %p", "%H:%M:%S %m/%d", "%Y-%jT%k:%M", "%s", "%Y년 %m월 %d일 %H시 %M분", "%d %b %Y %I %p %M", "%M %H %d %m",
+                                     "%H %m/%d/%Y", "%d.%m. %H Uhr %M", "%F %H%z:%M",
+                                     "%d.%m.%Y (%b) %H:%M", "%m (%b) %d %R", "%b (%m) %d %T", "%D (%B) %T", "%d%t%m%t%Y %H:%M", "%d%n%m%n%Y %H:%M", "%H%%%M %d.%m.%Y"}) {
+        EXPECT_FALSE(map("1=time:" + format).contains("seems to mix up")) << format;
+    }
+
+    const auto anyCharacter = [](const std::string& pattern) {
+        return "Warning: [^] in the pattern '" + pattern + "' matches any character. Write [^\\]] for all but ].\n";
+    };
+    EXPECT_TRUE(map("1=when", R"(^\[([^]]+)\] (.*)$)").starts_with(anyCharacter(R"(^\[([^]]+)\] (.*)$)")));
+    for (const std::string option : {"--regex", "--exclude-regex"}) {
+        EXPECT_TRUE(warnings({option, "a[^]]b"}).starts_with(anyCharacter("a[^]]b"))) << option;
+    }
+    EXPECT_TRUE(warnings({"--multiline-start-pattern", R"(a[^]"]b)"}).starts_with(anyCharacter(R"(a[^]"]b)")));
+    for (const std::string pattern : {"a[^],]b", "a[^]}]b", "a[^]\\s]b", "a[^][]b", "a[^][:space:]]b"}) {
+        EXPECT_TRUE(warnings({"--regex", pattern}).starts_with(anyCharacter(pattern))) << pattern;
+    }
+    // Any text, also over several lines
+    for (const std::string pattern : {R"(\[([^]*?)\])", R"(\[([^]*?)])", R"(a[^](b)])", R"(a[^]{1,40}\])", R"(a[^](b)\])", R"([[^](a)\])", R"(a[^][b-d]\])", R"(a[^]\])"}) {
+        EXPECT_FALSE(warnings({"--regex", pattern}).contains("any character")) << pattern;
+    }
+    EXPECT_TRUE(warnings({"--expression", "message regex 'a[^]]b'"}).starts_with(anyCharacter("a[^]]b")));
+    EXPECT_EQ(warnings({"--config", config}),
+              "Warning: The format '%d.%m.%Y %H:%M:%S' has no effect. Only the fields timestamp and structured_field use one.\n" +
+              anyCharacter("^[^]]+$"));
+    // JSON input does not use the pattern and the mappings.
+    EXPECT_EQ(runProgram({"-", "--config", config, "--input-format", "json", "--on-parse-error", "skip"}, {.input = "{}\n"}).err,
+              anyCharacter("^[^]]+$"));
+}
+
 TEST(CliFieldMapTest, OneGroupAcceptsSeveralTimeFormatsInAnyOrder) {
     const ProgramOptions options{
         .input = "2026-01-01 10:00:00 ERROR: hi\n02/Jan/2026:11:12:13 INFO: bye\n2026-01-03 10:00:00 UTC INFO: end\n",
