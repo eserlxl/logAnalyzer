@@ -24,15 +24,9 @@ bool isAsciiDigit(char c) {
 }
 
 bool parseFixedUnsignedDigits(std::string_view sv, int& out) {
-    if (sv.empty()) {
-        return false;
-    }
-    for (char c : sv) {
-        if (!isAsciiDigit(c)) {
-            return false;
-        }
-    }
-    const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
+    unsigned value = 0; // from_chars takes a minus sign for a signed number.
+    const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
+    out = static_cast<int>(value);
     return ec == std::errc{} && ptr == sv.data() + sv.size();
 }
 
@@ -243,6 +237,22 @@ bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time, 
     return true;
 }
 
+// Reads the numbers of "YYYY-MM-DD HH:MM[:SS]". The caller checks the length and the separators, convertFormattedTime the calendar.
+bool readFixedFields(std::string_view text, bool hasSeconds, std::tm& tm) {
+    int year = 0, month = 0;
+    if (!parseFixedUnsignedDigits(text.substr(0, 4), year) ||
+        !parseFixedUnsignedDigits(text.substr(5, 2), month) ||
+        !parseFixedUnsignedDigits(text.substr(8, 2), tm.tm_mday) ||
+        !parseFixedUnsignedDigits(text.substr(11, 2), tm.tm_hour) ||
+        !parseFixedUnsignedDigits(text.substr(14, 2), tm.tm_min) ||
+        (hasSeconds && !parseFixedUnsignedDigits(text.substr(17, 2), tm.tm_sec))) {
+        return false;
+    }
+    tm.tm_year = year - 1900;
+    tm.tm_mon = month - 1;
+    return true;
+}
+
 // Fast path for common fixed-width formats to avoid istringstream/get_time setup on every line.
 bool parseStandardDateTimeTm(std::string_view text, std::string_view format, std::tm& tm) {
     char sep = '\0';
@@ -266,27 +276,7 @@ bool parseStandardDateTimeTm(std::string_view text, std::string_view format, std
         return false;
     }
 
-    int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
-    if (!parseFixedUnsignedDigits(text.substr(0, 4), year) ||
-        !parseFixedUnsignedDigits(text.substr(5, 2), month) ||
-        !parseFixedUnsignedDigits(text.substr(8, 2), day) ||
-        !parseFixedUnsignedDigits(text.substr(11, 2), hour) ||
-        !parseFixedUnsignedDigits(text.substr(14, 2), minute) ||
-        !parseFixedUnsignedDigits(text.substr(17, 2), second)) {
-        return false;
-    }
-    if (month < 1 || month > 12 || day < 1 || day > 31 ||
-        hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
-        return false;
-    }
-
-    tm.tm_year = year - 1900;
-    tm.tm_mon = month - 1;
-    tm.tm_mday = day;
-    tm.tm_hour = hour;
-    tm.tm_min = minute;
-    tm.tm_sec = second;
-    return true;
+    return readFixedFields(text, true, tm);
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
@@ -322,19 +312,9 @@ parseFixedDateTime(std::string_view input, bool iso) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date/time separator: " + formatErrorPreview(input)));
     }
 
-    int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
-    if (!parseFixedUnsignedDigits(input.substr(0, 4), year) ||
-        !parseFixedUnsignedDigits(input.substr(5, 2), month) ||
-        !parseFixedUnsignedDigits(input.substr(8, 2), day) ||
-        !parseFixedUnsignedDigits(input.substr(11, 2), hour) ||
-        !parseFixedUnsignedDigits(input.substr(14, 2), minute) ||
-        (hasSeconds && !parseFixedUnsignedDigits(input.substr(17, 2), second))) {
+    std::tm tm{};
+    if (!readFixedFields(input, hasSeconds, tm)) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid numeric fields in timestamp: " + formatErrorPreview(input)));
-    }
-
-    if (month < 1 || month > 12 || day < 1 || day > 31 ||
-        hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Date/time component out of range: " + formatErrorPreview(input)));
     }
 
     size_t pos = hasSeconds ? 19 : 16;
@@ -343,55 +323,38 @@ parseFixedDateTime(std::string_view input, bool iso) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid fractional seconds in timestamp: " + formatErrorPreview(input)));
     }
 
-    enum class TzMode { Local, Utc, Offset };
-    TzMode tzMode = TzMode::Local;
+    bool utc = false;
     int offsetSeconds = 0;
 
     if (pos < input.size()) {
         const std::string_view tz = input.substr(pos);
         if (tz == "Z" || tz == "z") {
-            tzMode = TzMode::Utc;
+            utc = true;
         } else if (tz[0] == '+' || tz[0] == '-') {
             const int sign = (tz[0] == '-') ? -1 : 1;
+            const bool colon = tz.size() == 6 && tz[3] == ':';
             int offsetHours = 0;
             int offsetMinutes = 0;
-            if (tz.size() == 6 && tz[3] == ':') {
-                if (!parseFixedUnsignedDigits(tz.substr(1, 2), offsetHours) ||
-                    !parseFixedUnsignedDigits(tz.substr(4, 2), offsetMinutes)) {
-                    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + formatErrorPreview(input)));
-                }
-            } else if (tz.size() == 5) {
-                if (!parseFixedUnsignedDigits(tz.substr(1, 2), offsetHours) ||
-                    !parseFixedUnsignedDigits(tz.substr(3, 2), offsetMinutes)) {
-                    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + formatErrorPreview(input)));
-                }
-            } else if (tz.size() == 3) {
-                if (!parseFixedUnsignedDigits(tz.substr(1, 2), offsetHours)) {
-                    return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + formatErrorPreview(input)));
-                }
-            } else {
+            if (!colon && tz.size() != 5 && tz.size() != 3) {
                 return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid timezone offset format: " + formatErrorPreview(input)));
+            }
+            if (!parseFixedUnsignedDigits(tz.substr(1, 2), offsetHours) ||
+                (tz.size() > 3 && !parseFixedUnsignedDigits(tz.substr(colon ? 4 : 3), offsetMinutes))) {
+                return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid offset value: " + formatErrorPreview(input)));
             }
 
             if (offsetHours > 23 || offsetMinutes > 59) {
                 return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Offset hours must be < 24 and minutes < 60: " + formatErrorPreview(input)));
             }
             offsetSeconds = sign * ((offsetHours * 3600) + (offsetMinutes * 60));
-            tzMode = TzMode::Offset;
+            utc = true;
         } else {
             return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Trailing characters in timestamp: " + formatErrorPreview(input)));
         }
     }
 
-    std::tm tm{};
-    tm.tm_year = year - 1900;
-    tm.tm_mon = month - 1;
-    tm.tm_mday = day;
-    tm.tm_hour = hour;
-    tm.tm_min = minute;
-    tm.tm_sec = second;
     std::time_t time;
-    if (!convertFormattedTime(tm, tzMode != TzMode::Local, time)) {
+    if (!convertFormattedTime(tm, utc, time)) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to convert to time_t or invalid date: " + formatErrorPreview(input)));
     }
 
@@ -405,7 +368,6 @@ checkedShiftTime(std::chrono::system_clock::time_point base,
                  std::chrono::microseconds delta,
                  bool subtract) {
     using SysDur = std::chrono::system_clock::duration;
-    using Rep = SysDur::rep;
 
     constexpr auto minUs = std::chrono::duration_cast<std::chrono::microseconds>(SysDur::min());
     constexpr auto maxUs = std::chrono::duration_cast<std::chrono::microseconds>(SysDur::max());
@@ -415,29 +377,14 @@ checkedShiftTime(std::chrono::system_clock::time_point base,
             "Time out of range: duration exceeds representable range."));
     }
 
-    const SysDur shift = std::chrono::duration_cast<SysDur>(delta);
-    const Rep baseCount = base.time_since_epoch().count();
-    const Rep shiftCount = shift.count();
-    constexpr Rep minCount = SysDur::min().count();
-    constexpr Rep maxCount = SysDur::max().count();
-
-    if (!subtract) {
-        if ((shiftCount > 0 && baseCount > maxCount - shiftCount) ||
-            (shiftCount < 0 && baseCount < minCount - shiftCount)) {
-            return std::unexpected(ErrorCode::Error(
-                Code::ConversionError,
-                "Time out of range: shifted timestamp exceeds representable range."));
-        }
-        return std::chrono::system_clock::time_point(SysDur(baseCount + shiftCount));
-    }
-
-    if ((shiftCount > 0 && baseCount < minCount + shiftCount) ||
-        (shiftCount < 0 && baseCount > maxCount + shiftCount)) {
+    const auto shift = std::chrono::duration_cast<SysDur>(subtract ? -delta : delta);
+    const auto time = base.time_since_epoch();
+    if (shift > SysDur::zero() ? time > SysDur::max() - shift : time < SysDur::min() - shift) {
         return std::unexpected(ErrorCode::Error(
             Code::ConversionError,
-            "Time out of range: shifted timestamp precedes representable range."));
+            std::string("Time out of range: shifted timestamp ") + (subtract ? "precedes" : "exceeds") + " representable range."));
     }
-    return std::chrono::system_clock::time_point(SysDur(baseCount - shiftCount));
+    return base + shift;
 }
 
 std::expected<std::chrono::microseconds, ErrorCode::Error> parseDuration(const std::string& durationStr, bool allowExtendedUnits) {
@@ -465,45 +412,34 @@ std::expected<std::chrono::microseconds, ErrorCode::Error> parseDuration(const s
             "Duration value out of range: " + formatErrorPreview(durationStr)));
     }
 
-    const auto toMicroseconds = [&](long long multiplier) -> std::expected<std::chrono::microseconds, ErrorCode::Error> {
-        const auto maxMicros = std::chrono::microseconds::max().count();
-        if (value < 0 || multiplier <= 0 || value > maxMicros / multiplier) {
-            return std::unexpected(ErrorCode::Error(
-                Code::ConversionError,
-                "Duration value out of range: " + formatErrorPreview(durationStr)));
-        }
-        return std::chrono::microseconds(value * multiplier);
+    struct Unit {
+        std::string_view shortName, longName;
+        long long micros;
+        bool extended = false;
     };
-
-    constexpr long long microsPerMicrosecond = 1LL;
-    constexpr long long microsPerMillisecond = 1000LL;
-    constexpr long long microsPerSecond = 1000LL * 1000LL;
-    constexpr long long microsPerMinute = 60LL * microsPerSecond;
-    constexpr long long microsPerHour = 60LL * microsPerMinute;
-    constexpr long long microsPerDay = 24LL * microsPerHour;
-    constexpr long long microsPerWeek = 7LL * microsPerDay;
-    constexpr long long microsPerMonthApprox = 30LL * microsPerDay;
-    constexpr long long microsPerYearApprox = 365LL * microsPerDay;
-
-    std::string unit = matches[2].str();
-
-    if (unit == "us") return toMicroseconds(microsPerMicrosecond);
-    if (unit == "ms") return toMicroseconds(microsPerMillisecond);
-    if (unit == "s" || unit == "second" || unit == "seconds") return toMicroseconds(microsPerSecond);
-    if (unit == "m" || unit == "minute" || unit == "minutes") return toMicroseconds(microsPerMinute);
-    if (unit == "h" || unit == "hour" || unit == "hours") return toMicroseconds(microsPerHour);
-    if (unit == "d" || unit == "day" || unit == "days") return toMicroseconds(microsPerDay);
-
-    if (allowExtendedUnits) {
-        if (unit == "w" || unit == "week" || unit == "weeks") return toMicroseconds(microsPerWeek);
-        if (unit == "M" || unit == "month" || unit == "months") return toMicroseconds(microsPerMonthApprox);
-        if (unit == "y" || unit == "year" || unit == "years") return toMicroseconds(microsPerYearApprox);
+    constexpr long long second = 1000LL * 1000LL;
+    constexpr long long day = 24LL * 60LL * 60LL * second;
+    static constexpr Unit units[] = { // every unit of the pattern above
+        {"us", "us", 1}, {"ms", "ms", 1000}, {"s", "second", second}, {"m", "minute", 60 * second},
+        {"h", "hour", 60 * 60 * second}, {"d", "day", day}, {"w", "week", 7 * day, true},
+        {"M", "month", 30 * day, true}, {"y", "year", 365 * day, true},
+    };
+    const std::string unit = matches[2].str();
+    const auto known = std::ranges::find_if(units, [&](const Unit& u) {
+        return unit == u.shortName || unit == u.longName || unit == std::string(u.longName) + 's';
+    });
+    if (known->extended && !allowExtendedUnits) {
+        return std::unexpected(ErrorCode::Error(
+            Code::TimestampParsingFailed,
+            "Unsupported duration unit '" + unit + "' in " + formatErrorPreview(durationStr) +
+            " (expected a duration like 30m, 2h, 1d)"));
     }
-
-    return std::unexpected(ErrorCode::Error(
-        Code::TimestampParsingFailed,
-        "Unsupported duration unit '" + unit + "' in " + formatErrorPreview(durationStr) +
-        " (expected a duration like 30m, 2h, 1d)"));
+    if (value > std::chrono::microseconds::max().count() / known->micros) {
+        return std::unexpected(ErrorCode::Error(
+            Code::ConversionError,
+            "Duration value out of range: " + formatErrorPreview(durationStr)));
+    }
+    return std::chrono::microseconds(value * known->micros);
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseRelativeTime(const std::string& timeStr) {
@@ -520,26 +456,13 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseRela
         return localMidnightOffsetDays(now, 1);
     }
 
-    static const std::regex ago_regex = compileRegex(R"(^(\d+\s*[a-zA-Z]+)\s+ago$)", std::regex::icase);
-    static const std::regex in_regex = compileRegex(R"(^in\s+(\d+\s*[a-zA-Z]+)$)", std::regex::icase);
+    static const std::regex relative = compileRegex(R"((in\s+)?(\d+\s*[a-zA-Z]+)(\s+ago)?)", std::regex::icase);
     std::smatch matches;
-
-    if (std::regex_match(timeStr, matches, ago_regex)) {
-        auto duration_str = matches[1].str();
-        auto duration = parseDuration(duration_str, true);
-        if (!duration) {
-            return std::unexpected(duration.error());
-        }
-        return checkedShiftTime(now, *duration, true);
-    }
-
-    if (std::regex_match(timeStr, matches, in_regex)) {
-        auto duration_str = matches[1].str();
-        auto duration = parseDuration(duration_str, true);
-        if (!duration) {
-            return std::unexpected(duration.error());
-        }
-        return checkedShiftTime(now, *duration, false);
+    // "in 5m" or "5m ago", but not both at once.
+    if (std::regex_match(timeStr, matches, relative) && matches[1].matched != matches[3].matched) {
+        const auto duration = parseDuration(matches[2].str(), true);
+        if (!duration) return std::unexpected(duration.error());
+        return checkedShiftTime(now, *duration, matches[3].matched);
     }
 
     return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid relative time format: " + timeStr));

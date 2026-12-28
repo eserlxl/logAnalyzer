@@ -191,6 +191,8 @@ TEST(UtilsTime, ParseRelativeTime) {
     // Test invalid formats
     EXPECT_FALSE(parseRelativeTime("10x ago").has_value());
     EXPECT_FALSE(parseRelativeTime("in s").has_value());
+    EXPECT_FALSE(parseRelativeTime("5m").has_value());
+    EXPECT_FALSE(parseRelativeTime("in 5m ago").has_value());
     EXPECT_FALSE(parseRelativeTime("yesterday ").has_value()); // Trailing space
     EXPECT_FALSE(parseRelativeTime("  tomorrow").has_value()); // Leading space
     EXPECT_FALSE(parseRelativeTime("last week").has_value());
@@ -243,6 +245,8 @@ TEST(UtilsTime, ParseISO8601) {
     auto tp_utc = parseISO8601("2023-10-27T10:30:00Z").value();
     EXPECT_EQ(parseISO8601("2023-10-27T11:29:00+00:59").value(), tp_utc);
     EXPECT_FALSE(parseISO8601("2023-10-27T11:30:00+00:60"));
+    EXPECT_FALSE(parseISO8601("2023-10-27T11:30:00+01030"));
+    EXPECT_FALSE(parseISO8601("2023-10-27T11:30:00+-1:00"));
     // To properly test UTC, we create a UTC time representation
     std::tm tm_utc = {};
     tm_utc.tm_year = 2023 - 1900;
@@ -701,6 +705,11 @@ TEST(UtilsTime, RelativeTimeAndCheckedShiftRejectOverflow) {
         true);
     ASSERT_FALSE(directOverflow.has_value());
     EXPECT_EQ(directOverflow.error().code, Code::ConversionError);
+
+    using std::chrono::system_clock;
+    const auto beforeAll = checkedShiftTime(system_clock::time_point::min(), std::chrono::microseconds(1), true);
+    ASSERT_FALSE(beforeAll.has_value());
+    EXPECT_EQ(beforeAll.error().message, "Time out of range: shifted timestamp precedes representable range.");
 }
 
 TEST(UtilsTime, CliTimeAcceptsDateOnlyAndUnpaddedLocalTimes) {
