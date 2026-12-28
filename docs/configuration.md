@@ -168,7 +168,7 @@ In `warn` mode, truncation reports the entry's start line.
 In both batch and streaming modes, lines that fail to parse are never emitted as entries:
 - `ignore` / `skip`: drops unparseable lines silently.
 - `warn` / `log`: drops unparseable lines and writes up to 10 warnings per input (plus one summary line) to stderr.
-- `throw` / `fail`: reports the first failure and exits with status `1`.
+- `throw` / `fail`: reports the first failure and exits with an error status.
 
 If only a field fails, `ignore` and `warn` keep the entry. The warning limit also
 applies to these errors. Use `throw` to reject them.

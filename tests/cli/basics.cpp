@@ -266,6 +266,31 @@ TEST(CliBasicsTest, ExitCodeReturnsOneWhenNothingMatches) {
     EXPECT_EQ(counted.out, "1\n");
 }
 
+TEST(CliBasicsTest, ExitCodeTellsErrorsFromAnEmptyResult) {
+    TempDir dir;
+    const std::string log = dir.write("app.log", "2026-01-01 10:00:01 INFO: Hello\nno entry\n");
+    const std::vector<std::vector<std::string>> failing{
+        {log + ".missing"}, {log, "--no-such-option"}, {log, "--expression", "level ="}, {log, "--on-parse-error", "fail"},
+        {log, "--output", log}, {log, "--config", log}};
+    for (const auto& command : failing) {
+        for (const bool stream : {false, true}) {
+            auto args = command;
+            if (stream) args.push_back("--stream");
+            SCOPED_TRACE(::testing::PrintToString(args));
+            EXPECT_EQ(runProgram(args).exitCode, 1);
+            for (const char* option : {"--exit-code", "--exit-code=true", "--exit-code=false"}) {
+                args.push_back(option);
+                const auto result = runProgram(args);
+                EXPECT_EQ(result.exitCode, std::string_view(option).ends_with("false") ? 1 : 2) << option;
+                EXPECT_NE(result.err, "");
+                args.pop_back();
+            }
+        }
+    }
+    EXPECT_EQ(runProgram({"--help", "--exit-code"}).exitCode, 0);
+    EXPECT_EQ(runProgram({"--no-such-option", "--", "--exit-code.log"}).exitCode, 1);
+}
+
 TEST(CliBasicsTest, MissingFileExitsNonZeroWithStderr) {
     TempDir dir;
     const std::string missingPath = (dir.path() / "does_not_exist.log").string();

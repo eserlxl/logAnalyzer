@@ -354,7 +354,7 @@ logAnalyzer server.log --level CRITICAL --expression 'msg contains "failed to co
     --max-multiline-buffer 10MB
   ```
 - **Parse error behavior:**
-  Drop unparseable lines with warnings on stderr (`warn`), drop them silently (`skip`), or exit with status `1` on the first error (`fail`):
+  Drop unparseable lines with warnings on stderr (`warn`), drop them silently (`skip`), or stop with an error status at the first error (`fail`):
   ```bash
   logAnalyzer app.log --on-parse-error warn
   ```

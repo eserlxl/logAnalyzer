@@ -25,7 +25,7 @@ Only `--offset` accepts zero, including `+0`.
 | `--color OPT` | | Controls ANSI color: `always`, `auto` (colors when stdout is a TTY, not redirected to a file, and `NO_COLOR` is unset or empty), or `never`. | `auto` |
 | `--stream` | | Reads one entry at a time. Writes entries in `text`, `csv`, or `ndjson` format. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
-| `--exit-code` | | Exits with status `0` for a nonempty page and `1` for an empty page in both modes. Errors also return a nonzero status. | `false` |
+| `--exit-code` | | Exits with status `0` for a nonempty page and `1` for an empty page in both modes. An error gives `2` instead of `1`, as with `grep`. | `false` |
 
 On POSIX systems, when writing to standard output, `logAnalyzer` checks whether the shell redirected it
 to the same regular file as an input (including active stdin), any loaded configuration file or the active
@@ -52,7 +52,7 @@ waits until analysis succeeds before opening the file.
 | `--multiline-start-pattern REGEX` | Regex matching the start of a new multi-line entry (e.g., `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [A-Z]+:`). Continuation lines are appended to the current entry until the next match or EOF. A warning names an input without a matching line. | `(disabled)` |
 | `--max-multiline-buffer SIZE` | Limits a multi-line entry in bytes. The first line stays whole. Accepts raw bytes or a [size suffix](configuration.md#top-level-keys). `1MB` means 1,048,576 bytes. | `10MB` |
 | `--field-map MAPPING` | Maps a 1-based regex capture group to a field: `INDEX=FIELD[:FORMAT]`. Only `timestamp` and `structured_field` use a `FORMAT`. Standard names (case-insensitive): `timestamp` (`time`), `level` (`lvl`, `severity`), `message` (`msg`, `text`), `id` (`pid`), `source_file` (`source`, `sourceFile`, `file`, `filename`), `line_number` (`line`, `lineNumber`, `line_no`, `lineno`), `thread_id` (`thread`, `threadId`, `tid`, `thread-id`), `module`, `host`, `structured_field`. Unknown names become custom fields. Repeat for each group. | `1=timestamp:%Y-%m-%d %H:%M:%S`, `2=level`, `3=message` |
-| `--on-parse-error OPT` | `skip`/`ignore` drops unparseable lines silently. `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line. Both keep entries with field errors, which count toward the warning cap. `fail`/`throw` exits with status `1` on the first unparseable line or field error and prints `Error: <file> line <n>: <reason>` to stderr. | `warn` |
+| `--on-parse-error OPT` | `skip`/`ignore` drops unparseable lines silently. `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line. Both keep entries with field errors, which count toward the warning cap. `fail`/`throw` exits with an error status on the first unparseable line or field error and prints `Error: <file> line <n>: <reason>` to stderr. | `warn` |
 
 #### JSON input
 
@@ -83,7 +83,7 @@ the time as a string if you need nanoseconds. Numeric levels use decimal keys fo
 
 An unrecognized level name or number produces an `Unknown log level` warning by default.
 Both `warn` and `skip` keep the entry with level `UNKNOWN`. Only `warn` prints the warning.
-`--on-parse-error fail` exits with status `1`. The name `UNKNOWN` and values explicitly mapped
+`--on-parse-error fail` exits with an error status. The name `UNKNOWN` and values explicitly mapped
 to it are valid. For example, use `--map-level NOTICE=INFO` or `--map-level 75=UNKNOWN`.
 A missing level produces a separate `Missing 'level' field` error.
 
@@ -410,14 +410,14 @@ lines. Use a parser that reads successive JSON values in that case.
 Without `--stats-output`, the final reports go to stderr after a line `--- Statistics ---`.
 When batch results go to stdout, the program writes the reports before the first row or count.
 Piping the results to `head` leaves the full report intact.
-If the `--stats-output` path is a folder, lies in a missing folder or may not be written, the program exits with status `1`
+If the `--stats-output` path is a folder, lies in a missing folder or may not be written, the program exits with an error status
 before reading the input. If writing the file fails later, the program still exits before printing batch results.
 With `--output` or `--stream`, the program writes the final reports only after writing
 the results successfully.
 
 Streaming interval reports always go to stderr without a heading, even when
 the final reports go to a file. If a final or interval report cannot be written
-to stderr, the program exits with status `1`. A failed interval report stops
+to stderr, the program exits with an error status. A failed interval report stops
 input processing after the current row and skips the final report.
 
 The number from `--count` and the final reports appear at the end of the input. Ctrl-C ends the program

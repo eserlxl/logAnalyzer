@@ -425,7 +425,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     }, "Keep the first entry per unique value. Repeat to match all fields together. Standard fields: level, message, source (alias: source_file), id, lineNumber (alias: line_number, line), threadId (alias: thread_id, thread, tid), module, host, timestamp (alias: time). Any other name, or custom.KEY, is a custom field key.")
        ->trigger_on_parse();
     app.add_flag("--dedup-keep-last", appOptions.dedupKeepLast, "With --dedup-field, keep the last entry per key (batch mode only; ignored with --stream).");
-    app.add_flag("--exit-code", appOptions.exitCodeMode, "Exit with status 0 if at least one entry matched, 1 if none (grep-style, for scripting). Errors still exit non-zero.");
+    app.add_flag("--exit-code", appOptions.exitCodeMode, "Exit with status 0 if at least one entry matched, 1 if none, 2 after an error (as grep does, for scripting).");
 
     const auto positiveSize = decimalInteger(std::size_t{1});
     const auto positiveInt = decimalInteger(1);

@@ -903,17 +903,9 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
 
     return pageSize;
 }
-} // namespace
 
-int main(int argc, char *argv[]) {
-#if !defined(_WIN32)
-    // The next file to be opened would take the number of a closed standard stream, and messages would go into that file.
-    // A directory fills the gap: reading, writing and names such as /dev/stdin still fail.
-    for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
-        if (::fcntl(fd, F_GETFD) == -1) (void)::open("/", O_RDONLY);
-    }
-#endif
-
+// Returns the exit status, or nothing after an error that it has reported.
+std::optional<int> runCommandLine(int argc, char* argv[], bool& exitCodeMode) {
     // Standard input that is shared with C streams takes a call for each letter.
     std::ios::sync_with_stdio(false);
 
@@ -923,21 +915,24 @@ int main(int argc, char *argv[]) {
     if (!expectedConfig) {
         // Print the error message and exit.
         std::cerr << expectedConfig.error().message << '\n';
-        return 1;
+        // An invalid command line leaves no parsed options.
+        exitCodeMode = std::any_of(argv, argv + argc, [](std::string_view arg) { return arg == "--exit-code" || arg == "--exit-code=true"; });
+        return std::nullopt;
     }
 
     auto [cliSettings, cliOptions] = std::move(expectedConfig.value());
+    exitCodeMode = cliOptions.exitCodeMode;
     if (cliOptions.exitAfterParse) {
         return 0;
     }
     if (cliOptions.tailMode) {
         std::cerr << "Error: Following a file is not implemented. Use tail -F FILE | logAnalyzer - --stream\n";
-        return 1;
+        return std::nullopt;
     }
 
     auto pathsToKeep = cliOptions.filePaths;
     if (!loadAndValidateSettings(cliSettings, cliOptions, analyzerSettings, pathsToKeep)) {
-        return 1;
+        return std::nullopt;
     }
 
     const auto parserErrorAction = analyzerSettings.parserErrorAction.value_or(ParserErrorAction::Warn);
@@ -948,7 +943,7 @@ int main(int argc, char *argv[]) {
     prepareExportSettings(exportSettings, cliOptions);
 
     if (!validateOutputPaths(outputPath, cliOptions, pathsToKeep, !analyzerSettings.statisticConfigs.empty())) {
-        return 1;
+        return std::nullopt;
     }
 
     const auto& statisticConfigs = analyzerSettings.statisticConfigs;
@@ -963,7 +958,7 @@ int main(int argc, char *argv[]) {
         if (result) result = analyzer.selectParser(cliOptions.inputFormat);
         if (!result) {
             std::cerr << "Error: " << result.error().message << '\n';
-            return 1;
+            return std::nullopt;
         }
     }
     OutputTarget output(outputPath);
@@ -980,14 +975,14 @@ int main(int argc, char *argv[]) {
     CompositeFilter rootFilter(CompositeFilter::Logic::AND);
     std::vector<FilterExpression> expressions;
     if (!buildFilters(analyzerSettings, cliOptions, rootFilter, expressions)) {
-        return 1;
+        return std::nullopt;
     }
     const FilterExpression expression(FilterLogicalOperator::AND, std::move(expressions));
     warnAboutSettings(analyzerSettings, cliOptions, expression);
 
     bool hasLiveInput = false;
     if (!checkInputs(cliOptions, hasLiveInput)) {
-        return 1;
+        return std::nullopt;
     }
 
     auto inputPaths = cliOptions.filePaths;
@@ -1004,12 +999,27 @@ int main(int argc, char *argv[]) {
     const bool writeStatsFirst = !cliOptions.streamMode && outputPath.empty();
     const auto matchCount = cliOptions.streamMode ? runStreamMode(run, hasLiveInput) : runBatchMode(run, writeStatsFirst);
     if (!matchCount || !output.writeOk()) {
-        return 1;
+        return std::nullopt;
     }
     if (!statisticConfigs.empty() &&
         (writeStatsFirst ? cliOptions.statsOutputPath.empty() && !std::cerr
                          : !writeStatistics(analyzer, cliOptions, exportSettings.jsonIndent.value_or(-1)))) {
-        return 1;
+        return std::nullopt;
     }
     return CLIConfigHelpers::resolveExitCode(cliOptions.exitCodeMode, *matchCount);
+}
+} // namespace
+
+int main(int argc, char *argv[]) {
+#if !defined(_WIN32)
+    // The next file to be opened would take the number of a closed standard stream, and messages would go into that file.
+    // A directory fills the gap: reading, writing and names such as /dev/stdin still fail.
+    for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+        if (::fcntl(fd, F_GETFD) == -1) (void)::open("/", O_RDONLY);
+    }
+#endif
+
+    bool exitCodeMode = false;
+    if (const auto status = runCommandLine(argc, argv, exitCodeMode)) return *status;
+    return exitCodeMode ? 2 : 1; // As with grep, 1 would mean that nothing matched.
 }
