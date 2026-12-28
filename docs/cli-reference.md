@@ -126,7 +126,8 @@ Repeat the option to accept several formats for one group, such as
 The last one given is tried first.
 
 Log4j and Logback pad level names, as in `[INFO ]`. Blanks around a captured time, level, line number
-or ID do not count. Other fields keep the captured text.
+or ID do not count. Other fields keep them, so leave them outside the group: `\[ *([^\]]+)\]` captures
+`main` from `[           main]`.
 
 At the end of a timestamp format, `%Z` requires `UTC` or `GMT`. Both select UTC.
 For example, `--field-map '1=timestamp:%Y-%m-%d %H:%M:%S %Z'` reads

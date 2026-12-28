@@ -145,6 +145,7 @@ std::optional<std::string> withoutFraction(const std::string& text, const std::s
     // The prefix can contain variable-width fields and decimal separators of its own.
     std::istringstream stream(text);
     stream.imbue(std::locale::classic());
+    stream >> std::ws;
     auto prefix = format.substr(0, seconds + 1);
     if (zone == std::string::npos) {
         std::tm tm{};
@@ -156,7 +157,7 @@ std::optional<std::string> withoutFraction(const std::string& text, const std::s
         std::chrono::from_stream(stream, prefix.c_str(), elapsed);
         if (stream.fail() && zone < seconds && prefix[zone - 1] == '%') {
             stream.clear();
-            stream.seekg(0);
+            stream.seekg(0) >> std::ws;
             std::chrono::from_stream(stream, prefix.insert(zone, "E").c_str(), elapsed);
         }
     }
@@ -177,6 +178,7 @@ readOffsetTime(const std::string& text, const std::string& format, size_t zone, 
     const auto read = [&](const std::string& fmt) {
         std::istringstream stream(text);
         stream.imbue(std::locale::classic());
+        stream >> std::ws; // from_stream refuses blanks in front of a number.
         std::chrono::from_stream(stream, fmt.c_str(), local, static_cast<std::string*>(nullptr), &offset);
         if (stream.fail() || abs(offset) >= hours(24)) return false;
         stream >> std::ws;

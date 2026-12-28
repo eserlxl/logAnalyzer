@@ -300,6 +300,10 @@ TEST(TimeParserWithFormats, FractionsPreserveOffsetsAndClockLimits) {
               base + 250ms);
     EXPECT_EQ(Utils::parseTimeWithFormats("+02:00 06/Dec/2026 12:03:00.25", {"%z %d/%b/%Y %T"}),
               base + 250ms);
+    // Blanks around a time do not count.
+    EXPECT_EQ(Utils::parseTimeWithFormats(" 06/Dec/2026:12:03:00 +02:00 ", {"%d/%b/%Y:%H:%M:%S %z"}), base);
+    EXPECT_EQ(Utils::parseTimeWithFormats("\t06/Dec/2026:12:03:00.25 +02:00 ", {"%d/%b/%Y:%H:%M:%S %z"}), base + 250ms);
+    EXPECT_EQ(Utils::parseTimeWithFormats(" 06/Dec/2026 +02:00 12:03:00.25", {"%d/%b/%Y %z %T"}), base + 250ms);
     const std::vector<std::string> formats{"%d/%m/%Y %H:%M:%SZ"};
     EXPECT_EQ(Utils::parseTimeWithFormats("21/09/1677 00:12:43.145224192Z", formats), system_clock::time_point::min());
     const auto overflow = Utils::parseTimeWithFormats("11/04/2262 23:47:16.854775808Z", formats);
