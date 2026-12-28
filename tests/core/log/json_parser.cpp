@@ -109,6 +109,19 @@ TEST(JsonLogParserTest, NamesOfTheExportComeFirst) {
     ASSERT_TRUE(undated) << undated.error().toString();
     EXPECT_FALSE(undated->timestamp);
     EXPECT_FALSE(parser.parseLine(R"({"timestamp":null,"level":"INFO","message":"a"})", 1, "app.ndjson"));
+    // It expands structured data that is JSON.
+    const std::pair<std::string, std::optional<std::string>> written[] = {
+        {R"({"job":"a","ok":false})", R"({"job":"a","ok":false})"}, {R"("job=a")", "job=a"}, {"5", "5"}, {"null", std::nullopt}};
+    for (const auto& [value, expected] : written) {
+        const auto read = parser.parseLine(
+            R"({"TIMESTAMP":0,"LEVEL":"INFO","MESSAGE":"a","user":"bob","STRUCTURED_FIELD":)" + value + "}", 1, "app.ndjson");
+        ASSERT_TRUE(read) << read.error().toString();
+        EXPECT_EQ(read->structuredData, expected);
+        // The default output leaves structured data out, so the key also stays a custom field.
+        std::map<std::string, std::string> custom{{"user", "bob"}};
+        if (expected) custom.emplace("STRUCTURED_FIELD", *expected);
+        EXPECT_EQ(read->customFields, custom);
+    }
 }
 
 TEST(JsonLogParserTest, AnObjectOrArrayUnderAnOptionalKeyIsACustomField) {

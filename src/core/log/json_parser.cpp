@@ -193,8 +193,11 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     };
     readNumber("LINE_NUMBER", entry.sourceLineNumber);
     readNumber("ID", entry.id);
+    if (const auto it = j.find("STRUCTURED_FIELD"); it != j.end()) {
+        // The export expands a text that is JSON. The key stays a custom field, because the default output leaves structured data out.
+        if (!it->is_null()) entry.structuredData = it->is_string() ? it->get<std::string>() : it->dump();
     // A value of the wrong type is an error, not a reason to describe the other keys here.
-    if (!readString({"structuredData"}, entry.structuredData) && !j.empty()) {
+    } else if (!readString({"structuredData"}, entry.structuredData) && !j.empty()) {
         entry.structuredData = j.dump();
     }
 
