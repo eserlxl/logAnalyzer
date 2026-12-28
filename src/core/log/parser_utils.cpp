@@ -3,6 +3,7 @@
 
 #include "core/log/parser_utils.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdio>
@@ -94,6 +95,64 @@ size_t pairAtStart(std::string_view text) noexcept {
     if (pos == 0) return 0;
     while (pos < text.size() && isBlankInLine(text[pos])) ++pos;
     return pos < text.size() && text[pos] == '=' ? pos : 0;
+}
+
+// 1 to 4 for a bracket that opens at this place, -1 to -4 for one that closes, otherwise 0. The signs < and > also compare
+// and point somewhere, as in a < b, a>=b and p->f(). Outside of a value such as List<String> or <1@b.c>, so does n<m.
+int bracketAt(std::string_view text, size_t pos, bool inValue) noexcept {
+    const auto previous = [&]() -> unsigned char { return pos == 0 ? ' ' : text[pos - 1]; };
+    const auto next = [&]() -> unsigned char { return pos + 1 == text.size() ? ' ' : text[pos + 1]; };
+    switch (text[pos]) {
+        case '(': return 1;
+        case '[': return 2;
+        case '{': return 3;
+        case '<':
+            if (inValue) return next() == '-' || next() == '=' ? 0 : 4;
+            return std::isalpha(next()) && !std::isalnum(previous()) ? 4 : 0;
+        case ')': return -1;
+        case ']': return -2;
+        case '}': return -3;
+        case '>': return previous() == '-' || previous() == '=' || next() == '=' ? 0 : -4;
+        default: return 0;
+    }
+}
+
+// The brackets that a text opens and does not close, by kind, up to the place that a caller has asked for.
+struct OpenBrackets {
+    size_t pos;
+    bool inValue;
+    bool quoted = false; // As in {"a":"x}"}, while 15" is a length.
+    size_t outside = 0;  // The open < in front of the outermost (, [ or {. Inside of these, as in (n<5), the signs compare.
+    std::array<size_t, 5> open{};
+
+    size_t depth() const noexcept { return open[1] + open[2] + open[3]; }
+
+    void readTo(size_t end, std::string_view text) noexcept {
+        for (; pos < end; ++pos) {
+            const auto behindWord = [&] { return std::isalnum(static_cast<unsigned char>(text[pos - 1])) != 0; };
+            if (inValue && text[pos] == '"' && (quoted || !behindWord())) quoted = !quoted;
+            const int bracket = quoted ? 0 : bracketAt(text, pos, inValue);
+            if (bracket == 0) continue;
+            const bool enclosed = depth() != 0;
+            if (bracket > 0) {
+                if (!enclosed) outside = open[4];
+                ++open[bracket];
+            } else if (open[-bracket] != 0) {
+                --open[-bracket];
+            } else if (inValue && (bracket == -1 || bracket == -2) && open[3 + bracket] != 0 && behindWord()) {
+                --open[3 + bracket]; // [0;1), but not [^)]
+            }
+            if (enclosed && depth() == 0) open[4] = outside;
+        }
+    }
+};
+
+// Whether the semicolon at the end belongs to an entity such as &gt;, &#62; or &uuml;.
+bool endsInEntity(std::string_view text) {
+    static const std::regex entity("(#\\w{1,8}|amp|lt|gt|quot|apos|nbsp|copy|reg|euro|hellip|szlig|[lr][sd]quo|[mn]dash|"
+                                   "[A-Za-z](acute|grave|circ|uml|tilde|cedil|ring|slash));");
+    const auto from = text.rfind('&');
+    return from != std::string_view::npos && std::regex_match(text.begin() + from + 1, text.end(), entity);
 }
 
 } // namespace
@@ -218,6 +277,7 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
     const size_t n = sv.size();
     if (n < 2) return;
     size_t i = 0;
+    OpenBrackets outer{0, false};
 
     for (size_t eq = sv.find('='); eq != std::string_view::npos; eq = sv.find('=', i)) {
         const char* data = sv.data();
@@ -324,7 +384,8 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                 targetMap.insert_or_assign(
                     std::string(key),
                     std::string(sv.substr(valStart + 1, closeQuote - valStart - 1)));
-                i = closeQuote + 1;
+                outer.readTo(valStart, sv);
+                i = outer.pos = closeQuote + 1; // Brackets in quotes are text.
                 continue;
             }
             // No closing quote: read as an unquoted word keeping the opening quote.
@@ -336,6 +397,7 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
             continue;
         }
 
+        OpenBrackets inner{valStart, true};
         size_t valEnd = valStart;
         while (valEnd < n) {
             const auto c = static_cast<unsigned char>(data[valEnd]);
@@ -350,9 +412,26 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                     continue;
                 }
             }
+            // A bracket that was opened before the pair ends the value: 0 in (max=10, now=0). f(), [0;1), a>b and 1)b stay whole.
+            if (c == ')' || c == ']' || c == '}' || c == '>') {
+                const int kind = -bracketAt(sv, valEnd, true);
+                inner.readTo(valEnd, sv);
+                if (!inner.quoted && inner.open[kind] + inner.depth() == 0) {
+                    outer.readTo(valStart, sv);
+                    if (outer.open[kind] != 0) break;
+                }
+            }
             ++valEnd;
         }
-        targetMap.insert_or_assign(std::string(key), std::string(data + valStart, valEnd - valStart));
+        if (inner.pos != valStart) { // Closing brackets in the value close only what it has opened.
+            inner.readTo(valEnd, sv);
+            outer.readTo(valStart, sv);
+            for (size_t kind = 1; kind < inner.open.size(); ++kind) outer.open[kind] += inner.open[kind];
+            outer.pos = valEnd;
+        }
+        auto value = sv.substr(valStart, valEnd - valStart);
+        if (value.size() > 1 && value.ends_with(';') && !endsInEntity(value)) value.remove_suffix(1);
+        targetMap.insert_or_assign(std::string(key), std::string(value));
         i = valEnd;
     }
 }

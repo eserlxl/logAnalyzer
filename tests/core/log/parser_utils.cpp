@@ -555,15 +555,69 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_KeepsAllUnquotedAndDelimitedPair
     }
 }
 
-TEST(ParserUtilsTest, ParseLegacyStructuredData_LinearTimeOnLongWordWithoutEquals) {
-    const std::string longWord(1000000, 'a');
+TEST(ParserUtilsTest, ParseLegacyStructuredData_BracketsAroundPairsAreNotPartOfTheValue) {
+    using Pairs = std::map<std::string, std::string>;
+    const std::pair<const char*, Pairs> cases[] = {
+        {"Pool stats (total=10, active=2, waiting=0)", {{"total", "10"}, {"active", "2"}, {"waiting", "0"}}},
+        {"[Consumer clientId=c-1, groupId=g] Subscribed", {{"clientId", "c-1"}, {"groupId", "g"}}},
+        {"Retry(total=2, connect=None): failed", {{"total", "2"}, {"connect", "None"}}},
+        {"done (took=5ms). Next", {{"took", "5ms"}}},
+        {"User{id=7, pos=Point(x=1, y=2)}", {{"id", "7"}, {"pos", "Point(x=1"}, {"y", "2"}}},
+        {"[app=web][env=prod] <pid=12>", {{"app", "web"}, {"env", "prod"}, {"pid", "12"}}},
+        {"[app=web][env=prod, zone=a b]", {{"app", "web"}, {"env", "prod"}, {"zone", "a"}}},
+        {"[user=bob]logged in, 'User{id=7}' <Foo at 0x7f age=3> (max=<1ms) (min=n<5)", {{"user", "bob"}, {"id", "7"}, {"age", "3"}, {"max", "<1ms"}, {"min", "n<5"}}},
+        {"a=1; c=2; {d=/x?a=1&b=2;}", {{"a", "1"}, {"c", "2"}, {"d", "/x?a=1&b=2"}}},
+        {"q=&lt;b&gt; (r=&lt;b&#62;) s=/x?a=1&b; t=a&&b; u=&amp;", {{"q", "&lt;b&gt;"}, {"r", "&lt;b&#62;"}, {"s", "/x?a=1&b"}, {"t", "a&&b"}, {"u", "&amp;"}}},
+        {"q=&quot; r=&apos; s=1&nbsp; t=&lt; u=gt;", {{"q", "&quot;"}, {"r", "&apos;"}, {"s", "1&nbsp;"}, {"t", "&lt;"}, {"u", "gt"}}},
+        {"city=G&uuml;rs&uuml; b=Caf&Eacute; c=&hellip; d=Tom&Jerry; e=x&#; f=&uml;", {{"city", "G&uuml;rs&uuml;"}, {"b", "Caf&Eacute;"}, {"c", "&hellip;"}, {"d", "Tom&Jerry"}, {"e", "x&#"}, {"f", "&uml"}}},
+        {"(x=)", {{"x", ""}}},
+        {"<r a=b<=c> <r d=e<-f> [step 1) g=h]", {{"a", "b<=c"}, {"d", "e<-f"}, {"g", "h"}}},
+        {"a=f() b=2) c=g(1)(x d=3)", {{"a", "f()"}, {"b", "2)"}, {"c", "g(1)(x"}, {"d", "3"}}},
+        // Inside a bracket of the same kind
+        {"<Bean type=List<String> id=7> <Msg to=<1@b.org> from=<> id=3>", {{"type", "List<String>"}, {"id", "3"}, {"to", "<1@b.org>"}, {"from", "<>"}}},
+        {"(path=/a/[^)]+ id=3) {body=[\"}\"], ms=7}", {{"path", "/a/[^)]+"}, {"id", "3"}, {"body", "[\"}\"]"}, {"ms", "7"}}},
+        {"range=(0;1], other=[2;3) (last=[4;5), next=6)", {{"range", "(0;1]"}, {"other", "[2;3)"}, {"last", "[4;5)"}, {"next", "6"}}},
+        {"Foo{a=[0..4)} (b=[1..5)) [c=(2..6]] {d=[{\"e\":\"f)\"}], g=7}", {{"a", "[0..4)"}, {"b", "[1..5)"}, {"c", "(2..6]"}, {"d", "[{\"e\":\"f)\"}]"}, {"g", "7"}}},
+        {"[a=[^)]* b=[^)]+] {c={\"d\":\"}\"} e=[\"f(\"] g=7} (h=5\" i=2)", {{"a", "[^)]*"}, {"b", "[^)]+"}, {"c", "{\"d\":\"}\"}"}, {"e", "[\"f(\"]"}, {"g", "7"}, {"h", "5\""}, {"i", "2"}}},
+        {"[a=x)y] [c={\"d\":1}] (q=n:\"a)b\" r=2) a \" sign (size=10, used=3)", {{"a", "x)y"}, {"c", "{\"d\":1}"}, {"q", "n:\"a)b\""}, {"r", "2"}, {"size", "10"}, {"used", "3"}}},
+        // The signs < and > inside another bracket compare
+        {"where=(age<30) next=Home>Cart e=[a<f(x)] y=2>1", {{"where", "(age<30)"}, {"next", "Home>Cart"}, {"e", "[a<f(x)]"}, {"y", "2>1"}}},
+        {"<r a=Map<K;f(V)> b=(n<5)> c=3>2 if (i <n) d=1>0", {{"a", "Map<K;f(V)>"}, {"b", "(n<5)"}, {"c", "3>2"}, {"d", "1>0"}}},
+        {"<rule if (n>5) id=3> Foo(<Bar g=1>)", {{"id", "3"}, {"g", "1"}}},
+        {"[screen=15.6\"] [os=mac]", {{"screen", "15.6\""}, {"os", "mac"}}},
+        // Brackets in quotes are text
+        {"[reason=\"index ] missing\", retries=3] (call=\"f(\", n=1) done m=2)", {{"reason", "index ] missing"}, {"retries", "3"}, {"call", "f("}, {"n", "1"}, {"m", "2)"}}},
+        // Brackets that the value opens itself, and brackets or semicolons inside a word
+        {"fn=f() url=http://x/(a) from=<a@b.c>, relay=mail[1.2.3.4]:25", {{"fn", "f()"}, {"url", "http://x/(a)"}, {"from", "<a@b.c>"}, {"relay", "mail[1.2.3.4]:25"}}},
+        {"range=[0;1) q={a;} type=List<Set<int>> re=^(a|b)$", {{"range", "[0;1)"}, {"q", "{a;}"}, {"type", "List<Set<int>>"}, {"re", "^(a|b)$"}}},
+        {"(fn=f(), args=[x])", {{"fn", "f()"}, {"args", "[x]"}}},
+        {"cond=a>b x=1)b t=text/html;charset=utf-8 host=example.com.", {{"cond", "a>b"}, {"x", "1)b"}, {"t", "text/html;charset=utf-8"}, {"host", "example.com."}}},
+        {"search filter=(uid>=1000) fn=(p->f()) e=((a>b)&&(c>d)) q=[)] r=<[^>]+>", {{"filter", "(uid>=1000)"}, {"fn", "(p->f())"}, {"e", "((a>b)&&(c>d))"}, {"q", "[)]"}, {"r", "<[^>]+>"}}},
+        {"a < b, i<n, <c-d>, <br x=p->f y=a>=b z=c=>d", {{"x", "p->f"}, {"y", "a>=b"}, {"z", "c=>d"}}},
+        {"a < b, i<n, <c-d>, f(x) y=c>d z=1)", {{"y", "c>d"}, {"z", "1)"}}},
+        {"delimiter=; quote=;; end=)", {{"delimiter", ";"}, {"quote", ";"}, {"end", ")"}}},
+    };
+    for (const auto& [message, expected] : cases) {
+        Pairs fields;
+        Utils::parseLegacyStructuredData(message, fields);
+        EXPECT_EQ(fields, expected) << message;
+    }
+}
+
+TEST(ParserUtilsTest, ParseLegacyStructuredData_LinearTimeOnLongWord) {
+    std::string groups;
+    for (int i = 0; i < 200000; ++i) groups += "[k=v]";
     std::map<std::string, std::string> results;
 
     const auto start = std::clock();
-    Utils::parseLegacyStructuredData(longWord, results);
+    Utils::parseLegacyStructuredData(std::string(1000000, 'a'), results);
+    EXPECT_TRUE(results.empty());
+    Utils::parseLegacyStructuredData(groups, results);
+    EXPECT_EQ(results["k"], "v");
+    Utils::parseLegacyStructuredData("k=" + std::string(1000000, ')') + "x", results);
     const auto elapsed = std::clock() - start;
 
-    EXPECT_TRUE(results.empty());
+    EXPECT_EQ(results["k"].size(), 1000001);
     // Quadratic backtracking took over 60 seconds.
     EXPECT_LT(elapsed, 10 * CLOCKS_PER_SEC);
 }
