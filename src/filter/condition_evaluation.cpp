@@ -120,8 +120,24 @@ ErrorCode::Result<bool> compareValues(const T& field, const T& value, FilterOper
     }
 }
 
+bool isTag(const std::string& text) {
+    return text.starts_with('v') || text.starts_with('V');
+}
+
+// Ordering reads the version in a tag such as v1.10.0, while equality tells the spellings apart. In a tag, and in a value that
+// is compared with one, missing parts are 0.
+std::optional<Utils::SemanticVersion> parseVersion(const std::string& text, FilterOperator op, bool withTag) {
+    if (op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS || !(isTag(text) || withTag)) {
+        return Utils::parseSemanticVersion(text);
+    }
+    auto version = text.substr(isTag(text) ? 1 : 0);
+    const auto end = std::min(version.find_first_not_of("0123456789."), version.size());
+    for (auto dots = std::ranges::count(version.substr(0, end), '.'); dots < 2; ++dots) version.insert(end, ".0");
+    return Utils::parseSemanticVersion(version);
+}
+
 detail::PreparedAutoValue classifyAutoConstant(const std::string& condValue, FilterOperator op) {
-    if (auto version = Utils::parseSemanticVersion(condValue)) return std::move(*version);
+    if (auto version = parseVersion(condValue, op, false)) return std::move(*version);
     if (auto address = Utils::parseIpAddress(condValue)) return *address;
     if (auto number = detail::parseFilterNumber(condValue)) return *number;
     if (op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS) {
@@ -434,8 +450,8 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                     }
 
                     if (const auto* version = std::get_if<Utils::SemanticVersion>(autoVal)) {
-                        auto field = Utils::parseSemanticVersion(fieldValue);
-                        return field ? compareValues(*field, *version, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
+                        if (const auto field = parseVersion(fieldValue, cond.op, isTag(condValue))) return compareValues(*field, *version, cond.op);
+                        if (!isTag(condValue)) return cond.op == FilterOperator::NOT_EQUALS;
                     }
                     if (const auto* address = std::get_if<Utils::IpAddress>(autoVal)) {
                         auto field = Utils::parseIpAddress(fieldValue);

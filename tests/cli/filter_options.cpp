@@ -350,6 +350,30 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
     }
 }
 
+TEST(CliFilterOptionsTest, OrderingAgainstANumberWithAUnitWarns) {
+    const auto messages = [](const std::string& value, const std::string& option = "--expression") {
+        const auto result = runProgram({"-", option, value}, {.input = "2026-01-01 10:00:00 INFO: took=950ms\n"});
+        EXPECT_EQ(result.exitCode, 0) << result.err;
+        return result.err;
+    };
+    for (const std::string value : {"500ms", "1.5s", "-3C", "90%", "'10 MB'", "'500µs'", ".5s", "1h30m", "'1h 30m'", "10MB/s", "'20 °C'"}) {
+        const auto text = value.starts_with('\'') ? value.substr(1, value.size() - 2) : value;
+        for (const std::string op : {">", "<", ">=", "<="}) {
+            EXPECT_EQ(messages("took " + op + ' ' + value),
+                      "Warning: The filter compares '" + text + "' as text, letter by letter, not as a number.\n");
+        }
+        EXPECT_EQ(messages("took > " + value + " or wait > " + value), messages("took > " + value)); // Once for each value
+        EXPECT_EQ(messages("took = " + value + " or took != " + value + " or took contains " + value), "");
+    }
+    for (const char* expression : {"took > 500", "took > 1e5", "took > 1.2.3", "took > v1.2.3", "took > ms", "took > 2026-12",
+                                   "took > 10.0.0.1", "took > 20260103T100000Z", "timestamp > 2026-01-01", "level > INFO"}) {
+        EXPECT_EQ(messages(expression), "") << expression;
+    }
+    TempDir tmp;
+    EXPECT_EQ(messages(tmp.write("text.json", R"({"rootFilterExpression": {"condition":
+        {"field":"custom","customField":"took","op":"GTE","value":"500ms","value_type":"STRING"}}})"), "--config"), ""); // Text is meant
+}
+
 TEST(CliFilterOptionsTest, OrWithoutMessageFiltersKeepsEligibleEntries) {
     TempDir dir;
     const auto contents = warningTimeout + errorRefused + infoTimeout + warningOther;

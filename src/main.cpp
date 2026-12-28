@@ -29,6 +29,7 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <regex>
 #include <set>
 #include <span>
 #include <string>
@@ -457,9 +458,16 @@ void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLI
                        const FilterExpression& expression) {
     auto patterns = options.regexPatterns;
     patterns.insert(patterns.end(), options.excludeRegexPatterns.begin(), options.excludeRegexPatterns.end());
+    std::set<std::string> withUnit;
     expression.visit([&](const FilterCondition& condition) {
+        static const std::regex numberWithUnit(R"((?!\d{8}T\d)([+-]?(\d+(\.\d+)?|\.\d+)\s*[A-Za-z%/\x80-\xff]+\s*)+)"); // 5 %, 1h 30m, 10MB/s
         const auto* text = std::get_if<std::string>(&condition.value);
-        if (text && condition.op == FilterOperator::REGEX) patterns.push_back(*text);
+        if (!text) return;
+        if (condition.op == FilterOperator::REGEX) patterns.push_back(*text);
+        if (isOrdering(condition.op) && condition.comparisonType() == FilterValueType::AUTO && std::regex_match(*text, numberWithUnit) &&
+            withUnit.insert(*text).second) {
+            std::cerr << "Warning: The filter compares '" << *text << "' as text, letter by letter, not as a number.\n";
+        }
     });
     if (options.inputFormat != "json") {
         patterns.push_back(settings.lineParsePattern);

@@ -75,6 +75,44 @@ TEST(AutoTyping, VersionAndTextUseTheirOwnOrder) {
     expectQuery("latency > '192.168.1.1'", entry, false);
 }
 
+TEST(AutoTyping, OrderingReadsVersionTagsAndEqualityTellsThemApart) {
+    LogEntry entry;
+    entry.customFields = {{"tag", "v1.10.0"}, {"plain", "1.10.0"}, {"word", "vivid"}, {"twice", "vv1.10.0"},
+                          {"major", "v2"}, {"minor", "v1.3"}, {"candidate", "V10-rc.1"}, {"api", "v1beta1"},
+                          {"two", "3.1"}, {"one", "5"}, {"empty", ""}};
+    for (const std::string field : {"tag", "plain"}) {
+        for (const std::string v : {"", "v", "V"}) {
+            expectQuery(field + " > '" + v + "1.9.0'", entry, true);
+            expectQuery(field + " < '" + v + "1.9.0'", entry, false);
+            expectQuery(field + " >= '" + v + "1.10.0'", entry, true);
+            expectQuery(field + " <= '" + v + "1.10.0'", entry, true);
+            expectQuery(field + " < '" + v + "1.10.0'", entry, false);
+        }
+    }
+    expectQuery("tag = 'v1.10.0'", entry, true);
+    expectQuery("tag = '1.10.0'", entry, false);
+    expectQuery("tag != '1.10.0'", entry, true);
+    expectQuery("plain = 'v1.10.0'", entry, false);
+    expectQuery("plain != 'v1.10.0'", entry, true);
+    // Missing parts are 0
+    for (const std::string query : {"major > v1.10.0", "major >= v2.0.0", "major <= v2", "major < v10", "minor > v1.2.9", "minor <= 'v1.3.0'",
+                                    "minor < v1.10", "candidate > v9.9", "candidate < v10", "candidate > 9.0.0", "tag > v1.9", "plain > v1.9",
+                                    "two > v1.2.3", "two < v3.10", "two >= v3.1.0", "one > v1.2.3", "one < v10"}) {
+        expectQuery(query, entry, true);
+        expectQuery("not (" + query + ")", entry, false);
+    }
+    expectQuery("major = v2.0.0", entry, false);
+    // What is no version is a text
+    expectQuery("api > v1", entry, true);
+    expectQuery("api < v1.2.3", entry, false);
+    expectQuery("empty < v1.2.3", entry, true);
+    expectQuery("two > 1.2.3", entry, false);
+    expectQuery("word > v1.2.3", entry, true);
+    expectQuery("word > 'velvet'", entry, true);
+    expectQuery("twice > '1.9.0'", entry, false);
+    expectQuery("twice <= '1.9.0'", entry, false);
+}
+
 TEST(AutoTyping, LargeVersionComponentsKeepVersionPrecedence) {
     LogEntry entry;
     entry.customFields["v"] = "1.0.4294967296";
