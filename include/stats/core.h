@@ -20,9 +20,9 @@ enum class StatisticType {
     UNIQUE_MESSAGES,
     TOP_MESSAGES,
     ENTRY_RATE,
-    LOG_LEVEL_COUNT,        // New: Count occurrences of each LogLevel
-    FIELD_VALUE_COUNT,      // New: Count occurrences of unique values for a specified field
-    TOP_N_FIELD_VALUES,     // New: Report top N most frequent values for a specified field
+    LOG_LEVEL_COUNT,        // Count occurrences of each LogLevel
+    FIELD_VALUE_COUNT,      // Count occurrences of unique values for a specified field
+    TOP_N_FIELD_VALUES,     // Report top N most frequent values for a specified field
     TIME_BUCKET_HISTOGRAM,  // Per-bucket entry count grouped by configurable time window
     PERCENTILE_STATS,       // P50/P95/P99 for a named numeric field (standard LogEntry or custom field key)
     MOVING_AVERAGE_RATE,    // Mean/min/max entries per configurable time bucket
@@ -96,7 +96,7 @@ public:
     // Method to generate the final report (e.g., as JSON or formatted string)
     virtual json generateReport() const = 0;
     virtual std::string getName() const = 0; // For identifying collectors
-    // New: Method to reset the collector's internal state
+    // Method to reset the collector's internal state
     virtual void reset() = 0;
 };
 

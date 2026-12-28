@@ -725,8 +725,6 @@ TEST(LogParserTest, TheLetterCaseSettingAppliesToTheStartPattern) {
     }
 }
 
-// Test 2: A log file where the last entry requires flushRemaining. (Covered by MultiLineSingleEntryFile and MultiLineBasic)
-
 // Test 3: Multi-line entries containing blank lines or lines that might look like a logEntryStartPattern but aren't
 TEST(LogParserTest, MultiLineWithBlankAndAmbiguousLines) {
     std::string pattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (\w+): ([\s\S]*)$)";

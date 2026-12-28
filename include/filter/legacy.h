@@ -43,13 +43,6 @@ struct FilterCriteria {
     std::string regexPattern;
     std::optional<std::chrono::system_clock::time_point> startTime;
     std::optional<std::chrono::system_clock::time_point> endTime;
-
-    // The 'rules' member is part of the legacy system. It is commented out
-    // as its functionality is being replaced by FilterExpression. It was intended
-    // for a future iteration (e.g., Iteration 5) but that plan has been superseded
-    // by the more robust FilterExpression architecture.
-    // std::vector<FilterRule> rules;
-    // std::optional<FilterExpression> expression; // Future integration
 };
 
 

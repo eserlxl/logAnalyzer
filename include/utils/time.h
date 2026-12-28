@@ -34,7 +34,7 @@ bool isTmValid(const std::tm& tm_orig, std::tm& tm_new);
 // Portable timegm implementation
 time_t portable_timegm(struct tm *tm);
 
-// Iteration 5: Thread-Safe UTC Time Handling
+// Thread-Safe UTC Time Handling
 /**
  * @brief Formats a time_point to a UTC string. Thread-safe.
  *
@@ -56,7 +56,7 @@ std::string format_utc(const std::chrono::system_clock::time_point& tp, const st
  */
 std::chrono::system_clock::time_point parse_utc(const std::string& time_str, const std::string& format_str = "%Y-%m-%d %H:%M:%S UTC");
 
-// Iteration 5: Explicit Time Zone Support
+// Explicit Time Zone Support
 namespace tz {
     // Represents a time zone, leveraging C++20's std::chrono::time_zone.
     using Zone = std::chrono::time_zone;
@@ -98,7 +98,7 @@ std::chrono::system_clock::time_point parse_zone(const std::string& time_str, co
  */
 std::chrono::system_clock::time_point convert_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* from_zone, const tz::Zone* to_zone);
 
-// Iteration 5: Date and Time Arithmetic
+// Date and Time Arithmetic
 std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::seconds duration);
 std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::minutes duration);
 std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::hours duration);
@@ -109,7 +109,7 @@ std::chrono::system_clock::time_point subtract_duration(const std::chrono::syste
 std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::hours duration);
 std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::days duration);
 
-// Iteration 5: High-Resolution Timing
+// High-Resolution Timing
 class HighResTimer {
 public:
     HighResTimer();
@@ -126,7 +126,7 @@ private:
     bool running;
 };
 
-// Iteration 5: Enhanced Parsing and Formatting
+// Enhanced Parsing and Formatting
 std::string format_iso8601(const std::chrono::system_clock::time_point& tp);
 std::chrono::system_clock::time_point parse_iso8601(const std::string& time_str);
 

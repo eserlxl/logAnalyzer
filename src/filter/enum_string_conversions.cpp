@@ -69,9 +69,6 @@ std::optional<FilterValueType> fromStringToFilterValueType(const std::string& ty
     return std::nullopt;
 }
 
-// NOTE: SortBy / SortOrder string conversions intentionally live only in
-// Utils:: (src/utils/core.cpp) — see Utils::sortByToString / stringToSortBy /
-// sortOrderToString / stringToSortOrder. The filter:: duplicates were unused
-// and were removed to keep a single source of truth.
+// The conversions of SortBy and SortOrder exist only once, in src/utils/core.cpp.
 
 } // namespace filter

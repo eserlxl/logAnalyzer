@@ -15,7 +15,7 @@
 #include <variant>
 #include <stdexcept>
 
-// New: Enum for different export formats
+// Enum for different export formats
 enum class ExportFormat {
     PLAINTEXT,
     JSON,
@@ -26,19 +26,18 @@ enum class ExportFormat {
 };
 
 // Forward declarations to break include cycles
-// Full definitions are in Filter.h, Exporter.h, Statistics.h
 struct FormattingOptions;
 namespace filter { enum class SortBy : uint8_t; }
 namespace filter { enum class SortOrder : uint8_t; }
 
 
-// New: Custom exception for export errors
+// Custom exception for export errors
 class ExportException : public std::runtime_error {
 public:
     explicit ExportException(const std::string& message) : std::runtime_error(message) {}
 };
 
-// New: Struct to define a mapping from a LogEntryField to an exported column header
+// Struct to define a mapping from a LogEntryField to an exported column header
 struct ExportFieldMapping {
     std::variant<LogEntryField, std::string> field = LogEntryField::UNKNOWN; // The field from LogEntry to export
     std::string prefixedName; // Only explicit field lists allow a fallback. Discovered keys are literal.
@@ -100,7 +99,7 @@ class Exporter {
 public:
     static constexpr std::string_view PLACEHOLDER_RAW = "{raw}";
 
-    // New unified export method that takes ExportSettings
+    // Unified export method that takes ExportSettings
     void exportLogEntries(
         std::ostream& os,
         const std::vector<LogEntry>& entries,
@@ -135,19 +134,18 @@ private:
         const std::vector<LogEntry>& entries, 
         const ExportSettings& settings);
 
-    // Placeholder for text export (can be enhanced later)
     void exportAsText(
         std::ostream& os, 
         const std::vector<LogEntry>& entries, 
         const ExportSettings& settings);
 
-    // New method for XML export
+    // XML export
     void exportAsXml(
         std::ostream& os,
         const std::vector<LogEntry>& entries,
         const ExportSettings& settings);
 
-    // New method for NDJSON export
+    // NDJSON export
     void exportAsNdjson(
         std::ostream& os,
         const std::vector<LogEntry>& entries,

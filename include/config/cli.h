@@ -19,12 +19,8 @@ class CLIConfig {
 public:
     using ColorOption = Config::ColorOption;
     using ParserErrorAction = ::ParserErrorAction;
-
-    // Static maps are now in Config::CommonTypes.h
-    // We can add aliases if needed for backward compatibility in this class context, 
-    // but the implementation should use Config::...Map directly.
     
-    struct CLIOptions { // Renamed from CLIAppOptions
+    struct CLIOptions {
         std::vector<std::string> filePaths;
         std::string lineParsePattern = std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL); // Added to match tests
         bool parsePatternSpecified = false;
@@ -57,22 +53,22 @@ public:
         CLIConfig::ParserErrorAction parserErrorAction = CLIConfig::ParserErrorAction::Warn; // Default to Warn
         bool tailMode = false;
         std::chrono::milliseconds tailInterval = std::chrono::milliseconds(1000);
-        std::string complexFilterExpression; // New: --expression filter
-        std::vector<std::string> jsonFields; // New: Configurable JSON fields
+        std::string complexFilterExpression; // --expression filter
+        std::vector<std::string> jsonFields; // Configurable JSON fields
 
-        // New parser options
+        // Parser options
         std::string inputFormat = "text";
         std::optional<std::string> multilineStartPattern;
         size_t maxMultilineBufferSize = 10 * 1024 * 1024; // Default 10 MiB, avoiding include
         std::vector<std::string> fieldMaps;
 
         // Stats options (part of IStatisticCollector refactor)
-        std::vector<std::string> enabledStatistics; // New: for IStatisticCollector
+        std::vector<std::string> enabledStatistics; // For IStatisticCollector
         std::optional<std::chrono::seconds> statsWindow;
         std::optional<std::chrono::milliseconds> findGapsDuration;
-        bool readFromStdin = false; // New: Input from stdin
-        bool exitAfterParse = false; // New: To handle --help, --version
-        std::string configPath; // New: Path to the configuration file
+        bool readFromStdin = false; // Input from stdin
+        bool exitAfterParse = false; // To handle --help, --version
+        std::string configPath; // Path to the configuration file
         std::optional<size_t> limit;  // --limit N: cap output at N matching entries
         std::optional<size_t> offset; // --offset N: skip first N matching entries
         std::optional<size_t> last;

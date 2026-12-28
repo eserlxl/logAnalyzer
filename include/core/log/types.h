@@ -14,7 +14,7 @@
 #include <limits> // Required for std::numeric_limits
 #include <variant> // Required for std::variant
 #include <nlohmann/json.hpp> // Required for JSON serialization
-#include "core/error.h" // New: For Error struct and Result alias
+#include "core/error.h" // For Error struct and Result alias
 #include "core/log/parser_utils.h"
 #include "core/CaseInsensitiveLess.h" // Include the new header for CaseInsensitiveLess comparator
 #include "utils/string.h"
@@ -41,10 +41,10 @@ namespace Utils {
 }
 
 
-// New enum to specify which LogEntry field a regex capture group maps to
+// Specifies which LogEntry field a regex capture group maps to
 enum class LogEntryField {
   UNKNOWN,
-  ID, // Added for export purposes
+  ID,
   TIMESTAMP,
   LEVEL,
   MESSAGE,
@@ -57,12 +57,12 @@ enum class LogEntryField {
   STRUCTURED_FIELD
 };
 
-// New struct to define the mapping from a regex capture group to a LogEntry field
+// Defines the mapping from a regex capture group to a LogEntry field
 struct FieldMapping {
-  std::variant<LogEntryField, std::string> field; // Renamed back to field
+  std::variant<LogEntryField, std::string> field;
   std::optional<size_t> groupIndex; // Use std::optional to represent unset index
   std::vector<std::string> formats; // Replaces 'format' for TIMESTAMP, used for kv delimiter for STRUCTURED_FIELD
-  std::optional<std::string> customFieldType; // New: for custom fields, explicitly state the type if known (e.g., "int", "string", "datetime")
+  std::optional<std::string> customFieldType; // For custom fields, explicitly state the type if known (e.g., "int", "string", "datetime")
   using KvPattern = std::shared_ptr<const std::regex>;
   KvPattern compiledKvPattern; // The first pattern remains available to single-pattern callers.
   std::vector<KvPattern> compiledKvPatterns;
@@ -240,9 +240,9 @@ enum class ParseError {
     PARTIAL_FAILURE,
     UNKNOWN_ERROR,
     INVALID_REGEX_PATTERN,
-    FILE_ERROR, // New: For file not found/not readable errors
-    SETTINGS_RESTORE_FAILED, // New: For when restoring settings fails
-    CANCELLED // New: For operation cancellation
+    FILE_ERROR, // For file not found/not readable errors
+    SETTINGS_RESTORE_FAILED, // For when restoring settings fails
+    CANCELLED // For operation cancellation
 };
 
 enum class ParserErrorAction {
@@ -255,7 +255,7 @@ struct LogParseError {
     ParseError error;
     std::string message;
     size_t lineNumber;
-    std::optional<ErrorCode::Error> originalError; // New member to store the underlying ErrorCode::Error
+    std::optional<ErrorCode::Error> originalError; // The underlying ErrorCode::Error
 
     // Default constructor
     LogParseError(ParseError err = ParseError::UNKNOWN_ERROR, std::string msg = "", size_t line = 0)
@@ -291,15 +291,15 @@ struct AnalysisReport {
 struct LogEntry {
   std::optional<size_t> id; // Unique identifier for each log entry
   std::string sourceFile; // The file from which this entry was read
-  std::optional<size_t> sourceLineNumber; // New: Line number in the source file
+  std::optional<size_t> sourceLineNumber; // Line number in the source file
   std::optional<std::chrono::system_clock::time_point> timestamp;
   LogLevel level = LogLevel::UNKNOWN;
   std::string message;
-  std::optional<std::string> threadId; // New: Direct member for thread ID
-  std::optional<std::string> module;   // New: Direct member for module
-  std::optional<std::string> host;     // New: Direct member for host
+  std::optional<std::string> threadId; // Direct member for thread ID
+  std::optional<std::string> module;   // Direct member for module
+  std::optional<std::string> host;     // Direct member for host
   std::map<std::string, std::string> customFields;
-  std::optional<std::string> structuredData; // New: Raw structured data string
+  std::optional<std::string> structuredData; // Raw structured data string
   std::vector<ErrorCode::Error> parsingErrors; // Added to store parsing errors
   std::optional<std::string> raw;
 
@@ -328,7 +328,7 @@ struct LogEntry {
   // The compiler will do the right thing.
   bool operator==(const LogEntry &other) const = default;
 
-  // New: Convert LogEntry to nlohmann::json
+  // Convert LogEntry to nlohmann::json
   nlohmann::json toJson() const;
 };
 

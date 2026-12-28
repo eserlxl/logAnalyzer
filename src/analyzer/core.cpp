@@ -33,7 +33,7 @@
 #include <span>
 #include <variant>
 
-#include "config/core.h" // Renamed from config/Core.h
+#include "config/core.h"
 #include "filter/expression.h"
 
 namespace {

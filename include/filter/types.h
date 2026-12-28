@@ -43,7 +43,7 @@ enum class FilterOperator : uint8_t {
     ENDS_WITH,
     REGEX,
 
-    // Case-Insensitive String (New)
+    // Case-Insensitive String
     EQUALS_I,
     NOT_EQUALS_I,
     CONTAINS_I,
@@ -51,7 +51,7 @@ enum class FilterOperator : uint8_t {
     STARTS_WITH_I,
     ENDS_WITH_I,
 
-    // Set-based (New)
+    // Set-based
     IN,
     NOT_IN,
 
@@ -77,9 +77,9 @@ enum class FilterValueType : uint8_t {
     FLOAT = 3,    // Alias for DOUBLE
     BOOL = 4,
     DATETIME = 5,
-    AUTO = 6,     // Infer the type from the value's syntax (New).
-    VERSION = 7,  // Treat value as a semantic version string (New).
-    IP_ADDRESS = 8, // Treat value as an IPv4/IPv6 address (New).
+    AUTO = 6,     // Infer the type from the value's syntax.
+    VERSION = 7,  // Treat value as a semantic version string.
+    IP_ADDRESS = 8, // Treat value as an IPv4/IPv6 address.
     REGEX = 9,     // Treat value as a regular expression pattern.
     LOG_LEVEL = 11  // Treat value as a log level (e.g., INFO, WARNING).
 };

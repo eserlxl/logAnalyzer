@@ -467,7 +467,6 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--find-gaps", gapDurationMs, "Find time gaps longer than X ms (Deprecated)")
        ->transform(positiveInt);
 
-    // New options from Iteration 7 Design
     app.add_option("--on-parse-error", appOptions.parserErrorAction, "Action on parse error: skip/ignore, warn/log (default), or fail/throw")
        ->type_name("TEXT")
        ->transform(oneOf(Config::ParserErrorActionMap));

@@ -35,7 +35,7 @@ ErrorCode::Result<ExportFieldMapping> ExportFieldMapping::fromName(
 void ExportSettings::merge(const ExportSettings& other) {
     if (other.outputPath) outputPath = other.outputPath;
     if (other.format) format = other.format;
-    if (!other.fieldsToExport.empty()) fieldsToExport = other.fieldsToExport; // Replace for now, or append? Usually fields list is a complete set.
+    if (!other.fieldsToExport.empty()) fieldsToExport = other.fieldsToExport;
     if (other.includeHeader) includeHeader = other.includeHeader;
     if (other.jsonIndent) jsonIndent = other.jsonIndent;
     if (other.separator) separator = other.separator;

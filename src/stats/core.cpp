@@ -201,8 +201,6 @@ json TopNFieldValuesCollector::generateReport() const {
     return report;
 }
 
-// --- New functionality for Iteration 11 ---
-
 // TimeBucketHistogramCollector
 TimeBucketHistogramCollector::TimeBucketHistogramCollector(int bucketSeconds)
     : _bucketSeconds(bucketSeconds > 0 ? bucketSeconds : 60) {}
@@ -403,7 +401,6 @@ json MovingAverageRateCollector::generateReport() const {
     return report;
 }
 
-// Assuming 'Statistics' is a namespace based on header file content not defining a Statistics class.
 namespace Statistics {
 
     // Factory function to create statistic collectors based on configuration.

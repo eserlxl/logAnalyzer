@@ -12,7 +12,7 @@
 #include "core/log/types.h" // For LogEntry
 #include "filter/condition.h" // For FilterCondition
 #include "filter/types.h"     // For FilterLogicalOperator
-#include "filter/enum_string_conversions.h" // New: For enum to string conversions
+#include "filter/enum_string_conversions.h" // For enum to string conversions
 #include "filter/json_utils.h"
 
 namespace filter {
@@ -25,7 +25,7 @@ ErrorCode::Result<bool> evaluatePreparedCondition(const FilterCondition& cond,
                                                   const LogEntry& entry);
 } // namespace detail
 
-// New: Represents a composite filter expression (tree-like structure)
+// Represents a composite filter expression (tree-like structure)
 class FilterExpression {
 public:
     // Default constructor (represents an empty/no-op filter)
@@ -48,7 +48,7 @@ public:
     const std::optional<FilterCondition>& getCondition() const { return condition_; }
     const std::optional<FilterLogicalOperator>& getLogicalOperator() const { return logicalOperator_; }
     const std::vector<FilterExpression>& getExpressions() const { return expressions_; }
-    bool isNegated() const { return negated_; } // New accessor for negation
+    bool isNegated() const { return negated_; }
 
     bool isCondition() const { return type_ == ExpressionType::CONDITION; }
     bool isLogical() const { return type_ == ExpressionType::LOGICAL; }
@@ -164,7 +164,7 @@ private:
     std::shared_ptr<const detail::PreparedCondition> prepared_;
     std::optional<FilterLogicalOperator> logicalOperator_; // This will now only hold AND/OR
     std::vector<FilterExpression> expressions_;
-    bool negated_ = false; // New member to handle negation
+    bool negated_ = false;
 };
 
 

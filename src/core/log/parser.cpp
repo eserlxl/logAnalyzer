@@ -382,7 +382,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseBufferedEntry() const {
     return parseLineInternal(currentLogEntryBuffer, currentLogEntryStartLineNumber, currentLogEntrySourceFile, currentLogEntryTruncated);
 }
 
-// New API for multi-line log processing
+// Multi-line log processing
 std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) {
     // Without a start pattern, parse each line immediately with no buffering.
     if (!logEntryStartRegex) {

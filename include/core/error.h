@@ -17,16 +17,16 @@ enum class Code {
     MalformedLogEntry,
     InvalidCLIOption,
     StatisticNotFound,
-    TimestampParsingFailed, // New error code
-    SettingsRestoreFailed, // New error code
-    BufferLimitExceeded, // New error code for multi-line buffer overflow
-    ConversionError, // New error code for type conversion failures
-    JsonParseError, // New error code for JSON parsing failures
-    JsonTypeError, // New: For type mismatches in JSON processing
-    MissingField, // New: For when a required field is missing in input data
-    NotImplemented, // New error code for unimplemented features
-    FieldNotFound, // New error code for when a log entry field is not found
-    UnknownJsonError, // New: For generic JSON errors not covered by others
+    TimestampParsingFailed,
+    SettingsRestoreFailed,
+    BufferLimitExceeded, // Multi-line buffer overflow
+    ConversionError, // Type conversion failures
+    JsonParseError, // JSON parsing failures
+    JsonTypeError, // For type mismatches in JSON processing
+    MissingField, // For when a required field is missing in input data
+    NotImplemented, // Unimplemented features
+    FieldNotFound, // When a log entry field is not found
+    UnknownJsonError, // For generic JSON errors not covered by others
     ValidationError, // Added ValidationError
     Unexpected, // Added Unexpected error code
     // Add more error codes as needed

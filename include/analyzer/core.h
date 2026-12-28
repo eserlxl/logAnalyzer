@@ -43,26 +43,17 @@ enum class SortOrder : uint8_t;
 
 #include "config/core.h"
 
-// New: Define a CancellationToken structure
+// Define a CancellationToken structure
 struct CancellationToken {
     std::atomic<bool> cancelled = false;
     void cancel() { cancelled = true; }
     bool isCancelled() const { return cancelled.load(); }
 };
 
-// New: Define a ProgressCallback function type
+// Define a ProgressCallback function type
 using ProgressCallback = std::function<void(double progressPercentage, std::string_view message)>;
 
-// New: Define a "LogView" concept or class that represents a pipeline stage.
-// This could be an alias for a range, or a wrapper around a range.
-// For now, a simple alias to a range of const LogEntry references.
-// This will likely evolve as the ranges pipeline is built.
-// The actual return type of range-based functions will be more complex, e.g., auto or specific range adaptors.
-// For declarations, we'll use a placeholder or specify the underlying type.
-// For now, let's represent it as a generator for simplicity in public APIs where lazy evaluation is key.
-// Internally, it can be std::ranges::views::filter | std::ranges::views::transform etc.
-
-// New: A dedicated structure/enum for specifying field projection.
+// A dedicated structure/enum for specifying field projection.
 struct FieldProjection {
     std::vector<std::string> fieldsToInclude; // Or a map for renaming
 };
@@ -78,14 +69,14 @@ public:
 
     void replaceEntries(const std::vector<LogEntry>& newEntries);
 
-    // New: Register a custom parser factory for a given format identifier
+    // Register a custom parser factory for a given format identifier
     // This allows users to extend parsing capabilities without modifying the core.
     static ErrorCode::Result<void> registerParserFactory(
         std::string_view formatIdentifier, 
         std::shared_ptr<ILogParserFactory> factory
     );
 
-    // New: Select a parser by its identifier for subsequent loading operations.
+    // Select a parser by its identifier for subsequent loading operations.
     ErrorCode::Result<void> selectParser(std::string_view formatIdentifier);
 
     std::string getSelectedParserIdentifier() const;
@@ -194,25 +185,25 @@ public:
         bool includeHeader = true
     ) const;
 
-    // New: Apply a filter, returning a new view (generator)
+    // Apply a filter, returning a new view (generator)
     std::generator<const LogEntry&> filter(std::generator<const LogEntry&> input, filter::FilterExpression expression) const;
 
-    // New: Apply a transformation, returning a new view (generator)
+    // Apply a transformation, returning a new view (generator)
     std::generator<LogEntry> transform(std::generator<const LogEntry&> input, std::function<LogEntry(LogEntry)> transformer) const; 
     
-    // New: Apply a projection (select specific fields), returning a new view of a simplified structure
+    // Apply a projection (select specific fields), returning a new view of a simplified structure
     std::generator<nlohmann::json> project(std::generator<const LogEntry&> input, FieldProjection projection) const;
 
     // Statistics Refactoring
     void addStatisticCollector(std::shared_ptr<IStatisticCollector> collector);
     void processEntryForStatistics(const LogEntry& entry);
-    // New: Remove a specific statistic collector
+    // Remove a specific statistic collector
     void removeStatisticCollector(const std::shared_ptr<IStatisticCollector>& collector);
-    // New: Clear all statistic collectors
+    // Clear all statistic collectors
     void clearStatisticCollectors();
-    // New: Reset all active collectors (clear their accumulated data)
+    // Reset all active collectors (clear their accumulated data)
     void resetStatisticCollectors();
-    // New: Process a range of entries for statistics
+    // Process a range of entries for statistics
     void processEntriesForStatistics(std::span<const LogEntry> entries); 
     void processEntriesForStatistics(std::generator<const LogEntry&> entries);
     std::map<std::string, nlohmann::json> getAllStatisticReports() const;

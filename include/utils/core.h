@@ -22,7 +22,6 @@
 #include <optional>
 
 // Forward declarations to break include cycles
-// Full definitions are in Filter.h, Exporter.h, Statistics.h
 enum class ExportFormat;
 enum class StatisticType;
 namespace filter { enum class SortBy : uint8_t; }

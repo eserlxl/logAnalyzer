@@ -26,9 +26,8 @@ public:
                                   const std::string& sourceFile) const = 0; // Added sourceFile and ErrorCode::Result<LogEntry>
     virtual std::unique_ptr<ILogParser> clone() const = 0;
     virtual std::string getLineFilterRegex() const { return ".*"; } // Returns the primary regex string used to match log lines, serving as a general line filter.
-    // virtual std::regex getLineFilterRegexCompiled() const; // Removed as per design
 
-    // New API for multi-line log processing
+    // Multi-line log processing
     // Returns an optional ErrorCode::Result<LogEntry> if a full log entry is formed.
     // Otherwise, it accumulates the line internally.
     virtual std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) = 0; // Added sourceFile and ErrorCode::Result<LogEntry>
@@ -47,22 +46,22 @@ public:
         const std::function<void(ErrorCode::Result<LogEntry>)>& onEntry,
         const std::string& sourceFile = "stream") = 0;
 
-    // New: Returns the raw pattern string used by the parser.
+    // Returns the raw pattern string used by the parser.
     virtual std::string getPatternString() const = 0;
 
-    // New: Returns the field mappings configured for the parser.
+    // Returns the field mappings configured for the parser.
     virtual const std::vector<FieldMapping>& getFieldMappings() const = 0;
 
-    // New: Returns the custom log level mappings.
+    // Returns the custom log level mappings.
     virtual const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& getCustomLevelMappings() const = 0;
 
-    // New: Returns the optional pattern string used to identify the start of a log entry.
+    // Returns the optional pattern string used to identify the start of a log entry.
     virtual std::optional<std::string> getLogEntryStartPatternString() const = 0;
 
-    // New: Returns the number of lines currently buffered for a multi-line entry.
+    // Returns the number of lines currently buffered for a multi-line entry.
     virtual size_t getCurrentBufferedLineCount() const = 0;
 
-    // New: Returns the content currently buffered for a multi-line entry.
+    // Returns the content currently buffered for a multi-line entry.
     virtual std::string_view getCurrentBufferedContent() const = 0;
 };
 
@@ -89,15 +88,15 @@ public:
         std::vector<FieldMapping> fieldMappings,
         const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> &levelMappings,
         std::optional<std::string> logEntryStartPattern, // Reverted to string
-        std::optional<bool> caseSensitive, // NEW: Case sensitivity for regex
+        std::optional<bool> caseSensitive, // Case sensitivity for regex
         ParserErrorAction errorAction,
         size_t maxMultiLineBufferSize,
-        bool enableMessageKvParsing, // New parameter: Explicitly enable legacy KV parsing in MESSAGE field
+        bool enableMessageKvParsing, // Explicitly enable legacy KV parsing in MESSAGE field
         std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt,
         bool retainRaw = false
         );
 
-    // New constructor with field mappings and level mappings, and optional log entry start pattern
+    // Constructor with field mappings and level mappings, and optional log entry start pattern
     DefaultLogParser(
         std::string patternString, // The original pattern string
         std::regex compiledLogPattern, // The compiled pattern
@@ -105,17 +104,17 @@ public:
         const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> &levelMappings,
         std::optional<std::regex> compiledLogEntryStartRegex, // The compiled start regex
         std::optional<std::string> logEntryStartPatternString, // The original start regex string
-        std::optional<bool> caseSensitive, // NEW
+        std::optional<bool> caseSensitive,
         ParserErrorAction errorAction,
         size_t maxMultiLineBufferSize,
-        bool enableMessageKvParsing, // New parameter
+        bool enableMessageKvParsing,
         std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt,
         bool retainRaw = false
         );
 
     void setMessageKvParsing(bool enabled) { _enableMessageKvParsing = enabled; }
 
-    // New API for multi-line log processing
+    // Multi-line log processing
     std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) override; // Changed to ErrorCode::Result<LogEntry>
     std::vector<ErrorCode::Result<LogEntry>> flushRemaining() override; // Changed to ErrorCode::Result<LogEntry>
 
@@ -127,9 +126,8 @@ public:
 
     std::unique_ptr<ILogParser> clone() const override;
     std::string getLineFilterRegex() const override { return patternString; }
-    // std::regex getLineFilterRegexCompiled() const override; // Removed
 
-    // New ILogParser overrides for introspection
+    // ILogParser overrides for introspection
     std::string getPatternString() const override { return patternString; }
     const std::vector<FieldMapping>& getFieldMappings() const override { return fieldMappings; }
     const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& getCustomLevelMappings() const override { return customLevelMappings; }
@@ -144,17 +142,17 @@ private:
     std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> customLevelMappings;
     std::optional<std::regex> logEntryStartRegex; // Optional regex to identify the start of a log entry
     std::optional<std::string> logEntryStartPatternString;
-    std::optional<bool> caseSensitive; // NEW
+    std::optional<bool> caseSensitive;
     bool useDefaultLayout = false;
 
     std::string currentLogEntryBuffer;
-    std::string currentLogEntrySourceFile; // New: To store the source file of the first line of a multi-line entry
+    std::string currentLogEntrySourceFile; // To store the source file of the first line of a multi-line entry
     size_t currentLogEntryStartLineNumber = 0;
     size_t bufferedLineCount = 0;
     bool currentLogEntryTruncated = false;
     size_t _maxMultiLineBufferSize;
-    bool _enableMessageKvParsing; // New: Member to store the flag for MESSAGE field KV parsing
-    std::optional<std::function<void(const std::string&)>> _warningLogger; // New: Configurable warning logger
+    bool _enableMessageKvParsing; // Member to store the flag for MESSAGE field KV parsing
+    std::optional<std::function<void(const std::string&)>> _warningLogger; // Configurable warning logger
     bool _retainRaw;
 
 public:
@@ -167,7 +165,7 @@ public:
     ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile,
                                                   bool truncated = false) const;
 
-    ParserErrorAction _parserErrorAction; // New: To store the error action
+    ParserErrorAction _parserErrorAction; // To store the error action
 
 private:
 

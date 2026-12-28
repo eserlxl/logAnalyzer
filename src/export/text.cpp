@@ -6,7 +6,6 @@
 #include <optional>
 #include <string_view>
 
-// Placeholder for text export (can be enhanced later)
 void Exporter::exportAsText(
     std::ostream& os, 
     const std::vector<LogEntry>& entries, 
