@@ -276,6 +276,9 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
         R"({"rootFilterExpression": {"condition": {"field":"custom","customField":"statsu","op":"GTE","value":500}}})");
     const auto typed = tmp.write("typed.json",
         R"({"rootFilterExpression": {"condition": {"field":"custom","customField":"took","op":"GTE","value":500,"value_type":"INT"}}})");
+    const auto rule = tmp.write("rule.json", R"({"filterRules": [{"field":"host","op":"EQUALS","value":"web-1"}]})");
+    const auto prefixed = tmp.write("prefixed.json",
+        R"({"rootFilterExpression": {"condition": {"field":"custom.host","op":"EQUALS","value":"web-1"}}})");
     const std::string noStatsu = "Warning: No entry has the field 'statsu' that the filter asks for.\r\n";
     for (bool stream : {false, true}) {
         SCOPED_TRACE(stream);
@@ -296,6 +299,13 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
             EXPECT_EQ(hint(expression), "Warning: No entry has the field '" + std::string(field) + "' that the filter asks for. "
                                         "A pair NAME=VALUE in a message is custom.NAME.\r\n");
         }
+        // A file cannot use the name custom.host, but --expression can, next to the rules of a file.
+        for (const auto& [file, field] : {std::pair{rule, "host"}, {prefixed, "custom.host"}}) {
+            EXPECT_EQ(messages({"--config", file}, lines),
+                      "Warning: No entry has the field '" + std::string(field) + "' that the filter asks for. A pair NAME=VALUE in a message is "
+                      "\"field\": \"CUSTOM\", \"customField\": \"NAME\" in rootFilterExpression.\r\n");
+        }
+        EXPECT_EQ(messages({"--config", rule, "--expression", "status = 200"}, lines), hint("host = web-1"));
         for (const std::string op : {">", "<", ">=", "<="}) {
             EXPECT_EQ(hint("took " + op + " 500"),
                       "Warning: The filter can compare no value of 'took', for example '950ms'.\r\n") << op;

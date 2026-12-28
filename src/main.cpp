@@ -524,9 +524,8 @@ struct RunContext {
 };
 
 // For a standard field that no entry has: host=a in a message does not fill it, and neither does "tid": 7 in a JSON log.
-std::string_view hintAboutPairs(const CLIConfig::CLIOptions& options) {
-    return options.inputFormat == "json" ? " A key NAME that fills no standard field is custom.NAME."
-                                         : " A pair NAME=VALUE in a message is custom.NAME.";
+std::string hintAboutPairs(const CLIConfig::CLIOptions& options, const std::string& spelling = "custom.NAME") {
+    return (options.inputFormat == "json" ? " A key NAME that fills no standard field is " : " A pair NAME=VALUE in a message is ") + spelling + '.';
 }
 
 // Chooses the entries of a run. A misspelled field looks like a log without matches, so if nothing matches, a person at a
@@ -564,6 +563,9 @@ public:
             std::cerr << "Warning: " << failures - MAX_WARNINGS << " more filter warning(s) suppressed.\n";
         }
         if (matched || !seen || !complete) return;
+        // Without --expression, a condition on a field comes from the configuration, where custom.NAME is the key itself.
+        const auto pairs = hintAboutPairs(run.cliOptions, run.cliOptions.complexFilterExpression.empty()
+            ? R"("field": "CUSTOM", "customField": "NAME" in rootFilterExpression)" : "custom.NAME");
         std::set<std::string> told;
         for (const auto& [condition, sides, example, comparable] : watched) {
             if (comparable) continue;
@@ -579,7 +581,7 @@ public:
                 std::cerr << "Warning: No entry has a known level. Use --map-level for other names.\n";
             } else {
                 std::cerr << "Warning: No entry has the field '" << name << "' that the filter asks for."
-                          << (custom || field == LogEntryField::TIMESTAMP ? "" : hintAboutPairs(run.cliOptions)) << '\n';
+                          << ((custom ? condition.customField->starts_with("custom.") : field != LogEntryField::TIMESTAMP) ? pairs : "") << '\n';
             }
         }
     }
