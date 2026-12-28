@@ -153,38 +153,24 @@ namespace {
 
     void jsonToXml(const json& j, std::ostream& os, int indentLevel) {
         std::string indent(indentLevel * 2, ' ');
+        std::vector<std::string> tags;
         if (j.is_object()) {
-            std::vector<std::string> tags;
-            tags.reserve(j.size());
-            for (auto it = j.begin(); it != j.end(); ++it) {
-                tags.push_back(it.key());
-            }
+            for (const auto& item : j.items()) tags.push_back(item.key());
             assignXmlTags(tags);
-            size_t index = 0;
-            for (const auto& value : j) {
-                const auto& tag = tags[index++];
-                os << indent << "<" << tag << ">";
-                if (value.is_primitive() || value.is_null()) {
-                    os << jsonPrimitiveToXmlText(value);
-                } else {
-                    os << '\n';
-                    jsonToXml(value, os, indentLevel + 1);
-                    os << indent;
-                }
-                os << "</" << tag << ">" << '\n';
+        }
+        const std::string item = "item";
+        size_t index = 0;
+        for (const auto& value : j) {
+            const auto& tag = j.is_object() ? tags[index++] : item;
+            os << indent << "<" << tag << ">";
+            if (value.is_primitive()) {
+                os << jsonPrimitiveToXmlText(value);
+            } else {
+                os << '\n';
+                jsonToXml(value, os, indentLevel + 1);
+                os << indent;
             }
-        } else if (j.is_array()) {
-            for (const auto& item : j) {
-                os << indent << "<item>";
-                if (item.is_primitive() || item.is_null()) {
-                    os << jsonPrimitiveToXmlText(item);
-                } else {
-                    os << '\n';
-                    jsonToXml(item, os, indentLevel + 1);
-                    os << indent;
-                }
-                os << "</item>" << '\n';
-            }
+            os << "</" << tag << ">" << '\n';
         }
     }
 }

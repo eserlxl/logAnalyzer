@@ -93,78 +93,34 @@ json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFie
     json entryJson = json::object();
     for (const auto& fieldMapping : resolvedFields) {
         const auto key = outputName(fieldMapping);
-        json value_json;
-
-        std::visit([&](auto&& arg) {
-            using T = std::decay_t<decltype(arg)>;
-            if constexpr (std::is_same_v<T, std::string>) {
-                const auto it = Utils::findCustomField(entry, fieldMapping.prefixedName, arg);
-                if (it != entry.customFields.end()) {
-                    value_json = it->second;
-                } else {
-                    value_json = nullptr;
-                }
-            } else if constexpr (std::is_same_v<T, LogEntryField>) {
-                switch (arg) {
-                    case LogEntryField::ID:
-                        value_json = entry.id ? json(*entry.id) : nullptr;
-                        break;
-                    case LogEntryField::TIMESTAMP: {
-                        if (entry.timestamp) {
-                            if (fieldMapping.datetimeFormat) {
-                                value_json = Utils::formatTimestamp(*entry.timestamp, *fieldMapping.datetimeFormat);
-                            } else {
-                                value_json = Utils::formatTimestamp(*entry.timestamp);
-                            }
-                        } else {
-                            value_json = nullptr;
-                        }
-                        break;
-                    }
-                    case LogEntryField::LEVEL:
-                        value_json = Utils::logLevelToString(entry.level);
-                        break;
-                    case LogEntryField::MESSAGE:
-                        value_json = entry.message;
-                        break;
-                    case LogEntryField::SOURCE_FILE:
-                        value_json = entry.sourceFile;
-                        break;
-                    case LogEntryField::LINE_NUMBER:
-                        value_json = entry.sourceLineNumber ? json(*entry.sourceLineNumber) : nullptr;
-                        break;
-                    case LogEntryField::THREAD_ID:
-                        value_json = entry.threadId ? json(*entry.threadId) : nullptr;
-                        break;
-                    case LogEntryField::MODULE:
-                        value_json = entry.module ? json(*entry.module) : nullptr;
-                        break;
-                    case LogEntryField::HOST:
-                        value_json = entry.host ? json(*entry.host) : nullptr;
-                        break;
-                    case LogEntryField::STRUCTURED_FIELD:
-                        if (entry.structuredData.has_value()) {
-                            value_json = Utils::parseLogJson(*entry.structuredData);
-                            if (value_json.is_discarded()) {
-                                value_json = *entry.structuredData;
-                            }
-                        } else {
-                            value_json = nullptr;
-                        }
-                        break;
-                    case LogEntryField::UNKNOWN:
-                    default:
-                        value_json = nullptr;
-                        break;
-                }
-            }
-        }, fieldMapping.field);
-
-        if (!key.empty()) {
-            bool isStandardField = std::holds_alternative<LogEntryField>(fieldMapping.field);
-            if (isStandardField || !value_json.is_null()) {
-                entryJson[key] = value_json;
-            }
+        if (key.empty()) continue;
+        if (const auto* name = std::get_if<std::string>(&fieldMapping.field)) {
+            const auto it = Utils::findCustomField(entry, fieldMapping.prefixedName, *name);
+            if (it != entry.customFields.end()) entryJson[key] = it->second;
+            continue;
+        }
+        json& value = entryJson[key] = nullptr;
+        const auto set = [&](const auto& optional) {
+            if (optional) value = *optional;
+        };
+        switch (std::get<LogEntryField>(fieldMapping.field)) {
+            case LogEntryField::ID: set(entry.id); break;
+            case LogEntryField::TIMESTAMP:
+                if (entry.timestamp) value = fieldValue(entry, fieldMapping);
+                break;
+            case LogEntryField::LEVEL: value = Utils::logLevelToString(entry.level); break;
+            case LogEntryField::MESSAGE: value = entry.message; break;
+            case LogEntryField::SOURCE_FILE: value = entry.sourceFile; break;
+            case LogEntryField::LINE_NUMBER: set(entry.sourceLineNumber); break;
+            case LogEntryField::THREAD_ID: set(entry.threadId); break;
+            case LogEntryField::MODULE: set(entry.module); break;
+            case LogEntryField::HOST: set(entry.host); break;
+            case LogEntryField::STRUCTURED_FIELD:
+                if (!entry.structuredData) break;
+                value = Utils::parseLogJson(*entry.structuredData);
+                if (value.is_discarded()) value = *entry.structuredData;
+                break;
+            default: break;
         }
     }
     return entryJson;

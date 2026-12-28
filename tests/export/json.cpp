@@ -194,6 +194,23 @@ TEST(ExporterJsonTest, DefaultFieldDiscoveryLogic) {
     ASSERT_EQ(j["entries"][1]["another_key"], "another_val");
 }
 
+TEST(ExporterJsonTest, RequestedFieldsWithoutAValueAreNull) {
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    settings.fieldsToExport = {{LogEntryField::LEVEL, "twice"}, {LogEntryField::HOST, "twice"}, {"user"}};
+    json expected{{"twice", nullptr}}; // The last field of a name wins, and a custom field without a value stays out.
+    for (const auto field : {LogEntryField::ID, LogEntryField::TIMESTAMP, LogEntryField::LINE_NUMBER, LogEntryField::THREAD_ID,
+                             LogEntryField::MODULE, LogEntryField::HOST, LogEntryField::STRUCTURED_FIELD}) {
+        settings.fieldsToExport.emplace_back(field);
+        expected[Utils::logEntryFieldToString(field)] = nullptr;
+    }
+    LogEntry entry;
+    entry.level = LogLevel::ERROR;
+    std::stringstream out;
+    Exporter().exportLogEntries(out, {entry}, settings);
+    EXPECT_EQ(json::parse(out).at("entries").at(0), expected);
+}
+
 TEST(ExporterJsonTest, EmptyKeyIsPreservedOnlyInDefaultFields) {
     const auto entry = createLogEntry(1, LogLevel::INFO, "x", std::nullopt, {{"", "e"}, {"_", "other"}});
     Exporter exporter;
