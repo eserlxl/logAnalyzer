@@ -395,6 +395,22 @@ TEST(CliConfigFileTest, ExpandsStringsInMainAndIncludedFiles) {
     const auto output = readOutput(outPath);
     EXPECT_TRUE(output.starts_with("Quote \" and backslash \\ [\033[")) << output;
     EXPECT_TRUE(output.ends_with("INFO\033[0m] Message\n")) << output;
+    EXPECT_EQ(result.err, "Warning: The environment variable 'LA_TEST_MISSING' in " + configPath + " or a file that it includes is not set. Its value is empty.\n");
+
+    auto blank = options;
+    blank.env.push_back("LA_TEST_MISSING=");
+    EXPECT_EQ(runProgram({path, "--config", configPath}, blank).err, "");
+    // The value stands in front of the error that it causes.
+    blank.env.push_back("LA_TEST_OUTPUT");
+    EXPECT_TRUE(runProgram({path, "--config", configPath}, blank).err.starts_with("Warning: The environment variable 'LA_TEST_OUTPUT' in "));
+
+    const auto base = dir.write("base.json", R"({"includes": ["${LA_TEST_MISSING}other.json"]})");
+    const auto unset = "Warning: The environment variable 'LA_TEST_MISSING' in " + base;
+    const auto absent = runProgram({path, "--config", base}, options);
+    EXPECT_EQ(absent.exitCode, 1);
+    EXPECT_TRUE(absent.err.starts_with(unset + " is not set. Its value is empty.\nConfiguration error in ")) << absent.err;
+    dir.write("other.json", "{}");
+    EXPECT_EQ(runProgram({path, "--config", base}, options).err, unset + " or a file that it includes is not set. Its value is empty.\n");
 
     const auto override = runProgram({path, "--config", configPath, "--color", "auto",
         "--text-format", "{message}"}, options);

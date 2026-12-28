@@ -17,7 +17,7 @@
 
 namespace {
 
-std::string expandEnvironmentVariables(std::string_view content) {
+std::string expandEnvironmentVariables(std::string_view content, std::set<std::string>& unset) {
     std::string result;
     result.reserve(content.size());
     bool noClosingBrace = false;
@@ -59,17 +59,19 @@ std::string expandEnvironmentVariables(std::string_view content) {
             result.append(content.substr(dollar, pos - dollar));
         } else if (const char* value = std::getenv(std::string(name).c_str())) {
             result += value;
+        } else {
+            unset.emplace(name);
         }
     }
     return result;
 }
 
-void expandStringValues(nlohmann::json& value) {
+void expandStringValues(nlohmann::json& value, std::set<std::string>& unset) {
     if (value.is_string()) {
-        value = expandEnvironmentVariables(value.get_ref<const std::string&>());
+        value = expandEnvironmentVariables(value.get_ref<const std::string&>(), unset);
     } else if (value.is_object() || value.is_array()) {
         for (auto& child : value) {
-            expandStringValues(child);
+            expandStringValues(child, unset);
         }
     }
 }
@@ -166,14 +168,15 @@ nlohmann::json parseConfiguration(auto&& input) {
 constexpr size_t maxIncludeDepth = 64;
 constexpr size_t maxIncludedFiles = 1024;
 
-// Returns false when the includes exceed a limit, which ends the whole walk.
+// Returns false when the includes exceed a limit, which ends the whole walk. Paths are expanded if there is a set for the
+// names of unset variables.
 bool resolveIncludes(
     const std::filesystem::path& currentFile,
     nlohmann::json rootJson,
     nlohmann::json& merged,
     std::set<std::filesystem::path>& visitedFiles,
     std::vector<std::string>& errors,
-    bool expandEnv,
+    std::set<std::string>* unsetVariables,
     std::vector<std::string>& loadedFiles)
 {
     loadedFiles.push_back(currentFile.string());
@@ -214,7 +217,7 @@ bool resolveIncludes(
             }
 
             const auto& path = includeNode.get_ref<const std::string&>();
-            const auto expandedPath = expandEnv ? expandEnvironmentVariables(path) : path;
+            const auto expandedPath = unsetVariables ? expandEnvironmentVariables(path, *unsetVariables) : path;
             if (expandedPath.empty()) {
                 errors.push_back("Include path is empty in file: " + currentFile.string());
                 continue;
@@ -238,7 +241,7 @@ bool resolveIncludes(
             }
 
             try {
-                if (!resolveIncludes(includePath, parseConfiguration(ifs), merged, visitedFiles, errors, expandEnv, loadedFiles)) return false;
+                if (!resolveIncludes(includePath, parseConfiguration(ifs), merged, visitedFiles, errors, unsetVariables, loadedFiles)) return false;
             } catch (const nlohmann::json::exception& e) {
                 errors.push_back("JSON parsing error in include file " + includePath.string() + ": " + e.what());
             } catch (const std::exception& e) {
@@ -453,7 +456,8 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
 std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromFile(
     const std::filesystem::path& filePath,
     bool expandEnv,
-    std::vector<std::string>* loadedFiles)
+    std::vector<std::string>* loadedFiles,
+    std::set<std::string>* unsetVariables)
 {
     std::error_code ec;
     const bool exists = std::filesystem::exists(filePath, ec);
@@ -478,16 +482,16 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         if (ec) absolutePath = std::filesystem::absolute(filePath); // A pipe behind /dev/stdin has no path of its own.
         auto finalJson = nlohmann::json::object();
         std::vector<std::string> files;
-        resolveIncludes(absolutePath, std::move(rootJson), finalJson, visitedFiles, errors, expandEnv, files);
+        std::set<std::string> unset;
+        if (!unsetVariables) unsetVariables = &unset;
+        resolveIncludes(absolutePath, std::move(rootJson), finalJson, visitedFiles, errors, expandEnv ? unsetVariables : nullptr, files);
         if (loadedFiles) loadedFiles->insert(loadedFiles->end(), files.begin(), files.end());
 
         if (!errors.empty()) {
             return std::unexpected(errors);
         }
 
-        if (expandEnv) {
-            expandStringValues(finalJson);
-        }
+        if (expandEnv) expandStringValues(finalJson, *unsetVariables);
         auto settings = settingsFromJson(finalJson);
         if (!settings && files.size() > 1) {
             // The files are merged before their values are read.

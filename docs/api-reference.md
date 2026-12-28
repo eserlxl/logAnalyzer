@@ -36,7 +36,7 @@ LogAnalyzerSettings makeSettings() {
 ### Key Methods
 
 - `static LogAnalyzerSettings createDefault()` returns the same defaults as `LogAnalyzerSettings{}`. When you construct settings with a different pattern, supply the field mappings too.
-- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true, std::vector<std::string>* loadedFiles = nullptr)` resolves [includes](configuration.md#configuration-includes) relative to each file, optionally expands environment variables, and validates the merged settings. Pass a vector to record the canonical paths of the main file and its includes.
+- `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true, std::vector<std::string>* loadedFiles = nullptr, std::set<std::string>* unsetVariables = nullptr)` resolves [includes](configuration.md#configuration-includes) relative to each file, optionally expands environment variables, and validates the merged settings. Pass a vector to record the canonical paths of the main file and its includes, and a set to learn which variables in values are not set.
 - `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)` parses and validates a JSON string. It rejects a non-empty `includes` list because the string has no file path. Use `fromFile` to load includes.
 - `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones.
 - `std::string toJson() const`: Serializes settings to JSON.

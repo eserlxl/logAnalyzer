@@ -13,6 +13,7 @@
 #include <vector>
 #include <map>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <expected>
 #include "core/CaseInsensitiveLess.h" // Include for LogAnalyzer::CaseInsensitiveLess
@@ -71,10 +72,12 @@ struct LogAnalyzerSettings {
     // JSON serialization/deserialization methods
     static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent);
     // Append canonical paths to loadedFiles so callers can protect every input from overwrites.
+    // unsetVariables gets the names of the environment variables that a value uses and that are not set.
     static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(
         const std::filesystem::path& filePath,
         bool expandEnv = true,
-        std::vector<std::string>* loadedFiles = nullptr);
+        std::vector<std::string>* loadedFiles = nullptr,
+        std::set<std::string>* unsetVariables = nullptr);
     std::string toJson() const;
     std::vector<std::string> validate() const;
 

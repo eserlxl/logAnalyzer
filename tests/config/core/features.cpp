@@ -110,10 +110,13 @@ TEST_F(ConfigCoreTest, EnvVarExpansion) {
     ASSERT_EQ(settings.filterRules.size(), 1u);
     EXPECT_EQ(settings.filterRules[0].value, "expanded_value");
 
-    createTestFile(configPath, R"({"exportSettings": {"textFormatString": "$LOG_ANALYZER_TEST_VAR"}})");
-    const auto unexpanded = LogAnalyzerSettings::fromFile(configPath, false);
+    createTestFile(configPath, R"({"includes": ["$LOG_ANALYZER_TEST_VAR"], "exportSettings": {"textFormatString": "$LOG_ANALYZER_TEST_VAR"}})");
+    createTestFile(testDir / "$LOG_ANALYZER_TEST_VAR", "{}");
+    std::set<std::string> unset;
+    const auto unexpanded = LogAnalyzerSettings::fromFile(configPath, false, nullptr, &unset);
     ASSERT_TRUE(unexpanded);
     EXPECT_EQ(unexpanded->exportSettings.textFormatString, "$LOG_ANALYZER_TEST_VAR");
+    EXPECT_TRUE(unset.empty());
 }
 
 TEST_F(ConfigCoreTest, ADollarSignBeforeADigitIsNoVariable) {

@@ -166,7 +166,13 @@ bool loadAndValidateSettings(
     LogAnalyzerSettings& analyzerSettings,
     std::vector<std::string>& pathsToKeep) {
     if (!cliOptions.configPath.empty()) {
-        auto loadedSettings = LogAnalyzerSettings::fromFile(cliOptions.configPath, true, &pathsToKeep);
+        std::set<std::string> unsetVariables;
+        auto loadedSettings = LogAnalyzerSettings::fromFile(cliOptions.configPath, true, &pathsToKeep, &unsetVariables);
+        for (const auto& name : unsetVariables) {
+            std::cerr << "Warning: The environment variable '" << name << "' in " << cliOptions.configPath
+                      << (pathsToKeep.size() > cliOptions.filePaths.size() + 1 ? " or a file that it includes" : "")
+                      << " is not set. Its value is empty.\n";
+        }
         if (loadedSettings) {
             analyzerSettings = std::move(*loadedSettings);
         } else {

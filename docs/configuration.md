@@ -429,7 +429,7 @@ Message and field statistics replace malformed UTF-8 with U+FFFD (`�`) before 
 
 ### Environment Variable Expansion
 
-When loading a configuration file, `${VAR}` and `$VAR` inside string values are expanded after resolving includes. Unset variables expand to an empty string. A backslash before the `$` keeps a literal token; JSON writes that backslash twice (`"\\$VAR"`, `"\\${VAR}"`). A name without braces starts with a letter or `_`, so `$100` stays as written.
+When loading a configuration file, `${VAR}` and `$VAR` inside string values are expanded after resolving includes. Unset variables expand to an empty string, and the CLI names them in a warning. A backslash before the `$` keeps a literal token; JSON writes that backslash twice (`"\\$VAR"`, `"\\${VAR}"`). A name without braces starts with a letter or `_`, so `$100` stays as written.
 In a regular expression, write `[$]` for the character `$` in front of a name (`"[$]VAR"`).
 
 ```json
