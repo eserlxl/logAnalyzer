@@ -73,6 +73,8 @@ and whole numbers in `LINE_NUMBER` and `ID` restore the original source, line nu
 | Thread | `threadId`, `thread`, `thread_id` |
 | Host | `host`, `hostname` |
 
+Filters and other options use the name of the field: a key `hostname` is `host` there, and `ts` is `timestamp`.
+
 Timestamp, level and message are required. A missing or mistyped field, or a time in an unknown format, is a field error.
 `warn` and `skip` still keep the object, but not that value; `--text-format '{raw}'` prints the whole line. Use `fail` to reject it.
 Numeric times use Unix seconds, including fractions,
@@ -207,12 +209,12 @@ Use `2026-10-25T02:00:00+01:00` to select the occurrence one hour later.
 - `structured_field`
 
 Any other name looks up a custom field key (exact case). If nothing matches and standard error is a terminal,
-a warning names the fields that no entry has and the keys of the input that a standard name hides.
+a warning names the fields that no entry has, and keys such as `pid` or `file` that a standard name hides.
 In `--expression`, the first `custom.` is part of the syntax. A key or pair of the input with one of the names
 above needs it: `file` is the log itself, and `custom.file` the key `file`. Use `custom.custom.x` for the literal
 key `custom.x`. A key that is a word of the syntax needs the prefix too, such as `custom.not`.
 Write a key with spaces or signs of the syntax in quotes behind the prefix, as in `--expression 'custom."request id" = r1'`.
-Text placeholders work the same way, so `{custom.x}` always reads `x`. They and options such as `--sort-by` take a key with spaces as it is.
+Text placeholders work the same way, so `{custom.x}` always reads `x`. Outside of `--expression`, a key with spaces needs no quotes, as in `--sort-by 'custom.request id'`.
 
 **Operators:** Operator keywords are case-insensitive.
 

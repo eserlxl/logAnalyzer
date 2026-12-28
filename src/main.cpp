@@ -529,6 +529,16 @@ std::string hintAboutPairs(const CLIConfig::CLIOptions& options, const std::stri
     return (options.inputFormat == "json" ? " A key NAME that fills no standard field is " : " A pair NAME=VALUE in a message is ") + spelling + '.';
 }
 
+// For a field that no entry has: a JSON log can hold these keys all the same, but the reader takes them for standard fields.
+std::string hintAboutKey(const CLIConfig::CLIOptions& options, std::string key) {
+    static const std::map<std::string, std::string> fields{
+        {"hostname", "host"}, {"ts", "timestamp"}, {"@timestamp", "timestamp"}, {"log.level", "level"}};
+    if (key.starts_with("custom.")) key.erase(0, 7);
+    const auto field = fields.find(key);
+    if (options.inputFormat != "json" || field == fields.end()) return "";
+    return " JSON input reads the key '" + key + "' as '" + field->second + "'.";
+}
+
 // Chooses the entries of a run. A misspelled field looks like a log without matches, so if nothing matches, a person at a
 // terminal learns which fields no entry has.
 class EntryFilter {
@@ -547,7 +557,7 @@ public:
     }
 
     bool matches(const LogEntry& entry) {
-        if (!matched) lookAt(entry);
+        if (!matched && !watched.empty()) lookAt(entry);
         if (!run.rootFilter.matches(entry)) return false;
         const auto result = run.expression.evaluate(entry);
         if (!result && ++failures <= MAX_WARNINGS) {
@@ -563,29 +573,33 @@ public:
         if (failures > MAX_WARNINGS) {
             std::cerr << "Warning: " << failures - MAX_WARNINGS << " more filter warning(s) suppressed.\n";
         }
-        if (matched || !seen || !complete) return;
+        if (matched || seen == 0 || !complete) return;
         // In the configuration, custom.NAME is the key itself, and its rules cannot name a pair at all.
-        const auto pairs = hintAboutPairs(run.cliOptions, run.cliOptions.complexFilterExpression.empty()
+        const auto& options = run.cliOptions;
+        const auto pairs = hintAboutPairs(options, options.complexFilterExpression.empty() && !options.configPath.empty()
             ? R"("field": "CUSTOM", "customField": "NAME" in rootFilterExpression)" : "custom.NAME in --expression");
         std::set<std::string> told;
-        for (const auto& [condition, sides, example, comparable, namesake] : watched) {
-            if (comparable && namesake.empty()) continue;
+        for (const auto& [condition, sides, example, comparable, namesakes] : watched) {
+            if (comparable && namesakes.empty()) continue;
             const bool custom = condition.field == LogEntryField::CUSTOM;
             const auto field = custom ? Utils::stringToLogEntryField(*condition.customField) : condition.field;
             const auto name = !custom ? Utils::toLower(Utils::logEntryFieldToString(field))
                 : (field == LogEntryField::UNKNOWN ? "" : "custom.") + *condition.customField;
             if (!told.insert(name).second) continue;
-            if (example && !namesake.empty()) {
-                std::cerr << "Warning: The filter asks for the standard field '" << name << "', not for the key '" << namesake
-                          << "' of the input." << pairs << '\n';
+            if (example && !namesakes.empty()) {
+                std::string keys;
+                for (const auto& key : namesakes) keys += (keys.empty() ? "'" : " or '") + key + '\'';
+                std::cerr << "Warning: The filter asks for the standard field '" << name << "', not for the key " << keys
+                          << " of the input." << pairs << '\n';
             } else if (example) {
                 std::cerr << "Warning: The filter can compare no value of '" << name << "', for example '"
                           << Utils::formatErrorPreview(*example) << "'.\n";
-            } else if (condition.field == LogEntryField::LEVEL) {
+            } else if (condition.field == LogEntryField::LEVEL && unknownLevels) {
                 std::cerr << "Warning: No entry has a known level. Use --map-level for other names.\n";
             } else {
                 std::cerr << "Warning: No entry has the field '" << name << "' that the filter asks for."
-                          << ((custom ? condition.customField->starts_with("custom.") : field != LogEntryField::TIMESTAMP) ? pairs : "") << '\n';
+                          << ((custom ? condition.customField->starts_with("custom.") : field != LogEntryField::TIMESTAMP) ? pairs : "")
+                          << hintAboutKey(options, name) << '\n';
             }
         }
     }
@@ -596,7 +610,7 @@ private:
         std::vector<FilterExpression> sides; // One of them accepts each entry that the condition can judge.
         std::optional<std::string> example;
         bool comparable;
-        std::string namesake{}; // A key of the input such as "pid" or "file", which is a custom field in spite of its name.
+        std::set<std::string> namesakes{}; // Keys of the input such as "pid" or "file", which are custom fields in spite of their names.
     };
 
     void watch(const FilterExpression& expression, bool negated) {
@@ -617,12 +631,24 @@ private:
     }
 
     void lookAt(const LogEntry& entry) {
-        seen = true;
+        // The first entries show which keys a log has. The pairs of every message would take too long.
+        const bool text = run.cliOptions.inputFormat != "json";
+        std::map<std::string, std::string> keys;
+        if (++seen <= SAMPLE) {
+            keys = entry.customFields;
+            if (text) Utils::parseLegacyStructuredData(entry.message, keys);
+        }
         for (auto& field : watched) {
             const auto asked = field.condition.field;
-            if (field.namesake.empty() && asked != LogEntryField::CUSTOM && asked != LogEntryField::LEVEL && asked != LogEntryField::TIMESTAMP) {
-                for (const auto& [key, value] : entry.customFields) {
-                    if (Utils::stringToLogEntryField(key) == asked) field.namesake = key;
+            const auto op = field.condition.op;
+            // A search through a message has seen its pairs too.
+            const bool searched = text && asked == LogEntryField::MESSAGE &&
+                (op == FilterOperator::CONTAINS || op == FilterOperator::CONTAINS_I || op == FilterOperator::REGEX);
+            if (asked == LogEntryField::LEVEL) {
+                unknownLevels |= std::ranges::contains(entry.parsingErrors, Code::MalformedLogEntry, &ErrorCode::Error::code);
+            } else if (asked != LogEntryField::TIMESTAMP && !searched) {
+                for (const auto& [key, value] : keys) {
+                    if (Utils::stringToLogEntryField(key) == asked) field.namesakes.insert(key);
                 }
             }
             if (field.comparable) continue;
@@ -635,23 +661,23 @@ private:
     }
 
     static constexpr std::size_t MAX_WARNINGS = 10;
+    static constexpr std::size_t SAMPLE = 1000;
     const RunContext& run;
     std::vector<WatchedField> watched;
     std::size_t failures = 0;
-    bool seen = false;
+    std::size_t seen = 0;
     bool matched = false;
+    bool unknownLevels = false;
 };
 
 bool needsMessagePairs(const RunContext& run) {
     const auto& options = run.cliOptions;
     const auto& settings = run.exportSettings;
-    bool asksForPairs = false;
+    bool customFilter = false;
     run.expression.visit([&](const FilterCondition& condition) {
-        // Every entry has a file and a line of its own. EntryFilter can only point to file=main.go in a message if it was read.
-        const bool shadows = condition.field == LogEntryField::SOURCE_FILE || condition.field == LogEntryField::LINE_NUMBER;
-        if (condition.field == LogEntryField::CUSTOM || (shadows && isTerminal(stderr))) asksForPairs = true;
+        if (condition.field == LogEntryField::CUSTOM) customFilter = true;
     });
-    if (asksForPairs) return true;
+    if (customFilter) return true;
 
     // Dedup uses the standard names accepted by statistics. Export aliases like "msg" are custom keys here.
     const auto customKey = [](const std::string& field) {
@@ -697,7 +723,9 @@ void warnAboutMissingField(std::string_view effect, const CLIConfig::CLIOptions&
     const auto isStandard = [](const std::string& name) { return Utils::stringToLogEntryField(name) != LogEntryField::UNKNOWN; };
     std::cerr << "Warning: " << effect << ", because none has '" << field << '\'';
     for (const auto& name : more) std::cerr << " and '" << name << '\'';
-    std::cerr << '.' << (isStandard(field) || std::ranges::any_of(more, isStandard) ? hintAboutPairs(options) : "") << '\n';
+    std::cerr << '.' << (isStandard(field) || std::ranges::any_of(more, isStandard) ? hintAboutPairs(options) : "") << hintAboutKey(options, field);
+    for (const auto& name : more) std::cerr << hintAboutKey(options, name);
+    std::cerr << '\n';
 }
 
 // Both modes return the number of entries that matched, or nothing after an error that they have reported.

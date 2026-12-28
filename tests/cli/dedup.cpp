@@ -126,13 +126,18 @@ TEST(CliDedupTest, WarnsWhenNoEntryHasTheField) {
 
     for (const char* mode : {"--exit-code", "--dedup-keep-last", "--stream", "--count"}) {
         SCOPED_TRACE(mode);
-        const auto messages = [&](std::vector<std::string> args) {
+        const auto messages = [&](std::vector<std::string> args, const ProgramOptions& options = {}) {
             args.insert(args.end(), {"-", "--limit", "1", mode});
-            return runProgram(args, input).err;
+            return runProgram(args, options.input.empty() ? input : options).err;
         };
         const std::string warning = "Warning: --dedup-field kept every entry read, because none has ";
         EXPECT_EQ(messages({"--dedup-field", "user,host"}), warning + "'user,host'.\n");
         EXPECT_EQ(messages({"--dedup-field", "user", "--dedup-field", "Host"}), warning + "'user' and 'Host'. A pair NAME=VALUE in a message is custom.NAME.\n");
+        EXPECT_EQ(messages({"--dedup-field", "user", "--dedup-field", "hostname"}), warning + "'user' and 'hostname'.\n");
+        EXPECT_EQ(messages({"--input-format", "json", "--on-parse-error", "skip", "--dedup-field", "hostname", "--dedup-field", "@timestamp"},
+                           {.input = R"({"hostname":"a"})" "\n"}),
+                  warning + "'hostname' and '@timestamp'. JSON input reads the key 'hostname' as 'host'."
+                            " JSON input reads the key '@timestamp' as 'timestamp'.\n");
         EXPECT_EQ(messages({"--dedup-field", "late"}), "");
         EXPECT_EQ(messages({"--dedup-field", "nope", "--keyword", "nothing"}), "");
         EXPECT_EQ(messages({}), "");

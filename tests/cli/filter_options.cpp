@@ -331,11 +331,14 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
         };
         EXPECT_EQ(messagesOnly("--start", "2026-01-01"), "Warning: No entry has the field 'timestamp' that the filter asks for.\r\n");
         EXPECT_EQ(messagesOnly("--end", "2026-01-02"), "Warning: No entry has the field 'timestamp' that the filter asks for.\r\n");
-        for (const char* option : {"--level", "--min-level", "--max-level"}) {
-            EXPECT_EQ(messagesOnly(option, "INFO"), "Warning: No entry has a known level. Use --map-level for other names.\r\n");
-        }
+        const std::string noLevel = "Warning: No entry has the field 'level' that the filter asks for. "
+                                    "A pair NAME=VALUE in a message is custom.NAME in --expression.\r\n";
+        for (const char* option : {"--level", "--min-level", "--max-level"}) EXPECT_EQ(messagesOnly(option, "INFO"), noLevel);
         EXPECT_EQ(messagesOnly("--level", "UNKNOWN"), "");
-        EXPECT_EQ(messagesOnly("--expression", "level = ERROR"), "Warning: No entry has a known level. Use --map-level for other names.\r\n");
+        EXPECT_EQ(messagesOnly("--expression", "level = ERROR"), noLevel);
+        const std::string unknownLevel = "Warning: No entry has a known level. Use --map-level for other names.\r\n";
+        EXPECT_EQ(messages({"--on-parse-error", "skip", "--level", "ERROR"}, "2026-01-01 10:00:00 NOTE: x\n2026-01-01 10:00:00 : x\n"), unknownLevel);
+        EXPECT_EQ(messages({"--input-format", "json", "--on-parse-error", "skip", "--level", "ERROR"}, R"({"level":"NOTE"})" "\n{}\n"), unknownLevel);
         for (const char* expression : {"level = UNKNOWN and message = x", "level != ERROR and message = x", "level not in (ERROR) and message = x",
                                        "level is null", "level is absent"}) {
             EXPECT_EQ(messagesOnly("--expression", expression), "") << expression;
@@ -350,20 +353,42 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
         EXPECT_EQ(json("custom.host = web"), "Warning: No entry has the field 'custom.host' that the filter asks for.\r\n");
         EXPECT_EQ(json("module = a"), "Warning: No entry has the field 'module' that the filter asks for. "
                                       "A key NAME that fills no standard field is custom.NAME in --expression.\r\n");
+        // The reader takes these keys for standard fields, so no entry has them under their own names.
+        EXPECT_EQ(json("hostname = web and custom.log.level = INFO"),
+                  "Warning: No entry has the field 'hostname' that the filter asks for. JSON input reads the key 'hostname' as 'host'.\r\n"
+                  "Warning: No entry has the field 'log.level' that the filter asks for. JSON input reads the key 'log.level' as 'level'.\r\n");
+        EXPECT_EQ(messages({"--expression", "hostname = web"}, lines), "Warning: No entry has the field 'hostname' that the filter asks for.\r\n");
 
         // Every entry has a file and a line of its own, in JSON input an ID too, and they hide keys of these names.
-        const std::string keys = R"({"timestamp":"2026-01-01 10:00:00","time":"5","level":"INFO","severity":"low","msg":"x","pid":7,"file":"a.go"})" "\n";
+        const std::string keys = R"({"timestamp":"2026-01-01 10:00:00","time":"5","level":"INFO","severity":"low","msg":"x","pid":7,"source":"s","file":"a.go"})" "\n"
+                                 R"({"timestamp":"2026-01-01 10:00:01","level":"INFO","msg":"x","pid":7,"Filename":"b.go","file":"b.go"})" "\n";
         const std::string pairs = "2026-01-01 10:00:00 INFO: x file=a.go line=12\n";
         const auto hides = [](const std::string& field, const std::string& key, bool isJson) {
-            return "Warning: The filter asks for the standard field '" + field + "', not for the key '" + key + "' of the input. " +
+            return "Warning: The filter asks for the standard field '" + field + "', not for the key " + key + " of the input. " +
                    (isJson ? "A key NAME that fills no standard field is" : "A pair NAME=VALUE in a message is") + " custom.NAME in --expression.\r\n";
         };
         const std::vector<std::string> readJson{"--input-format", "json", "--expression", "pid = 7 and file = a.go"};
-        EXPECT_EQ(messages(readJson, keys), hides("id", "pid", true) + hides("source_file", "file", true));
+        EXPECT_EQ(messages(readJson, keys), hides("id", "'pid'", true) + hides("source_file", "'Filename' or 'file' or 'source'", true));
         EXPECT_EQ(messages(readJson, keys, false), "");
-        EXPECT_EQ(messages({"--expression", "file = a.go"}, pairs), hides("source_file", "file", false));
-        EXPECT_EQ(messages({"--expression", "line = 12"}, pairs), hides("line_number", "line", false));
+        EXPECT_EQ(messages(readJson, R"({"timestamp":"2026-01-01 10:00:00","level":"INFO","msg":"pid=7 file=a.go"})" "\n"), "");
+        EXPECT_EQ(messages({"--expression", "file = a.go"}, pairs), hides("source_file", "'file'", false));
+        EXPECT_EQ(messages({"--expression", "line = 12"}, pairs), hides("line_number", "'line'", false));
         EXPECT_EQ(messages({"--expression", "line = 1"}, pairs), "");
+        EXPECT_EQ(messages({"--expression", "msg = 'slow query' or message = x"}, "2026-01-01 10:00:00 INFO: msg=\"slow query\" text=x\n"),
+                  hides("message", "'msg' or 'text'", false));
+        // The search has seen the pairs of a text message too.
+        for (const std::string op : {"contains", "contains_i", "regex"}) {
+            const std::vector<std::string> search{"--expression", "msg " + op + " timeout"};
+            EXPECT_EQ(messages(search, "2026-01-01 10:00:00 INFO: msg=slow\n"), "") << op;
+            EXPECT_EQ(messages({"--input-format", "json", search[0], search[1]},
+                               R"({"timestamp":"2026-01-01 10:00:00","level":"INFO","message":"x","text":"timeout"})" "\n"),
+                      hides("message", "'text'", true)) << op;
+        }
+        EXPECT_EQ(messages({"--expression", "msg starts_with slow"}, "2026-01-01 10:00:00 INFO: msg=slow\n"), hides("message", "'msg'", false));
+        EXPECT_EQ(messages({"--expression", "file contains a.go"}, pairs), hides("source_file", "'file'", false));
+        std::string late;
+        for (int i = 1; i < 1000; ++i) late += "2026-01-01 10:00:00 INFO: x\n";
+        EXPECT_EQ(messages({"--expression", "file = a.go"}, late + pairs), hides("source_file", "'file'", false));
         EXPECT_EQ(messages({"--input-format", "json", "--expression", "level = ERROR", "--start", "2027-01-01"}, keys), "");
 
         // The rest was not read.
