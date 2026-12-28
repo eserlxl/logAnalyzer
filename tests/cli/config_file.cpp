@@ -663,6 +663,12 @@ TEST(CliConfigFileTest, InvalidFilterValuesFailBeforeTheFirstLine) {
                 "filterRules[0]", "EROR");
     expectError({{"filterRules", {{{"field", "timestamp"}, {"op", "GREATER_THAN"}, {"value", "2026-02-30"}}}}},
                 "filterRules[0]", "2026-02-30");
+    expectError({{"filterRules", {{{"field", "line"}, {"op", "LTE"}, {"value", 1}}}}}, "filterRules", "'value'. Expected string.");
+    expectError({{"filterRules", {{{"field", "level"}, {"op", "EQUALS"}, {"value", {"INFO"}}}}}}, "filterRules", "'value'. Expected string.");
+    expectError({{"filterRules", {{{"field", "level"}, {"op", "IN"}}}}}, "filterRules", "Missing required key: 'value'");
+    expectError({{"filterRules", {{{"field", "message"}, {"op", "IS_PRESENT"}, {"value", "false"}}}}}, "filterRules[0]", "takes no value");
+    expectError({{"filterRules", {{{"field", "level"}, {"op", "EQUALS"}, {"value", "INFO"}, {"caseSensitive", "yes"}}}}},
+                "filterRules", "'caseSensitive'. Expected boolean.");
     for (const char* type : {"IP_ADDRESS", "VERSION"}) {
         expectError({{"rootFilterExpression", {{"condition", {
             {"field", "message"}, {"op", "EQUALS"}, {"value_type", type}, {"value", "not-an-ip"}
@@ -757,6 +763,28 @@ TEST(CliConfigFileTest, TextRangesRespectCaseSensitivityInBothFilterForms) {
             ASSERT_EQ(result.exitCode, 0) << result.err;
             EXPECT_TRUE(result.err.empty()) << result.err;
             EXPECT_EQ(result.out, flag == true ? "1\n" : "0\n");
+        }
+    }
+}
+
+TEST(CliConfigFileTest, BothFilterFormsTakeArraysAndPresenceOperatorsWithoutValue) {
+    TempDir dir;
+    const auto path = dir.write("app.log", "2026-01-01 00:00:00 INFO: 7\n2026-01-01 00:00:01 ERROR: \"b\"\n2026-01-01 00:00:02 DEBUG: x\n");
+    for (const auto& [condition, expected] : {
+             std::pair<std::string, const char*>{R"("field": "level", "op": "IN", "value": ["info", "ERROR"])", "7\n\"b\"\n"},
+             {R"("field": "level", "op": "NOT_IN", "value": ["INFO"])", "\"b\"\nx\n"},
+             {R"("field": "message", "op": "IN", "value": [7, "\"b\""])", "7\n\"b\"\n"},
+             {R"("field": "message", "op": "IN", "value": [])", ""},
+             {R"("field": "message", "op": "IS_PRESENT")", "7\n\"b\"\nx\n"},
+             {R"("field": "message", "op": "IS_NOT_NULL", "value": null)", "7\n\"b\"\nx\n"},
+             {R"("field": "message", "op": "IS_ABSENT")", ""},
+             {R"("field": "message", "op": "IS_NULL")", ""}}) {
+        for (const auto& config : {R"({"filterRules": [{)" + condition + "}]}", R"({"rootFilterExpression": {"condition": {)" + condition + "}}}"}) {
+            SCOPED_TRACE(config);
+            const auto result = runProgram({path, "--config", dir.write("config.json", config), "--text-format", "{message}"});
+            EXPECT_EQ(result.exitCode, 0);
+            EXPECT_EQ(result.err, "");
+            EXPECT_EQ(result.out, expected);
         }
     }
 }

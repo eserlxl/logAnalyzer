@@ -52,7 +52,8 @@ namespace FilterJsonUtils {
         try {
             return j.at(key).get<T>();
         } catch (...) {
-            return std::unexpected(makeError(Code::InvalidArgument, "Invalid type for key: '" + key + "'", currentPath, key));
+            return std::unexpected(makeError(Code::InvalidArgument, "Invalid type for key: '" + key + "'. Expected " +
+                                                                    nlohmann::json(T{}).type_name() + ".", currentPath, key));
         }
     }
 
@@ -67,7 +68,8 @@ namespace FilterJsonUtils {
         try {
             return std::optional<T>{j.at(key).get<T>()};
         } catch (...) {
-            return std::unexpected(makeError(Code::InvalidArgument, "Invalid type for key: '" + key + "'", currentPath, key));
+            return std::unexpected(makeError(Code::InvalidArgument, "Invalid type for key: '" + key + "'. Expected " +
+                                                                    nlohmann::json(T{}).type_name() + ".", currentPath, key));
         }
     }
 

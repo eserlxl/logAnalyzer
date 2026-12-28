@@ -87,9 +87,18 @@ inline ErrorCode::Result<FilterRule> from_json(const nlohmann::json& j, const st
     }
     fr.op = *opOpt;
 
-    auto valRes = getRequired<std::string>(j, "value", current_path);
-    if (!valRes) return std::unexpected(valRes.error());
-    fr.value = *valRes;
+    // As in rootFilterExpression, IN takes an array, and an operator for presence needs no value.
+    const bool isSet = fr.op == FilterOperator::IN || fr.op == FilterOperator::NOT_IN;
+    const bool isPresence = fr.op == FilterOperator::IS_PRESENT || fr.op == FilterOperator::IS_ABSENT ||
+                            fr.op == FilterOperator::IS_NULL || fr.op == FilterOperator::IS_NOT_NULL;
+    const auto value = j.value("value", nlohmann::json());
+    if (isSet && value.is_array()) {
+        fr.value = value.dump();
+    } else if (!isPresence || !value.is_null()) {
+        auto valRes = getRequired<std::string>(j, "value", current_path);
+        if (!valRes) return std::unexpected(valRes.error());
+        fr.value = *valRes;
+    }
 
     auto caseSensitiveRes = getOptional<bool>(j, "caseSensitive", current_path);
     if (!caseSensitiveRes) return std::unexpected(caseSensitiveRes.error());

@@ -184,7 +184,7 @@ All rules in `filterRules` must match. They are combined with `AND` alongside `r
 | :--- | :--- | :--- | :--- |
 | `field` | string | yes | Standard log entry field name. Custom fields are not accepted here; use `rootFilterExpression`. |
 | `op` | string | yes | Comparison operator (case-insensitive). |
-| `value` | string | yes | Value to compare against. For `IN` and `NOT_IN`, pass a string containing a JSON array (e.g. `"[\"ERROR\",\"FATAL\"]"`). For `ID` and `LINE_NUMBER` with relational operators, must be an integer string. Presence operators take no value: write `""`. They refuse `"false"`. |
+| `value` | string or array | conditional | Required except for `IS_PRESENT`, `IS_ABSENT`, `IS_NULL`, `IS_NOT_NULL`, which take no value and refuse `"false"`. For `IN` and `NOT_IN`, a JSON array such as `["ERROR","FATAL"]` or a string that contains one. For other operators a string, which must be an integer such as `"100"` for relational operators on `ID` and `LINE_NUMBER`. |
 | `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
 
 In both `filterRules` and `rootFilterExpression`, inferred text is ordered lexicographically by byte. By default (`caseSensitive: false`), equality and ordering fold ASCII uppercase letters to lowercase, so `A` and `a` compare equal. With `caseSensitive: true`, `A` precedes `a`.
