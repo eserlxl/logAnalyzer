@@ -267,6 +267,8 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
     const auto* text = fieldText(entry, cond, buffer, true);
     if (!text) return false;
     const std::string& fieldValue = *text;
+    // With automatic typing, blanks around a value count only when it is compared as text: the kernel writes [   67.128477].
+    const auto typedValue = [&] { return cond.valueType == FilterValueType::AUTO ? Utils::trim(fieldValue) : fieldValue; };
 
     const auto compareFieldTime = [&](std::chrono::system_clock::time_point time) -> ErrorCode::Result<bool> {
         const auto fieldTime = parseConditionTime(cond, fieldValue);
@@ -325,19 +327,20 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
     const auto parseNumber = cond.valueType == FilterValueType::INT
         ? detail::parseFilterInteger : detail::parseFilterNumber;
     const auto compareNumber = [&](const detail::FilterNumber& number, std::string_view constant = {}) -> ErrorCode::Result<bool> {
-        const auto field = parseNumber(fieldValue);
+        const auto value = typedValue();
+        const auto field = parseNumber(value);
         if (!field) {
             if (cond.valueType == FilterValueType::AUTO) return cond.op == FilterOperator::NOT_EQUALS;
             return invalidField();
         }
-        const auto order = detail::compareNumbers(*field, number, fieldValue, constant);
+        const auto order = detail::compareNumbers(*field, number, value, constant);
         if (order == std::partial_ordering::unordered) return false;
         return compareOrder(order, cond.op);
     };
 
     const auto compareBool = [&](bool value) -> ErrorCode::Result<bool> {
         const bool automatic = cond.valueType == FilterValueType::AUTO;
-        const auto field = detail::parseFilterBool(fieldValue, !automatic);
+        const auto field = detail::parseFilterBool(typedValue(), !automatic);
         if (!field && !automatic) return invalidField();
         if (cond.op == FilterOperator::EQUALS) return field == value;
         if (cond.op == FilterOperator::NOT_EQUALS) return field != value;
@@ -450,11 +453,11 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                     }
 
                     if (const auto* version = std::get_if<Utils::SemanticVersion>(autoVal)) {
-                        if (const auto field = parseVersion(fieldValue, cond.op, isTag(condValue))) return compareValues(*field, *version, cond.op);
+                        if (const auto field = parseVersion(typedValue(), cond.op, isTag(condValue))) return compareValues(*field, *version, cond.op);
                         if (!isTag(condValue)) return cond.op == FilterOperator::NOT_EQUALS;
                     }
                     if (const auto* address = std::get_if<Utils::IpAddress>(autoVal)) {
-                        auto field = Utils::parseIpAddress(fieldValue);
+                        auto field = Utils::parseIpAddress(typedValue());
                         return field ? compareValues(*field, *address, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
                     if (const auto* number = std::get_if<detail::FilterNumber>(autoVal)) {

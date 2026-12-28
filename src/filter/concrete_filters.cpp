@@ -45,7 +45,7 @@ NumericComparisonFilter::NumericComparisonFilter(std::string fieldKey, double va
 bool NumericComparisonFilter::matches(const LogEntry &entry) const {
     auto valueStrOpt = getFieldValue(entry, fieldKey_);
     if (!valueStrOpt) return false;
-    const auto actualValue = detail::parseFilterNumber(*valueStrOpt);
+    const auto actualValue = detail::parseFilterNumber(Utils::trim(*valueStrOpt));
     if (!actualValue) return false;
 
     const auto order = detail::compareNumbers(*actualValue, detail::filterNumberFromFloat(value_));

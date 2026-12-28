@@ -171,6 +171,8 @@ TEST_F(FilterTestFixture, NumericComparisonFilterUsesTheSameOrderForAllOperators
     EXPECT_FALSE(NumericComparisonFilter("sum", 0.3, Op::GT).matches(entry));
     EXPECT_TRUE(NumericComparisonFilter("sum", 0.3, Op::LTE).matches(entry));
     EXPECT_TRUE(NumericComparisonFilter("count", 9007199254740992.0, Op::GT).matches(entry));
+    entry.customFields["padded"] = "  7 ";
+    EXPECT_TRUE(NumericComparisonFilter("padded", 7, Op::EQ).matches(entry));
     entry.customFields["sum"] = "0.3";
     EXPECT_FALSE(NumericComparisonFilter("sum", 0.30000000000000004, Op::LT).matches(entry));
     EXPECT_TRUE(NumericComparisonFilter("sum", 0.30000000000000004, Op::GTE).matches(entry));

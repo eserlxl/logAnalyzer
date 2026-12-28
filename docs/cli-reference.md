@@ -244,7 +244,7 @@ Text placeholders work the same way, so `{custom.x}` always reads `x`. Outside o
 - Quoting a number or boolean with `=` or `!=` (for example, `code = "007"` or `flag = "true"`) forces an exact case-sensitive text comparison.
 - Inside single or double quotes, a backslash escapes either quote character or another backslash and stays literal before any other character, as in `msg regex "\d+"`.
 - Integers compare exactly, even beyond 64 bits. Floating-point comparisons allow a relative difference of four times double precision epsilon (about `8.9e-16`). Only zero compares equal to zero.
-- With automatic typing, `ms > 500` skips values such as `950ms`, and a warning on a terminal shows one if nothing matches. `status != 200` matches `status=abc` and skips entries without a `status` field. An explicit `INT` or `DOUBLE` in a JSON condition reports a conversion error for a nonnumeric field.
+- With automatic typing, `ms > 500` skips values such as `950ms`, and a warning on a terminal shows one if nothing matches. Blanks around a value count only in text comparisons, so `uptime < 100` also finds `[   67.128477]` in a kernel log. `status != 200` matches `status=abc` and skips entries without a `status` field. An explicit `INT` or `DOUBLE` in a JSON condition reports a conversion error for a nonnumeric or padded field.
 - For `timestamp`, relational operators accept the same times as `--start`, for example `timestamp >= "2026-01-01 10:30"`.
 
 **Logic and precedence:** `not` / `!` > `and` / `&&` > `or` / `||`. Parentheses override precedence: `(A or B) and C`.
@@ -294,10 +294,10 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 Add `--dedup-field custom.host` to keep the slowest request per `host=` value before applying the limit.
 A warning tells when no entry has the field.
 
-In either direction, custom fields sort in three groups. Finite decimal numbers with or without
-a sign come first, then text in byte order, then entries without the field. Descending order reverses the
-comparisons within the first two groups. Equal values such as `2`, `2.0` and `2e0` keep timestamp
-order. Empty strings, `NaN`, `inf` and `12ms` count as text.
+In either direction, custom fields sort in three groups. Finite decimal numbers, with or without
+a sign or blanks around them, come first, then text in byte order, then entries without the field.
+Descending order reverses the comparisons within the first two groups. Equal values such as `2`, `2.0`
+and `2e0` keep timestamp order. Empty strings, `NaN`, `inf` and `12ms` count as text.
 
 ### Output & Export
 

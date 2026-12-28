@@ -228,6 +228,26 @@ TEST(QueryValues, NumbersMayHaveAPlusSign) {
     }
 }
 
+TEST(QueryValues, BlanksAroundAValueCountOnlyAsText) {
+    LogEntry entry;
+    entry.customFields = {{"uptime", "   67.128477"}, {"size", "42\t"}, {"big", " 18446744073709551617 "}, {"ver", " 1.10.0"},
+                          {"ip", "10.0.0.1  "}, {"ok", " true "}, {"name", " web1 "}};
+    for (const auto* query : {"uptime < 100", "uptime != 5", "size = 42", "size != '42'", "big > 18446744073709551616", "ver = 1.10.0",
+                              "ver > 1.9.0", "ver >= v1.9", "ip = 10.0.0.1", "ip < 10.0.0.2", "ok = true", "name != web1"}) {
+        expectQuery(query, entry, true);
+    }
+    for (const auto* query : {"uptime > 100", "size != 42", "size = '42'", "size in (42)", "big = 18446744073709551616", "ver != 1.10.0",
+                              "ip != 10.0.0.1", "ok != true", "name = web1"}) {
+        expectQuery(query, entry, false);
+    }
+    for (const nlohmann::json value : {nlohmann::json(100), nlohmann::json("100"), nlohmann::json(67.5)}) {
+        SCOPED_TRACE(value.dump());
+        FilterCondition condition;
+        ASSERT_TRUE(from_json({{"field", "uptime"}, {"op", "LESS_THAN"}, {"value", value}}, condition));
+        EXPECT_EQ(FilterExpression::makeCondition(condition).evaluate(entry), true);
+    }
+}
+
 TEST(QueryValues, UnsignedWholeNumbersCompareExactly) {
     LogEntry entry;
     entry.id = std::numeric_limits<uint64_t>::max();

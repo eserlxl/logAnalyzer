@@ -49,8 +49,8 @@ auto& parserFactories() {
 // Numbers sort before text, and entries without the field come last.
 using CustomSortValue = std::variant<long double, std::string_view, std::monostate>;
 
-CustomSortValue customSortValue(std::string_view text) {
-    const auto number = filter::detail::parseFilterNumber(text);
+CustomSortValue customSortValue(const std::string& text) {
+    const auto number = filter::detail::parseFilterNumber(Utils::trim(text));
     if (!number) return text;
     return std::visit([](auto value) { return CustomSortValue(static_cast<long double>(value)); }, *number);
 }

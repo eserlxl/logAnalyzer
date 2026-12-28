@@ -230,7 +230,7 @@ TEST_F(CliOrderAndLimitTest, CustomSortKeepsTimeTiesAndMissingValuesLastInBothDi
         "2026-01-01 10:00:01 INFO: tag=small ms=-1.5\n"
         "2026-01-01 10:00:00 INFO: tag=empty ms=\"\"\n"
         "2026-01-01 10:00:00 INFO: tag=units ms=12ms\n"
-        "2026-01-01 10:00:00 INFO: tag=large ms=10\n");
+        "2026-01-01 10:00:00 INFO: tag=large ms=\"  10 \"\n");
     std::vector<std::string> args{path, "--sort-by", "level", "--sort-by=custom.ms", "--text-format", "{custom.tag}"};
     expectOutput(args, "small\nearly\nlate\nlarge\nempty\nunits\nmissing1\nmissing2\n");
     args.insert(args.end(), {"--order", "desc"});
