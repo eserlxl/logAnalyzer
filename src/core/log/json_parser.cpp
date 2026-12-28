@@ -31,7 +31,8 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseJsonTime(const nlo
 
     const auto text = decimalText(value);
     const auto point = text.find('.');
-    if (point == std::string::npos) return Utils::parseTime(text);
+    // With a sign, eight digits are no date: a number counts seconds.
+    if (point == std::string::npos) return Utils::parseTime(text.size() == 8 && text.front() != '-' ? '+' + text : text);
 
     // Subtracting whole seconds from a large double can shift a timestamp across a filter boundary.
     long long seconds = 0;

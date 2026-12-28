@@ -589,7 +589,9 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                     if (!valJson.is_string() && !valJson.is_number_integer()) {
                         return std::unexpected(makeError(Code::InvalidArgument, "Timestamp must be a string or integer.", current_path, "value"));
                     }
-                    const auto text = valJson.is_string() ? valJson.get<std::string>() : valJson.dump();
+                    auto text = valJson.is_string() ? valJson.get<std::string>() : valJson.dump();
+                    // With a sign, eight digits are no date: a number counts seconds.
+                    if (!valJson.is_string() && text.size() == 8 && text.front() != '-') text.insert(0, 1, '+');
                     auto timestamp = Utils::parseTime(text);
                     if (!timestamp) return std::unexpected(makeError(Code::InvalidArgument, timestamp.error().message, current_path, "value"));
                     fc.valueType = FilterValueType::DATETIME;

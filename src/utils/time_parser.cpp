@@ -576,6 +576,10 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
         unixDigits.remove_prefix(1);
     }
     if (!unixDigits.empty() && std::ranges::all_of(unixDigits, [](char c) { return isAsciiDigit(c) || c == '.'; })) {
+        // As Unix seconds, 20260103 would lie in August 1970.
+        if (trimmed.size() == 8 && (trimmed.starts_with("19") || trimmed.starts_with("20")) && !trimmed.contains('.')) {
+            return parseAbsoluteTime(trimmed.substr(0, 4) + '-' + trimmed.substr(4, 2) + '-' + trimmed.substr(6));
+        }
         if (auto unixTs = parseUnixTimestampStrict(trimmed); unixTs || unixTs.error().code == Code::ConversionError) {
             return unixTs;
         }

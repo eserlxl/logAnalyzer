@@ -154,6 +154,58 @@ TEST(CliTimeOptionsTest, ShortLocalTimesMatchWholeSecondBoundsAndTimestampFilter
     }
 }
 
+TEST(CliTimeOptionsTest, EightDigitsMeanADateAndOtherNumbersUnixSeconds) {
+    TempDir tmp;
+    const auto logFile = tmp.write("app.log",
+        "1970-08-23 12:00:00 INFO: seconds\n"
+        "2026-01-02 23:59:59 INFO: before\n"
+        "2026-01-03 00:00:00 INFO: day\n"
+        "2026-01-04 00:00:00 INFO: after\n");
+    const auto config = tmp.write("filter.json",
+        R"({"filterRules": [{"field":"timestamp","op":"GTE","value":"20260103"}]})");
+    const auto condition = tmp.write("condition.json",
+        R"({"rootFilterExpression": {"condition": {"field":"timestamp","op":"GTE","value":"20260103"}}})");
+    const auto numbers = tmp.write("numbers.json", R"({"rootFilterExpression": {"operator":"AND","operands":[
+        {"condition": {"field":"timestamp","op":"GTE","value":-2026010}}, {"condition": {"field":"timestamp","op":"LTE","value":20260800}}]}})");
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        const auto run = [&](std::vector<std::string> args) {
+            args.insert(args.begin(), logFile);
+            args.insert(args.end(), {"--text-format", "{message}"});
+            if (stream) args.push_back("--stream");
+            return runProgram(args, {.env = {"TZ=UTC-3", "HOME=" + tmp.path().string()}});
+        };
+        EXPECT_EQ(run({"--start", "20260103"}).out, "day\nafter\n");
+        EXPECT_EQ(run({"--start", "20260103", "--duration", "1d"}).out, "day\n");
+        EXPECT_EQ(run({"--end", "20260103"}).out, "seconds\nbefore\n");
+        EXPECT_EQ(run({"--config", config}).out, "day\nafter\n");
+        EXPECT_EQ(run({"--config", condition}).out, "day\nafter\n");
+        EXPECT_EQ(run({"--config", numbers}).out, "seconds\n");
+        EXPECT_EQ(run({"--expression", "timestamp >= 20260103 and timestamp < \"20260104\""}).out, "day\n");
+        // 20260800 seconds are 1970-08-23 15:00:00 in this zone.
+        for (const std::string seconds : {"+20260800", "20260800.0", "020260800"}) {
+            EXPECT_EQ(run({"--end", seconds}).out, "seconds\n") << seconds;
+        }
+        for (const std::string seconds : {"10000000", "20260.80", "196000000"}) {
+            EXPECT_EQ(run({"--start", seconds}).out, seconds.starts_with("19") ? "before\nday\nafter\n" : "seconds\nbefore\nday\nafter\n") << seconds;
+        }
+        // A JSON number counts seconds, a string is a date as in text.
+        std::vector<std::string> json{"-", "--input-format", "json", "--text-format", "{timestamp}"};
+        if (stream) json.push_back("--stream");
+        std::string entries;
+        for (const char* time : {"-2026010", "20260103", "20260132", "\"20260103\""}) {
+            entries += std::string(R"({"timestamp":)") + time + R"(,"level":"INFO","message":"m"})" + '\n';
+        }
+        EXPECT_EQ(runProgram(json, {.input = entries, .env = {"TZ=UTC-3"}}).out,
+                  "1969-12-08 16:13:10\n1970-08-23 14:48:23\n1970-08-23 14:48:52\n2026-01-03 00:00:00\n");
+        for (const std::string wrong : {"20260230", "20261301", "19000229"}) {
+            const auto result = run({"--start", wrong});
+            EXPECT_EQ(result.exitCode, 1) << wrong;
+            EXPECT_TRUE(result.err.contains(wrong.substr(0, 4) + '-')) << result.err;
+        }
+    }
+}
+
 TEST(CliTimeOptionsTest, IsoMinutesWorkInBoundsFiltersAndBothInputFormats) {
     TempDir tmp;
     const std::vector<std::string> env{"TZ=UTC-2", "HOME=" + tmp.path().string()};
