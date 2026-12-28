@@ -9,6 +9,7 @@
 #include <format>
 #include <sstream>
 #include <iomanip>
+#include <locale>
 #include <string_view>
 
 namespace Utils {
@@ -47,6 +48,7 @@ auto fractionalNanoseconds(std::chrono::system_clock::time_point tp) {
 
 std::string formatCalendarTime(const std::tm& tm, std::chrono::system_clock::time_point tp, const std::string& format) {
     std::ostringstream ss;
+    ss.imbue(std::locale::classic());
     const char* pattern = format.c_str();
     if (!std::strchr(pattern, 'N')) {
         ss << std::put_time(&tm, pattern);
@@ -157,6 +159,7 @@ std::chrono::system_clock::time_point parse_zone(const std::string& time_str, co
     std::string abbreviation;
     const auto read = [&](auto& local) {
         std::istringstream ss(time_str);
+        ss.imbue(std::locale::classic());
         ss >> std::chrono::parse(format_str, local, abbreviation, offset);
         if (ss.fail()) throw std::runtime_error("Failed to parse time string with format.");
         ss >> std::ws;

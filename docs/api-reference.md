@@ -2,6 +2,11 @@
 
 The `logAnalyzer` library exposes configuration, parsing, filtering, statistics, and export classes for C++23 applications.
 
+Results do not depend on the global locale of your program: names of months and days are English,
+a dot stands before decimals, and case-insensitive patterns pair ASCII letters only.
+The one exception is the Pashto locale: its decimal mark takes two bytes, and the JSON library then
+cannot read a number with a fraction.
+
 ## Configuration Class: `LogAnalyzerSettings`
 
 `LogAnalyzerSettings` holds parsing, filtering, statistics, and export settings, and provides a fluent API and JSON loaders.

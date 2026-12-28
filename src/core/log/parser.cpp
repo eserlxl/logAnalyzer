@@ -11,7 +11,6 @@
 #include <array>
 #include <charconv>
 #include <iostream>
-#include <locale>
 #include <utility>
 
 namespace {
@@ -83,7 +82,7 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
         if (caseSensitive.has_value() && !caseSensitive.value()) {
             flags |= std::regex::icase;
         }
-        compiledLogPattern = std::regex(pattern, flags);
+        compiledLogPattern = Utils::compileRegex(pattern, flags);
     } catch (const std::regex_error& e) {
         return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid main regex pattern: " + std::string(e.what())));
     }
@@ -97,7 +96,7 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
             if (caseSensitive.has_value() && !caseSensitive.value()) {
                 startFlags |= std::regex::icase;
             }
-            compiledLogEntryStartRegex = std::regex(*logEntryStartPattern, startFlags);
+            compiledLogEntryStartRegex = Utils::compileRegex(*logEntryStartPattern, startFlags);
         } catch (const std::regex_error& e) {
             return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid log entry start regex pattern: " + std::string(e.what())));
         }
@@ -123,8 +122,7 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
         retainRaw
     );
     // A caller of the public constructor can supply a different compiled regex.
-    parser->useDefaultLayout = parser->patternString == defaultLayoutPattern &&
-                               parser->logPattern.getloc() == std::locale::classic();
+    parser->useDefaultLayout = parser->patternString == defaultLayoutPattern;
     return parser;
 }
 

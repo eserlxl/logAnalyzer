@@ -155,7 +155,7 @@ ErrorCode::Result<bool> matchRegex(const FilterCondition& cond, const detail::Pr
     }
 
     try {
-        return std::regex_search(fieldValue, std::regex(condValue, cond.regexFlags()));
+        return std::regex_search(fieldValue, Utils::compileRegex(condValue, cond.regexFlags()));
     } catch (const std::regex_error& e) {
         return std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex in condition: ") + e.what()));
     }
@@ -530,7 +530,7 @@ std::shared_ptr<const PreparedCondition> prepareCondition(const FilterCondition&
 
     if (!cond.isCompiled(*condValue) && (cond.op == FilterOperator::REGEX || cond.valueType == FilterValueType::REGEX)) {
         try {
-            prepared->regex = std::regex(*condValue, cond.regexFlags());
+            prepared->regex = Utils::compileRegex(*condValue, cond.regexFlags());
         } catch (const std::regex_error& e) {
             prepared->regex = std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex in condition: ") + e.what()));
         }

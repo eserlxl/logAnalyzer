@@ -4,13 +4,17 @@
 #include <gtest/gtest.h>
 #include "analyzer/core.h"
 #include "filter/expression.h"
+#include "filter/concrete_filters.h"
 #include "filter/condition.h"
+#include "filter/condition_evaluation.h"
 #include "filter/types.h"
 #include "stats/core.h"
+#include "utils/time.h"
 #include <cstdlib>
 #include <fstream>
 #include <filesystem>
 #include <future>
+#include <locale>
 #include <chrono>
 #include <atomic>
 #include <thread>
@@ -32,6 +36,66 @@ TEST(LogAnalyzerCoreTest, DefaultFieldMappingsReplaceOtherOnes) {
     settings.clearFieldMappings().addFieldMapping("user", 4);
     analyzer.setDefaultFieldMappings(settings);
     EXPECT_EQ(settings.toJson(), analyzer.getSettings().toJson());
+}
+
+// A program that links the library can take over the locale of its user. Then the names of months are in another
+// language, a comma stands before the decimals, and a Turkish locale does not pair I with i.
+TEST(LogAnalyzerCoreTest, ResultsDoNotDependOnTheGlobalLocale) {
+    struct ReadsNoNames : std::time_get<char> {
+        iter_type do_get(iter_type at, iter_type, std::ios_base&, std::ios_base::iostate& state, std::tm*, char, char) const override {
+            state |= std::ios_base::failbit;
+            return at;
+        }
+    };
+    struct WritesNoNames : std::time_put<char> {
+        iter_type do_put(iter_type at, std::ios_base&, char, const std::tm*, char, char) const override { return at; }
+    };
+    struct Comma : std::numpunct<char> {
+        char do_decimal_point() const override { return ','; }
+    };
+    struct NoPairs : std::ctype<char> {
+        char do_tolower(char c) const override { return c; }
+        char do_toupper(char c) const override { return c; }
+    };
+    struct Restore {
+        std::locale previous = std::locale();
+        ~Restore() { std::locale::global(previous); }
+    } restore;
+    std::locale foreign(std::locale::classic(), new ReadsNoNames);
+    foreign = std::locale(foreign, new WritesNoNames);
+    foreign = std::locale(foreign, new Comma);
+    std::locale::global(std::locale(foreign, new NoPairs));
+
+    using namespace std::chrono;
+    const sys_time<nanoseconds> noon = sys_days(2026y / April / 12) + 12h;
+    EXPECT_EQ(Utils::parse_utc("12/Apr/2026 12:00", "%d/%b/%Y %H:%M"), noon);
+    EXPECT_EQ(Utils::format_utc(noon, "%d/%b/%Y"), "12/Apr/2026");
+    EXPECT_EQ(Utils::parse_zone("2026-04-12 12:00:00.5", locate_zone("UTC"), "%Y-%m-%d %H:%M:%S"), noon + 500ms);
+    EXPECT_EQ(Utils::parseTimeWithFormats("12/Apr/2026:12:00:00.5 +0000", {"%d/%b/%Y:%H:%M:%S %z"}), noon + 500ms);
+    EXPECT_TRUE(Utils::parseTime("IN 10s"));
+    EXPECT_TRUE(Utils::parseTime("10s AGO"));
+
+    LogAnalyzer analyzer(LogAnalyzerSettings()
+                             .setLineParsePattern("info: (.*)")
+                             .setLogEntryStartPattern("^info")
+                             .setCaseSensitiveParsing(false)
+                             .clearFieldMappings()
+                             .addFieldMapping(LogEntryField::MESSAGE, 1));
+    std::istringstream log("INFO: Login failed\n  retry\nINFO: done\n");
+    std::vector<LogEntry> entries;
+    for (const auto& entry : analyzer.streamAnalyze(log, "app.log", ParserErrorAction::Throw)) entries.push_back(entry);
+    ASSERT_EQ(entries.size(), 2u);
+    ASSERT_EQ(entries[0].message, "Login failed\n  retry");
+
+    auto condition = FilterCondition::createString(LogEntryField::MESSAGE, FilterOperator::REGEX, "^LOGIN").value();
+    EXPECT_EQ(evaluateCondition(condition, entries[0]), true);
+    EXPECT_EQ(FilterExpression(condition).evaluate(entries[0]), true);
+    ASSERT_TRUE(condition.compileRegex());
+    EXPECT_EQ(FilterExpression(condition).evaluate(entries[0]), true);
+    EXPECT_TRUE(RegexFilter::create("^LOGIN").value()->matches(entries[0]));
+    entries[0].customFields["user"] = "Iris";
+    EXPECT_TRUE(FieldValueFilter("user", "^iRIS$", PatternType::Regex, false).matches(entries[0]));
+    EXPECT_TRUE(FieldValueFilter("user", "i*", PatternType::Wildcard, false).matches(entries[0]));
 }
 
 TEST(LogAnalyzerSortTest, CustomNumbersSortByValueAndEqualOnesKeepTheirOrder) {

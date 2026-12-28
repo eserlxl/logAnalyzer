@@ -32,9 +32,9 @@ namespace {
 
         if (type == PatternType::Wildcard) {
             std::string regexStr = Utils::globToRegex(pattern);
-            return std::regex(regexStr, flags);
+            return Utils::compileRegex(regexStr, flags);
         } else { // Regex
-            return std::regex(pattern, flags);
+            return Utils::compileRegex(pattern, flags);
         }
     }
 }
@@ -227,7 +227,7 @@ ErrorCode::Result<std::shared_ptr<RegexFilter>> RegexFilter::create(std::string 
 }
 
 RegexFilter::RegexFilter(std::string pattern, bool caseSensitive)
-    : pattern_(std::move(pattern), caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase) {}
+    : pattern_(Utils::compileRegex(pattern, caseSensitive ? std::regex::ECMAScript : std::regex::ECMAScript | std::regex::icase)) {}
 bool RegexFilter::matches(const LogEntry &entry) const {
     return std::regex_search(entry.message, pattern_);
 }

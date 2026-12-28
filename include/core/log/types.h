@@ -120,7 +120,7 @@ struct FieldMapping {
     for (const auto& pattern : formats) {
         if (Utils::isBlank(pattern)) continue;
         try {
-            compiled.push_back(std::make_shared<const std::regex>(pattern, std::regex::optimize));
+            compiled.push_back(std::make_shared<const std::regex>(Utils::compileRegex(pattern, std::regex::optimize)));
         } catch (const std::regex_error& e) {
             return std::unexpected(ErrorCode::Error(Code::InvalidRegex,
                 "Invalid regex pattern for STRUCTURED_FIELD: " + pattern + " - " + e.what()));

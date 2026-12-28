@@ -8,6 +8,7 @@
 #include <charconv>
 #include <format>
 #include <iomanip>
+#include <locale>
 #include <regex>
 #include <sstream>
 #include <string_view>
@@ -106,6 +107,7 @@ bool detail::readFormattedTime(const std::string& text, const std::string& forma
     // A trailing literal forces get_time to finish matching before it reaches EOF.
     constexpr char sentinel = '\x01';
     std::istringstream stream(text + sentinel);
+    stream.imbue(std::locale::classic());
     readTimeFields(stream, format + " " + sentinel, tm);
     return !stream.fail() && stream.peek() == std::char_traits<char>::eof();
 }
@@ -148,6 +150,7 @@ std::optional<std::string> withoutFraction(const std::string& text, const std::s
 
     // The prefix can contain variable-width fields and decimal separators of its own.
     std::istringstream stream(text);
+    stream.imbue(std::locale::classic());
     auto prefix = format.substr(0, seconds + 1);
     if (zone == std::string::npos) {
         std::tm tm{};
@@ -179,6 +182,7 @@ readOffsetTime(const std::string& text, const std::string& format, size_t zone, 
     minutes offset{};
     const auto read = [&](const std::string& fmt) {
         std::istringstream stream(text);
+        stream.imbue(std::locale::classic());
         std::chrono::from_stream(stream, fmt.c_str(), local, static_cast<std::string*>(nullptr), &offset);
         if (stream.fail() || abs(offset) >= hours(24)) return false;
         stream >> std::ws;
@@ -516,8 +520,8 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseRela
         return localMidnightOffsetDays(now, 1);
     }
 
-    static const std::regex ago_regex(R"(^(\d+\s*[a-zA-Z]+)\s+ago$)", std::regex::icase);
-    static const std::regex in_regex(R"(^in\s+(\d+\s*[a-zA-Z]+)$)", std::regex::icase);
+    static const std::regex ago_regex = compileRegex(R"(^(\d+\s*[a-zA-Z]+)\s+ago$)", std::regex::icase);
+    static const std::regex in_regex = compileRegex(R"(^in\s+(\d+\s*[a-zA-Z]+)$)", std::regex::icase);
     std::smatch matches;
 
     if (std::regex_match(timeStr, matches, ago_regex)) {

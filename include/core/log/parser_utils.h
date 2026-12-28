@@ -28,6 +28,9 @@ namespace Utils {
     // Extract a positive line number stored in err.jsonPath, or fall back to fallbackLineNumber.
     size_t extractErrorLineNumber(const ErrorCode::Error& err, size_t fallbackLineNumber);
 
+    // std::regex takes the global locale of the program, and a Turkish one does not pair the letters I and i.
+    std::regex compileRegex(const std::string& pattern, std::regex::flag_type flags = std::regex::ECMAScript);
+
     // Replacing an existing key also counts as a successful extraction.
     bool parseStructuredData(const std::string& data, std::map<std::string, std::string>& targetMap, const std::regex& kvPattern);
 

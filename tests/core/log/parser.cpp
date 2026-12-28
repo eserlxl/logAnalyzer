@@ -211,19 +211,27 @@ TEST(LogParserTest, BufferedDefaultLayoutMatchesRegexEntriesErrorsAndWarnings) {
     }
 }
 
-TEST(LogParserTest, DefaultLayoutRespectsDigitClassAtCompilation) {
+TEST(LogParserTest, DigitClassDoesNotDependOnTheGlobalLocale) {
     using CType = std::ctype<char>;
     std::array<CType::mask, CType::table_size> table;
     std::copy_n(CType::classic_table(), table.size(), table.begin());
     table['0'] &= ~CType::digit;
+    const std::string layout(DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
+    const FieldMapping pairs{LogEntryField::STRUCTURED_FIELD, 3, std::vector<std::string>{R"((\w+)=(\d+))"}};
     const auto previous = std::locale::global(std::locale(std::locale::classic(), new CType(table.data())));
-    auto parser = DefaultLogParser::create(std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL), {}, {}, std::nullopt,
-                                           true, ParserErrorAction::Throw, DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+    const auto create = [&](const std::string& pattern) {
+        return DefaultLogParser::create(pattern, {pairs}, {}, std::nullopt, true, ParserErrorAction::Throw,
+                                        DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE, false);
+    };
+    // The second pattern has the same meaning, but the regex engine reads it.
+    const std::array parsers{create(layout), create(layout + "()")};
     std::locale::global(previous);
-    ASSERT_TRUE(parser);
-    const auto entry = (*parser)->parseLine("2026-01-01 00:00:00 INFO: hello", 1, "stdin");
-    ASSERT_FALSE(entry);
-    EXPECT_EQ(entry.error().code, Code::MalformedLogEntry);
+    for (const auto& parser : parsers) {
+        ASSERT_TRUE(parser);
+        const auto entry = (*parser)->parseLine("2026-01-01 00:00:00 INFO: n=100", 1, "stdin");
+        ASSERT_TRUE(entry);
+        EXPECT_EQ(entry->customFields.at("n"), "100");
+    }
 }
 
 TEST(LogParserTest, SuppliedRegexTakesPrecedenceOverDefaultPatternText) {

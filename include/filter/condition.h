@@ -258,7 +258,7 @@ struct FilterCondition {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for REGEX operator must be a string pattern."));
         }
         try {
-            compiledRegex.emplace(*pattern, regexFlags());
+            compiledRegex = Utils::compileRegex(*pattern, regexFlags());
             compiledPattern = *pattern;
         } catch (const std::regex_error& e) {
             return std::unexpected(ErrorCode::Error(Code::InvalidRegex, "Invalid regex pattern '" + *pattern + "': " + e.what()));

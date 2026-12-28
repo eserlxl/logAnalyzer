@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <locale>
 #include <string_view>
 
 namespace Utils {
@@ -254,6 +255,13 @@ size_t extractErrorLineNumber(const ErrorCode::Error& err, size_t fallbackLineNu
         }
     }
     return fallbackLineNumber;
+}
+
+std::regex compileRegex(const std::string& pattern, std::regex::flag_type flags) {
+    std::regex regex;
+    regex.imbue(std::locale::classic());
+    regex.assign(pattern, flags);
+    return regex;
 }
 
 bool parseStructuredData(const std::string& data, std::map<std::string, std::string>& targetMap, const std::regex& kvPattern) {
