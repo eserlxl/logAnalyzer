@@ -19,7 +19,7 @@
   - [Installation](#installation)
   - [Quick Start](#quick-start)
 - [Documentation](#documentation)
-- [Contributing](#contributing)
+- [Development](#development)
 - [License](#license)
 
 ## Why logAnalyzer?
@@ -111,20 +111,34 @@ For all options, see the [CLI Reference](docs/cli-reference.md).
 
 ## Documentation
 
-- [**Why logAnalyzer?**](docs/why-loganalyzer.md)
-- [**Installation Guide**](docs/installation.md)
-- [**Quick Start Guide**](docs/quick-start.md)
-- [**Usage Examples**](docs/usage-examples.md)
-- [**Build Details**](docs/build.md)
-- [**CLI Reference**](docs/cli-reference.md)
-- [**Configuration Guide**](docs/configuration.md)
-- [**API Reference**](docs/api-reference.md)
-- [**Features**](docs/features.md)
-- [**Project Structure**](docs/project-structure.md)
+| For users | Content |
+| :--- | :--- |
+| [Why logAnalyzer?](docs/why-loganalyzer.md) | What the program is good at, and what it keeps in memory |
+| [Features](docs/features.md) | All features in one table |
+| [Installation Guide](docs/installation.md) | Compilers, packages, installing, updating |
+| [Quick Start Guide](docs/quick-start.md) | The log format and the first commands |
+| [Usage Examples](docs/usage-examples.md) | Commands for common tasks |
+| [CLI Reference](docs/cli-reference.md) | All options, expressions and statistics |
+| [Configuration Guide](docs/configuration.md) | The JSON configuration file |
+| [API Reference](docs/api-reference.md) | The C++ library |
 
-## Contributing
+| For maintainers | Content |
+| :--- | :--- |
+| [Building from Source](docs/build.md) | Dependencies, build options, running some of the tests |
+| [Project Structure](docs/project-structure.md) | Layout of the repository |
+| [Contributing Guide](CONTRIBUTING.md) | Branches, tests, formatting, pull requests |
 
-See [Contributing Guide](CONTRIBUTING.md) for development setup and pull request instructions.
+## Development
+
+Build and run the tests before you open a pull request:
+
+```bash
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build -j4
+ctest --test-dir build -j4 --no-tests=error --output-on-failure
+```
+
+The [Contributing Guide](CONTRIBUTING.md) describes formatting and pull requests.
 
 ## License
 
