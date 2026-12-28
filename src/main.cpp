@@ -568,14 +568,17 @@ public:
         const auto pairs = hintAboutPairs(run.cliOptions, run.cliOptions.complexFilterExpression.empty()
             ? R"("field": "CUSTOM", "customField": "NAME" in rootFilterExpression)" : "custom.NAME in --expression");
         std::set<std::string> told;
-        for (const auto& [condition, sides, example, comparable] : watched) {
-            if (comparable) continue;
+        for (const auto& [condition, sides, example, comparable, namesake] : watched) {
+            if (comparable && namesake.empty()) continue;
             const bool custom = condition.field == LogEntryField::CUSTOM;
             const auto field = custom ? Utils::stringToLogEntryField(*condition.customField) : condition.field;
             const auto name = !custom ? Utils::toLower(Utils::logEntryFieldToString(field))
                 : (field == LogEntryField::UNKNOWN ? "" : "custom.") + *condition.customField;
             if (!told.insert(name).second) continue;
-            if (example) {
+            if (example && !namesake.empty()) {
+                std::cerr << "Warning: The filter asks for the standard field '" << name << "', not for the key '" << namesake
+                          << "' of the input." << pairs << '\n';
+            } else if (example) {
                 std::cerr << "Warning: The filter can compare no value of '" << name << "', for example '"
                           << Utils::formatErrorPreview(*example) << "'.\n";
             } else if (condition.field == LogEntryField::LEVEL) {
@@ -593,6 +596,7 @@ private:
         std::vector<FilterExpression> sides; // One of them accepts each entry that the condition can judge.
         std::optional<std::string> example;
         bool comparable;
+        std::string namesake{}; // A key of the input such as "pid" or "file", which is a custom field in spite of its name.
     };
 
     void watch(const FilterExpression& expression, bool negated) {
@@ -615,6 +619,12 @@ private:
     void lookAt(const LogEntry& entry) {
         seen = true;
         for (auto& field : watched) {
+            const auto asked = field.condition.field;
+            if (field.namesake.empty() && asked != LogEntryField::CUSTOM && asked != LogEntryField::LEVEL && asked != LogEntryField::TIMESTAMP) {
+                for (const auto& [key, value] : entry.customFields) {
+                    if (Utils::stringToLogEntryField(key) == asked) field.namesake = key;
+                }
+            }
             if (field.comparable) continue;
             if (!field.example && (field.condition.field != LogEntryField::LEVEL || entry.level != LogLevel::UNKNOWN)) {
                 field.example = getFieldValue(entry, field.condition);
@@ -635,11 +645,13 @@ private:
 bool needsMessagePairs(const RunContext& run) {
     const auto& options = run.cliOptions;
     const auto& settings = run.exportSettings;
-    bool customFilter = false;
+    bool asksForPairs = false;
     run.expression.visit([&](const FilterCondition& condition) {
-        if (condition.field == LogEntryField::CUSTOM) customFilter = true;
+        // Every entry has a file and a line of its own. EntryFilter can only point to file=main.go in a message if it was read.
+        const bool shadows = condition.field == LogEntryField::SOURCE_FILE || condition.field == LogEntryField::LINE_NUMBER;
+        if (condition.field == LogEntryField::CUSTOM || (shadows && isTerminal(stderr))) asksForPairs = true;
     });
-    if (customFilter) return true;
+    if (asksForPairs) return true;
 
     // Dedup uses the standard names accepted by statistics. Export aliases like "msg" are custom keys here.
     const auto customKey = [](const std::string& field) {

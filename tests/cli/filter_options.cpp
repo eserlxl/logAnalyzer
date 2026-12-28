@@ -351,6 +351,21 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
         EXPECT_EQ(json("module = a"), "Warning: No entry has the field 'module' that the filter asks for. "
                                       "A key NAME that fills no standard field is custom.NAME in --expression.\r\n");
 
+        // Every entry has a file and a line of its own, in JSON input an ID too, and they hide keys of these names.
+        const std::string keys = R"({"timestamp":"2026-01-01 10:00:00","time":"5","level":"INFO","severity":"low","msg":"x","pid":7,"file":"a.go"})" "\n";
+        const std::string pairs = "2026-01-01 10:00:00 INFO: x file=a.go line=12\n";
+        const auto hides = [](const std::string& field, const std::string& key, bool isJson) {
+            return "Warning: The filter asks for the standard field '" + field + "', not for the key '" + key + "' of the input. " +
+                   (isJson ? "A key NAME that fills no standard field is" : "A pair NAME=VALUE in a message is") + " custom.NAME in --expression.\r\n";
+        };
+        const std::vector<std::string> readJson{"--input-format", "json", "--expression", "pid = 7 and file = a.go"};
+        EXPECT_EQ(messages(readJson, keys), hides("id", "pid", true) + hides("source_file", "file", true));
+        EXPECT_EQ(messages(readJson, keys, false), "");
+        EXPECT_EQ(messages({"--expression", "file = a.go"}, pairs), hides("source_file", "file", false));
+        EXPECT_EQ(messages({"--expression", "line = 12"}, pairs), hides("line_number", "line", false));
+        EXPECT_EQ(messages({"--expression", "line = 1"}, pairs), "");
+        EXPECT_EQ(messages({"--input-format", "json", "--expression", "level = ERROR", "--start", "2027-01-01"}, keys), "");
+
         // The rest was not read.
         std::vector<std::string> stopped{"-", "--on-parse-error", "fail", "--expression", "statsu >= 500"};
         if (stream) stopped.push_back("--stream");

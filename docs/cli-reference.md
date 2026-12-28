@@ -207,11 +207,11 @@ Use `2026-10-25T02:00:00+01:00` to select the occurrence one hour later.
 - `structured_field`
 
 Any other name looks up a custom field key (exact case). If nothing matches and standard error is a terminal,
-a warning names the fields that no entry has.
-In `--expression`, the first `custom.` is part of the syntax. Use `custom.level` for the custom key `level`
-and `custom.custom.x` for the literal key `custom.x`. A key that is a word of the syntax needs
-the prefix too, such as `custom.not`. Text placeholders work the same way,
-so `{custom.x}` always reads `x`.
+a warning names the fields that no entry has and the keys of the input that a standard name hides.
+In `--expression`, the first `custom.` is part of the syntax. A key or pair of the input with one of the names
+above needs it: `file` is the log itself, and `custom.file` the key `file`. Use `custom.custom.x` for the literal
+key `custom.x`. A key that is a word of the syntax needs the prefix too, such as `custom.not`.
+Text placeholders work the same way, so `{custom.x}` always reads `x`.
 
 **Operators:** Operator keywords are case-insensitive.
 
@@ -340,7 +340,7 @@ Time filters still use the full timestamp.
 `--csv-fields` and `--json-fields` accept both `'level,message'` and `'[level,message]'`.
 To select a literal key such as `[app]`, use [`fieldsToExport`](configuration.md#exportsettings).
 Text input has no `ID` unless you map one. JSON input gets a generated `ID`.
-Use `custom.id` to select an input key named `id`.
+Use `custom.id` or `custom.pid` to select an input key named `id` or `pid`.
 
 In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are required. The alias keeps its spelling.
 For example, `level` produces `LEVEL` and `level as level` produces `level`.
