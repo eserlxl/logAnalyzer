@@ -211,7 +211,8 @@ a warning names the fields that no entry has and the keys of the input that a st
 In `--expression`, the first `custom.` is part of the syntax. A key or pair of the input with one of the names
 above needs it: `file` is the log itself, and `custom.file` the key `file`. Use `custom.custom.x` for the literal
 key `custom.x`. A key that is a word of the syntax needs the prefix too, such as `custom.not`.
-Text placeholders work the same way, so `{custom.x}` always reads `x`.
+Write a key with spaces or signs of the syntax in quotes behind the prefix, as in `--expression 'custom."request id" = r1'`.
+Text placeholders work the same way, so `{custom.x}` always reads `x`. They and options such as `--sort-by` take a key with spaces as it is.
 
 **Operators:** Operator keywords are case-insensitive.
 

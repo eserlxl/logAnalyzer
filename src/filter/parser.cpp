@@ -70,7 +70,9 @@ public:
                 continue;
             }
 
-            tokens.push_back(readIdentifier());
+            auto identifier = readIdentifier();
+            if (!identifier) return std::unexpected(identifier.error());
+            tokens.push_back(std::move(*identifier));
         }
 
         tokens.push_back({TokenKind::End, "", pos_});
@@ -122,7 +124,7 @@ private:
         return Token{TokenKind::Operator, std::string(1, first), start};
     }
 
-    Token readIdentifier() {
+    ErrorCode::Result<Token> readIdentifier() {
         const size_t start = pos_;
         std::string value;
         while (pos_ < input_.size()) {
@@ -133,6 +135,12 @@ private:
             }
             value.push_back(ch);
             ++pos_;
+        }
+        // Quotes hold a name with spaces or signs of the syntax, as in custom."request id".
+        if (Utils::caseInsensitiveEquals(value, "custom.") && pos_ < input_.size() && (input_[pos_] == '\'' || input_[pos_] == '"')) {
+            auto name = readStringLiteral();
+            if (!name) return name;
+            value += name->text;
         }
         return Token{TokenKind::Identifier, std::move(value), start};
     }
@@ -210,7 +218,9 @@ private:
     }
 
     ErrorCode::Result<FilterExpression> parseConditionExpression() {
-        const auto fieldRes = consumeIdentifier("Expected field name in condition.");
+        const auto fieldRes = consumeIdentifier(current().kind == TokenKind::StringLiteral
+            ? R"(Expected field name in condition. A quoted name needs the prefix, as in custom."request id".)"
+            : "Expected field name in condition.");
         if (!fieldRes) return std::unexpected(fieldRes.error());
         const std::string fieldToken = *fieldRes;
 

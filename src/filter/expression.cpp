@@ -228,7 +228,9 @@ FilterExpression FilterExpression::clone() const {
 
 std::string FilterExpression::conditionToString(const FilterCondition& cond) {
     std::string fieldStr = cond.customField ? *cond.customField : Utils::logEntryFieldToString(cond.field);
-    if (cond.customField &&
+    if (cond.customField && fieldStr.find_first_of(" \t\n\r\f\v()',\"=!<>&|") != std::string::npos) {
+        fieldStr = (std::ostringstream() << "custom." << std::quoted(fieldStr)).str();
+    } else if (cond.customField &&
         (Utils::stringToLogEntryField(fieldStr) != LogEntryField::UNKNOWN || Utils::caseInsensitiveStarts(fieldStr, "custom.") ||
          Utils::caseInsensitiveEquals(fieldStr, "and") || Utils::caseInsensitiveEquals(fieldStr, "or") ||
          Utils::caseInsensitiveEquals(fieldStr, "not") || Utils::caseInsensitiveEquals(fieldStr, "is"))) {

@@ -5,6 +5,8 @@
 #include "filter/parser.h"
 #include <chrono>
 #include <ctime>
+#include <iomanip>
+#include <sstream>
 
 using namespace filter;
 
@@ -146,6 +148,19 @@ TEST(QuerySyntax, RoundTripPreservesCustomFieldNames) {
         const auto field = "custom." + name;
         expectRoundTrip(field + "='x'", field + R"( EQUALS "x")", entry, true);
     }
+    for (const std::string sign : {" ", "\t", "\n", "\r", "\f", "\v", "(", ")", "'", ",", "\"", "=", "!", "<", ">", "&&", "||", " \\"}) {
+        const auto name = "a" + sign + "b";
+        const auto quoted = (std::ostringstream() << std::quoted(name)).str();
+        entry.customFields[name] = "x";
+        expectRoundTrip("Custom." + quoted + "='x'", "custom." + quoted + R"( EQUALS "x")", entry, true);
+    }
+    entry.customFields["request id"] = entry.customFields["level"] = "x";
+    expectRoundTrip("custom.'level' = 'x'", R"(custom.level EQUALS "x")", entry, true);
+    expectQuery("custom.'request id' contains'x' and not(custom.\"request id\" in(y, z))", entry, true);
+    for (const auto* query : {R"("request id" = x)", R"(custom."request id = x)", R"(custom."request" id = x)"}) {
+        EXPECT_FALSE(parseQuery(query)) << query;
+    }
+    EXPECT_TRUE(parseQuery("'request id' = x").error().message.contains(R"(custom."request id")"));
 }
 
 TEST(QuerySyntax, RoundTripDistinguishesAutoAndQuotedLiterals) {
