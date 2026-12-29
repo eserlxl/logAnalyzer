@@ -3,8 +3,8 @@
 
 #include "analyzer/core.h"
 #include "config/settings.h"
-#include "filter/condition.h"
 #include "filter/expression.h"
+#include "filter/legacy.h"
 #include "stats/core.h"
 
 #include <gtest/gtest.h>
@@ -82,12 +82,8 @@ bool isCompleteExample(const nlohmann::json& j) {
 filter::FilterExpression buildRulesExpression(const std::vector<filter::FilterRule>& rules) {
     std::vector<filter::FilterExpression> exprs;
     for (const auto& rule : rules) {
-        ErrorCode::Result<filter::FilterCondition> cond =
-            filter::detail::isRelationalOperator(rule.op) && rule.field == LogEntryField::LEVEL
-                ? filter::FilterCondition::createTyped(
-                      rule.field, rule.op, rule.value, filter::FilterValueType::LOG_LEVEL, rule.caseSensitive)
-                : filter::FilterCondition::createString(rule.field, rule.op, rule.value, rule.caseSensitive);
-        EXPECT_TRUE(cond.has_value());
+        auto cond = filter::createFilterRuleCondition(rule);
+        EXPECT_TRUE(cond.has_value()) << cond.error().message;
         if (cond) {
             exprs.emplace_back(std::move(*cond));
         }
@@ -251,4 +247,7 @@ TEST(DocumentedConfigurationTest, CompleteExampleLoadsExactValuesAndFiltersLogs)
     EXPECT_EQ((*filtered)[0].level, LogLevel::ERROR);
     EXPECT_EQ((*filtered)[0].message, "database connection failed on primary");
     EXPECT_EQ((*filtered)[0].customFields.at("session"), "abc-123");
+
+    const auto beforeTen = buildRulesExpression({{LogEntryField::LINE_NUMBER, filter::FilterOperator::LESS_THAN, "10"}});
+    EXPECT_EQ(beforeTen.evaluate(entries[1]), true);
 }

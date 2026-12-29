@@ -256,7 +256,9 @@ std::vector<Example> examples() {
         {"PHP Warning:  Missing key", std::nullopt, WARNING, "Missing key", "PHP"},
         {"PHP Fatal error:  Uncaught Error", std::nullopt, FATAL, "Uncaught Error", "PHP"},
         {"PHP Recoverable fatal error:  bad type", std::nullopt, ERROR, "bad type", "PHP"},
+        {"PHP Parse error:  unexpected token", std::nullopt, ERROR, "unexpected token", "PHP"},
         {"PHP Notice:  missing", std::nullopt, INFO, "missing", "PHP"},
+        {"PHP Deprecated:  old function", std::nullopt, INFO, "old function", "PHP"},
         {"2026-12-29 13:07:05 PHP ERROR x", base, ERROR, "x", "PHP"},
         {"[29-Dec-2026 13:07:05] NOTICE: fpm is running, pid 812", base, INFO, "fpm is running, pid 812"},
         {"29-Dec-2026 13:07:05.123 SEVERE [main] org.apache.catalina.core.StandardService Failed to start",
@@ -601,7 +603,9 @@ TEST_F(KnownFormatsTest, InputNamesAreIndependentOfFilterNames) {
     for (const auto& [name, level] : std::map<std::string, LogLevel>{
         {"EMERG", FATAL}, {"emergency", FATAL}, {"PANIC", FATAL}, {"FTL", FATAL}, {"alert", CRITICAL}, {"crit", CRITICAL},
         {"ERR", ERROR}, {"Severe", ERROR}, {"WRN", WARNING}, {"Notice", INFO}, {"INF", INFO}, {"information", INFO},
-        {"DBG", DEBUG}, {"debug3", DEBUG}, {"Verbose", DEBUG}, {"VRB", DEBUG}, {"trc", TRACE}, {"TRACE1", TRACE}, {"trace2", TRACE},
+        {"DBG", DEBUG}, {"Verbose", DEBUG}, {"VRB", DEBUG}, {"DDEBUG", DEBUG}, {"SUBDEBUG", DEBUG},
+        {"DEBUG1", DEBUG}, {"DEBUG2", DEBUG}, {"debug3", DEBUG}, {"DEBUG4", DEBUG}, {"DEBUG5", DEBUG},
+        {"trc", TRACE}, {"TRACE1", TRACE}, {"trace2", TRACE},
         {"TRACE3", TRACE}, {"TRACE4", TRACE}, {"TRACE5", TRACE}, {"TRACE6", TRACE}, {"TRACE7", TRACE}, {"TRACE8", TRACE}}) {
         SCOPED_TRACE(name);
         const auto entry = parser->parseLine("[" + name + "] text", 1, "f");

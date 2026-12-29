@@ -404,17 +404,19 @@ TEST(CliJsonInputTest, WarnsAboutTimeFormatsThatTheReaderCanUse) {
     EXPECT_EQ(warnings(text, {pattern}), "");
 }
 
-TEST(CliJsonInputTest, TextRemainsTheDefaultEvenForJsonlFiles) {
+TEST(CliJsonInputTest, ReadsJsonLinesAlongsideTextByDefault) {
     TempDir dir;
-    const auto path = dir.write("app.jsonl", "2026-01-01 10:00:00 INFO: user=alice\n"
-                                           R"({"time":1,"level":"INFO","msg":"json"})" "\n");
-    std::vector<std::string> args{path, "--on-parse-error", "ignore", "--expression", "user = 'alice'"};
-    const auto implicit = runProgram(args);
+    const std::string text = "2026-01-01 10:00:00 INFO: user=alice\n";
+    const auto path = dir.write("app.jsonl", text + R"({"time":1,"level":"INFO","msg":"json"})" "\n");
+    const ProgramOptions options{.env = {"HOME=" + dir.path().string()}};
+    const auto implicit = runProgram({path}, options);
     ASSERT_EQ(implicit.exitCode, 0) << implicit.err;
-    EXPECT_EQ(implicit.out, "2026-01-01 10:00:00 INFO: user=alice\n");
-    args.insert(args.end(), {"--input-format", "text"});
-    const auto explicitText = runProgram(args);
+    EXPECT_EQ(implicit.err, "");
+    EXPECT_EQ(countLines(implicit.out), 2u);
+    EXPECT_EQ(implicit.out, "1970-01-01 00:00:01 INFO: json\n" + text);
+    const auto explicitText = runProgram({path, "--input-format", "text", "--on-parse-error", "ignore"}, options);
     ASSERT_EQ(explicitText.exitCode, 0) << explicitText.err;
-    EXPECT_EQ(explicitText.out, implicit.out);
+    EXPECT_EQ(countLines(explicitText.out), 1u);
+    EXPECT_EQ(explicitText.out, text);
     EXPECT_EQ(explicitText.err, implicit.err);
 }
