@@ -569,8 +569,10 @@ detail::resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point no
     return std::nullopt;
 }
 
-std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
-parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>& formats) {
+namespace {
+
+ErrorCode::Result<std::chrono::system_clock::time_point>
+parseFormattedTime(const std::string& timeStr, const std::vector<std::string>& formats, bool tryStandard) {
     using namespace std::chrono;
     if (formats.empty()) return parseTime(timeStr);
 
@@ -582,12 +584,13 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
         std::tm tm{};
         const bool namedZone = detail::findTimeSpecifier(format, "Z") != std::string::npos;
         const bool utc = namedZone || detail::endsWithLiteralZ(format);
+        bool inferYear = false;
         bool dateOnly = false;
         nanoseconds fraction{};
         std::optional<sys_seconds> instant;
         if (!parseStandardDateTimeTm(timeStr, format, tm)) {
             const bool hasYear = detail::findTimeSpecifier(format, "YyCGgDFcxs") != std::string::npos;
-            const bool inferYear = !hasYear && detail::findTimeSpecifier(format, "mbBh") != std::string::npos;
+            inferYear = !hasYear && detail::findTimeSpecifier(format, "mbBh") != std::string::npos;
             const std::string marked = namedZone ? markZoneNames(timeStr) : "";
             const std::string& input = namedZone ? marked : timeStr;
             const auto matches = [&](const std::string& fmt) {
@@ -620,14 +623,15 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
             }
             if (!instant) {
                 dateOnly = detail::findTimeSpecifier(format, "HIklMSpPrRTXcs") == std::string::npos;
-                if (inferYear) {
-                    const auto offset = utc ? std::optional{minutes::zero()} : std::nullopt;
-                    instant = detail::resolveYearlessTime(tm, system_clock::now(), offset, dateOnly);
-                    if (!instant) continue;
-                }
             }
         }
-        if (!instant) {
+        // Once the fields match, only another explicit format can resolve an impossible date.
+        tryStandard = false;
+        if (!instant && inferYear) {
+            const auto offset = utc ? std::optional{minutes::zero()} : std::nullopt;
+            instant = detail::resolveYearlessTime(tm, system_clock::now(), offset, dateOnly);
+            if (!instant) continue;
+        } else if (!instant) {
             std::time_t t;
             if (!convertFormattedTime(tm, utc, t, dateOnly)) continue;
             instant = sys_seconds{seconds(t)};
@@ -637,21 +641,26 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
         if (!firstConversionError) firstConversionError = std::move(result.error());
     }
     if (firstConversionError) return std::unexpected(std::move(*firstConversionError));
+    if (tryStandard) {
+        auto standard = parseTime(timeStr);
+        if (standard || standard.error().code == Code::ConversionError) return standard;
+    }
     std::string tried;
     for (const auto& format : formats) tried += (tried.empty() ? "'" : ", '") + format + "'";
     return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed,
                                             "The time '" + formatErrorPreview(timeStr) + "' does not exist or does not match " + tried));
 }
 
+} // namespace
+
+std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
+parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>& formats) {
+    return parseFormattedTime(timeStr, formats, false);
+}
+
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 parseMappedTime(const std::string& timeStr, const std::vector<std::string>& formats) {
-    auto result = parseTimeWithFormats(timeStr, formats);
-    if (!result && result.error().code != Code::ConversionError && !formats.empty()) {
-        // The user can compare the text with the formats, so their error stays.
-        auto standard = parseTime(timeStr);
-        if (standard || standard.error().code == Code::ConversionError) return standard;
-    }
-    return result;
+    return parseFormattedTime(timeStr, formats, true);
 }
 
 } // namespace Utils

@@ -355,6 +355,22 @@ TEST(TimeParserWithFormats, UsesFirstRepresentableDateAndKeepsRangeErrors) {
     EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-02", {"%Y-%d-%m", "%Y-%m-%d"}), sys_days{2026y/February/1});
 }
 
+TEST(TimeParserWithFormats, OnlyMismatchedFormatsAllowUnixFallback) {
+    using namespace std::chrono;
+    setenv("TZ", "America/New_York", 1);
+    tzset();
+    const std::string format = "%Y%m%d%H";
+    for (const char* text : {"2026030802", "2026022910", "1701022900"}) {
+        SCOPED_TRACE(text);
+        const auto result = Utils::parseMappedTime(text, {format, "%F"});
+        ASSERT_FALSE(result);
+        EXPECT_TRUE(result.error().message.contains(text));
+        EXPECT_TRUE(result.error().message.contains(format));
+    }
+    EXPECT_EQ(Utils::parseMappedTime("2026030802", {format, "%Y%d%m%H"}), sys_days{2026y/August/3} + 6h);
+    EXPECT_EQ(Utils::parseMappedTime("1700000000", {format, "%F"}), sys_seconds{1700000000s});
+}
+
 TEST(TimeParserWithFormats, RepeatedHourUsesEarlierInstantAfterEitherSideOfTransition) {
     using namespace std::chrono;
     setenv("TZ", "Europe/Berlin", 1);

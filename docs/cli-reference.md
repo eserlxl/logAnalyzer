@@ -252,11 +252,13 @@ If you specify a format, `--field-map` tries it as written first. It also accept
 and one to nine digits immediately after the seconds (`%S` or the seconds in `%T`), so leave them out
 of the format: `%S.%f` and `%S.%N` match no time.
 For example, `%a %b %d %H:%M:%S %Y` reads both `Sun Dec 06 10:03:00 2026` and
-`Sun Dec 06 10:03:00.123456 2026`. Both need the year. If the format does not
-match, the parser also tries the [standard time formats](#filtering).
+`Sun Dec 06 10:03:00.123456 2026`. Both need the year.
 Repeat the option to accept several formats for one group, such as
 `--field-map '1=timestamp:%d/%b/%Y:%H:%M:%S' --field-map '1=timestamp:%d.%m.%Y %H:%M:%S'`.
-The last one given is tried first.
+The last one given is tried first. The parser tries the [standard time formats](#filtering)
+only if none of the supplied formats matches. If the fields match but the date or local hour
+does not exist, another supplied format can still succeed. For example, with `%Y%m%d%H`
+alone, `2026022910` fails because February 2026 has only 28 days. It cannot become Unix seconds.
 
 Log4j and Logback pad level names, as in `[INFO ]`. Blanks around a captured time, level, line number
 or ID do not count. Other fields keep them, so leave them outside the group: `\[ *([^\]]+)\]` captures

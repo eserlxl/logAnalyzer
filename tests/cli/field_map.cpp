@@ -181,6 +181,23 @@ TEST(CliFieldMapTest, WarnsAboutMappingsAndPatternsThatMeanSomethingElse) {
               anyCharacter("^[^]]+$", ", or [^\\\\]] in a JSON file.\n"));
 }
 
+TEST(CliFieldMapTest, ImpossibleCompactTimestampsFailInsteadOfBecomingUnixSeconds) {
+    TempDir dir;
+    const std::vector<std::string> args{"-", "--stream", "--pattern", "^(.*)$", "--field-map", "1=timestamp:%Y%m%d%H",
+                                        "--on-parse-error", "fail", "--text-format", "{timestamp}"};
+    const std::vector<std::string> env{"HOME=" + dir.path().string(), "TZ=Europe/Berlin"};
+    for (const std::string text : {"2026032902", "2026022910"}) {
+        const auto result = runProgram(args, {.input = text + "\n", .env = env});
+        EXPECT_EQ(result.exitCode, 1) << text;
+        EXPECT_TRUE(result.out.empty()) << result.out;
+        EXPECT_TRUE(result.err.contains("line 1")) << result.err;
+        EXPECT_TRUE(result.err.contains(text)) << result.err;
+    }
+    const auto valid = runProgram(args, {.input = "2026032901\n2026032903\n1700000000\n", .env = env});
+    EXPECT_EQ(valid.exitCode, 0) << valid.err;
+    EXPECT_EQ(valid.out, "2026-03-29 01:00:00\n2026-03-29 03:00:00\n2023-11-14 23:13:20\n");
+}
+
 TEST(CliFieldMapTest, OneGroupAcceptsSeveralTimeFormatsInAnyOrder) {
     const ProgramOptions options{
         .input = "2026-01-01 10:00:00 ERROR: hi\n02/Jan/2026:11:12:13 INFO: bye\n2026-01-03 10:00:00 UTC INFO: end\n",
