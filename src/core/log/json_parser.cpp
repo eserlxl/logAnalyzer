@@ -86,7 +86,10 @@ JsonLogParser::JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerIn
       fieldMappings_(std::move(fieldMappings)) {
     std::erase_if(fieldMappings_, [](const FieldMapping& mapping) { return !mapping.key; });
     for (auto& mapping : fieldMappings_) {
-        if (const auto pattern = mapping.compileKvPattern(&mapping.compiledKvPatterns); !pattern) {
+        if (auto pattern = mapping.compileKvPattern(&mapping.compiledKvPatterns)) {
+            mapping.compiledKvPattern = std::move(*pattern);
+        } else {
+            mapping.compiledKvPattern.reset();
             const auto message = "Warning: " + pattern.error().message;
             if (warningLogger_) (*warningLogger_)(message);
             else std::cerr << message << '\n';

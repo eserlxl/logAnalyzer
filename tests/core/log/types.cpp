@@ -139,6 +139,24 @@ TEST_F(LogEntryTest, ToJsonPreservesProvenanceContextAndDiagnostics) {
     EXPECT_EQ(errors.at(0).at("message"), "Error parsing field");
 }
 
+TEST_F(LogEntryTest, ToJsonAcceptsPaddingOnlyForStructuredContainers) {
+    LogEntry entry;
+    for (const std::string text : {" [1, 2] ", "\t{\"x\":1}\r\n", "[]\t", "\n{}"}) {
+        entry.structuredData = text;
+        entry.customFields["payload"] = text;
+        const auto result = entry.toJson();
+        EXPECT_EQ(result.at("structuredData"), nlohmann::json::parse(text));
+        EXPECT_EQ(result.at("customFields").at("payload"), text);
+    }
+
+    for (const std::string text : {"", " \t\r\n", "  hi  ", " [x] ", " {bad} ", " 42 ", " null ", "\v[]\f"}) {
+        entry.structuredData = text;
+        EXPECT_EQ(entry.toJson().at("structuredData"), text);
+    }
+    entry.structuredData = std::string(" []") + '\0' + "[] ";
+    EXPECT_EQ(entry.toJson().at("structuredData"), *entry.structuredData);
+}
+
 TEST_F(LogEntryTest, ToJsonPreservesDeepStructuredAndCustomFieldsAsText) {
     constexpr std::size_t depth = 200'000;
     const auto array = std::string(depth, '[') + "0" + std::string(depth, ']');

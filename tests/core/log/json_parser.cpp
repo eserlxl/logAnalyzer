@@ -285,6 +285,48 @@ TEST(JsonLogParserTest, AMappedTextGivesItsPairs) {
     EXPECT_EQ(entry.customFields, (CustomFields{{"took", "12"}, {"status", "7"}}));
 }
 
+TEST(JsonLogParserTest, MappingExposesTheFirstStructuredPatternUsed) {
+    FieldMapping mapping(LogEntryField::STRUCTURED_FIELD, std::nullopt, {"(x)=(.*)", "(y)=(.*)"});
+    mapping.key = "meta";
+    const auto line = R"({"time":0,"level":"INFO","msg":"ok","meta":"x=42"})";
+    for (bool stale : {false, true}) {
+        if (stale) mapping.compiledKvPattern = std::make_shared<const std::regex>("(old)=(.*)");
+        const JsonLogParser parser({}, ParserErrorAction::Throw, std::nullopt, false, {mapping});
+        const auto& stored = parser.getFieldMappings().at(0);
+        ASSERT_EQ(stored.compiledKvPatterns.size(), 2u);
+        ASSERT_EQ(stored.compiledKvPattern, stored.compiledKvPatterns.front());
+        EXPECT_TRUE(std::regex_match("x=42", *stored.compiledKvPattern));
+        EXPECT_EQ(parser.parseLine(line, 1, "in").value().customFields.at("x"), "42");
+    }
+
+    mapping.formats.clear();
+    mapping.compiledKvPattern = std::make_shared<const std::regex>("(x)=(.*)");
+    const JsonLogParser precompiled({}, ParserErrorAction::Throw, std::nullopt, false, {mapping});
+    EXPECT_EQ(precompiled.getFieldMappings().at(0).compiledKvPattern, mapping.compiledKvPattern);
+    EXPECT_EQ(precompiled.parseLine(line, 1, "in").value().customFields.at("x"), "42");
+}
+
+TEST(JsonLogParserTest, MissingOrInvalidPatternLeavesOnlyStructuredText) {
+    FieldMapping mapping(LogEntryField::STRUCTURED_FIELD);
+    mapping.key = "meta";
+    for (bool invalid : {false, true}) {
+        if (invalid) {
+            mapping.compiledKvPattern = std::make_shared<const std::regex>("(x)=(.*)");
+            mapping.formats = {"["};
+        }
+        std::vector<std::string> warnings;
+        const JsonLogParser parser({}, ParserErrorAction::Throw,
+            [&](const std::string& warning) { warnings.push_back(warning); }, false, {mapping});
+        EXPECT_EQ(warnings.size(), invalid ? 1u : 0u);
+        const auto& stored = parser.getFieldMappings().at(0);
+        EXPECT_FALSE(stored.compiledKvPattern);
+        EXPECT_TRUE(stored.compiledKvPatterns.empty());
+        const auto entry = parser.parseLine(R"({"time":0,"level":"INFO","msg":"ok","meta":"x=42"})", 1, "in").value();
+        EXPECT_EQ(entry.structuredData, "x=42");
+        EXPECT_TRUE(entry.customFields.empty());
+    }
+}
+
 TEST(JsonLogParserTest, GroupMappingsDoNotApply) {
     const JsonLogParser parser({}, ParserErrorAction::Throw, std::nullopt, false, {FieldMapping(LogEntryField::MESSAGE, std::optional<size_t>(1))});
     EXPECT_TRUE(parser.getFieldMappings().empty());

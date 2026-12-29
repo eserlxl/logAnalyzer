@@ -4,12 +4,15 @@
 #include "core/log/types.h"
 #include "utils/time.h" // For Utils::formatTimestamp
 #include "../../utils/log_json.h"
+#include <string_view>
 
 nlohmann::json LogEntry::toJson() const {
     nlohmann::json j;
-    const auto jsonOrText = [](const std::string& value) -> nlohmann::json {
-        if (value.size() > 1 && ((value.front() == '{' && value.back() == '}') ||
-                                 (value.front() == '[' && value.back() == ']'))) {
+    const auto jsonOrText = [](const std::string& value, std::string_view padding = "") -> nlohmann::json {
+        const auto first = value.find_first_not_of(padding);
+        const auto last = value.find_last_not_of(padding);
+        if (first < last && ((value[first] == '{' && value[last] == '}') ||
+                             (value[first] == '[' && value[last] == ']'))) {
             auto parsed = Utils::parseLogJson(value);
             if (!parsed.is_discarded()) return parsed;
         }
@@ -35,7 +38,7 @@ nlohmann::json LogEntry::toJson() const {
     }
 
     if (structuredData) {
-        j["structuredData"] = jsonOrText(*structuredData);
+        j["structuredData"] = jsonOrText(*structuredData, " \t\r\n");
     }
 
     if (!parsingErrors.empty()) {
