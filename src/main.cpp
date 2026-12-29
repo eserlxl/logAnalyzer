@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <expected>
 #include <filesystem>
 #include <fstream>
@@ -771,32 +772,36 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     EntryFilter filter(run);
     bool intervalWriteFailed = false;
     std::unordered_set<std::string> streamDedupSeen;
-    auto streamEntryCallback = [&](const LogEntry &entry) -> bool {
-        if (filter.matches(entry)) {
-            if (isRepeated(entry, cliOptions, streamDedupSeen)) return true;
-            if (cliOptions.offset && streamSkipCount < *cliOptions.offset) {
-                ++streamSkipCount;
-                return true;
+    const auto writeEntry = [&](const LogEntry& entry) {
+        ++streamMatchCount;
+        const bool reportDue = statisticsEnabled && cliOptions.statsInterval &&
+                               streamMatchCount % *cliOptions.statsInterval == 0;
+        if (!cliOptions.countOnly) {
+            exporter.exportLogEntry(*output.outputStream, entry, exportSettings);
+            if (hasLiveInput || reportDue) {
+                output.outputStream->flush();
             }
-            ++streamMatchCount;
-            const bool reportDue = statisticsEnabled && cliOptions.statsInterval &&
-                                   streamMatchCount % *cliOptions.statsInterval == 0;
-            if (!cliOptions.countOnly) {
-                exporter.exportLogEntry(*output.outputStream, entry, exportSettings);
-                if (hasLiveInput || reportDue) {
-                    output.outputStream->flush();
-                }
-                if (!output.outputStream->good()) return false;
-            }
-            if (statisticsEnabled) {
-                analyzer.processEntryForStatistics(entry);
-                if (reportDue && !writeReports(std::cerr, analyzer.getAllStatisticReports(), jsonIndent)) {
-                    intervalWriteFailed = true;
-                    return false;
-                }
-            }
-            return !cliOptions.limit || streamMatchCount < *cliOptions.limit;
+            if (!output.outputStream->good()) return false;
         }
+        if (statisticsEnabled) {
+            analyzer.processEntryForStatistics(entry);
+            if (reportDue && !writeReports(std::cerr, analyzer.getAllStatisticReports(), jsonIndent)) {
+                intervalWriteFailed = true;
+                return false;
+            }
+        }
+        return !cliOptions.limit || streamMatchCount < *cliOptions.limit;
+    };
+    std::deque<LogEntry> lastEntries; // With --last, matches wait here until the input ends.
+    const auto streamEntryCallback = [&](const LogEntry& entry) {
+        if (!filter.matches(entry) || isRepeated(entry, cliOptions, streamDedupSeen)) return true;
+        if (cliOptions.offset && streamSkipCount < *cliOptions.offset) {
+            ++streamSkipCount;
+            return true;
+        }
+        if (!cliOptions.last) return writeEntry(entry);
+        if (lastEntries.size() == *cliOptions.last) lastEntries.pop_front();
+        lastEntries.push_back(entry);
         return true;
     };
 
@@ -805,6 +810,9 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     if (!res) {
         std::cerr << "Error: " << res.error().message << '\n';
         return std::nullopt;
+    }
+    for (const auto& entry : lastEntries) {
+        if (!writeEntry(entry)) break;
     }
     if (intervalWriteFailed) return std::nullopt;
     if (!cliOptions.dedupField.empty() && streamDedupSeen.empty() && streamMatchCount + streamSkipCount != 0) {

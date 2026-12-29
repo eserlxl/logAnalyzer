@@ -58,6 +58,48 @@ TEST(CliStreamOutputTest, RawFieldHoldsTheWholeEntry) {
         R"({"line":"2026-01-01 10:00:01 INFO: hello"})" "\n");
 }
 
+TEST(CliStreamOutputTest, LastKeepsTheFinalMatchesInInputOrder) {
+    TempDir dir;
+    const ProgramOptions options{.env = {"TZ=UTC"}};
+    const auto ordered = dir.write("ordered.log",
+        "2026-01-01 10:00:00 INFO: a user=x\n"
+        "2026-01-01 10:00:01 ERROR: b user=y\n"
+        "2026-01-01 10:00:02 ERROR: c user=y\n"
+        "2026-01-01 10:00:03 ERROR: d user=z\n"
+        "2026-01-01 10:00:04 INFO: e user=z\n");
+    for (const std::vector<std::string>& more : {std::vector<std::string>{}, {"--format", "ndjson"}, {"--count"},
+             {"--format", "csv", "--csv-fields", "level,message"}, {"--dedup-field", "user", "--text-format", "{message}"}}) {
+        for (const std::string last : {"1", "2", "3", "9"}) {
+            std::vector<std::string> args{ordered, "--level", "ERROR", "--last", last};
+            args.insert(args.end(), more.begin(), more.end());
+            expectBatchMatchesStream(args, options);
+        }
+    }
+
+    // Only batch mode sorts by time, here across two files.
+    const auto older = dir.write("older.log", "2026-01-01 09:00:01 INFO: g\n2026-01-01 09:00:00 INFO: h\n");
+    const std::vector<std::string> args{ordered, older, "--last", "3", "--text-format", "{message}"};
+    EXPECT_EQ(runProgram(args, options).out, "c user=y\nd user=z\ne user=z\n");
+    auto streamArgs = args;
+    streamArgs.push_back("--stream");
+    EXPECT_EQ(runProgram(streamArgs, options).out, "e user=z\ng\nh\n");
+
+    // Statistics and their interval count the entries that are written.
+    streamArgs.insert(streamArgs.end(), {"--stats", "count_by_level", "--stats-interval", "2"});
+    const auto counted = runProgram(streamArgs, options);
+    ASSERT_EQ(counted.exitCode, 0) << counted.err;
+    EXPECT_EQ(counted.out, "e user=z\ng\nh\n");
+    EXPECT_EQ(counted.err,
+              R"({"counts":{"INFO":2},"name":"log_level_count","total_entries":2})" "\n\n--- Statistics ---\n"
+              R"({"counts":{"INFO":3},"name":"log_level_count","total_entries":3})" "\n");
+
+    // After an error nobody knows which entries are the last ones.
+    const auto broken = dir.write("broken.log", "2026-01-01 10:00:00 INFO: a\n!\n");
+    const auto failed = runProgram({broken, "--stream", "--last", "2", "--on-parse-error", "fail"}, options);
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_EQ(failed.out, "");
+}
+
 TEST(CliStreamOutputTest, TextMatchesBatchByteForByte) {
     TempDir dir;
     const auto logPath = dir.write("app.log",

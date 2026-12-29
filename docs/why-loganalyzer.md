@@ -18,6 +18,7 @@ memory as the stream grows.
 | Streaming option | Data kept across entries |
 | :--- | :--- |
 | `--stats entry_rate` | A count and the earliest and latest timestamps. |
+| `--last N` | The last `N` entries. |
 | `--dedup-field` | Each distinct key seen after filtering, across all inputs, including keys skipped by `--offset`. |
 | `unique_messages`, `top_messages`, `FIELD_VALUE_COUNT`, `TOP_N_FIELD_VALUES` | A count for every distinct message or field value. Even `top_messages:1` tracks all distinct messages to choose the winner. |
 | `time_bucket_histogram`, `moving_average_rate` | One count per occupied time bucket. The moving average also includes empty buckets between the first and last in its calculation. |

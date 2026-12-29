@@ -207,12 +207,10 @@ TEST_F(CLIConfigTest, OffsetZeroIsValid) {
     ASSERT_EQ(*options.offset, 0u);
 }
 
-TEST_F(CLIConfigTest, LastConflictsWithOtherPagingOptionsAndStreaming) {
-    for (const std::string option : {"--limit", "--offset", "--stream"}) {
+TEST_F(CLIConfigTest, LastConflictsWithOtherPagingOptions) {
+    for (const std::string option : {"--limit", "--offset"}) {
         SCOPED_TRACE(option);
-        std::vector<std::string> args{"log_analyzer", "-", "--last", "2", option};
-        if (option != "--stream") args.push_back(option == "--offset" ? "0" : "1");
-        const auto result = parse(args);
+        const auto result = parse({"log_analyzer", "-", "--last", "2", option, option == "--offset" ? "0" : "1"});
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().code, Code::InvalidCLIOption);
         EXPECT_TRUE(result.error().message.contains("--last")) << result.error().message;

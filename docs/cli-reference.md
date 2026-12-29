@@ -288,7 +288,8 @@ client_ip = "10.0.0.1"
    `--dedup-keep-last` keeps the last instead. Descending timestamp order makes the newest match first.
 3. `--offset` skips entries after deduplication. `--limit` caps the remaining page.
    Only `--stream` stops reading as soon as the page is full. See the [pipe example](usage-examples.md#example-5-process-logs-from-standard-input).
-   In batch mode, `--last N` selects up to the final `N` whole entries after deduplication, preserving their order.
+   `--last N` selects up to the final `N` whole entries after deduplication, preserving their order.
+   With `--stream`, they are written when the input ends.
 4. `--count`, `--exit-code`, the JSON summary and statistics use that page.
    With one match, `--offset 1 --count --exit-code` prints `0` and exits with status `1`.
 
@@ -333,7 +334,7 @@ and `2e0` keep timestamp order. Empty strings, `NaN`, `inf` and `12ms` count as 
 | `--include-summary` | | Includes `"summary": {"count": N}` in `json` output. Pass `--include-summary=false` to omit it. | `true` |
 | `--limit N` | | Returns at most `N` entries after the offset (`N > 0`). Only `--stream` stops reading at that point. | `(unlimited)` |
 | `--offset N` | | Skips the first `N` matches after deduplication (`N >= 0`). | `0` |
-| `--last N` | | Returns the last `N` matches (`N > 0`), or all matches if fewer remain. Cannot be combined with `--limit`, `--offset` or `--stream`. | `(disabled)` |
+| `--last N` | | Returns the last `N` matches (`N > 0`), or all matches if fewer remain. Cannot be combined with `--limit` or `--offset`. | `(disabled)` |
 | `--count` | | Prints only the size of the [result page](#processing-order) in every format, without a CSV header. Requested statistics still run. | `false` |
 | `--dedup-field FIELD` | | Keeps the first entry for each distinct value. Repeat to group by several fields together. Entries missing any selected field are always kept. | `(disabled)` |
 | `--dedup-keep-last` | | With `--dedup-field`, keeps the last entry per key in batch sort order. Streaming warns and keeps the first. | `false` |
