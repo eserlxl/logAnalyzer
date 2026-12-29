@@ -161,6 +161,25 @@ TEST(AutoTyping, TextOrderingRespectsTheEqualityBoundary) {
     check(FilterOperator::GREATER_THAN, "z", false, true);
 }
 
+TEST(AutoTyping, PaddedNumbersAreTrimmedOnlyForAutomaticOrdering) {
+    LogEntry entry;
+    entry.customFields = {{"ms", "5"}, {"count", "18446744073709551617"}};
+    expectQuery("ms < ' +10 '", entry, true);
+    expectQuery("ms >= ' 10 '", entry, false);
+    expectQuery("count > ' 18446744073709551616 '", entry, true);
+    expectQuery("count <= ' 18446744073709551616 '", entry, false);
+    expectQuery("ms = ' 5 '", entry, false);
+    expectQuery("ms != ' 5 '", entry, true);
+    expectQuery("ms > ' abc '", entry, true);
+    const auto op = FilterOperator::GREATER_THAN;
+    for (const auto type : {FilterValueType::INT, FilterValueType::DOUBLE}) {
+        EXPECT_FALSE(FilterCondition::createCustomTyped("ms", op, " 10 ", type));
+    }
+    const auto text = FilterCondition::createCustomString("ms", op, " 10 ");
+    ASSERT_TRUE(text);
+    EXPECT_EQ(FilterExpression(*text).evaluate(entry), true);
+}
+
 TEST(AutoTyping, NumericQueriesAndConfiguredConditionsAgree) {
     LogEntry entry;
     entry.customFields = {{"ts", "1700000001.5"}, {"dt", "0.0000000005"}, {"price", "12345.67"},

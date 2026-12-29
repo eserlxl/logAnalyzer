@@ -139,8 +139,9 @@ std::optional<Utils::SemanticVersion> parseVersion(const std::string& text, Filt
 detail::PreparedAutoValue classifyAutoConstant(const std::string& condValue, FilterOperator op) {
     if (auto version = parseVersion(condValue, op, false)) return std::move(*version);
     if (auto address = Utils::parseIpAddress(condValue)) return *address;
-    if (auto number = detail::parseFilterNumber(condValue)) return *number;
-    if (op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS) {
+    const bool equality = op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS;
+    if (auto number = detail::parseFilterNumber(equality ? condValue : Utils::trim(condValue))) return *number;
+    if (equality) {
         if (auto boolean = detail::parseFilterBool(condValue, false)) return *boolean;
     }
     return detail::AutoText{};
@@ -465,7 +466,7 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                         return field ? compareValues(*field, *address, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
                     if (const auto* number = std::get_if<detail::FilterNumber>(autoVal)) {
-                        return compareNumber(*number, condValue);
+                        return compareNumber(*number, Utils::trim(condValue));
                     }
                     if (const auto* boolean = std::get_if<bool>(autoVal)) {
                         return compareBool(*boolean);

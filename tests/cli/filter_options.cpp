@@ -406,6 +406,24 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
     }
 }
 
+TEST(CliFilterOptionsTest, PaddedNumericThresholdInQueryAndSettings) {
+    TempDir dir;
+    const ProgramOptions options{.input = "2026-01-01 10:00:00 INFO: ms=5\n"
+                                         "2026-01-01 10:00:01 INFO: ms=50\n"
+                                         "2026-01-01 10:00:02 INFO: ms=ok\n",
+                                 .env = {"HOME=" + dir.path().string(), "TZ=UTC0"}};
+    const auto config = dir.write("filter.json", R"({"rootFilterExpression":{"condition":{
+        "field":"ms","op":"GREATER_THAN","value_type":"AUTO","value":" 10 "
+    }}})");
+    for (const auto& result : {
+             runProgram({"-", "--expression", R"(ms > " 10 ")", "--text-format", "{custom.ms}"}, options),
+             runProgram({"-", "--config", config, "--stream", "--text-format", "{custom.ms}"}, options)}) {
+        EXPECT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "50\n");
+        EXPECT_TRUE(result.err.empty()) << result.err;
+    }
+}
+
 TEST(CliFilterOptionsTest, OrderingAgainstANumberWithAUnitWarns) {
     const auto messages = [](const std::string& value, const std::string& option = "--expression") {
         const auto result = runProgram({"-", option, value}, {.input = "2026-01-01 10:00:00 INFO: took=950ms\n"});
