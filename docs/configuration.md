@@ -78,7 +78,7 @@ This configuration parses a custom log format with a custom `session` field, map
 | :--- | :--- | :--- | :--- |
 | `version` | string | `"1.0"` | Configuration schema version (non-empty after trimming). |
 | `includes` | array of strings | none | Other JSON configuration files to load and merge before this file. An empty array lists no files. |
-| `lineParsePattern` | string | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` | Regular expression used to parse each log entry. It must match the whole line, like [`--pattern`](cli-reference.md#parsing). |
+| `lineParsePattern` | string | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` | Regular expression for single or multi-line entries. See [`--pattern`](cli-reference.md#parsing). |
 | `fieldMappings` | array of objects | `TIMESTAMP` (1), `LEVEL` (2), `MESSAGE` (3) | Maps capture groups in `lineParsePattern`, or keys of JSON input, to entry fields. Replaces defaults when specified. Must not be empty. |
 | `customLogLevelMappings` | object | `{}` | Maps custom level strings to internal log levels. |
 | `logEntryStartPattern` | string or `null` | `null` | Regular expression matching the first line of a multi-line entry. |
@@ -189,7 +189,7 @@ All rules in `filterRules` must match. They are combined with `AND` alongside `r
 | `field` | string | yes | Standard log entry field name. Custom fields are not accepted here; use `rootFilterExpression`. |
 | `op` | string | yes | Comparison operator (case-insensitive). |
 | `value` | string or array | conditional | Required except for `IS_PRESENT`, `IS_ABSENT`, `IS_NULL`, `IS_NOT_NULL`, which take no value and refuse `"false"`. For `IN` and `NOT_IN`, a JSON array such as `["ERROR","FATAL"]` or a string that contains one. For other operators a string, which must be an integer such as `"100"` for relational operators on `ID` and `LINE_NUMBER`. |
-| `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
+| `caseSensitive` | boolean or `null` | no | Omit this key or use `null` for the default (`false`). String and regex comparisons then ignore case. |
 
 In both `filterRules` and `rootFilterExpression`, inferred text is ordered lexicographically by byte. By default (`caseSensitive: false`), equality and ordering fold ASCII uppercase letters to lowercase, so `A` and `a` compare equal. With `caseSensitive: true`, `A` precedes `a`.
 
@@ -239,9 +239,9 @@ if any. Negation preserves errors.
 | `customField` | string | no | Non-empty custom field name (use when a custom field collides with a standard field name). `field` must then be `"CUSTOM"` or the same name. |
 | `op` | string | yes | Any operator listed under `filterRules`. |
 | `value` | string, number, boolean, or array | conditional | Required except for `IS_PRESENT`, `IS_ABSENT`, `IS_NULL`, `IS_NOT_NULL`, which take no value and refuse `false`. Must be a JSON array for `IN` and `NOT_IN`. |
-| `value_type` | string or integer | no | Value type: `AUTO` (default), `STRING`, `INT`, `DOUBLE` (`FLOAT`), `BOOL`, `DATETIME`, `VERSION`, `IP_ADDRESS`, `REGEX`, `LOG_LEVEL`. |
-| `caseSensitive` | boolean | no | Case sensitivity for string and regex comparisons. Defaults to `false`. |
-| `datetimeFormat` | string | conditional | Required non-empty timestamp format when `value_type` is `DATETIME`. Without a `value_type` it selects `DATETIME`. |
+| `value_type` | string, integer or `null` | no | `AUTO` (omitted or `null`), `STRING`, `INT`, `DOUBLE` (`FLOAT`), `BOOL`, `DATETIME`, `VERSION`, `IP_ADDRESS`, `REGEX`, `LOG_LEVEL`. |
+| `caseSensitive` | boolean or `null` | no | As in [`filterRules`](#filterrules), omitted or `null` means `false`. |
+| `datetimeFormat` | string or `null` | conditional | `null` counts as omitted. A `DATETIME` comparison requires a nonempty format. A format with `AUTO` selects `DATETIME`. |
 
 In a JSON filter condition, `"field": "custom.x"` matches only the literal key `custom.x`.
 The equivalent [CLI expression](cli-reference.md#expression-filter-reference) uses `custom.custom.x`.
@@ -381,7 +381,7 @@ Use `%%N` for a literal `%N`. Default timestamps keep whole-second precision.
 **`textFormatString` placeholders:**
 - `{timestamp}` prints the local timestamp to whole seconds
 - `{timestamp:FORMAT}` uses the same format as `datetimeFormat`, for example `{timestamp:%H:%M:%S.%3N}`
-- `{level}`: log level (colorized when `useAnsiColors` is `true`)
+- `{level}` uses ANSI colors when enabled. `UNKNOWN` has no color.
 - `{message}`: log message
 - `{raw}` preserves the original header and buffered continuation lines
 - `{id}`: entry ID

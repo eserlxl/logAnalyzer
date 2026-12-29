@@ -19,19 +19,19 @@ memory as the stream grows.
 | :--- | :--- |
 | `--stats entry_rate` | A count and the earliest and latest timestamps. |
 | `--last N` | The last `N` entries. |
-| `--dedup-field` | Each distinct key seen after filtering, across all inputs, including keys skipped by `--offset`. |
+| `--dedup-field` | Each distinct complete key seen after filtering, across all inputs, including keys skipped by `--offset`. |
 | `unique_messages`, `top_messages`, `FIELD_VALUE_COUNT`, `TOP_N_FIELD_VALUES` | A count for every distinct message or field value. Even `top_messages:1` tracks all distinct messages to choose the winner. |
-| `time_bucket_histogram`, `moving_average_rate` | One count per occupied time bucket. The moving average also includes empty buckets between the first and last in its calculation. |
+| `time_bucket_histogram`, `moving_average_rate` | One count per occupied fixed time bucket. The [mean, minimum and maximum](configuration.md#statisticconfigs) include empty buckets between the first and last. |
 | `percentile_stats` | Every accepted numeric sample. |
 | `find_gaps` | Every timestamp. |
 
 A report also needs memory for each line that it lists, about 700 bytes for a gap and 400 bytes for a time bucket.
 Set the threshold of `find_gaps` above the usual distance between two entries.
 
-Without `--stream`, all matching entries stay in memory until they are sorted and
-written. These runs keep less: `--count`, also with statistics of all entries; a page
-that `--limit` or `--last` cuts; and `--dedup-field`, which keeps the entries of the
-distinct keys.
+Batch mode normally stores all matches. With `--dedup-field`, each pass keeps one entry
+per distinct complete key plus every match missing any part of the key.
+[`--limit` and `--last`](cli-reference.md#processing-order) can trim that list while reading.
+Streaming and `--count` without statistics store only the distinct complete keys for deduplication.
 
 `--stats-interval N` prints cumulative reports. It leaves all counts, keys,
 samples and timestamps in place, and computes every report from all of them again.

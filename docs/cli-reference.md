@@ -22,7 +22,7 @@ Only `--offset` accepts zero, including `+0`.
 | `--version` | | Prints the version and exits. | |
 | `--config FILE` | | Loads settings from a JSON configuration file or a pipe, as in `--config <(command)`. Command-line options override file settings. | |
 | `--output FILE` | | Writes matching entries (or `--count`) to `FILE` instead of standard output. `-` means standard output. | `(stdout)` |
-| `--color OPT` | | `auto` colors the level in text output to a terminal when `NO_COLOR` is unset or empty. Lines of [recognized text layouts](#recognized-log-layouts) are printed as they are, without added colors. `never` disables level colors. `always` colors the level and lets the terminal display ANSI colors from the log in text and CSV output. | `auto` |
+| `--color OPT` | | `auto` colors levels in text output to a terminal when `NO_COLOR` is unset or empty. `never` disables level colors. `always` enables them and lets the terminal display ANSI colors from the log in text and CSV. `UNKNOWN` and [lines printed as read](#recognized-log-layouts) get no added color. | `auto` |
 | `--stream` | | Reads one entry at a time. Writes entries in `text`, `csv`, `json`, or `ndjson` format. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
 | `--exit-code` | | Exits with status `0` for a nonempty page and `1` for an empty page in both modes. An error gives `2` instead of `1`, as with `grep`. | `false` |
@@ -50,8 +50,8 @@ succeeds before opening the file.
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `--input-format [auto\|text\|json]` | Choose a [layout per line](#recognized-log-layouts) with `auto`, apply one pattern with `text`, or require one JSON object per line with `json`. | `auto` |
-| `--pattern REGEX` | ECMAScript regex used to parse each log line (write `[^\]]`, not `[^]]`). It must match the whole line, or the first line of a multi-line entry. End it with `.*` to ignore the rest. Capture groups are assigned by `--field-map`. The built-in pattern matches `YYYY-MM-DD HH:MM:SS LEVEL: message`, and `key=value` pairs inside `message` are extracted as custom fields. | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` |
-| `--multiline-start-pattern REGEX` | Regex matching the start of a new multi-line entry (e.g., `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [A-Z]+:`). Continuation lines are appended to the current entry until the next match or EOF. A warning names an input of several lines in which none matches. | `(disabled)` |
+| `--pattern REGEX` | Match a whole line with an ECMAScript regex. Use `[^\]]` to exclude `]` and `--field-map` to assign captures. The parser tries a custom pattern on the whole joined entry first. Only if that fails does it retry on the first line and append continuations to the message. Use `[ \t]*` for padding before `.*` because `\s*` can cross a newline and let `.*` discard a stack frame. | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` |
+| `--multiline-start-pattern REGEX` | The first line of each file starts a candidate entry even if it misses the regex. Each later match (e.g. `^\d{4}-`) starts a new entry. Other lines join the current entry until the next match or EOF. A warning names any multi-line input with no match. | `(disabled)` |
 | `--max-multiline-buffer SIZE` | Limits a multi-line entry in bytes. The first line stays whole. Accepts raw bytes or a [size suffix](configuration.md#top-level-keys). `1MB` means 1,048,576 bytes. | `10MB` |
 | `--field-map MAPPING` | Maps a 1-based regex capture group to a field: `INDEX=FIELD[:FORMAT]`. With `--input-format json`, maps a [key](#other-json-keys): `KEY=FIELD[:FORMAT]`. Only `timestamp` and `structured_field` use a `FORMAT`. Standard names (case-insensitive): `timestamp` (`time`), `level` (`lvl`, `severity`), `message` (`msg`, `text`), `id` (`pid`), `source_file` (`source`, `sourceFile`, `file`, `filename`), `line_number` (`line`, `lineNumber`, `line_no`, `lineno`), `thread_id` (`thread`, `threadId`, `tid`, `thread-id`), `module`, `host`, `structured_field`. Unknown names become custom fields. Repeat for each group or key. | `1=timestamp:%Y-%m-%d %H:%M:%S`, `2=level`, `3=message` |
 | `--on-parse-error OPT` | `skip`/`ignore` drops unparseable lines silently. `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line. Both keep entries with field errors, which count toward the warning cap. `fail`/`throw` exits with an error status on the first unparseable line or field error and prints `Error: <file> line <n>: <reason>` to stderr. | `warn` |
@@ -61,6 +61,8 @@ succeeds before opening the file.
 With `auto`, a file can mix layouts. Each line gets the first match in the order below.
 The same checks run on standard input and pipes, including with `--stream`. For a
 [multi-line entry](#parsing), the first line selects the layout and the rest joins its message.
+At the start of a rotated file, `auto` can read `Error: timeout` as a separate entry.
+If rotation splits a stack trace, [pipe the files together in order](usage-examples.md#example-5-process-logs-from-standard-input).
 
 | Layout | Example line | Fields |
 | :--- | :--- | :--- |
@@ -123,7 +125,7 @@ dash after a level stays in the message too, as in `ERROR - - item`. After a sla
 After a bracketed date, a single group such as `[ALPM]` can supply the module even without a level.
 If the date has a weekday, a group without a level, such as `[UFW BLOCK]`, stays in the message.
 
-A timestamp without a zone uses local time. Numeric dates accept `Z`, offsets such as `+03`,
+A timestamp without a zone uses local time. In recognized text headers, numeric dates accept `Z`, offsets such as `+03`,
 `+0300` or `+03:00`, and a space followed by `UTC` or `GMT`. After a space, an offset needs its
 minutes, as in ` +0300`, because a message can start with a number such as `-12`. PostgreSQL's
 ` +03 [812]` is the exception. PostgreSQL and PHP can name another zone, as in ` CET [812]` and
@@ -177,8 +179,9 @@ follow `--on-parse-error`. The text layout options `--pattern` and
 The first key in each row that is present and not `null` supplies the field. Key names are case-sensitive.
 The names that `--format ndjson` writes, such as `TIMESTAMP` and `THREAD_ID`, come before these keys, even with
 `null`, so `logAnalyzer errors.ndjson --input-format json` reads an earlier result again. `"TIMESTAMP":null` stands
-for an entry without a time and is no error. A string in `SOURCE_FILE` and whole numbers in `LINE_NUMBER` and `ID`
-restore the original source, line number and ID.
+for an entry without a time and is no error. A string in `SOURCE_FILE` restores the original source.
+Automatic lookup of `ID` and `LINE_NUMBER` requires unsigned integer tokens such as `7`.
+With `7.0` or `7e0`, the generated ID and physical line number remain in use.
 
 | Field | JSON keys in priority order |
 | :--- | :--- |
@@ -192,6 +195,8 @@ Filters and other options use the name of the field: a key `hostname` is `host` 
 
 Timestamp, level and message are required. A missing or mistyped field, or a time in an unknown format, is a field error.
 `warn` and `skip` still keep the object, but not that value; `--text-format '{raw}'` prints the whole line. Use `fail` to reject it.
+Timestamp strings follow the [time filter rules](#filtering). For a space before `UTC` or `GMT`, use
+`--input-format json --field-map 'timestamp=timestamp:%Y-%m-%d %H:%M:%S %Z'`.
 Numeric times use Unix seconds or, with exactly 13, 16 or 19 digits, milliseconds, microseconds or nanoseconds.
 Seconds and milliseconds can have a fraction. A JSON number keeps it to about 0.2 microseconds, so write
 the time as a string if you need nanoseconds. Numeric levels use decimal keys for `--map-level` and
@@ -204,25 +209,28 @@ Both `warn` and `skip` keep the entry with level `UNKNOWN`. Only `warn` prints t
 to it are valid. For example, use `--map-level AUDIT=INFO` or `--map-level 75=UNKNOWN`.
 A missing level produces a separate `Missing 'level' field` error.
 
-The `message` value is a string. Host, `module` and `structuredData` values are optional strings,
-and a thread is a string or a whole number. An object or array under one of these optional keys,
-such as `"host":{"name":"web1"}`, and other non-null keys, including unused
-aliases, are [custom fields](#expression-filter-reference). Objects and arrays keep their
+The `message` value is a string. Host, `module` and `structuredData` values are optional strings.
+A thread can be a string or a signed or unsigned integer token. A decimal point or exponent
+in a thread number causes a field error. An object or array under an optional key,
+such as `"host":{"name":"web1"}`, stays a [custom field](#expression-filter-reference). Objects and arrays keep their
 compact JSON representation. An integer beyond 64 bits keeps its digits, up to 308, as text. See [Reading JSON Lines](usage-examples.md#reading-json-lines).
 
 ##### Other JSON keys
 
 Use `--field-map KEY=FIELD` for a log with other keys, for example `--field-map log=message`. Key names are case-sensitive here too.
 
-- A mapped key comes before the keys in the table above, which still supply the field in rows where it is missing or `null`.
-  There is no message if the key never occurs.
+- For each field, the last mapping whose key is present and non-null wins. If none applies, the standard keys above still work.
 - A dot reaches into nested objects: `--field-map user.name=user` reads `ann` from `{"user":{"name":"ann"}}` into the
   custom field `user`. A key with the whole name `user.name` comes first.
-- If several mappings name one field, the last one whose key is present wins, and the other keys stay custom fields.
-  One key can fill several fields.
-- A key that supplies a field is not a custom field as well, and a line break at the end of its text is left out.
+- One key can fill several fields. Unused keys remain available to other mappings and standard lookup.
+  Any non-null keys left over become custom fields.
+- Mapping a key removes a trailing line break from its text.
 - Where a field holds text, a number, a boolean, an object or an array becomes its compact JSON text.
-- For `timestamp`, a `FORMAT` is tried before the usual times. For `structured_field`, it extracts pairs, as in [text input](#text-input).
+- For `timestamp`, a `FORMAT` is tried before the usual times. For `structured_field`, it is a [regex for extracting pairs](configuration.md#fieldmappings).
+
+JSON messages supply no automatic `key=value` pairs. Use a separate key such as `"status":503`.
+To extract `status=503` from `message` and keep the message too, use
+`--input-format json --field-map message=message --field-map 'message=structured_field:(status)=(\d+)'`.
 
 In a configuration file, use [`key`](configuration.md#fieldmappings). A key that contains `=` can be mapped only there. See the
 [mappings for Docker, journald and other programs](usage-examples.md#json-logs-with-other-keys).
@@ -417,12 +425,11 @@ client_ip = "10.0.0.1"
    With one match, `--offset 1 --count --exit-code` prints `0` and exits with status `1`.
 
 Batch mode reads to EOF even with a limit. A late parse failure can still prevent
-the output file from opening. It buffers only entries that pass every filter, and
-drops repeated ones while reading. `--count` stores none unless statistics cover a
-page or deduplicated entries. With `--limit` or `--last`, the sorted list is trimmed
-to the requested entries plus any `--offset` while reading. With `--dedup-field`, a run
-still needs one entry of every key when `--last` stands without `--dedup-keep-last`, or
-`--limit` with it.
+the output file from opening. `--count` stores no entries unless statistics cover a
+page or deduplicated entries. With `--limit` or `--last`, the program trims the sorted
+list to the requested entries plus any `--offset` while reading. With `--dedup-field`,
+trimming waits until EOF for `--last` without `--dedup-keep-last` or `--limit` with it.
+See [what stays in memory](why-loganalyzer.md#what-stays-in-memory).
 
 ### Sorting
 

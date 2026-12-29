@@ -150,7 +150,7 @@ logAnalyzer system.log --stats "type=TOP_MESSAGES,top_n=10"
 # P50/P95/P99 percentiles for the response_time custom field across errors
 logAnalyzer api.log --level ERROR --stats "percentile_stats:response_time"
 
-# Moving average rate of log entries per 30-second bucket
+# Mean, minimum and maximum counts across fixed 30-second buckets, including empty ones
 logAnalyzer app.log --stats "moving_average_rate:30"
 
 # Count quiet minutes in the average error rate
@@ -159,7 +159,7 @@ logAnalyzer app.log --level ERROR --stats "moving_average_rate:60"
 # Report cumulative percentiles to stderr every 10000 results and at the end
 logAnalyzer app.log --stream --stats "percentile_stats:response_time" --stats-interval 10000
 
-# Report cumulative rates in 60-second buckets every 1000 results and at the end
+# Update the 60-second bucket summary every 1000 results and at the end
 logAnalyzer app.log --stream --stats "moving_average_rate:60" --stats-interval 1000
 
 # Count entries per log level
@@ -279,10 +279,16 @@ Other programs need these options with `--input-format json`:
 | Program | Options |
 | :--- | :--- |
 | Rust `tracing` | `--field-map fields.message=message --field-map target=module` |
-| Log4j `JsonLayout` | `--field-map instant.epochSecond=timestamp --field-map loggerName=module` (whole seconds) |
-| Serilog compact | `--field-map @t=timestamp --field-map @l=level --field-map @mt=message --map-level =INFO --map-level Verbose=TRACE` |
+| Log4j `JsonLayout` (whole seconds, string messages) | `--field-map instant.epochSecond=timestamp --field-map loggerName=module` |
+| Serilog compact | `--field-map @t=timestamp --field-map @l=level --field-map @mt=message --field-map @m=message --map-level =INFO --map-level Verbose=TRACE` |
 | structlog | `--field-map event=message` |
 | python-json-logger | `--field-map asctime=timestamp --field-map levelname=level` |
+
+For Log4j with `includeTimeMillis`, replace the time mapping with `--field-map timeMillis=timestamp`.
+For object messages from `objectMessageAsJsonObject`, add `--field-map message=message`.
+
+Serilog's `@mt` holds the template and `@m` the rendered message. When both occur,
+`@m` wins and `@mt` remains a custom field.
 
 ### Parsing syslog and nginx logs
 
@@ -338,7 +344,7 @@ The result is `payments ERROR: declined`. With `--pattern`, every line must matc
 
 ### Advanced Expression Examples
 
-`--expression` accepts standard fields and custom `key=value` fields extracted from messages. Values for `in` and `not in` go inside parentheses `(...)`. Both `=` and `in` respect letter case on text fields.
+`--expression` accepts standard fields, [JSON keys](cli-reference.md#other-json-keys) and `key=value` pairs from text and logfmt messages, excluding web requests. Put `in` and `not in` lists in parentheses. Both `=` and `in` respect case on text fields.
 
 - **Check for presence of a custom field:**
   ```bash

@@ -35,7 +35,7 @@
 - **Stream and Batch Processing**: Analyze files or standard input in batch mode or line-by-line with `--stream`.
 - **Expression Language**: Filter with `=`, `!=`, `<`, `>`, `<=`, `>=`, `in (...)`, `contains`/`starts_with`/`ends_with` (and `_i` case-insensitive forms), `regex`, `is present`/`is absent`, and nested `and`/`or`/`not` logic.
 - **Export Formats**: Output `text`, `json`, `ndjson`, `csv`, or `xml`. All but `xml` also work in `--stream` mode.
-- **Statistics**: Compute entry rates, log level counts, unique/top messages, field value counts, top-N field values, time-bucket histograms, P50/P95/P99 (or custom) percentiles, moving average rates, and gap detection in batch or `--stream` mode.
+- **Statistics**: Compute rates, level and field counts, top values, unique and top messages, histograms, percentiles, gaps, and the [mean, minimum and maximum count per time bucket](docs/configuration.md#statisticconfigs), in batch or `--stream` mode.
 - **Pagination, Counts, and Deduplication**: `--limit N`, `--offset N`, `--count`, `--exit-code`, `--dedup-field FIELD`, and `--dedup-keep-last`.
 - **Configuration Files**: Load reusable settings from a JSON configuration file via `--config`.
 - **Custom Line Formats & Multi-line Logs**: Match other formats with `--pattern` and `--field-map`, and group stack traces with `--multiline-start-pattern`.
@@ -85,7 +85,10 @@ If you skip installation, use `./build/bin/logAnalyzer` from the repository root
 
 ### Quick Start
 
-`logAnalyzer` recognizes [common log layouts](docs/cli-reference.md#recognized-log-layouts) line by line and extracts `key=value` pairs from the message. Use `--pattern` and `--field-map` for other text layouts.
+`logAnalyzer` recognizes [common log layouts](docs/cli-reference.md#recognized-log-layouts) line by line.
+It extracts `key=value` pairs from text and logfmt messages, excluding access log requests.
+[JSON fields](docs/cli-reference.md#other-json-keys) come from object keys.
+Use `--pattern` and `--field-map` for other text layouts.
 
 - **Show the last week of the package manager's log**:
   ```bash

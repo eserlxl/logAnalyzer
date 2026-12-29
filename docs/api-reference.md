@@ -54,8 +54,8 @@ only in C++ and has no JSON configuration key.
 - `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)` parses and validates a JSON string. It rejects a non-empty `includes` list because the string has no file path. Use `fromFile` to load includes.
 - `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones. A mapping with only a `key` leaves those with only a `groupIndex` alone, and the other way round.
 - `std::string toJson() const`: Serializes settings to JSON.
-- `std::vector<std::string> validate() const` returns an empty vector for valid settings or a list of errors. The version must contain a nonblank character. An empty level key maps entries without a level. A key containing only whitespace is invalid.
-- `setLineParsePattern(std::string p)`: Sets the regex for parsing lines. It must match the whole line.
+- `std::vector<std::string> validate() const`: Returns a list of errors, empty for valid settings. The version must not be blank. An empty level key is valid and maps entries without a level, a key of blanks only is not.
+- `setLineParsePattern(std::string p)`: Sets the regex for [single or multi-line entries](cli-reference.md#parsing).
 - `setCaseSensitiveParsing(bool b)`: Enables or disables case sensitivity for parsing.
 - `setLogEntryStartPattern(std::optional<std::string> p)`: Sets the regex for multi-line entry starts (`""` clears it).
 - `addFieldMapping(LogEntryField f, int gi, const std::string& fmt = "")`: Maps a 1-based capture group to a standard field.
@@ -193,8 +193,9 @@ and the number suppressed. The reports from `parseAndReport`, `load`,
 `loadAndReplace`, `append`, and `streamIn` keep every rejection.
 Use `parseAndReport` to get a vector and report from a stream without replacing the stored entries.
 
-To combine files, append each visited entry to one vector and call
-`sortByTimestamp` once. It returns `false` for chronological input. Otherwise
+For many files with overlapping timestamps, collect all visited entries in one vector and call
+`sortByTimestamp` once. Repeated calls to `append` move earlier entries in the overlap each time.
+`sortByTimestamp` returns `false` for chronological input. Otherwise
 it sorts and returns `true`. Missing timestamps come first, and equal timestamps
 keep file and line order.
 
@@ -508,8 +509,10 @@ struct LogEntry {
 
 To retain `raw`, set a [text template containing `{raw}`](configuration.md#exportsettings)
 or add `LogEntryField::RAW` to `fieldsToExport` for another format before loading. Direct parser users can pass `retainRaw = true`.
-With recognition enabled, `exportSettings.keepRecognizedText = true` retains it only for text lines of another layout than the
-built-in one, and text output then writes these lines as they are. The CLI does this by default.
+With `exportSettings.keepRecognizedText = true`, text output prints every entry with `raw` as it was read,
+even when a text template is set. With recognition enabled, this flag also retains `raw` for access logs
+and other text headers outside the built-in pattern. The CLI sets the flag for
+[default text output](cli-reference.md#recognized-log-layouts).
 
 ### `AnalysisReport`
 

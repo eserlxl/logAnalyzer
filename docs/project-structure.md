@@ -9,7 +9,7 @@ logAnalyzer/
 ├── cmake/                   # CMake helper modules and package config templates.
 ├── docs/                    # Markdown documentation.
 ├── include/                 # Public header files for LogAnalyzerLib.
-│   ├── analyzer/            # Core analysis engine, log reading/writing, and streaming.
+│   ├── analyzer/            # LogAnalyzer interface in core.h.
 │   ├── config/              # Configuration loading, CLI parsing, and settings.
 │   ├── core/                # Core data structures, error handling, and log parsers.
 │   ├── export/              # Exporters for text, JSON, NDJSON, CSV, and XML.
