@@ -605,11 +605,24 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
     return true;
 }
 
-bool postgresHeader(string_view pid, string_view account, string_view text, const LevelMappings& levels, LogEntry& entry) {
-    if (!take(pid, '[') || !pid.ends_with(']') || !digits(pid.substr(0, pid.size() - 1)) ||
-        !account.contains('@') || account.starts_with('@') || account.ends_with('@') ||
-        !text.substr(0, text.find_first_of(blanks)).ends_with(':')) return false;
-    const auto level = readLevel(text, levels, TimeKind::Plain);
+bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& entry) {
+    auto rest = line;
+    const auto first = word(rest);
+    string_view pid = first, account;
+    if (const auto end = first.rfind("]:"); end != string_view::npos && first.ends_with(':')) {
+        // Split client:user@database:[pid]:LEVEL: from the right because the client can be IPv6.
+        const auto start = first.rfind(":[", end);
+        const auto client = first.substr(0, start).rfind(':');
+        if (start == string_view::npos || client == string_view::npos || client == 0) return false;
+        account = first.substr(client + 1, start - client - 1);
+        pid = first.substr(start + 1, end - start);
+        rest = line.substr(end + 2);
+    } else if (first.starts_with('[')) account = word(rest);
+    if (!take(pid, '[') || !pid.ends_with(']') || !digits(pid.substr(0, pid.size() - 1))) return false;
+    const auto label = rest.substr(0, rest.find_first_of(blanks));
+    if (!account.contains('@') || account.starts_with('@') || account.ends_with('@') ||
+        !label.ends_with(':') || label.find(':') != label.size() - 1) return false;
+    const auto level = readLevel(rest, levels, TimeKind::Plain);
     if (!level) return false;
     entry.threadId = pid.substr(0, pid.size() - 1);
     entry.module = account;
@@ -707,13 +720,9 @@ bool phpMessage(string_view text, const LevelMappings& levels, LogEntry& entry) 
 bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEntry& entry, bool customFields) {
     if (const auto time = takeTime(line)) {
         entry.timestamp = time->value;
+        // A mapped number can also be PostgreSQL's process ID.
+        if (postgresHeader(line, levels, entry)) return true;
         if (const auto level = readLevel(line, levels, time->kind, time->marked)) {
-            // A mapped number can also be PostgreSQL's process ID.
-            if (line.starts_with('[') && digit(line[1])) {
-                const auto pid = word(line);
-                const auto account = word(line);
-                if (postgresHeader(pid, account, line, levels, entry)) return true;
-            }
             applyLevel(*level, entry);
         } else if (!phpMessage(line, levels, entry) && !syslogHeader(line, time->kind, levels, entry, customFields)) {
             applicationHeader(line, *time, levels, entry);

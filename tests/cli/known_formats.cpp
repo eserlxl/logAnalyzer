@@ -173,6 +173,24 @@ TEST(CliKnownFormatsTest, SyslogSearchIncludesAttachedMessagesWithAndWithoutAHos
                           "web|sshd|83|Failed password\n|sshd|84|Failed password\n");
 }
 
+TEST(CliKnownFormatsTest, PostgresLogAndJoinedPrefixesSurviveFailMode) {
+    const std::string whole = "2026-12-29 13:07:05 LOG:  ready\n";
+    const auto result = runProgram({"-", "--stream", "--on-parse-error", "fail",
+                                    "--text-format", "{threadId}|{module}|{level}|{message}"},
+        {.input = whole + "2026-12-29 13:07:05 UTC LOG:  ready\n"
+                          "2026-12-29 13:07:05 UTC:10.0.0.3(50332):alice@db:[101]:ERROR:  missing table\n"
+                          "2026-12-29 13:07:05 UTC [101] alice@db ERROR:  missing table\n"});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.err, "");
+    EXPECT_EQ(result.out, "||INFO| ready\n||INFO|ready\n101|alice@db|ERROR|missing table\n101|alice@db|ERROR|missing table\n");
+    const auto automatic = runProgram({"-", "--count"}, {.input = whole});
+    EXPECT_EQ(automatic.out, "1\n");
+    EXPECT_EQ(automatic.err, "");
+    const auto text = runProgram({"-", "--input-format", "text", "--text-format", "{level}|{message}"}, {.input = whole});
+    EXPECT_EQ(text.out, "UNKNOWN| ready\n");
+    EXPECT_TRUE(text.err.contains("Unknown log level: LOG"));
+}
+
 TEST(CliKnownFormatsTest, ConfiguredTemplateAndKeysApplyWithTheBuiltInPattern) {
     TempDir dir;
     const auto config = dir.write("layout.json", R"({

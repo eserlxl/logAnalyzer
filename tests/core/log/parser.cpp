@@ -125,6 +125,38 @@ TEST(LogParserTest, DefaultLayoutMatchesCompiledRegexOnGeneratedBytes) {
     }
 }
 
+TEST(LogParserTest, PostgresLogIsInfoOnlyInTheAutomaticLevelCapture) {
+    ::setenv("TZ", "UTC0", 1);
+    ::tzset();
+    LogAnalyzerSettings settings;
+    settings.recognizeFormats = true;
+    settings.parserErrorAction = ParserErrorAction::Throw;
+    const auto read = [&](std::string_view line) {
+        return DefaultLogParser::create(settings).value()->parseLine(line, 1, "pg.log");
+    };
+    const auto line = "2026-12-29 13:07:05 LOG:  ready";
+    const auto entry = read(line);
+    ASSERT_TRUE(entry) << entry.error().message;
+    EXPECT_EQ(entry->level, LogLevel::INFO);
+    EXPECT_EQ(entry->message, " ready");
+    EXPECT_FALSE(entry->hasParsingErrors());
+    EXPECT_FALSE(read("2026-12-29 13:07:05 MYSTERY: lost"));
+    EXPECT_FALSE(read(R"({"ts":1,"level":"LOG","msg":"ready"})"));
+    settings.customLogLevelMappings["LOG"] = LogLevel::DEBUG;
+    EXPECT_EQ(read(line).value().level, LogLevel::DEBUG);
+    settings.customLogLevelMappings.clear();
+    settings.caseSensitiveParsing = false;
+    EXPECT_FALSE(read("2026-12-29 13:07:05 log: ready"));
+    settings.recognizeFormats = false;
+    EXPECT_FALSE(read(line));
+    settings.recognizeFormats = true;
+    settings.lineParsePattern += "()";
+    EXPECT_FALSE(read(line));
+    settings.lineParsePattern = DEFAULT_LOG_REGEX_PATTERN_INTERNAL;
+    settings.clearFieldMappings().addFieldMapping(LogEntryField::LEVEL, 3);
+    EXPECT_FALSE(read("2026-12-29 13:07:05 INFO: LOG"));
+}
+
 TEST(LogParserTest, DefaultLayoutAndCloneSkipRegexAllocations) {
     const std::string pattern(DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
     const std::vector<FieldMapping> mappings{{LogEntryField::MESSAGE, std::make_optional(3)}};

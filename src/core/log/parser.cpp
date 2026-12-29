@@ -289,7 +289,8 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                 }
                 case LogEntryField::LEVEL: {
                     matchedLevel = true;
-                    const auto level = Utils::findLogLevel(extractedValue, customLevelMappings, Config::LogLevelMap);
+                    auto level = Utils::findLogLevel(extractedValue, customLevelMappings, Config::LogLevelMap);
+                    if (!level && jsonParser && groupIndex == 2 && extractedValue == "LOG") level = LogLevel::INFO;
                     entry.level = level.value_or(LogLevel::UNKNOWN);
                     if (!level) unknownLevel(extractedValue);
                     break;

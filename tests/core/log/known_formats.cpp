@@ -181,6 +181,17 @@ std::vector<Example> examples() {
          base - 3h + 123456us, ERROR, "boom {\"a\":1} []", "app"},
         {"2026-12-29 13:07:05.123 UTC [1234] ERROR:  relation \"x\" does not exist",
          base + 123ms, ERROR, "relation \"x\" does not exist", "", "", "1234"},
+        {"2026-12-29 13:07:05 UTC:10.0.0.3(50332):alice@db:[101]:ERROR:  missing table",
+         base, ERROR, "missing table", "alice@db", "", "101"},
+        {"2026-12-29 13:07:05 UTC:2001:db8::9(50332):alice@db:[101]:LOG:  ready",
+         base, INFO, "ready", "alice@db", "", "101"},
+        {"2026-12-29 13:07:05 UTC:ip:user@db:[1]:DETAIL:  note", base, UNKNOWN, "ip:user@db:[1]:DETAIL:  note"},
+        {"2026-12-29 13:07:05 UTC:ip:user@db:[1]:STATEMENT:  select 1", base, UNKNOWN, "ip:user@db:[1]:STATEMENT:  select 1"},
+        {"2026-12-29 13:07:05 UTC:ip:user@db:[x]:ERROR:  note", base, UNKNOWN, "ip:user@db:[x]:ERROR:  note"},
+        {"2026-12-29 13:07:05 UTC:ip:user:[1]:ERROR:  note", base, UNKNOWN, "ip:user:[1]:ERROR:  note"},
+        {"2026-12-29 13:07:05 UTC::user@db:[1]:ERROR:  note", base, UNKNOWN, ":user@db:[1]:ERROR:  note"},
+        {"2026-12-29 13:07:05 UTC:ip:user@db:[1]:ERROR note", base, UNKNOWN, "ip:user@db:[1]:ERROR note"},
+        {"2026-12-29 13:07:05 sent to ip:user@db:[1]:ERROR:  note", base, UNKNOWN, "sent to ip:user@db:[1]:ERROR:  note"},
         {"2026-12-29 13:07:05.123 CET [812] joe@shop ERROR:  no such table",
          base + 123ms, ERROR, "no such table", "joe@shop", "", "812"},
         {"2026-12-29 13:07:05.123 UTC [812] [unknown]@[unknown] FATAL:  no password",
@@ -568,6 +579,7 @@ TEST_F(KnownFormatsTest, MappingsRespectDiagnosticNamesAndProcessIds) {
     EXPECT_EQ(pg.module, "joe@shop");
     EXPECT_EQ(pg.level, CRITICAL);
     EXPECT_EQ(pg.message, "denied");
+    EXPECT_EQ(log("2026-12-29 13:07:05 UTC:::1:joe@shop:[7]:ERROR:  denied").level, CRITICAL);
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] [unknown]@[unknown] FATAL:  bad").level, FATAL);
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] ERROR rate down").level, DEBUG);
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] joe@shop ERROR rate down").level, DEBUG);
