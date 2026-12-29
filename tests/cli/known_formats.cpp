@@ -191,6 +191,44 @@ TEST(CliKnownFormatsTest, PostgresLogAndJoinedPrefixesSurviveFailMode) {
     EXPECT_TRUE(text.err.contains("Unknown log level: LOG"));
 }
 
+TEST(CliKnownFormatsTest, TerminalHintsUseTheCustomKeysOfEachLayout) {
+    const std::string body = R"({"time":1,"level":"INFO","msg":"file=a.go"})" "\n";
+    const std::string request = R"(web - - [29/Dec/2026:13:07:06 +0300] "GET /?file=a.go HTTP/1.1" 500 12)" "\n";
+    const std::string keys = R"({"time":1,"level":"INFO","msg":"ok","file":"a.go","text":"timeout"})" "\n";
+    const std::string top = "ts=1 level=INFO msg=ok text=timeout\n";
+    const std::string mixed = syslog + R"({"time":1,"level":"INFO","msg":"ok","ID":99})" "\n";
+    for (bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        const auto hint = [&](const std::string& input, const std::string& expression, bool terminal = true) {
+            std::vector<std::string> args{"-", "--expression", expression, "--count"};
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args, {.input = input, .terminalErrors = terminal});
+            EXPECT_EQ(result.exitCode, 0) << result.err;
+            return result.err;
+        };
+        EXPECT_EQ(hint(body + request, "file = a.go"), "");
+        EXPECT_TRUE(hint(body + "ts=1 level=INFO msg=\"file=a.go\"\n", "file = a.go").contains("key 'file'"));
+        const auto hidden = hint(keys, "file = a.go");
+        EXPECT_TRUE(hidden.contains("key 'file'") && hidden.contains("A key NAME")) << hidden;
+        for (const std::string op : {"contains", "contains_i", "regex"}) {
+            const auto search = "text " + op + " timeout";
+            EXPECT_TRUE(hint(keys, search).contains("key 'text'")) << op;
+            EXPECT_TRUE(hint(top, search).contains("key 'text'")) << op;
+            EXPECT_EQ(hint("ts=1 level=INFO msg=\"text=slow\"\n", search), "") << op;
+            EXPECT_TRUE(hint("ts=1 level=INFO msg=\"text=slow\" text=timeout\n", search).contains("key 'text'")) << op;
+        }
+        EXPECT_TRUE(hint(mixed, "pid = 812").contains("standard field 'id', not for the key 'pid'"));
+        EXPECT_EQ(hint(mixed, "pid = 812", false), "");
+        EXPECT_EQ(hint(mixed, "pid = 99"), "");
+        EXPECT_EQ(hint(mixed, "custom.pid = 812"), "");
+    }
+    const auto limited = runProgram({"-", "--stream", "--format", "ndjson", "--json-fields", "message",
+                                     "--expression", "pid = 812"}, {.input = mixed, .terminalErrors = true});
+    EXPECT_EQ(limited.exitCode, 0) << limited.err;
+    EXPECT_EQ(limited.out, "");
+    EXPECT_TRUE(limited.err.contains("key 'pid'")) << limited.err;
+}
+
 TEST(CliKnownFormatsTest, ConfiguredTemplateAndKeysApplyWithTheBuiltInPattern) {
     TempDir dir;
     const auto config = dir.write("layout.json", R"({

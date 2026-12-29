@@ -593,8 +593,9 @@ struct RunContext {
 };
 
 // For a standard field that no entry has: host=a in a message does not fill it, and neither does "tid": 7 in a JSON log.
-std::string hintAboutPairs(const CLIConfig::CLIOptions& options, const std::string& spelling = "custom.NAME") {
-    return (options.inputFormat == "json" ? " A key NAME that fills no standard field is " : " A pair NAME=VALUE in a message is ") + spelling + '.';
+std::string hintAboutPairs(const CLIConfig::CLIOptions& options, const std::string& spelling = "custom.NAME", bool outsideMessage = false) {
+    return (outsideMessage || options.inputFormat == "json" ? " A key NAME that fills no standard field is "
+                                                            : " A pair NAME=VALUE in a message is ") + spelling + '.';
 }
 
 // For a field that no entry has: a JSON log can hold these keys all the same, but the reader takes them for other fields.
@@ -630,6 +631,10 @@ public:
         watch(run.expression, false);
     }
 
+    bool samplesKeys() const {
+        return std::ranges::any_of(watched, &WatchedField::canHideKey);
+    }
+
     bool matches(const LogEntry& entry) {
         if (!matched && !watched.empty()) lookAt(entry);
         if (!run.rootFilter.matches(entry)) return false;
@@ -650,15 +655,17 @@ public:
         if (matched || seen == 0 || !complete) return;
         // In the configuration, custom.NAME is the key itself, and its rules cannot name a pair at all.
         const auto& options = run.cliOptions;
-        const auto pairs = hintAboutPairs(options, options.complexFilterExpression.empty() && !options.configPath.empty()
-            ? R"("field": "CUSTOM", "customField": "NAME" in rootFilterExpression)" : "custom.NAME in --expression");
+        const bool cli = !options.complexFilterExpression.empty();
+        const auto pairs = hintAboutPairs(options, !cli && !options.configPath.empty()
+            ? R"("field": "CUSTOM", "customField": "NAME" in rootFilterExpression)" : "custom.NAME in --expression", keysOutsideMessage);
         std::set<std::string> told;
         for (const auto& [condition, sides, example, comparable, namesakes] : watched) {
             if (comparable && namesakes.empty()) continue;
             const bool custom = condition.field == LogEntryField::CUSTOM;
-            const auto field = custom ? Utils::stringToLogEntryField(*condition.customField) : condition.field;
-            const auto name = !custom ? Utils::toLower(Utils::logEntryFieldToString(field))
-                : (field == LogEntryField::UNKNOWN ? "" : "custom.") + *condition.customField;
+            auto name = custom ? *condition.customField : Utils::toLower(Utils::logEntryFieldToString(condition.field));
+            if (custom && cli && (Utils::stringToLogEntryField(name) != LogEntryField::UNKNOWN || Utils::caseInsensitiveStarts(name, "custom."))) {
+                name.insert(0, "custom.");
+            }
             if (!told.insert(name).second) continue;
             if (example && !namesakes.empty()) {
                 std::string keys;
@@ -672,7 +679,7 @@ public:
                 std::cerr << "Warning: No entry has a known level. Use --map-level for other names.\n";
             } else {
                 std::cerr << "Warning: No entry has the field '" << name << "' that the filter asks for."
-                          << ((custom ? condition.customField->starts_with("custom.") : field != LogEntryField::TIMESTAMP) ? pairs : "")
+                          << ((custom ? condition.customField->starts_with("custom.") : condition.field != LogEntryField::TIMESTAMP) ? pairs : "")
                           << hintAboutKey(run, name) << '\n';
             }
         }
@@ -685,14 +692,22 @@ private:
         std::optional<std::string> example;
         bool comparable;
         std::set<std::string> namesakes{}; // Keys of the input such as "pid" or "file", which are custom fields in spite of their names.
+
+        bool canHideKey() const {
+            return condition.field != LogEntryField::CUSTOM && condition.field != LogEntryField::LEVEL &&
+                   condition.field != LogEntryField::TIMESTAMP;
+        }
     };
 
     void watch(const FilterExpression& expression, bool negated) {
         if (expression.isNegated()) negated = !negated;
         for (const auto& part : expression.getExpressions()) watch(part, negated);
-        const auto& condition = expression.getCondition();
-        // Behind 'not', a condition that no entry meets excludes none. A field that has to be absent may be missing.
-        if (negated || !condition || condition->op == FilterOperator::IS_NULL || condition->op == FilterOperator::IS_ABSENT) return;
+        auto condition = expression.getCondition();
+        if (!condition) return;
+        // Only a negated absence test requires the field behind 'not'.
+        const bool absence = condition->op == FilterOperator::IS_NULL || condition->op == FilterOperator::IS_ABSENT;
+        if (negated != absence) return;
+        if (negated) condition->op = FilterOperator::IS_PRESENT;
         watched.push_back({*condition, {}, {}, false});
         std::vector ops{condition->op}; // An entry without a level meets level != ERROR.
         // Text such as 950ms is neither above nor below a number.
@@ -705,24 +720,22 @@ private:
     }
 
     void lookAt(const LogEntry& entry) {
-        // The first entries show which keys a log has. The pairs of every message would take too long.
-        const bool text = run.cliOptions.inputFormat != "json";
-        std::map<std::string, std::string> keys;
-        if (++seen <= SAMPLE) {
-            keys = entry.customFields;
-            if (text) Utils::parseLegacyStructuredData(entry.message, keys);
-        }
+        ++seen;
         for (auto& field : watched) {
             const auto asked = field.condition.field;
-            const auto op = field.condition.op;
-            // A search through a message has seen its pairs too.
-            const bool searched = text && asked == LogEntryField::MESSAGE &&
-                (op == FilterOperator::CONTAINS || op == FilterOperator::CONTAINS_I || op == FilterOperator::REGEX);
             if (asked == LogEntryField::LEVEL) {
                 unknownLevels |= std::ranges::contains(entry.parsingErrors, Code::MalformedLogEntry, &ErrorCode::Error::code);
-            } else if (asked != LogEntryField::TIMESTAMP && !searched) {
-                for (const auto& [key, value] : keys) {
-                    if (Utils::stringToLogEntryField(key) == asked) field.namesakes.insert(key);
+            } else if (seen <= SAMPLE && field.canHideKey()) {
+                const auto op = field.condition.op;
+                const bool searched = asked == LogEntryField::MESSAGE &&
+                    (op == FilterOperator::CONTAINS || op == FilterOperator::CONTAINS_I || op == FilterOperator::REGEX);
+                for (const auto& [key, value] : entry.customFields) {
+                    if (Utils::stringToLogEntryField(key) != asked) continue;
+                    // A search sees the pairs in the message, but can miss a separate JSON or logfmt key.
+                    const bool inMessage = entry.message.contains(key) && entry.message.contains(value);
+                    if (searched && inMessage) continue;
+                    keysOutsideMessage |= !inMessage;
+                    field.namesakes.insert(key);
                 }
             }
             if (field.comparable) continue;
@@ -742,6 +755,7 @@ private:
     std::size_t seen = 0;
     bool matched = false;
     bool unknownLevels = false;
+    bool keysOutsideMessage = false;
 };
 
 bool needsMessagePairs(const RunContext& run) {
@@ -803,7 +817,7 @@ void warnAboutMissingField(std::string_view effect, const RunContext& run, const
 }
 
 // Both modes return the number of entries that matched, or nothing after an error that they have reported.
-std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInput) {
+std::optional<std::size_t> runStreamMode(const RunContext& run, EntryFilter& filter, bool hasLiveInput) {
     const auto& [analyzer, exportSettings, cliOptions, inputPaths, rootFilter, expression,
                  parserErrorAction, statisticConfigs, output] = run;
     const bool statisticsEnabled = !statisticConfigs.empty();
@@ -849,7 +863,6 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
 
     size_t streamMatchCount = 0;
     size_t streamSkipCount = 0;
-    EntryFilter filter(run);
     bool intervalWriteFailed = false;
     std::unordered_set<std::string> streamDedupSeen;
     const auto writeEntry = [&](const LogEntry& entry) {
@@ -913,7 +926,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     return streamMatchCount;
 }
 
-std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFirst) {
+std::optional<std::size_t> runBatchMode(const RunContext& run, EntryFilter& filter, bool writeStatsFirst) {
     const auto& [analyzer, exportSettings, cliOptions, inputPaths, rootFilter, expression,
                  parserErrorAction, statisticConfigs, output] = run;
     Exporter exporter;
@@ -934,7 +947,6 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
         (statisticConfigs.empty() || (!deduplicate && keep == 0 && offset == 0));
 
     size_t matchCount = 0;
-    EntryFilter filter(run);
     std::vector<LogEntry> filteredEntries;
     std::unordered_set<std::string> seenKeys;
     bool sortFieldFound = exportSettings.customSortField.empty() && sortBy == SortBy::TIMESTAMP;
@@ -1144,12 +1156,13 @@ std::optional<int> runCommandLine(int argc, char* argv[], bool& exitCodeMode) {
 
     const RunContext run{analyzer, exportSettings, cliOptions, inputPaths, rootFilter, expression,
                          parserErrorAction, statisticConfigs, output};
+    EntryFilter filter(run);
     if (auto* parser = dynamic_cast<DefaultLogParser*>(analyzer.getCurrentParser())) {
-        parser->setMessageKvParsing(needsMessagePairs(run));
+        parser->setMessageKvParsing(filter.samplesKeys() || needsMessagePairs(run));
     }
     // A reader like head can close stdout before the batch finishes printing.
     const bool writeStatsFirst = !cliOptions.streamMode && outputPath.empty();
-    const auto matchCount = cliOptions.streamMode ? runStreamMode(run, hasLiveInput) : runBatchMode(run, writeStatsFirst);
+    const auto matchCount = cliOptions.streamMode ? runStreamMode(run, filter, hasLiveInput) : runBatchMode(run, filter, writeStatsFirst);
     if (!matchCount || !output.writeOk()) {
         return std::nullopt;
     }

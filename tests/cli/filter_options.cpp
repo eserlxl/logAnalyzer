@@ -293,6 +293,22 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
         const auto hint = [&](const std::string& expression) { return messages({"--expression", expression}, lines); };
         EXPECT_EQ(hint("statsu >= 500"), noStatsu);
         EXPECT_EQ(hint("statsu >= 500 and statsu < 600"), noStatsu);
+        EXPECT_EQ(hint("not (statsu is null)"), noStatsu);
+        EXPECT_EQ(hint("!(statsu is absent)"), noStatsu);
+        EXPECT_EQ(hint("not (statsu is absent or status = 500)"), noStatsu);
+        EXPECT_EQ(hint("not (statsu is present) and status = 500"), "");
+        EXPECT_EQ(hint("not not (statsu is absent) and status = 500"), "");
+        EXPECT_EQ(hint("not (status is null) and level = ERROR"), "");
+        EXPECT_EQ(hint("not (statsu is absent) or status = 200"), "");
+        EXPECT_EQ(messages({"--expression", "not (statsu is null)"}, lines, false), "");
+        const std::string both = "custom.file is present and custom.custom.file is present";
+        const auto missing = hint(both);
+        EXPECT_EQ(countLines(missing), 2u) << missing;
+        EXPECT_TRUE(missing.contains("field 'custom.file'")) << missing;
+        EXPECT_TRUE(missing.contains("field 'custom.custom.file'")) << missing;
+        EXPECT_TRUE(messages({"--expression", both}, "2026-01-01 10:00:00 INFO: file=a.go\n").starts_with(
+            "Warning: No entry has the field 'custom.custom.file'"));
+        EXPECT_TRUE(hint("custom.CUSTOM.file is present").contains("field 'custom.CUSTOM.file'"));
         EXPECT_EQ(messages({"--config", config}, lines), noStatsu);
         const auto failures = messages({"--config", typed}, lines); // They say why already.
         EXPECT_TRUE(failures.contains("Failed to evaluate filter") && !failures.contains("no value of")) << failures;
@@ -395,6 +411,8 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
         std::string late;
         for (int i = 1; i < 1000; ++i) late += "2026-01-01 10:00:00 INFO: x\n";
         EXPECT_EQ(messages({"--expression", "file = a.go"}, late + pairs), hides("source_file", "'file'", false));
+        EXPECT_EQ(messages({"--count", "--expression", "file = a.go"}, late + pairs + pairs), hides("source_file", "'file'", false));
+        EXPECT_EQ(messages({"--count", "--expression", "file = a.go"}, late + infoTimeout + pairs), "");
         EXPECT_EQ(messages({"--input-format", "json", "--expression", "level = ERROR", "--start", "2027-01-01"}, keys), "");
 
         // The rest was not read.
@@ -421,6 +439,25 @@ TEST(CliFilterOptionsTest, PaddedNumericThresholdInQueryAndSettings) {
         EXPECT_EQ(result.exitCode, 0) << result.err;
         EXPECT_EQ(result.out, "50\n");
         EXPECT_TRUE(result.err.empty()) << result.err;
+}
+}
+
+TEST(CliFilterOptionsTest, LevelAndTimeHintsDoNotExtractMessagePairs) {
+#ifdef __has_feature
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    GTEST_SKIP() << "Sanitizer shadow memory exceeds the data limit";
+#endif
+#endif
+    std::string line = "2026-01-01 10:00:00 INFO: ";
+    for (int i = 0; i < 250000; ++i) line += std::to_string(i) + "=x ";
+    TempDir dir;
+    const auto path = dir.write("wide.log", line + '\n');
+    for (bool terminal : {false, true}) {
+        const ProgramOptions input{.dataLimit = 20 * 1024 * 1024, .terminalErrors = terminal};
+        const auto result = runProgram({path, "--stream", "--count", "--level", "ERROR", "--start", "2027-01-01"}, input);
+        EXPECT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "0\n");
+        EXPECT_EQ(result.err, "");
     }
 }
 

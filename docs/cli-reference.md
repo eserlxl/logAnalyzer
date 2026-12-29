@@ -354,8 +354,11 @@ Use `2026-10-25T02:00:00+01:00` to select the occurrence one hour later.
 - `structured_field`
 
 Any other name looks up a custom field key (exact case). If nothing matches and standard error is a terminal,
-a warning names the fields that no entry has, and keys such as `pid` or `file` that a standard name hides
-in the first 1,000 entries.
+a warning names required fields that no entry has. This includes `not (status is absent)` and
+`not (status is null)`, which both require `status`.
+The warning also checks the first 1,000 entries for custom keys such as `pid` or `file` that a standard name hides.
+These can come from a header, JSON or logfmt keys, or pairs in a text message. JSON messages and web requests
+contribute no pairs. A substring or regex search of a message already searches the pairs in it.
 Every entry has a level and a message. A missing level is `UNKNOWN` and a missing message is empty, so both
 count as present in filters and for `--dedup-field`.
 In `--expression`, the first `custom.` is part of the syntax. A key or pair of the input with one of the names
