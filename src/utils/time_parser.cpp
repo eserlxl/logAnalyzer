@@ -141,6 +141,23 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStric
     return checkedEpochTime(value, input, fraction);
 }
 
+// Each UTC and GMT becomes one mark. The readers would ignore the letter case of a name or accept any abbreviation.
+std::string markZoneNames(std::string text) {
+    for (const std::string_view name : {"UTC", "GMT"}) {
+        for (size_t at; (at = text.find(name)) != std::string::npos;) text.replace(at, name.size(), "\x02");
+    }
+    return text;
+}
+
+// Writes the name in place of each %Z, %EZ and %OZ and marks it like the names in the text.
+std::string withZoneName(std::string format, std::string_view name) {
+    for (size_t at; (at = detail::findTimeSpecifier(format, "Z")) != std::string::npos;) {
+        const auto start = format.rfind('%', at);
+        format.replace(start, at + 1 - start, name);
+    }
+    return markZoneNames(std::move(format));
+}
+
 std::optional<std::string> withoutFraction(const std::string& text, const std::string& format,
                                            size_t zone, std::chrono::nanoseconds& fraction) {
     const auto seconds = detail::findTimeSpecifier(format, "ST");
@@ -563,54 +580,46 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
             continue;
         }
         std::tm tm{};
-        const bool literalZ = detail::endsWithLiteralZ(format);
-        const bool namedZone = format.ends_with("%Z") && !literalZ;
-        const bool utc = literalZ || namedZone;
+        const bool namedZone = detail::findTimeSpecifier(format, "Z") != std::string::npos;
+        const bool utc = namedZone || detail::endsWithLiteralZ(format);
         bool dateOnly = false;
         nanoseconds fraction{};
         std::optional<sys_seconds> instant;
         if (!parseStandardDateTimeTm(timeStr, format, tm)) {
-            std::string zoneFormat;
-            bool missingZone = false;
-            if (namedZone) {
-                // Match the name literally so neither reader interprets a local abbreviation.
-                zoneFormat = format.substr(0, format.size() - 2);
-                const auto text = Utils::trim(timeStr);
-                missingZone = !text.ends_with("UTC") && !text.ends_with("GMT");
-                if (!missingZone) zoneFormat.append(text, text.size() - 3);
-            }
-            const auto& fmt = namedZone ? zoneFormat : format;
-            const bool hasYear = detail::findTimeSpecifier(fmt, "YyCGgDFcxs") != std::string::npos;
-            const bool inferYear = !hasYear && detail::findTimeSpecifier(fmt, "mbBh") != std::string::npos;
-            const auto zone = detail::findTimeSpecifier(fmt, "z");
-            const auto read = [&](const std::string& text) {
-                if (zone == std::string::npos) {
-                    // Formats omitting date fields start at the Unix epoch.
-                    tm = {};
-                    tm.tm_year = 70;
-                    tm.tm_mday = 1;
-                    return detail::readFormattedTime(text, fmt, tm);
-                }
-                // from_stream needs a complete date. A leap year keeps February 29 available.
-                instant = hasYear
-                    ? readOffsetTime(text, fmt, zone, false)
-                    : readOffsetTime(text + (inferYear ? " 2000" : " 1970-01-01"),
-                                     fmt + (inferYear ? " %Y" : " %F"), zone, inferYear);
-                return instant.has_value();
+            const bool hasYear = detail::findTimeSpecifier(format, "YyCGgDFcxs") != std::string::npos;
+            const bool inferYear = !hasYear && detail::findTimeSpecifier(format, "mbBh") != std::string::npos;
+            const std::string marked = namedZone ? markZoneNames(timeStr) : "";
+            const std::string& input = namedZone ? marked : timeStr;
+            const auto matches = [&](const std::string& fmt) {
+                const auto zone = detail::findTimeSpecifier(fmt, "z");
+                const auto read = [&](const std::string& text) {
+                    if (zone == std::string::npos) {
+                        // Formats omitting date fields start at the Unix epoch.
+                        tm = {};
+                        tm.tm_year = 70;
+                        tm.tm_mday = 1;
+                        return detail::readFormattedTime(text, fmt, tm);
+                    }
+                    // from_stream needs a complete date. A leap year keeps February 29 available.
+                    instant = hasYear
+                        ? readOffsetTime(text, fmt, zone, false)
+                        : readOffsetTime(text + (inferYear ? " 2000" : " 1970-01-01"),
+                                         fmt + (inferYear ? " %Y" : " %F"), zone, inferYear);
+                    return instant.has_value();
+                };
+                if (read(input)) return true;
+                const auto whole = withoutFraction(input, fmt, zone, fraction);
+                return whole && read(*whole);
             };
-            if (!read(timeStr)) {
-                const auto whole = withoutFraction(timeStr, fmt, zone, fraction);
-                if (!whole || !read(*whole)) continue;
-            }
-            if (missingZone) {
+            if (!matches(namedZone ? withZoneName(format, "UTC") : format)) {
                 // A matching date without its required zone must not fall back to local time.
-                if (!firstConversionError) {
+                if (namedZone && !firstConversionError && matches(withZoneName(format, ""))) {
                     firstConversionError.emplace(Code::ConversionError, "Missing UTC or GMT in timestamp: " + formatErrorPreview(timeStr));
                 }
                 continue;
             }
             if (!instant) {
-                dateOnly = detail::findTimeSpecifier(fmt, "HIklMSpPrRTXcs") == std::string::npos;
+                dateOnly = detail::findTimeSpecifier(format, "HIklMSpPrRTXcs") == std::string::npos;
                 if (inferYear) {
                     const auto offset = utc ? std::optional{minutes::zero()} : std::nullopt;
                     instant = detail::resolveYearlessTime(tm, system_clock::now(), offset, dateOnly);

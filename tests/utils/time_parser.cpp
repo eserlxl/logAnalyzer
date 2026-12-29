@@ -170,7 +170,7 @@ TEST(TimeParserWithFormats, YearlessLeapDayUsesMostRecentValidYear) {
     EXPECT_FALSE(Utils::parseTimeWithFormats("Feb 30 12:00:00", {"%b %d %H:%M:%S"}));
 }
 
-TEST(TimeParserWithFormats, FinalZoneNameSelectsUtcAndPreservesFractions) {
+TEST(TimeParserWithFormats, ZoneNameSelectsUtcAndPreservesFractions) {
     using namespace std::chrono;
     const auto day = sys_days{2026y/January/1};
     const std::vector<std::string> formats{"%Y-%m-%d %H:%M:%S %Z"};
@@ -185,6 +185,15 @@ TEST(TimeParserWithFormats, FinalZoneNameSelectsUtcAndPreservesFractions) {
         EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 00:00:00Z", {"%Y-%m-%d %H:%M:%SZ"}), day);
         EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 03:00:00 +0300", {"%Y-%m-%d %H:%M:%S %z"}), day);
         EXPECT_EQ(Utils::parseTimeWithFormats("2026-01-01 00:00:00 +0000 UTC", {"%Y-%m-%d %H:%M:%S %z %Z"}), day);
+        // The program date and some loggers write the name before the year.
+        for (const std::string name : {"UTC", "GMT"}) {
+            EXPECT_EQ(Utils::parseTimeWithFormats("Thu Jan  1 00:00:00 " + name + " 2026", {"%a %b %d %H:%M:%S %Z %Y"}), day);
+            EXPECT_EQ(Utils::parseTimeWithFormats("[2026-01-01 00:00:00.123 " + name + "]", {"[%Y-%m-%d %H:%M:%S %Z]"}), day + 123ms);
+            EXPECT_EQ(Utils::parseTimeWithFormats("UTC 2026-01-01 00:00:00.123 " + name, {"UTC %Y-%m-%d %H:%M:%S %Z"}), day + 123ms);
+            EXPECT_EQ(Utils::parseTimeWithFormats("Thu Jan  1 00:00:00 " + name + " 2026 (UTC)", {"%a %b %d %H:%M:%S %Z %Y (UTC)"}), day);
+            EXPECT_EQ(Utils::parseTimeWithFormats(name + " 2026-01-01 00:00:00 GMT", {"%Z %Y-%m-%d %H:%M:%S %EZ"}), day);
+            EXPECT_EQ(Utils::parseTimeWithFormats(name + " 2026-01-01T00:00:00Z", {"%Z %Y-%m-%dT%H:%M:%SZ"}), day);
+        }
     }
 }
 
@@ -200,10 +209,25 @@ TEST(TimeParserWithFormats, InvalidZoneNamesKeepTheInputAndAllowLaterFormats) {
         const auto result = Utils::parseTimeWithFormats(text, {format});
         ASSERT_FALSE(result);
         EXPECT_TRUE(result.error().message.contains(text)) << result.error().message;
+        // Only a time without any name says that the name is missing.
+        EXPECT_EQ(result.error().code == Code::ConversionError, text == midnight);
     }
+    EXPECT_EQ(Utils::parseTimeWithFormats(midnight, {format}).error().message, "Missing UTC or GMT in timestamp: " + midnight);
     EXPECT_EQ(Utils::parseTimeWithFormats(midnight, {format, "%Y-%m-%d %H:%M:%S"}),
               sys_days{2026y/January/1} - 3h + 123ms);
     EXPECT_FALSE(Utils::parseTimeWithFormats("2026-01-01 00:00:00 +0000 CET", {"%Y-%m-%d %H:%M:%S %z %Z"}));
+    for (const char* text : {"Thu Jan  1 00:00:00 CET 2026", "Thu Jan  1 00:00:00 2026"}) {
+        EXPECT_FALSE(Utils::parseTimeWithFormats(text, {"%a %b %d %H:%M:%S %Z %Y"})) << text;
+    }
+    EXPECT_EQ(Utils::parseTimeWithFormats("Thu Jan  1 03:00:00 CET 2026", {"%a %b %d %H:%M:%S CET %Y"}), sys_days{2026y/January/1});
+    for (const auto& [text, zoneFormat] : {std::pair{"UTC 2026-01-01 00:00:00 CET", "%Z %Y-%m-%d %H:%M:%S %Z"},
+                                           std::pair{"CET 2026-01-01T00:00:00Z", "%Z %Y-%m-%dT%H:%M:%SZ"},
+                                           std::pair{"UTC 2026-01-01 00:00:00 utc", "UTC %Y-%m-%d %H:%M:%S %Z"},
+                                           std::pair{"UTC 2026-01-01 00:00:00 00TC", "UTC %Y-%m-%d %H:%M:%S %EZ"}}) {
+        EXPECT_FALSE(Utils::parseTimeWithFormats(text, {zoneFormat})) << text;
+    }
+    EXPECT_EQ(Utils::parseTimeWithFormats("UTC " + midnight, {"UTC " + format}).error().message,
+              "Missing UTC or GMT in timestamp: UTC " + midnight);
 }
 
 TEST(TimeParserWithFormats, NumericOffsetsOverrideLocalZoneAndRequireCompleteInput) {

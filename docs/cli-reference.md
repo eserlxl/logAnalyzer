@@ -150,10 +150,11 @@ Log4j and Logback pad level names, as in `[INFO ]`. Blanks around a captured tim
 or ID do not count. Other fields keep them, so leave them outside the group: `\[ *([^\]]+)\]` captures
 `main` from `[           main]`.
 
-At the end of a timestamp format, `%Z` requires `UTC` or `GMT`. Both select UTC.
+In a timestamp format, `%Z` requires `UTC` or `GMT`. Both select UTC.
 For example, `--field-map '1=timestamp:%Y-%m-%d %H:%M:%S %Z'` reads
-`2026-01-01 00:00:00.123 UTC` as `2026-01-01T00:00:00.123Z`.
-Other zone abbreviations can be ambiguous. Use `%z` for a numeric offset such as `+03:00`.
+`2026-01-01 00:00:00.123 UTC` as `2026-01-01T00:00:00.123Z`, and `%a %b %d %H:%M:%S %Z %Y` reads the output of `LC_ALL=C date -u`.
+Other zone abbreviations can be ambiguous. Use `%z` for a numeric offset such as `+03:00`, or write the
+abbreviation of your local time into the format, as in `%H:%M:%S CET`.
 
 The source defaults to the file path or `stdin`. A matching `source` capture overrides
 that default for filtering, deduplication and output. A group that matches an empty
