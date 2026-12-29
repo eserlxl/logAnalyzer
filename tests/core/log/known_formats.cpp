@@ -376,7 +376,18 @@ TEST_F(KnownFormatsTest, LogfmtReadsCompleteUtf8LinesAndDecodesQuotedValues) {
     ASSERT_TRUE(nested);
     EXPECT_EQ(nested->customFields.at("port"), "22");
     EXPECT_EQ(nested->customFields.at("id"), "2");
+    const auto keys = parser->parseLine(
+        R"("ts"=1 lvl=warn msg=first "m\u0073g"=last 用户=小王 "request id"="r 2" 名.前缀/a-1=ok 完成 "a\"b"=c)", 3, "f");
+    ASSERT_TRUE(keys) << keys.error().message;
+    EXPECT_EQ(keys->level, WARNING);
+    EXPECT_EQ(keys->message, "last");
+    EXPECT_EQ(keys->customFields, (std::map<std::string, std::string>{
+        {"用户", "小王"}, {"request id", "r 2"}, {"名.前缀/a-1", "ok"}, {"完成", "true"}, {"a\"b", "c"}}));
+    EXPECT_EQ(parser->parseLine("[INFO][用户] ok", 4, "f").value().message, "[用户] ok");
     for (const auto line : {"first ts=0 lvl=info msg=a", "foo =a ts=0 lvl=info msg=a", "a=1 ts=0 lvl=info", "ts=0 lvl=info msg=\xff",
+                            "ts=0 lvl=info msg=ok \xff=1", "ts=0 lvl=info msg=ok a\u00a0b=2", "用户 ts=0 lvl=info msg=a",
+                            R"(ts=0 lvl=info msg=ok "no end=2)", R"(ts=0 lvl=info msg=ok "key")",
+                            R"(ts=0 lvl=info msg=ok "bad\q"=1)", R"(ts=0 lvl=info msg=ok "\uD800"=2)",
                             "ts=0 lvl=info msg=ok 1key=no", R"(ts=0 lvl=info msg="oops)", R"(ts=0 lvl=info msg="ok"bad)",
                             R"(ts=0 lvl=info msg="bad\q")", R"(ts=0 lvl=info msg="bad\uDE80")"}) {
         SCOPED_TRACE(line);

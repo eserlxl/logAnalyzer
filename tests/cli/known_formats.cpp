@@ -149,6 +149,19 @@ TEST(CliKnownFormatsTest, ConfiguredTemplateAndKeysApplyWithTheBuiltInPattern) {
     EXPECT_EQ(result.out, "DEBUG  mapped\nDEBUG  test\nERROR app.db boom\nWARNING  legacy\n");
 }
 
+TEST(CliKnownFormatsTest, LogfmtMapsUtf8AndQuotedKeysLikeJson) {
+    TempDir dir;
+    const auto config = dir.write("keys.json", R"({"fieldMappings":[{"groupIndex":3,"field":"message","key":"正文"}]})");
+    const auto result = runProgram({"-", "--config", config, "--text-format", "{message}|{custom.用户}|{custom.request id}"},
+        {.input = R"({"ts":1,"lvl":"info","正文":"one"})" "\n"
+                  "ts=1 lvl=info 正文=two 用户=小王\n"
+                  "ts=1 lvl=info msg=three \"request id\"=72\n"
+                  "ts=1 lvl=info msg=old \"正文\"=four\n"});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.err, "");
+    EXPECT_EQ(result.out, "one||\ntwo|小王|\nthree||72\nfour||\n");
+}
+
 TEST(CliKnownFormatsTest, OnlyTheOuterParserReportsJsonErrors) {
     for (const auto line : {json, std::string(" { \"bad\":\n"), std::string("{}\n"),
                             std::string("{\"time\":1,\"level\":\"bogus\",\"msg\":\"x\"}\n")}) {

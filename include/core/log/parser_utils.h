@@ -23,6 +23,7 @@ namespace Utils {
     std::string_view truncateUtf8(std::string_view text, size_t maxBytes);
 
     bool isValidUtf8(std::string_view text);
+    size_t keyCharLength(std::string_view text) noexcept;
 
     // Format a single-line preview of at most maxBytes of text for parse error messages.
     std::string formatErrorPreview(std::string_view text, size_t maxBytes = 200);

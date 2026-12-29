@@ -3,6 +3,7 @@
 
 #include "core/log/known_formats.h"
 #include "config/common_types.h"
+#include "core/log/parser_utils.h"
 #include "utils/time.h"
 #include <algorithm>
 #include <chrono>
@@ -155,22 +156,37 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields) {
 
 std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
     auto rest = line;
+    const auto decode = [&](bool key) -> nlohmann::json {
+        const auto start = rest;
+        const auto text = quoted(rest, true);
+        if (!text || (key && !rest.starts_with('='))) return {};
+        // The JSON decoder handles Unicode escapes, including surrogate pairs.
+        return nlohmann::json::parse(start.substr(0, text->size() + 2), nullptr, false);
+    };
     nlohmann::json pairs;
     while (!rest.empty()) {
-        if (!keyStart(rest.front())) return std::nullopt;
-        size_t n = 1;
-        while (n < rest.size() && (keyStart(rest[n]) || digit(rest[n]) || string_view("./-").contains(rest[n]))) ++n;
-        const auto key = rest.substr(0, n);
-        rest.remove_prefix(n);
+        string_view key;
+        nlohmann::json name;
+        if (rest.starts_with('"')) {
+            name = decode(true);
+            if (!name.is_string()) return std::nullopt;
+            key = name.get_ref<const std::string&>();
+        } else {
+            size_t n = 0;
+            while (n < rest.size()) {
+                const auto length = rest[n] == '@' || rest[n] == '/' ? 1 : Utils::keyCharLength(rest.substr(n));
+                if (!length || (n == 0 && length == 1 && !keyStart(rest[n]))) break;
+                n += length;
+            }
+            if (n == 0) return std::nullopt;
+            key = rest.substr(0, n);
+            rest.remove_prefix(n);
+        }
         if (!take(rest, '=')) {
             if (pairs.empty()) return std::nullopt;
             pairs[key] = "true";
         } else if (rest.starts_with('"')) {
-            const auto start = rest;
-            const auto text = quoted(rest, true);
-            if (!text) return std::nullopt;
-            // The JSON decoder handles Unicode escapes, including surrogate pairs.
-            auto value = nlohmann::json::parse(start.substr(0, text->size() + 2), nullptr, false);
+            auto value = decode(false);
             if (!value.is_string()) return std::nullopt;
             pairs[key] = std::move(value);
         } else {

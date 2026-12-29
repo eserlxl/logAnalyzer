@@ -52,6 +52,8 @@ size_t unicodeSpaceLength(std::string_view text) noexcept {
     return second == 0x81 && last == 0x9F ? 3 : 0;
 }
 
+} // namespace
+
 size_t keyCharLength(std::string_view text) noexcept {
     if (text.empty()) return 0;
     const auto c = static_cast<unsigned char>(text.front());
@@ -63,6 +65,8 @@ size_t keyCharLength(std::string_view text) noexcept {
            (c >= '0' && c <= '9') ||
            c == '_' || c == '.' || c == '-';
 }
+
+namespace {
 
 bool isAsciiSpace(unsigned char c) noexcept {
     return c == ' ' || (c >= '\t' && c <= '\r');

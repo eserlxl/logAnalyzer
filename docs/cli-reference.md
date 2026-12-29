@@ -88,8 +88,11 @@ A built-in match keeps its field errors, including an unknown level.
 An opening `{` followed by `"` or `}` (ignoring blanks) selects the JSON reader, even for malformed JSON.
 Logfmt requires UTF-8, an initial `key=`, a message key and a time or level key. These are the keys
 of the [JSON field rules](#json-input) and those that you map to these fields.
-Separate pairs with spaces or tabs. Double-quoted values decode `\"`, `\\`, `\n`, `\t`, `\r` and `\uXXXX`.
-A bare key means `true`. The last value for a repeated key wins. JSON and logfmt share the
+Separate pairs with spaces or tabs. An unquoted key starts with an ASCII letter, `_`, `@` or
+a non-ASCII character other than whitespace. Later characters can also be digits, `.`, `-` or `/`.
+Quote a key containing spaces and put `=` immediately after the closing quote, as in `"request id"=72`.
+Double-quoted keys and values decode `\"`, `\\`, `\n`, `\t`, `\r` and `\uXXXX`.
+After the first pair, a bare key means `true`. The last value for a repeated key wins. JSON and logfmt share the
 [JSON field rules](#json-input), including errors for missing fields and configured key mappings.
 
 For access logs, `-` means absent. The path includes the query string. The request keeps its
