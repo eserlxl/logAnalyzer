@@ -26,6 +26,8 @@ constexpr std::string_view unknown[]{
     "2026-13-45 13:07:05 x", "Error opening file", "12:34:56 message", "{not json}", "foo=bar baz", "a=b msg=c",
     "Note: read this", "[System] tray", "LOG: rotated", "[unknown] boom", "<error>text</error>", "(warn)ing: text", "warn:low",
     "fail: no route", "fail: Hosting[bad]", "dbug: [1]", "trce: Web[0", "DPANIC: text",
+    "  ERROR: detail", "  WARN details", "  [WARN] detail", " WARN 2026-02-29 13:07:05,123 low", "  2026-12-29 13:07:05 INFO up",
+    "PHP Request:  open", "PHP Warning about keys", "  PHP Fatal error:  indented",
     "2026-02-30 13:07:0529-Dec-2026 13:07:05 x", "web-1  | 10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
     "h - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" ok 12"};
 
@@ -240,6 +242,10 @@ std::vector<Example> examples() {
          base, FATAL, "Uncaught Error: boom in /srv/a.php:3", "PHP"},
         {"[29-Dec-2026 13:07:05 +0300] PHP Notice:  x", base - 3h, INFO, "x", "PHP"},
         {"[29-Dec-2026 13:07:05 UTC] PHP 8.5.1 Development Server started", base, UNKNOWN, "PHP 8.5.1 Development Server started"},
+        {"PHP Warning:  Missing key", std::nullopt, WARNING, "Missing key", "PHP"},
+        {"PHP Fatal error:  Uncaught Error", std::nullopt, FATAL, "Uncaught Error", "PHP"},
+        {"PHP Recoverable fatal error:  bad type", std::nullopt, ERROR, "bad type", "PHP"},
+        {"PHP Notice:  missing", std::nullopt, INFO, "missing", "PHP"},
         {"2026-12-29 13:07:05 PHP ERROR x", base, ERROR, "x", "PHP"},
         {"[29-Dec-2026 13:07:05] NOTICE: fpm is running, pid 812", base, INFO, "fpm is running, pid 812"},
         {"29-Dec-2026 13:07:05.123 SEVERE [main] org.apache.catalina.core.StandardService Failed to start",
@@ -271,6 +277,9 @@ std::vector<Example> examples() {
         {"2026-12-29 13:07:05 LOG rotated", base, UNKNOWN, "LOG rotated"},
         {"Wed Dec  9 13:07:05 2026 started", base - days{20}, UNKNOWN, "started"},
         {"[INFO] 2026-12-29 13:07:05 started", base, INFO, "started"},
+        {" INFO 2026-12-29 13:07:05,123 up", base + 123ms, INFO, "up"},
+        {" WARN 2026-12-29 13:07:05,123 low", base + 123ms, WARNING, "low"},
+        {"\tERROR: 2026-12-29 13:07:05 failed", base, ERROR, "failed"},
         {"INFO  [2026-12-29 13:07:05,123] org.eclipse.jetty: Started",
          base + 123ms, INFO, "org.eclipse.jetty: Started"},
         {"[WARN] low disk", std::nullopt, WARNING, "low disk"},
@@ -567,6 +576,8 @@ TEST_F(KnownFormatsTest, MappingsRespectDiagnosticNamesAndProcessIds) {
     EXPECT_EQ(log("[29-Dec-2026 13:07:05 UTC] PHP Warning:  missing").level, ERROR);
     EXPECT_EQ(log("[29-Dec-2026 13:07:05 UTC] PHP Fatal error:  missing").level, CRITICAL);
     EXPECT_EQ(log("[29-Dec-2026 13:07:05 UTC] PHP Notice:  missing").level, INFO);
+    EXPECT_EQ(log("PHP Warning:  missing").level, ERROR);
+    EXPECT_EQ(log("PHP Fatal error:  failed").level, CRITICAL);
     EXPECT_EQ(log("fail: Hosting[2]").level, DEBUG);
     EXPECT_EQ(log("2026-12-29 13:07:05\tDPANIC\tfault").level, ERROR);
     EXPECT_EQ(log("29-Dec-2026 13:07:05 FINE [main] open").level, TRACE);

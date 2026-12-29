@@ -72,7 +72,7 @@ The same checks run on standard input and pipes, including with `--stream`. For 
 | pacman | `[2026-12-29T13:07:05+0300] [ALPM] upgraded foo` | `timestamp`, `module`, `message` |
 | nginx error | `2026/12/29 13:07:05 [error] open() failed` | `timestamp`, `level`, `message` |
 | Apache error | `[Tue Dec 29 13:07:05.123456 2026] [core:error] missing` | `timestamp`, `module`, `level`, `message` |
-| PHP | `[29-Dec-2026 13:07:05 UTC] PHP Warning:  Undefined variable $x` | `timestamp`, `module`, `level`, `message` |
+| PHP | `[29-Dec-2026 13:07:05 UTC] PHP Warning:  Undefined variable $x`, `PHP Fatal error:  Uncaught Error` | `module`, `level`, `message`, optional `timestamp` |
 | PostgreSQL | `2026-12-29 13:07:05.123 UTC [812] joe@shop ERROR:  no such table` | `timestamp`, `threadId`, `module`, `level`, `message` |
 | MySQL, MariaDB | `2026-12-29T13:07:05.123456Z 8 [Warning] [Server] slow reply` | `timestamp`, `threadId`, `level`, `message` |
 | Elasticsearch | `[2026-12-29T13:07:05,123][WARN ][o.e.n.Node ] [node-1] disk almost full` | `timestamp`, `level`, `module`, `message` |
@@ -114,6 +114,7 @@ or a spaced dash, pipe or tab on either side also identify lowercase levels.
 After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`, except
 in an ISO line without a host such as `2026-12-29T13:07:05 worker[82]: INFO ready`.
 Without a time, use a marked level such as `[warn]`, `<warn>`, `(warn)`, `warn:` or `warn|`.
+Leading blanks are allowed before a level only when a valid timestamp follows it.
 An ordinary sentence such as `Error opening file` stays unrecognized.
 
 A dash or pipe after a level's colon stays in the message unless it introduces a timestamp. A second
@@ -136,8 +137,8 @@ A program with a PID can omit the host and the space after the colon, as in `ssh
 A marked level can touch the tag, as in `web01 kernel:WARNING: retry`. A level name such as
 `ERROR:` is not a program.
 
-Default text output keeps access logs and other lines that start with a time or a level as they are,
-including continuations. Built-in text, JSON and logfmt use `{timestamp} {level}: {message}`.
+Default text output keeps access logs, PHP diagnostics and other recognized text headers as
+written, including padding and continuations. Built-in text, JSON and logfmt use `{timestamp} {level}: {message}`.
 An explicit `--text-format` or configured `textFormatString` applies to every entry.
 
 ##### Level names in logs

@@ -36,6 +36,21 @@ TEST(CliKnownFormatsTest, DefaultTextKeepsHeadersInMixedFilesAndStreamingStdin) 
     EXPECT_EQ(raw.err, "");
 }
 
+TEST(CliKnownFormatsTest, PaddedLevelsAndPhpKeepTheirOriginalLines) {
+    const ProgramOptions input{.input = " INFO 2026-12-29 13:07:05,123 up\n WARN 2026-12-29 13:07:05,124 low\n"
+                                        "PHP Fatal error:  Uncaught Error\nPHP Warning:  Missing key\n"};
+    const auto raw = runProgram({"-", "--stream"}, input);
+    ASSERT_EQ(raw.exitCode, 0) << raw.err;
+    EXPECT_EQ(raw.err, "");
+    EXPECT_EQ(raw.out, input.input);
+    const auto mapped = runProgram({"-", "--level", "ERROR", "--map-level", "Warning=ERROR",
+                                    "--text-format", "{module} {message}"}, input);
+    ASSERT_EQ(mapped.exitCode, 0) << mapped.err;
+    EXPECT_EQ(mapped.out, "PHP Missing key\n");
+    const auto text = runProgram({"-", "--input-format", "text", "--on-parse-error", "skip", "--count"}, input);
+    EXPECT_EQ(text.out, "0\n");
+}
+
 TEST(CliKnownFormatsTest, ExplicitPatternsFieldMapsAndTextInputKeepOneLayout) {
     TempDir dir;
     const auto config = dir.write("custom.json", R"json({"lineParsePattern":"^own (.*)$","fieldMappings":[{"groupIndex":1,"field":"message"}]})json");

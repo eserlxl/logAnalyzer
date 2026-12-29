@@ -721,6 +721,8 @@ bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEn
         return true;
     }
 
+    if (phpMessage(line, levels, entry)) return true;
+    const bool padded = skipBlanks(line);
     const auto level = readLevel(line, levels, TimeKind::None);
     if (!level) return false;
     auto message = level->message;
@@ -730,7 +732,7 @@ bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEn
     if (const auto time = takeTime(after)) {
         entry.timestamp = time->value;
         message = after;
-    } else if (!level->explicitLevel) {
+    } else if (padded || !level->explicitLevel) {
         return false;
     } else if (level->adjacentColon) {
         // Python logging writes LEVEL:logger:message without spaces.
