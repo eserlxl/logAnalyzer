@@ -839,9 +839,12 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         if (!output.writeOk()) return std::nullopt;
     }
     std::optional<Exporter::JsonDocument> document;
+    std::optional<Exporter::NdjsonWriter> ndjson;
     if (!cliOptions.countOnly && outputFormat == ExportFormat::JSON) {
         document.emplace(*output.outputStream, exportSettings);
         if (!output.writeOk()) return std::nullopt;
+    } else if (!cliOptions.countOnly && outputFormat == ExportFormat::NDJSON) {
+        ndjson.emplace(*output.outputStream, exportSettings);
     }
 
     size_t streamMatchCount = 0;
@@ -856,6 +859,8 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         if (!cliOptions.countOnly) {
             if (document) {
                 document->write(entry);
+            } else if (ndjson) {
+                ndjson->write(entry);
             } else {
                 exporter.exportLogEntry(*output.outputStream, entry, exportSettings);
             }

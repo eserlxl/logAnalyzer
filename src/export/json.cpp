@@ -112,7 +112,7 @@ void from_json(const nlohmann::json& j, ExportFieldMapping& efm) {
 json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFieldMapping>& resolvedFields) {
     json entryJson = json::object();
     for (const auto& fieldMapping : resolvedFields) {
-        const auto key = outputName(fieldMapping);
+        const auto& key = fieldMapping.customHeader;
         if (key.empty()) continue;
         if (const auto* name = std::get_if<std::string>(&fieldMapping.field)) {
             const auto it = Utils::findCustomField(entry, fieldMapping.prefixedName, *name);
@@ -222,23 +222,20 @@ void Exporter::JsonDocument::end() {
     os_ << "}\n";
 }
 
-void Exporter::exportNdjsonEntry(
-    std::ostream& os,
-    const LogEntry& entry,
-    const std::vector<ExportFieldMapping>& resolvedFields,
-    LogControls logControls) {
-    const auto entryJson = resolvedFields.empty() ? buildDefaultEntryJson(entry, true) : buildEntryJson(entry, resolvedFields);
-    os << dumpLogJson(entryJson, -1, logControls) << '\n';
+Exporter::NdjsonWriter::NdjsonWriter(std::ostream& os, const ExportSettings& settings)
+    : os_(os), logControls_(settings.logControls), fields_(resolveExportFieldMappings(settings.fieldsToExport)) {}
+
+void Exporter::NdjsonWriter::write(const LogEntry& entry) const {
+    const auto entryJson = fields_.empty() ? buildDefaultEntryJson(entry, true) : buildEntryJson(entry, fields_);
+    os_ << dumpLogJson(entryJson, -1, logControls_) << '\n';
 }
 
 void Exporter::exportAsNdjson(
     std::ostream& os,
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
-    const auto resolvedFields = resolveExportFieldMappings(settings.fieldsToExport);
-    for (const auto& entry : entries) {
-        exportNdjsonEntry(os, entry, resolvedFields, settings.logControls);
-    }
+    NdjsonWriter writer(os, settings);
+    for (const auto& entry : entries) writer.write(entry);
 }
 
 void to_json(nlohmann::json& j, const ExportSettings& es) {

@@ -135,6 +135,18 @@ public:
         size_t count_ = 0;
     };
 
+    // A stream keeps the columns and control handling chosen at construction.
+    class NdjsonWriter {
+    public:
+        NdjsonWriter(std::ostream& os, const ExportSettings& settings);
+        void write(const LogEntry& entry) const;
+
+    private:
+        std::ostream& os_;
+        LogControls logControls_;
+        std::vector<ExportFieldMapping> fields_;
+    };
+
     // Write the CSV header row for a field list.
     void exportCsvHeader(
         std::ostream& os,
@@ -184,12 +196,6 @@ private:
         const LogEntry& entry,
         const std::vector<ExportFieldMapping>& fields,
         char separator,
-        LogControls logControls);
-
-    void exportNdjsonEntry(
-        std::ostream& os,
-        const LogEntry& entry,
-        const std::vector<ExportFieldMapping>& resolvedFields,
         LogControls logControls);
 
     static nlohmann::json buildEntryJson(

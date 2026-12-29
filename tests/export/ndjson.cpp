@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "count_allocations.h"
 #include "core/log/json_parser.h"
 #include "export/core.h"
 #include <sstream>
@@ -201,6 +202,9 @@ TEST(ExporterNdjsonTest, SingleEntryAndCollisionDisambiguationAndAliases) {
     exporter.exportLogEntries(batchOut, {entry}, defaultSettings);
     exporter.exportLogEntry(singleOut, entry, defaultSettings);
     EXPECT_EQ(singleOut.str(), batchOut.str());
+    std::ostringstream streamed;
+    Exporter::NdjsonWriter(streamed, defaultSettings).write(entry);
+    EXPECT_EQ(streamed.str(), batchOut.str());
 
     const auto parsed = json::parse(singleOut.str());
     EXPECT_EQ(parsed.at(""), "empty key");
@@ -221,4 +225,45 @@ TEST(ExporterNdjsonTest, SingleEntryAndCollisionDisambiguationAndAliases) {
     exporter.exportLogEntry(aliasOut, entry, aliasSettings);
     const auto aliased = json::parse(aliasOut.str());
     EXPECT_EQ(aliased, (json{{"LEVEL", "INFO"}, {"key", "val"}}));
+}
+
+TEST(ExporterNdjsonTest, WriterKeepsItsColumnsAndControlsAcrossRows) {
+    ExportSettings settings;
+    settings.format = ExportFormat::NDJSON;
+    settings.logControls = LogControls::Show;
+    settings.fieldsToExport = {{LogEntryField::MESSAGE, "body"}, {"x", "body"}, {"y", "custom.body"}};
+    const auto first = createLogEntry(1, LogLevel::INFO, "a\x7f", std::nullopt, {{"x", "1"}});
+    const auto second = createLogEntry(2, LogLevel::INFO, "b", std::nullopt, {{"y", "2"}});
+    std::ostringstream batch, streamed, single;
+    Exporter exporter;
+    exporter.exportLogEntries(batch, {first, second}, settings);
+    Exporter::NdjsonWriter writer(streamed, settings);
+    settings.fieldsToExport = {{LogEntryField::MESSAGE}};
+    settings.logControls = LogControls::Keep;
+    writer.write(first);
+    EXPECT_EQ(streamed.str(), R"({"body":"a\u007f","custom.custom.body":"1"})" "\n");
+    writer.write(second);
+    EXPECT_EQ(streamed.str(), R"({"body":"a\u007f","custom.custom.body":"1"})" "\n"
+                              R"({"body":"b","custom.body":"2"})" "\n");
+    EXPECT_EQ(streamed.str(), batch.str());
+    exporter.exportLogEntry(single, first, settings);
+    EXPECT_EQ(single.str(), "{\"MESSAGE\":\"a\x7f\"}\n");
+}
+
+TEST(ExporterNdjsonTest, MissingColumnsCostNoAllocationsPerRow) {
+    ExportSettings settings;
+    settings.format = ExportFormat::NDJSON;
+    settings.fieldsToExport = {{LogEntryField::MESSAGE}};
+    std::ostringstream narrow, wide;
+    Exporter::NdjsonWriter one(narrow, settings);
+    for (int i = 0; i < 96; ++i) settings.fieldsToExport.emplace_back("missing_column_number_" + std::to_string(i));
+    Exporter::NdjsonWriter many(wide, settings);
+    const auto entry = createLogEntry(1, LogLevel::INFO, "ok");
+    const auto before = allocations;
+    for (int i = 0; i < 20; ++i) one.write(entry);
+    const auto middle = allocations;
+    for (int i = 0; i < 20; ++i) many.write(entry);
+    const auto after = allocations;
+    EXPECT_EQ(after - middle, middle - before);
+    EXPECT_EQ(wide.str(), narrow.str());
 }

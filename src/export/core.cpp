@@ -105,7 +105,7 @@ void Exporter::exportLogEntry(
             break;
         }
         case ExportFormat::NDJSON:
-            exportNdjsonEntry(os, entry, resolveExportFieldMappings(settings.fieldsToExport), settings.logControls);
+            NdjsonWriter(os, settings).write(entry);
             break;
         case ExportFormat::JSON:
         case ExportFormat::XML:
@@ -168,11 +168,12 @@ std::vector<ExportFieldMapping> Exporter::resolveExportFieldMappings(
     auto resolved = fields;
 
     std::set<std::string> standardNames;
-    for (const auto& fm : resolved) {
+    for (auto& fm : resolved) {
+        if (fm.customHeader.empty()) fm.customHeader = outputName(fm);
         if (std::holds_alternative<LogEntryField>(fm.field)) {
             const auto field = std::get<LogEntryField>(fm.field);
             if (field != LogEntryField::UNKNOWN && field != LogEntryField::CUSTOM) {
-                standardNames.insert(outputName(fm));
+                standardNames.insert(fm.customHeader);
             }
         }
     }
@@ -180,24 +181,18 @@ std::vector<ExportFieldMapping> Exporter::resolveExportFieldMappings(
     // Reserve non-colliding names first so disambiguated custom fields never overwrite them.
     std::set<std::string> occupied = standardNames;
     for (const auto& fm : resolved) {
-        if (std::holds_alternative<std::string>(fm.field)) {
-            const std::string name = outputName(fm);
-            if (!standardNames.contains(name)) {
-                occupied.insert(name);
-            }
+        if (std::holds_alternative<std::string>(fm.field) && !standardNames.contains(fm.customHeader)) {
+            occupied.insert(fm.customHeader);
         }
     }
 
     for (auto& fm : resolved) {
-        if (std::holds_alternative<std::string>(fm.field)) {
-            std::string name = outputName(fm);
-            if (standardNames.contains(name)) {
-                do {
-                    name.insert(0, "custom.");
-                } while (occupied.contains(name));
-                fm.customHeader = name;
-                occupied.insert(name);
-            }
+        auto& name = fm.customHeader;
+        if (std::holds_alternative<std::string>(fm.field) && standardNames.contains(name)) {
+            do {
+                name.insert(0, "custom.");
+            } while (occupied.contains(name));
+            occupied.insert(name);
         }
     }
 
