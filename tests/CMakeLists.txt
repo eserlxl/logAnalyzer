@@ -111,10 +111,6 @@ set(TEST_SOURCES
     "utils/string.cpp"
     "utils/helpers.cpp"
     "utils/dedup.cpp"
-    "analyzer/types.cpp"
-    "analyzer/log_reader.cpp"
-    "analyzer/log_writer.cpp"
-    "analyzer/log_writer_correctness.cpp"
     "cli/basics.cpp"
     "cli/output_file.cpp"
     "cli/field_map.cpp"
@@ -199,9 +195,6 @@ foreach(TEST_SOURCE IN LISTS TEST_SOURCES)
             ENVIRONMENT "ASAN_OPTIONS=${LOGANALYZER_TEST_ASAN_OPTIONS}")
     endif()
 endforeach()
-
-# Some of these calls once waited for a lock that their own thread held.
-set_tests_properties(analyzer_log_reader PROPERTIES TIMEOUT 60)
 
 if(NOT ENABLE_ASAN AND NOT ENABLE_UBSAN AND NOT ENABLE_COVERAGE AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
     get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

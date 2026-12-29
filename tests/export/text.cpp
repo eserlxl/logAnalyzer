@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "count_allocations.h"
 #include "analyzer/core.h"
-#include "analyzer/log/writer.h"
 #include "core/log/parser.h"
 #include "export/core.h"
 
@@ -35,18 +35,10 @@ TEST(ExporterTextTest, TimestampFormatsApplyOnlyToTheirOwnPlaceholder) {
     const auto entry = createLogEntry(1, LogLevel::INFO, "{timestamp:%N}", system_clock::time_point{123'456'789ns});
     const auto missing = createLogEntry(2, LogLevel::INFO, "missing");
     ExportSettings settings;
-    settings.textFormatString = "{timestamp:%H:%M:%S.%3NZ}|{timestamp:%6NZ}|{timestamp:%YZ}|{message}";
+    settings.textFormatString = "{timestamp:%H:%M:%S.%3NZ}|{timestamp:%6NZ}|{timestamp:%S.%NZ}|{timestamp:%YZ}|{message}";
     std::ostringstream out;
     Exporter{}.exportLogEntries(out, {entry, missing}, settings);
-    EXPECT_EQ(out.str(), "00:00:00.123Z|123456Z|1970Z|{timestamp:%N}\n|||missing\n");
-
-    LogAnalyzer analyzer;
-    LogWriter writer(analyzer);
-    FormattingOptions options;
-    options.dateTimeFormat = "%YZ";
-    options.overallFormat = "{timestamp} {timestamp:%S.%NZ}";
-    EXPECT_EQ(writer.formatEntry(entry, options), "1970Z 00.123456789Z");
-    EXPECT_EQ(writer.formatEntry(missing, options), "N/A N/A");
+    EXPECT_EQ(out.str(), "00:00:00.123Z|123456Z|00.123456789Z|1970Z|{timestamp:%N}\n||||missing\n");
 }
 
 TEST(ExporterTextTest, ColorFormatting) {
@@ -284,4 +276,49 @@ TEST(ExporterTextTest, RepeatedTokensDoNotExpandBracesInValues) {
     std::ostringstream out;
     Exporter{}.exportLogEntry(out, entry, settings);
     EXPECT_EQ(out.str(), "\033[36mINFO\033[0m {level}{level} {message}{message} a:{message};b:{id} a:{message};b:{id} {7}\n");
+}
+
+TEST(ExporterTextTest, IdOnlyDoesNotCopyUnusedMessage) {
+    LogEntry entry;
+    entry.id = 7;
+    entry.message.assign(largeAllocationSize, 'm');
+    ExportSettings settings;
+    settings.format = ExportFormat::PLAINTEXT;
+    settings.textFormatString = "{id}";
+    std::ostringstream out;
+
+    const auto before = largeAllocations;
+    Exporter{}.exportLogEntry(out, entry, settings);
+    EXPECT_EQ(largeAllocations, before);
+    EXPECT_EQ(out.str(), "7\n");
+}
+
+TEST(ExporterTextTest, EmptyOptionalFields) {
+    LogEntry entry;
+    entry.level = LogLevel::DEBUG;
+    entry.message = "Minimal entry.";
+    ExportSettings settings;
+    settings.format = ExportFormat::PLAINTEXT;
+    settings.textFormatString =
+        "{timestamp} [{level}] {message} {id}|{sourceFile}|{lineNumber}|{threadId}|{module}|{host}|{customFields}|";
+    std::ostringstream out;
+
+    Exporter{}.exportLogEntry(out, entry, settings);
+    EXPECT_EQ(out.str(), " [DEBUG] Minimal entry. |||||||\n");
+}
+
+TEST(ExporterTextTest, EmptyAndLiteralFormatStrings) {
+    const auto entry = createLogEntry(1, LogLevel::INFO, "This is a test message.");
+    ExportSettings settings;
+    settings.format = ExportFormat::PLAINTEXT;
+
+    settings.textFormatString = "";
+    std::ostringstream emptyOut;
+    Exporter{}.exportLogEntry(emptyOut, entry, settings);
+    EXPECT_EQ(emptyOut.str(), "\n");
+
+    settings.textFormatString = "Just a plain string.";
+    std::ostringstream plainOut;
+    Exporter{}.exportLogEntry(plainOut, entry, settings);
+    EXPECT_EQ(plainOut.str(), "Just a plain string.\n");
 }

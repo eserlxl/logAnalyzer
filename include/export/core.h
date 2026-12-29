@@ -27,7 +27,6 @@ enum class ExportFormat {
 };
 
 // Forward declarations to break include cycles
-struct FormattingOptions;
 namespace filter { enum class SortBy : uint8_t; }
 namespace filter { enum class SortOrder : uint8_t; }
 
@@ -190,12 +189,10 @@ private:
         const LogEntry& entry,
         bool includeExtendedFields);
 
-    friend class LogWriter;
     static std::string formatEntryForText(
         const LogEntry& entry,
         const std::string& formatString,
-        bool useColors,
-        const FormattingOptions* writer = nullptr);
+        bool useColors);
 
         static std::vector<ExportFieldMapping> defaultExportFieldMappings();
         static std::vector<ExportFieldMapping> entryExportFieldMappings(const LogEntry& entry);

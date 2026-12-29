@@ -22,6 +22,41 @@ using namespace filter;
 class LogAnalyzerStreamTest : public ::testing::Test {
 protected:
     LogAnalyzer analyzer;
+
+    ~LogAnalyzerStreamTest() override {
+        std::error_code ec;
+        for (const auto& path : files_) std::filesystem::remove(path, ec);
+    }
+
+    // The file lasts until the end of the test.
+    std::string writeTemp(std::string_view text) {
+        std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_stream_XXXXXX").string();
+        const int fd = ::mkstemp(path.data());
+        EXPECT_GE(fd, 0);
+        if (fd >= 0) ::close(fd);
+        std::ofstream(path) << text;
+        files_.push_back(path);
+        return path;
+    }
+
+    static std::vector<std::string> messagesOf(const LogAnalyzer& source) {
+        std::vector<std::string> messages;
+        for (const auto& entry : source.getEntriesSnapshot()) messages.push_back(entry.message);
+        return messages;
+    }
+
+    // Starts with an analyzer that holds one old entry.
+    static std::vector<std::string> messagesAfter(const LogAnalyzerSettings& settings, const auto& load) {
+        LogAnalyzer target(settings);
+        LogEntry old;
+        old.message = "old";
+        target.replaceEntries({old});
+        EXPECT_TRUE(load(target));
+        return messagesOf(target);
+    }
+
+private:
+    std::vector<std::string> files_;
 };
 
 TEST_F(LogAnalyzerStreamTest, AppendAndStreamInMoveProgressAndMergeIdentically) {
@@ -750,4 +785,109 @@ TEST_F(LogAnalyzerStreamTest, LoadAndReplaceKeepsEqualTimestampsInInputOrder) {
     for (size_t i = 0; i < entries.size(); ++i) {
         EXPECT_EQ(entries[i].message, "entry " + std::to_string(i));
     }
+}
+
+TEST_F(LogAnalyzerStreamTest, AppendPreservesEarlierFilesAtTheBoundaryAndRefreshesTheReport) {
+    ::setenv("TZ", "UTC", 1);
+    ::tzset();
+    const std::string first = writeTemp("2026-01-01 10:00:00 INFO: original\n");
+    const std::string overlap = writeTemp("2026-01-01 09:59:00 INFO: earlier\n"
+                                          "2026-01-01 10:00:00 INFO: tied\n");
+    const std::string before = writeTemp("2026-01-01 09:58:00 INFO: oldest\n");
+    const std::string empty = writeTemp("");
+
+    const auto action = ParserErrorAction::Throw;
+    ASSERT_TRUE(analyzer.load(first, action));
+    ASSERT_TRUE(analyzer.append(overlap, action));
+    ASSERT_TRUE(analyzer.append(before, action));
+    ASSERT_TRUE(analyzer.append(empty, action));
+
+    EXPECT_EQ(analyzer.getLastReportSnapshot().linesProcessed, 0u);
+    EXPECT_EQ(messagesOf(analyzer), (std::vector<std::string>{"oldest", "earlier", "original", "tied"}));
+}
+
+TEST_F(LogAnalyzerStreamTest, StoppingAtMultilineEndSkipsSubsequentFiles) {
+    const std::string first = writeTemp("2023-05-01 10:02:00 ERROR: Third entry\n");
+    const std::string second = writeTemp("2023-05-01 10:00:00 INFO: First entry\n"
+                                         "2023-05-01 10:01:00 WARNING: Second entry\n");
+
+    LogAnalyzerSettings settings;
+    settings.lineParsePattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): ([\s\S]*)$)";
+    settings.logEntryStartPattern = R"(^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} )";
+    LogAnalyzer multilineAnalyzer(settings);
+
+    std::vector<std::string> messages;
+    auto result = multilineAnalyzer.analyzeStream({first, second}, [&](const LogEntry& entry) {
+        messages.push_back(entry.message);
+        return false;
+    }, ParserErrorAction::Throw);
+    ASSERT_TRUE(result) << result.error().toString();
+    EXPECT_EQ(messages, std::vector<std::string>{"Third entry"});
+}
+
+TEST_F(LogAnalyzerStreamTest, EveryLoaderReadsRecordsOfSeveralLines) {
+    const auto path = writeTemp("2023-05-01 10:00:00 ERROR: Stack trace\n    at frame1()\n2023-05-01 10:01:00 INFO: Recovered\n");
+    LogAnalyzerSettings settings;
+    settings.lineParsePattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): ([\s\S]*)$)";
+    settings.logEntryStartPattern = R"(^\d{4}-\d{2}-\d{2} )";
+    const auto action = ParserErrorAction::Throw;
+    const std::vector<std::string> replaced{"Stack trace\n    at frame1()", "Recovered"};
+    const std::vector<std::string> added{"old", replaced[0], replaced[1]};
+    EXPECT_EQ(messagesAfter(settings, [&](auto& target) { return target.load(path, action); }), replaced);
+    EXPECT_EQ(messagesAfter(settings, [&](auto& target) { return target.loadAndReplace(path, action); }), replaced);
+    EXPECT_EQ(messagesAfter(settings, [&](auto& target) { return target.loadAsync(path, action).get(); }), replaced);
+    EXPECT_EQ(messagesAfter(settings, [&](auto& target) { return target.append(path, action); }), added);
+    EXPECT_EQ(messagesAfter(settings, [&](auto& target) { std::ifstream input(path); return target.streamIn(input, path, action); }), added);
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+TEST_F(LogAnalyzerStreamTest, EveryPatternOverloadReadsItsFormat) {
+    const std::vector<std::string> both{"one", "two"};
+    const std::vector<std::string> added{"old", "one", "two"};
+    const std::pair<std::string, std::string> formats[] = {
+        {std::string(DEFAULT_LOG_REGEX_PATTERN_SV), "2023-05-01 10:00:00 INFO: one\n2023-05-01 10:01:00 ERROR: two\n"},
+        {R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[([A-Z]+)\] (.*)$)", "2023-05-01 10:00:00 [INFO] one\n2023-05-01 10:01:00 [ERROR] two\n"}};
+    for (const auto& [pattern, text] : formats) {
+        SCOPED_TRACE(pattern);
+        const auto path = writeTemp(text);
+        EXPECT_EQ(messagesAfter({}, [&](auto& target) { return target.load(path, pattern); }), both);
+        EXPECT_EQ(messagesAfter({}, [&](auto& target) { return target.loadAndReplace(path, pattern); }), both);
+        EXPECT_EQ(messagesAfter({}, [&](auto& target) { return target.loadAsync(path, pattern).get(); }), both);
+        EXPECT_EQ(messagesAfter({}, [&](auto& target) { return target.append(path, pattern); }), added);
+        std::vector<std::string> streamed;
+        EXPECT_TRUE(analyzer.analyzeStream({path}, [&](const LogEntry& entry) { streamed.push_back(entry.message); return true; }, pattern));
+        EXPECT_EQ(streamed, both);
+    }
+}
+#pragma GCC diagnostic pop
+
+TEST_F(LogAnalyzerStreamTest, StreamInInvokesProgressCallbackForSeekableStream) {
+    LogAnalyzerSettings settings;
+    settings.lineParsePattern = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (\w+) (.*)$)";
+    settings.fieldMappings.clear();
+    settings.fieldMappings.emplace_back(LogEntryField::TIMESTAMP, std::make_optional<size_t>(1), std::vector<std::string>{"%Y-%m-%d %H:%M:%S"});
+    settings.fieldMappings.emplace_back(LogEntryField::LEVEL, std::make_optional<size_t>(2));
+    settings.fieldMappings.emplace_back(LogEntryField::MESSAGE, std::make_optional<size_t>(3));
+
+    LogAnalyzer localAnalyzer(settings);
+    std::stringstream ss;
+    ss << "2023-03-15 00:00:00 INFO User logged in.\n";
+    ss << "2023-03-15 00:01:00 WARNING Disk space low.\n";
+    ss << "2023-03-15 00:02:00 ERROR Failed to connect.\n";
+
+    std::vector<double> progressValues;
+    const auto result = localAnalyzer.streamIn(
+        ss,
+        "progress_stream",
+        ParserErrorAction::Ignore,
+        std::nullopt,
+        ProgressCallback([&progressValues](double progress, std::string_view) {
+            progressValues.push_back(progress);
+        }));
+
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    ASSERT_FALSE(progressValues.empty());
+    EXPECT_DOUBLE_EQ(progressValues.front(), 0.0);
+    EXPECT_DOUBLE_EQ(progressValues.back(), 100.0);
 }

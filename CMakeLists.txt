@@ -173,8 +173,6 @@ endif()
 
 # Library source files
 set(LIB_SOURCES
-    src/analyzer/log/reader.cpp
-    src/analyzer/log/writer.cpp
     src/analyzer/log/loader.cpp
     src/stats/analyzer.cpp
     src/analyzer/core.cpp

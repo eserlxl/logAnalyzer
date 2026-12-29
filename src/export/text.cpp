@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "export/core.h"
-#include "analyzer/types.h"
 #include <optional>
 #include <string_view>
 
@@ -19,8 +18,7 @@ void Exporter::exportAsText(
 std::string Exporter::formatEntryForText(
     const LogEntry& entry,
     const std::string& formatString,
-    bool useColors,
-    const FormattingOptions* writer) {
+    bool useColors) {
 
     const auto formatLevel = [&]() {
         using namespace Utils::AnsiColor;
@@ -33,12 +31,10 @@ std::string Exporter::formatEntryForText(
             case LogLevel::CRITICAL:
             case LogLevel::ERROR:   color = RED; break;
             case LogLevel::WARNING: color = YELLOW; break;
-            case LogLevel::INFO:    color = writer ? GREEN : CYAN; break;
-            case LogLevel::DEBUG:   color = writer ? BLUE : GREEN; break;
-            case LogLevel::TRACE:   color = writer ? CYAN : GREEN; break;
-            default:
-                if (!writer) return level;
-                color = RESET;
+            case LogLevel::INFO:    color = CYAN; break;
+            case LogLevel::DEBUG:
+            case LogLevel::TRACE:   color = GREEN; break;
+            default:                return level;
         }
         return std::string(color) + level + std::string(RESET);
     };
@@ -49,11 +45,9 @@ std::string Exporter::formatEntryForText(
             std::string built;
             bool first = true;
             for (const auto& [key, value] : entry.customFields) {
-                if (!first) {
-                    built += writer ? std::string_view(writer->structuredFieldDelimiter) : ";";
-                }
+                if (!first) built += ';';
                 built += key;
-                built += writer ? std::string_view(writer->structuredFieldKvDelimiter) : ":";
+                built += ':';
                 built += value;
                 first = false;
             }
@@ -67,10 +61,7 @@ std::string Exporter::formatEntryForText(
     const auto resolve = [&](std::string_view token) -> std::optional<std::string> {
         if (token == PLACEHOLDER_LEVEL) return formatLevel();
         if (token == PLACEHOLDER_ID) return standardFieldValue(entry, LogEntryField::ID, std::nullopt);
-        if (token == PLACEHOLDER_TIMESTAMP) {
-            if (writer) return entry.timestamp ? Utils::formatTimestamp(*entry.timestamp, writer->dateTimeFormat) : "N/A";
-            return standardFieldValue(entry, LogEntryField::TIMESTAMP, std::nullopt);
-        }
+        if (token == PLACEHOLDER_TIMESTAMP) return standardFieldValue(entry, LogEntryField::TIMESTAMP, std::nullopt);
         if (token == PLACEHOLDER_MESSAGE) return standardFieldValue(entry, LogEntryField::MESSAGE, std::nullopt);
         if (token == PLACEHOLDER_RAW) return entry.raw.value_or("");
         if (token == PLACEHOLDER_SOURCE_FILE) return standardFieldValue(entry, LogEntryField::SOURCE_FILE, std::nullopt);
@@ -78,11 +69,8 @@ std::string Exporter::formatEntryForText(
         if (token == PLACEHOLDER_THREAD_ID) return standardFieldValue(entry, LogEntryField::THREAD_ID, std::nullopt);
         if (token == PLACEHOLDER_MODULE) return standardFieldValue(entry, LogEntryField::MODULE, std::nullopt);
         if (token == PLACEHOLDER_HOST) return standardFieldValue(entry, LogEntryField::HOST, std::nullopt);
-        if (token == PLACEHOLDER_CUSTOM_FIELDS) {
-            if (writer && !writer->includeStructuredFields) return std::string{};
-            return formatAllCustomFields();
-        }
-        if (!writer && token.size() > PLACEHOLDER_CUSTOM_PREFIX.size() + 1 &&
+        if (token == PLACEHOLDER_CUSTOM_FIELDS) return formatAllCustomFields();
+        if (token.size() > PLACEHOLDER_CUSTOM_PREFIX.size() + 1 &&
             token.starts_with(PLACEHOLDER_CUSTOM_PREFIX)) {
             const std::string key(token.substr(PLACEHOLDER_CUSTOM_PREFIX.size(),
                                                token.size() - PLACEHOLDER_CUSTOM_PREFIX.size() - 1));
@@ -92,7 +80,7 @@ std::string Exporter::formatEntryForText(
             return std::string{};
         }
         if (token.size() > PLACEHOLDER_TIMESTAMP_PREFIX.size() + 1 && token.starts_with(PLACEHOLDER_TIMESTAMP_PREFIX)) {
-            if (!entry.timestamp) return writer ? "N/A" : "";
+            if (!entry.timestamp) return "";
             token.remove_prefix(PLACEHOLDER_TIMESTAMP_PREFIX.size());
             token.remove_suffix(1);
             return Utils::formatTimestamp(*entry.timestamp, token);

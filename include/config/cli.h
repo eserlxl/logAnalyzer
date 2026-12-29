@@ -41,7 +41,7 @@ public:
         std::optional<filter::SortOrder> sortOrder;
         std::string outputFormat = "text";
         std::string outputPath;
-        std::string textOutputFormat = "{timestamp} {level}: {message}"; // Default, matches LogAnalyzer default formatEntry
+        std::string textOutputFormat = "{timestamp} {level}: {message}";
         bool includeSummary = false;
         bool prettyPrint = false;
         CLIConfig::ColorOption colorOption = CLIConfig::ColorOption::AUTO;
