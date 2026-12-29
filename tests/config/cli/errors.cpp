@@ -142,6 +142,7 @@ TEST_F(CLIConfigTest, DurationWithoutTimeBoundariesError) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--duration", "1h"});
     ASSERT_FALSE(result.has_value());
     ASSERT_EQ(result.error().code, Code::InvalidArgument);
+    EXPECT_EQ(result.error().message, "Error: --duration needs --start, --since or --end.");
 }
 
 TEST_F(CLIConfigTest, DurationWithBothStartAndEndError) {
@@ -151,6 +152,7 @@ TEST_F(CLIConfigTest, DurationWithBothStartAndEndError) {
                          "--duration", "1h"});
     ASSERT_FALSE(result.has_value());
     ASSERT_EQ(result.error().code, Code::InvalidArgument);
+    EXPECT_EQ(result.error().message, "Error: --duration cannot be combined with --end and a start (--start or --since).");
 }
 
 TEST_F(CLIConfigTest, OnParseErrorThrow) {

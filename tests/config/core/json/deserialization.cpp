@@ -191,13 +191,14 @@ TEST_F(LogAnalyzerConfigTest, FromJsonMalformedInternalStructures) {
     std::string jsonContent2 = R"({
         "lineParsePattern": ".*",
         "filterRules": [
+            {"field": "LEVEL", "op": "EQUALS", "value": "ERROR"},
             {"field": "LEVEL", "value": "ERROR"}
         ],
         "exportSettings": {"fieldsToExport": [{"field": "MESSAGE"}]}
     })";
     auto result2 = LogAnalyzerSettings::fromJson(jsonContent2);
     ASSERT_FALSE(result2.has_value());
-    ASSERT_THAT(result2.error()[0], testing::HasSubstr("Error parsing 'filterRules':"));
+    ASSERT_THAT(result2.error()[0], testing::HasSubstr("Error parsing 'filterRules[1]':"));
 
     std::string jsonContent3 = R"({
         "lineParsePattern": ".*",

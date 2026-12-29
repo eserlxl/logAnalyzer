@@ -37,8 +37,8 @@ TEST_F(ConfigValidationTest, Validate_InvalidRegexPattern) {
     settings.logEntryStartPattern = "*start";
     errors = settings.validate();
     ASSERT_EQ(errors.size(), 2);
-    EXPECT_THAT(errors[0], testing::HasSubstr("Invalid regex pattern for 'lineParsePattern': '[invalid regex': "));
-    EXPECT_THAT(errors[1], testing::HasSubstr("Invalid regex pattern for 'logEntryStartPattern': '*start': "));
+    EXPECT_THAT(errors[0], testing::HasSubstr("Invalid regex pattern for 'lineParsePattern' (--pattern): '[invalid regex': "));
+    EXPECT_THAT(errors[1], testing::HasSubstr("Invalid regex pattern for 'logEntryStartPattern' (--multiline-start-pattern): '*start': "));
 }
 
 TEST_F(ConfigValidationTest, RejectsInvalidMultilinePatternAndMissingMappings) {
@@ -63,7 +63,8 @@ TEST_F(ConfigValidationTest, Validate_FieldMappingWithAKeyNeedsNoGroupIndex) {
     settings.fieldMappings[0].key = "log";
     EXPECT_TRUE(settings.validate().empty());
     settings.fieldMappings[0].groupIndex = 9;
-    EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("invalid group 9")));
+    EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::AllOf(
+        testing::HasSubstr("invalid group 9"), testing::HasSubstr("'lineParsePattern' (--pattern) has"))));
     settings.fieldMappings = {FieldMapping(LogEntryField::MESSAGE)};
     settings.fieldMappings[0].key = "";
     EXPECT_THAT(settings.validate(), testing::ElementsAre("FieldMapping 'key' must not be empty."));

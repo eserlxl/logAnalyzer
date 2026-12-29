@@ -341,10 +341,10 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
             settings.caseSensitiveParsing = sensitive->get<bool>();
         }
         if (const auto* rules = find("filterRules", Type::array, "array")) {
-            for (const auto& ruleJson : *rules) {
-                auto result = filter::from_json(ruleJson);
+            for (size_t i = 0; i < rules->size(); ++i) {
+                auto result = filter::from_json((*rules)[i]);
                 if (!result.has_value()) {
-                    errors.push_back("Error parsing 'filterRules': " + result.error().message);
+                    errors.push_back("Error parsing 'filterRules[" + std::to_string(i) + "]': " + result.error().message);
                 } else {
                     settings.filterRules.push_back(result.value());
                 }

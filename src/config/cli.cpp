@@ -147,10 +147,10 @@ Result<void> applyTimeRangeOptions(CLIConfig::CLIOptions& appOptions,
         return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "--duration: " + duration.error().message));
     }
     if (!appOptions.startTime && !appOptions.endTime) {
-        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration requires either --start or --end to be specified."));
+        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration needs --start, --since or --end."));
     }
     if (appOptions.startTime && appOptions.endTime) {
-        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration cannot be combined with both --start and --end."));
+        return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Error: --duration cannot be combined with --end and a start (--start or --since)."));
     }
 
     const bool backwards = appOptions.endTime.has_value();
@@ -425,7 +425,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     }, "Keep the first entry per unique value. Repeat to match all fields together. Standard fields: level, message, source (alias: source_file), id, lineNumber (alias: line_number, line), threadId (alias: thread_id, thread, tid), module, host, timestamp (alias: time). Any other name, or custom.KEY, is a custom field key.")
        ->trigger_on_parse();
     app.add_flag("--dedup-keep-last", appOptions.dedupKeepLast, "With --dedup-field, keep the last entry per key (batch mode only; ignored with --stream).");
-    app.add_flag("--exit-code", appOptions.exitCodeMode, "Exit with status 0 if at least one entry matched, 1 if none, 2 after an error (as grep does, for scripting).");
+    app.add_flag("--exit-code", appOptions.exitCodeMode, "Exit with status 0 if the result has an entry, 1 if it has none, 2 after an error (as grep does, for scripting).");
 
     const auto positiveSize = decimalInteger(std::size_t{1});
     const auto positiveInt = decimalInteger(1);
@@ -478,7 +478,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     app.add_option("--expression", appOptions.complexFilterExpression, "Complex filter expression");
 
-    app.add_option("--limit", appOptions.limit, "Stop after N matching entries")
+    app.add_option("--limit", appOptions.limit, "Keep the first N matching entries. Only --stream stops reading after them")
        ->transform(positiveSize);
     app.add_option("--offset", appOptions.offset, "Skip first N matching entries")
        ->transform(decimalInteger(std::size_t{0}));
