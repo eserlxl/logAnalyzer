@@ -235,6 +235,26 @@ TEST_F(CliOrderAndLimitTest, CustomSortFindsTheSlowestRequestsBeforeDedupAndLimi
     expectOutput(args, "req=a ms=9007199254740994\nreq=b ms=9007199254740992\n");
 }
 
+TEST_F(CliOrderAndLimitTest, CustomSortChoosesWhichEntriesCountTowardsStatistics) {
+    const auto path = dir.write("requests.log",
+        "2026-01-01 10:00:00 INFO: req=a ms=90\n"
+        "2026-01-01 10:00:01 ERROR: req=a ms=5\n"
+        "2026-01-01 10:00:02 ERROR: req=b ms=8\n");
+    const auto check = [&](std::vector<std::string> args, const std::string& count, const std::string& level) {
+        args.insert(args.end(), {path, "--count", "--stats", "count_by_level", "--sort-by", "custom.ms"});
+        const auto result = runProgram(args);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, count + "\n");
+        EXPECT_EQ(result.err, "\n--- Statistics ---\n{\"counts\":{\"" + level + "\":" + count +
+                              "},\"name\":\"log_level_count\",\"total_entries\":" + count + "}\n");
+    };
+    check({"--limit", "1"}, "1", "ERROR");
+    check({"--last", "1"}, "1", "INFO");
+    check({"--offset", "2"}, "1", "INFO");
+    check({"--dedup-field", "req"}, "2", "ERROR");
+    check({"--dedup-field", "source"}, "1", "ERROR");
+}
+
 TEST_F(CliOrderAndLimitTest, CustomSortKeepsTimeTiesAndMissingValuesLastInBothDirections) {
     const auto path = dir.write("values.log",
         "2026-01-01 10:00:05 INFO: tag=late ms=+2.00\n"

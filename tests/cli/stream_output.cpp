@@ -354,6 +354,25 @@ TEST(CliStreamOutputTest, StandardFieldsAndCountFitWithoutBuildingAMapForAWideMe
     const auto summary = runProgram({"-", "--format", "json", "--json-fields", "level", "--include-summary"}, input);
     ASSERT_EQ(summary.exitCode, 0) << summary.err;
     EXPECT_EQ(summary.out, R"({"entries":[{"LEVEL":"INFO"}],"summary":{"count":1}})" "\n");
+
+    const std::string error = "2026-01-01 10:00:00 ERROR: request user=ann ms=9\n";
+    const ProgramOptions selected{.input = line + error, .dataLimit = input.dataLimit};
+    expectBatchMatchesStream({"-", "--level", "ERROR", "--format", "json"}, selected,
+        R"({"entries":[{"ID":null,"LEVEL":"ERROR","MESSAGE":"request user=ann ms=9",)"
+        R"("TIMESTAMP":"2026-01-01 10:00:00","ms":"9","user":"ann"}],"summary":{"count":1}})" "\n");
+    expectBatchMatchesStream({"-", "--expression", "level = ERROR", "--format", "json", "--json-fields", "level,user,ms"}, selected,
+        R"({"entries":[{"LEVEL":"ERROR","ms":"9","user":"ann"}],"summary":{"count":1}})" "\n");
+    const ProgramOptions repeated{.input = error + line + error, .dataLimit = input.dataLimit};
+    expectBatchMatchesStream({"-", "--keyword", "request", "--count", "--dedup-field", "user"}, repeated, "1\n");
+    expectBatchMatchesStream({"-", "--level", "ERROR", "--count", "--stats", "percentile_stats:ms"}, repeated, "2\n");
+    const ProgramOptions terminal{.input = error + line, .dataLimit = input.dataLimit, .terminalErrors = true};
+    expectBatchMatchesStream({"-", "--expression", "line = 1", "--count"}, terminal, "1\n");
+
+    const auto tally = runProgram({"-", "--count", "--stats", "count_by_level", "--sort-by", "custom.ms"}, selected);
+    ASSERT_EQ(tally.exitCode, 0) << tally.err;
+    EXPECT_EQ(tally.out, "2\n");
+    EXPECT_EQ(tally.err, "\n--- Statistics ---\n"
+                         R"({"counts":{"ERROR":1,"INFO":1},"name":"log_level_count","total_entries":2})" "\n");
 }
 
 TEST(CliStreamOutputTest, MessagePairsInTemplatesColumnsExpressionsAndDedupKeys) {
@@ -375,6 +394,38 @@ TEST(CliStreamOutputTest, MessagePairsInTemplatesColumnsExpressionsAndDedupKeys)
     expectBatchMatchesStream({"-", "--count", "--expression", "level = INFO and (user = sam or level = ERROR)"}, input, "1\n");
     expectBatchMatchesStream({"-", "--count", "--dedup-field", "msg"}, input, "1\n");
     expectBatchMatchesStream({"-", "--count", "--dedup-field", "level", "--dedup-field", "custom.msg"}, input, "1\n");
+
+    expectBatchMatchesStream({"-", "--level", "ERROR", "--text-format", "{custom.user}|{custom.k}|{custom.tag}",
+                              "--pattern", R"(^([A-Z]+)\|([^|]+)\|([^|]+)\|([^|]+)\|(.+)$)",
+                              "--field-map", "2=message", "--field-map", "3=message", "--field-map", "1=level",
+                              "--field-map", "4=user", "--field-map", "5=structured_field:(k)=(.*)"},
+                             {.input = "ERROR|tag=first user=sam|user=ann k=body|mapped|k=field\n"}, "mapped|field|first\n");
+    expectBatchMatchesStream({"-", "--level", "ERROR", "--text-format", "{custom.pid}|{custom.user}|{custom.k}"},
+                             {.input = "ts=1 level=ERROR msg=\"user=inner k=body\" user=top\n"
+                                       "Dec 29 13:07:05 host sshd[812]: error: pid=99 k=body\n"}, "|top|body\n812||body\n");
+}
+
+TEST(CliStreamOutputTest, ParseWarningsPrecedeFilterErrorsWhenExportNeedsPairs) {
+    TempDir dir;
+    const auto config = dir.write("filter.json", R"({
+        "rootFilterExpression":{"condition":{"field":"message","op":"GREATER_THAN","value_type":"INT","value":"0"}}
+    })");
+    const ProgramOptions input{.input = "2026-01-01 00:00:00 BOGUS: bad=1\n"
+                                        R"({"ts":1,"level":"INFO","msg":"next=2"})" "\n",
+                               .env = {"HOME=" + dir.path().string()}};
+    const std::string next = "Warning: Failed to evaluate filter for line 2 in stdin: ConversionError: Field value is not a valid INT: next=2\n";
+    std::vector<std::string> args{"-", "--config", config, "--text-format", "{custom.bad}"};
+    const auto warned = runProgram(args, input);
+    ASSERT_EQ(warned.exitCode, 0) << warned.err;
+    EXPECT_EQ(warned.err, "Warning: Failed to parse line 1 in stdin: Unknown log level: BOGUS (Line: 1)\n"
+                          "Warning: Failed to evaluate filter for line 1 in stdin: ConversionError: Field value is not a valid INT: bad=1\n" + next);
+    expectBatchMatchesStream(args, input, "");
+
+    // Batch mode still evaluates later entries when the first one is dropped.
+    args.insert(args.end(), {"--on-parse-error", "fail"});
+    const auto failed = runProgram(args, input);
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_EQ(failed.err, next + "Error: stdin line 1: Unknown log level: BOGUS (Line: 1)\n");
 }
 
 TEST(CliStreamOutputTest, CountKeepsMessagePairsForPercentilesAndFieldCollectors) {

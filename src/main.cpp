@@ -590,6 +590,12 @@ struct RunContext {
     ParserErrorAction parserErrorAction;
     const std::vector<StatisticConfig>& statisticConfigs;
     OutputTarget& output;
+
+    // Only statistics on a page or on deduplicated entries need the sorted rows of a count.
+    bool countDirectly() const {
+        return cliOptions.countOnly && (statisticConfigs.empty() || (cliOptions.dedupField.empty() &&
+            !cliOptions.last && !cliOptions.limit && cliOptions.offset.value_or(0) == 0));
+    }
 };
 
 // For a standard field that no entry has: host=a in a message does not fill it, and neither does "tid": 7 in a JSON log.
@@ -631,14 +637,12 @@ public:
         watch(run.expression, false);
     }
 
-    bool samplesKeys() const {
-        return std::ranges::any_of(watched, &WatchedField::canHideKey);
-    }
+    void configureMessagePairs(DefaultLogParser& parser);
 
     bool matches(const LogEntry& entry) {
         if (!matched && !watched.empty()) lookAt(entry);
-        if (!run.rootFilter.matches(entry)) return false;
-        const auto result = run.expression.evaluate(entry);
+        const auto result = pending ? std::move(*pending) : evaluate(entry);
+        pending.reset();
         if (!result && ++failures <= MAX_WARNINGS) {
             std::cerr << "Warning: Failed to evaluate filter for line " << entry.sourceLineNumber.value_or(0) << " in "
                       << entry.sourceFile << ": " << result.error().toString() << '\n';
@@ -686,6 +690,11 @@ public:
     }
 
 private:
+    ErrorCode::Result<bool> evaluate(const LogEntry& entry) const {
+        if (!run.rootFilter.matches(entry)) return false;
+        return run.expression.evaluate(entry);
+    }
+
     struct WatchedField {
         FilterCondition condition;
         std::vector<FilterExpression> sides; // One of them accepts each entry that the condition can judge.
@@ -750,6 +759,7 @@ private:
     static constexpr std::size_t MAX_WARNINGS = 10;
     static constexpr std::size_t SAMPLE = 1000;
     const RunContext& run;
+    std::optional<ErrorCode::Result<bool>> pending;
     std::vector<WatchedField> watched;
     std::size_t failures = 0;
     std::size_t seen = 0;
@@ -758,14 +768,9 @@ private:
     bool keysOutsideMessage = false;
 };
 
-bool needsMessagePairs(const RunContext& run) {
+bool needsMessagePairsAfterFiltering(const RunContext& run) {
     const auto& options = run.cliOptions;
     const auto& settings = run.exportSettings;
-    bool customFilter = false;
-    run.expression.visit([&](const FilterCondition& condition) {
-        if (condition.field == LogEntryField::CUSTOM) customFilter = true;
-    });
-    if (customFilter) return true;
 
     // Dedup uses the standard names accepted by statistics. Export aliases like "msg" are custom keys here.
     const auto customKey = [](const std::string& field) {
@@ -785,9 +790,7 @@ bool needsMessagePairs(const RunContext& run) {
         }
     }
 
-    // Sorting can change which entries contribute to statistics even with --count.
-    if (!options.streamMode && !settings.customSortField.empty() &&
-        (!options.countOnly || !run.statisticConfigs.empty())) return true;
+    if (!options.streamMode && !settings.customSortField.empty() && !run.countDirectly()) return true;
     if (options.countOnly) return false;
     if (settings.format.value_or(ExportFormat::PLAINTEXT) == ExportFormat::PLAINTEXT) {
         const auto& text = *settings.textFormatString;
@@ -795,6 +798,24 @@ bool needsMessagePairs(const RunContext& run) {
     }
     return settings.fieldsToExport.empty() || std::ranges::any_of(settings.fieldsToExport, [](const auto& column) {
         return std::holds_alternative<std::string>(column.field);
+    });
+}
+
+void EntryFilter::configureMessagePairs(DefaultLogParser& parser) {
+    bool customFilter = false;
+    run.expression.visit([&](const FilterCondition& condition) {
+        if (condition.field == LogEntryField::CUSTOM) customFilter = true;
+    });
+    if (customFilter) return parser.setMessageKvParsing(true);
+
+    const bool sample = std::ranges::any_of(watched, &WatchedField::canHideKey);
+    const bool after = needsMessagePairsAfterFiltering(run);
+    parser.setMessageKvParsing(sample || after, [this, sample, after](const LogEntry& entry) {
+        if (sample && !matched && seen < SAMPLE) return true;
+        if (!after || (run.parserErrorAction == ParserErrorAction::Throw && entry.hasParsingErrors())) return false;
+        // Both readers deliver this entry next. Report filter errors there, after any parsing warning.
+        pending = evaluate(entry);
+        return pending->value_or(false);
     });
 }
 
@@ -946,9 +967,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, EntryFilter& filt
     // With repeated keys the cut is safe only when each key keeps its entry nearest to the end the page is taken from.
     const bool cutPage = keep != 0 && (!deduplicate || cliOptions.last.has_value() == cliOptions.dedupKeepLast);
     size_t kept = deduplicate ? 0 : keep;
-    // Statistics cover the page of results. Without them, or with a page of all entries, no entry has to be kept.
-    const bool countDirectly = cliOptions.countOnly &&
-        (statisticConfigs.empty() || (!deduplicate && keep == 0 && offset == 0));
+    const bool countDirectly = run.countDirectly();
 
     size_t matchCount = 0;
     std::vector<LogEntry> filteredEntries;
@@ -1162,7 +1181,7 @@ std::optional<int> runCommandLine(int argc, char* argv[], bool& exitCodeMode) {
                          parserErrorAction, statisticConfigs, output};
     EntryFilter filter(run);
     if (auto* parser = dynamic_cast<DefaultLogParser*>(analyzer.getCurrentParser())) {
-        parser->setMessageKvParsing(filter.samplesKeys() || needsMessagePairs(run));
+        filter.configureMessagePairs(*parser);
     }
     // A reader like head can close stdout before the batch finishes printing.
     const bool writeStatsFirst = !cliOptions.streamMode && outputPath.empty();

@@ -13,8 +13,10 @@
 #include <memory>
 #include <optional>
 #include <regex>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class JsonLogParser;
@@ -113,8 +115,11 @@ public:
         bool retainRaw = false
         );
 
-    // Off: pairs in messages and the custom fields of web access logs and syslog headers are left out, which saves time and memory.
-    void setMessageKvParsing(bool enabled) { _enableMessageKvParsing = enabled; }
+    // Disabling also omits access and syslog header keys. The predicate can skip just the message pairs.
+    void setMessageKvParsing(bool enabled, std::function<bool(const LogEntry&)> predicate = {}) {
+        _enableMessageKvParsing = enabled;
+        _messageKvPredicate = std::move(predicate);
+    }
 
     // Multi-line log processing
     std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) override; // Changed to ErrorCode::Result<LogEntry>
@@ -155,7 +160,8 @@ private:
     size_t bufferedLineCount = 0;
     bool currentLogEntryTruncated = false;
     size_t _maxMultiLineBufferSize;
-    bool _enableMessageKvParsing; // Member to store the flag for MESSAGE field KV parsing
+    bool _enableMessageKvParsing;
+    std::function<bool(const LogEntry&)> _messageKvPredicate;
     std::optional<std::function<void(const std::string&)>> _warningLogger; // Configurable warning logger
     bool _retainRaw;
 
@@ -173,7 +179,8 @@ public:
 private:
 
     bool isSkipped(std::string_view text) const;
-    ErrorCode::Result<LogEntry> finishEntry(LogEntry entry, size_t lineNumber, const std::string& sourceFile, bool truncated) const;
+    ErrorCode::Result<LogEntry> finishEntry(LogEntry entry, size_t lineNumber, const std::string& sourceFile, bool truncated,
+                                            bool messagePairs, std::span<const std::string> earlierMessages = {}) const;
     ErrorCode::Result<LogEntry> parseBufferedEntry() const;
 };
 #endif // LOG_PARSER_H

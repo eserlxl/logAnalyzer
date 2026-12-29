@@ -212,12 +212,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         if (!matched && jsonParser) {
             const auto finishKnown = [&](LogEntry& entry, bool messagePairs) {
                 entry.message.append(continuation);
-                if (_enableMessageKvParsing && messagePairs) {
-                    std::map<std::string, std::string> pairs;
-                    Utils::parseLegacyStructuredData(entry.message, pairs);
-                    entry.customFields.merge(pairs); // The header or logfmt key wins.
-                }
-                return finishEntry(std::move(entry), lineNumber, sourceFile, truncated);
+                return finishEntry(std::move(entry), lineNumber, sourceFile, truncated, messagePairs);
             };
             LogEntry entry;
             const bool json = KnownFormats::startsJsonObject(firstLine);
@@ -251,7 +246,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = lineNumber;
     std::vector<std::pair<const std::string&, std::string>> namedCaptures;
-    std::map<std::string, std::string> structuredPairs;
+    std::vector<std::string> earlierMessages;
     const size_t groupCount = useDefaultLayout ? captures.size() : matches.size() - 1;
     bool skippedTimestamp = false, skippedLevel = false;
     bool matchedTimestamp = false, matchedLevel = false, matchedMessage = false;
@@ -328,13 +323,11 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
                 }
                 case LogEntryField::MESSAGE:
-                    // Join first: a quoted value can span lines, and a later mapping wins over every pair in the message.
+                    // Only the last capture supplies the message, but all captures contribute pairs.
+                    if (matchedMessage && _enableMessageKvParsing) earlierMessages.push_back(std::move(entry.message));
                     matchedMessage = true;
                     entry.message = std::move(extractedValue);
                     entry.message.append(continuation);
-                    if (_enableMessageKvParsing) {
-                        Utils::parseLegacyStructuredData(entry.message, entry.customFields);
-                    }
                     break;
                 case LogEntryField::THREAD_ID:
                     entry.threadId = std::move(extractedValue);
@@ -354,7 +347,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                 case LogEntryField::STRUCTURED_FIELD: {
                     entry.structuredData = std::move(extractedValue);
                     for (const auto& pattern : mapping.compiledKvPatterns) {
-                        if (Utils::parseStructuredData(*entry.structuredData, structuredPairs, *pattern)) break;
+                        if (Utils::parseStructuredData(*entry.structuredData, entry.customFields, *pattern)) break;
                     }
                     break;
                 }
@@ -382,25 +375,16 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         else if (skippedLevel) unknownLevel("");
     }
 
-    if (!matchedMessage && !continuation.empty()) {
-        entry.message.assign(continuation);
-        if (_enableMessageKvParsing) {
-            Utils::parseLegacyStructuredData(entry.message, entry.customFields);
-        }
-    }
-    // Mapped pairs win over those of the message, whichever mapping comes first.
-    for (auto& [name, value] : structuredPairs) {
-        entry.customFields.insert_or_assign(name, std::move(value));
-    }
+    if (!matchedMessage) entry.message.assign(continuation);
     for (auto& [name, value] : namedCaptures) {
         entry.customFields.insert_or_assign(name, std::move(value));
     }
 
-    return finishEntry(std::move(entry), lineNumber, sourceFile, truncated);
+    return finishEntry(std::move(entry), lineNumber, sourceFile, truncated, true, earlierMessages);
 }
 
 ErrorCode::Result<LogEntry> DefaultLogParser::finishEntry(LogEntry entry, size_t lineNumber, const std::string& sourceFile,
-                                                         bool truncated) const {
+                                                         bool truncated, bool messagePairs, std::span<const std::string> earlierMessages) const {
     if (truncated) {
         entry.parsingErrors.emplace_back(Code::BufferLimitExceeded, "Multi-line log entry truncated due to buffer limit");
     }
@@ -415,6 +399,14 @@ ErrorCode::Result<LogEntry> DefaultLogParser::finishEntry(LogEntry entry, size_t
         if (_parserErrorAction == ParserErrorAction::Warn) {
             warnParseError(_warningLogger, lineNumber, sourceFile, entry.getParsingErrorsAsString());
         }
+    }
+    if (_enableMessageKvParsing && messagePairs && (!_messageKvPredicate || _messageKvPredicate(entry))) {
+        // Mapped fields, headers and top-level logfmt keys win over message pairs.
+        std::map<std::string, std::string> pairs;
+        auto& fields = entry.customFields.empty() ? entry.customFields : pairs;
+        for (const auto& message : earlierMessages) Utils::parseLegacyStructuredData(message, fields);
+        Utils::parseLegacyStructuredData(entry.message, fields);
+        entry.customFields.merge(pairs);
     }
     return entry;
 }
