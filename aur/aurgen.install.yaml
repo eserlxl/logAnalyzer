@@ -1,0 +1,13 @@
+# Settings for aurgen, which writes the recipe of the Arch Linux package from them.
+package:
+  name: loganalyzer
+  description: "Filter, summarize and export log files from the command line"
+  arch: [x86_64]
+  depends: [glibc, libgcc, libstdc++]
+  makedepends: [cmake, cli11, nlohmann-json]
+  cmake_args: [-DLOGANALYZER_OFFLINE_DEPS=ON, -DBUILD_TESTING=OFF]
+  check: false
+  post_package:
+    # Only the program. makepkg strips the static library, which holds nothing else after link-time optimization.
+    - rm -r "$pkgdir/usr/include" "$pkgdir/usr/lib"
+    - install -Dm644 docs/*.md -t "$pkgdir/usr/share/doc/$pkgname"

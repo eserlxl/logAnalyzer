@@ -32,13 +32,14 @@
 
 ## Features
 
+- **Common Formats Without Setup**: Reads syslog, `pacman.log`, JSON Lines, logfmt, the logs of nginx, Apache, PHP, PostgreSQL, MySQL and Elasticsearch, and the usual application layouts with a time and a level, [as they are](docs/cli-reference.md#recognized-log-layouts).
 - **Stream and Batch Processing**: Analyze files or standard input in batch mode or line-by-line with `--stream`.
 - **Expression Language**: Filter with `=`, `!=`, `<`, `>`, `<=`, `>=`, `in (...)`, `contains`/`starts_with`/`ends_with` (and `_i` case-insensitive forms), `regex`, `is present`/`is absent`, and nested `and`/`or`/`not` logic.
 - **Export Formats**: Output `text`, `json`, `ndjson`, `csv`, or `xml`. All but `xml` also work in `--stream` mode.
 - **Statistics**: Compute entry rates, log level counts, unique/top messages, field value counts, top-N field values, time-bucket histograms, P50/P95/P99 (or custom) percentiles, moving average rates, and gap detection in batch or `--stream` mode.
 - **Pagination, Counts, and Deduplication**: `--limit N`, `--offset N`, `--count`, `--exit-code`, `--dedup-field FIELD`, and `--dedup-keep-last`.
 - **Configuration Files**: Load reusable settings from a JSON configuration file via `--config`.
-- **Custom Line Formats & Multi-line Logs**: Match non-default formats with `--pattern` and `--field-map`, and group stack traces with `--multiline-start-pattern`.
+- **Custom Line Formats & Multi-line Logs**: Match other formats with `--pattern` and `--field-map`, and group stack traces with `--multiline-start-pattern`.
 - **Multi-File & Sorting**: Read multiple files in one run and sort by timestamp, level, message, source, thread, module, host, id, or line number in batch mode.
 
 For the full feature list, see [Features](docs/features.md).
@@ -47,7 +48,13 @@ For the full feature list, see [Features](docs/features.md).
 
 ### Installation
 
-Build `logAnalyzer` from source on Linux, macOS, or Windows (via WSL).
+On Arch Linux, install the package [`loganalyzer`](https://aur.archlinux.org/packages/loganalyzer) from the AUR, for example with `yay`:
+
+```bash
+yay -S loganalyzer
+```
+
+Elsewhere, build `logAnalyzer` from source on Linux, macOS, or Windows (via WSL).
 
 #### Prerequisites
 
@@ -79,7 +86,17 @@ If you skip installation, use `./build/bin/logAnalyzer` from the repository root
 
 ### Quick Start
 
-By default, `logAnalyzer` reads `YYYY-MM-DD HH:MM:SS LEVEL: message` and extracts `key=value` pairs from the message. Use `--pattern` and `--field-map` for other text layouts.
+`logAnalyzer` recognizes [common log layouts](docs/cli-reference.md#recognized-log-layouts) line by line and extracts `key=value` pairs from the message. Use `--pattern` and `--field-map` for other text layouts.
+
+- **Show the last week of the package manager's log**:
+  ```bash
+  logAnalyzer /var/log/pacman.log --since 7d
+  ```
+
+- **Find the failed requests of a web server**:
+  ```bash
+  logAnalyzer access.log --expression 'status >= 500'
+  ```
 
 - **Filter by log level**:
   ```bash
@@ -103,7 +120,7 @@ By default, `logAnalyzer` reads `YYYY-MM-DD HH:MM:SS LEVEL: message` and extract
 
 - **Export errors from [JSON Lines](docs/usage-examples.md#reading-json-lines) to a CSV file**:
   ```bash
-  logAnalyzer app.jsonl --input-format json --level ERROR --format csv --output errors.csv
+  logAnalyzer app.jsonl --level ERROR --format csv --output errors.csv
   ```
 
 For more examples, see the [Quick Start Guide](docs/quick-start.md) and [Usage Examples](docs/usage-examples.md).

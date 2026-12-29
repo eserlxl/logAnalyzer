@@ -1,16 +1,18 @@
 # Quick Start
 
-This guide shows the expected log format and common `logAnalyzer` commands.
+This guide shows which logs `logAnalyzer` reads and its common commands.
 
-## Default Log Format
+## Log Formats
 
-By default, `logAnalyzer` expects lines in this format:
+`logAnalyzer` reads syslog, `pacman.log`, JSON Lines, logfmt, the logs of common servers such as nginx and PostgreSQL,
+and the usual application layouts without any option. The reference lists [every recognized layout](cli-reference.md#recognized-log-layouts) with its fields.
+The simplest one is:
 
 ```text
 YYYY-MM-DD HH:MM:SS LEVEL: message
 ```
 
-Recognized levels are `TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, `CRITICAL`, and `FATAL`. Any `key=value` pairs inside `message` (for example `status=500` or `latency_ms=42`) are extracted as custom fields automatically.
+The levels are `TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, `CRITICAL`, and `FATAL`. Any `key=value` pairs inside `message` (for example `status=500` or `latency_ms=42`) are extracted as custom fields automatically.
 
 Try it directly by piping two lines into `logAnalyzer`:
 
@@ -32,20 +34,18 @@ Keys are case-sensitive. In `id=1 用户id=2 用户id=3`, the last value for eac
 Use `--expression 'custom.id = 1 and 用户id = 3'` to match this entry.
 See the [parsing rules](cli-reference.md#parsing) for escapes and key boundaries.
 
-For [JSON Lines](usage-examples.md#reading-json-lines), use `--input-format json`.
-
 ### Parsing a Different Format
 
 Use `--pattern` with a regular expression and `--field-map` (`INDEX=FIELD[:FORMAT]`, 1-based capture groups) when your log uses another layout:
 
 ```bash
 printf '%s\n' \
-  '[2023-10-27 10:00:00] [INFO] started' \
-  '[2023-10-27 10:00:05] [ERROR] connection refused' \
+  'INFO; 27.10.2023 10:00:00; started' \
+  'ERROR; 27.10.2023 10:00:05; connection refused' \
   | logAnalyzer - \
-      --pattern '^\[([^\]]+)\] \[([A-Z]+)\] (.*)$' \
-      --field-map '1=timestamp:%Y-%m-%d %H:%M:%S' \
-      --field-map '2=level' \
+      --pattern '^([A-Z]+); ([^;]+); (.*)$' \
+      --field-map '1=level' \
+      --field-map '2=timestamp:%d.%m.%Y %H:%M:%S' \
       --field-map '3=message' \
       --level ERROR
 ```

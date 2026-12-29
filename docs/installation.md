@@ -1,6 +1,21 @@
 # Installation Guide
 
-This guide provides detailed instructions for building and installing `logAnalyzer` from source.
+This guide explains how to install `logAnalyzer` from the AUR or from source.
+
+## Arch Linux Package
+
+The AUR package `loganalyzer` holds the program `logAnalyzer` and these guides.
+`makepkg` checks the signature of the source archive, so import the signing key first:
+
+```bash
+gpg --recv-keys 2B0541BF62E91D538C55739DF677BC1E3BD7246E
+git clone https://aur.archlinux.org/loganalyzer.git
+cd loganalyzer
+makepkg -si
+```
+
+An AUR helper does the same in one step, for example `yay -S loganalyzer`, and offers to import the key.
+The package does not hold the C++ library. To use the library, build it from source as described below.
 
 ## Prerequisites
 

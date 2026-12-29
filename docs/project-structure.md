@@ -4,6 +4,7 @@ Layout of the repository:
 
 ```text
 logAnalyzer/
+├── aur/                     # Settings of the Arch Linux package.
 ├── build/                   # Out-of-source build directory (compiled binaries, libraries, fetched deps).
 ├── cmake/                   # CMake helper modules and package config templates.
 ├── docs/                    # Markdown documentation.
