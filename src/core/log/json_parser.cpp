@@ -11,7 +11,13 @@
 #include <chrono>
 #include <iostream>
 #include <initializer_list>
+#include <map>
 #include <nlohmann/json.hpp>
+#include <optional>
+#include <ranges>
+#include <set>
+#include <string_view>
+#include <vector>
 
 namespace {
 
@@ -25,14 +31,15 @@ std::string decimalText(const nlohmann::json& value) {
     return {buffer, end};
 }
 
-ErrorCode::Result<std::chrono::system_clock::time_point> parseJsonTime(const nlohmann::json& value) {
+ErrorCode::Result<std::chrono::system_clock::time_point> parseJsonTime(const nlohmann::json& value, const std::vector<std::string>& formats) {
     using namespace std::chrono;
+    if (!formats.empty()) return Utils::parseMappedTime(value.is_string() ? value.get_ref<const std::string&>() : decimalText(value), formats);
     if (value.is_string()) return Utils::parseTime(value.get_ref<const std::string&>());
 
     const auto text = decimalText(value);
     const auto point = text.find('.');
-    // With a sign, eight digits are no date: a number counts seconds.
-    if (point == std::string::npos) return Utils::parseTime(text.size() == 8 && text.front() != '-' ? '+' + text : text);
+    // With a sign, eight digits are no date: a number counts seconds. Thirteen digits before the point are milliseconds.
+    if (point >= 13) return Utils::parseTime(text.size() == 8 && text.front() != '-' ? '+' + text : text);
 
     // Subtracting whole seconds from a large double can shift a timestamp across a filter boundary.
     long long seconds = 0;
@@ -46,16 +53,42 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseJsonTime(const nlo
     return Utils::detail::checkedEpochTime(seconds, text, text.front() == '-' ? -nanos : nanos);
 }
 
+// Finds a key as it is written or, for a.b, the key b in the object a. A null value counts as missing.
+// Gives the object that holds the key and the place in it.
+std::optional<std::pair<nlohmann::json*, nlohmann::json::iterator>> findKey(nlohmann::json& object, std::string_view key) {
+    if (const auto it = object.find(key); it != object.end() && !it->is_null()) return std::pair{&object, it};
+    for (auto dot = key.find('.'); dot != std::string_view::npos; dot = key.find('.', dot + 1)) {
+        const auto outer = object.find(key.substr(0, dot));
+        if (outer == object.end() || !outer->is_object()) continue;
+        if (const auto found = findKey(*outer, key.substr(dot + 1))) return found;
+    }
+    return std::nullopt;
+}
+
+std::string textOf(nlohmann::json& value) {
+    return value.is_string() ? std::move(value.get_ref<std::string&>()) : value.dump();
+}
+
 } // namespace
 
 JsonLogParser::JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& levelMappings,
                              ParserErrorAction errorAction,
                              std::optional<std::function<void(const std::string&)>> warningLogger,
-                             bool retainRaw)
+                             bool retainRaw,
+                             std::vector<FieldMapping> fieldMappings)
     : customLevelMappings_(levelMappings),
       parserErrorAction_(errorAction),
       warningLogger_(std::move(warningLogger)),
-      retainRaw_(retainRaw) {
+      retainRaw_(retainRaw),
+      fieldMappings_(std::move(fieldMappings)) {
+    std::erase_if(fieldMappings_, [](const FieldMapping& mapping) { return !mapping.key; });
+    for (auto& mapping : fieldMappings_) {
+        if (const auto pattern = mapping.compileKvPattern(&mapping.compiledKvPatterns); !pattern) {
+            const auto message = "Warning: " + pattern.error().message;
+            if (warningLogger_) (*warningLogger_)(message);
+            else std::cerr << message << '\n';
+        }
+    }
 }
 
 ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
@@ -99,10 +132,42 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
     entry.sourceLineNumber = lineNumber;
     entry.id = Utils::generateLogEntryId(sourceFile, lineNumber, line);
 
+    // A value, the key that held it and the mapping that asked for this key, if any.
+    struct Found {
+        std::string key;
+        nlohmann::json value;
+        const FieldMapping* mapping = nullptr;
+    };
+    const bool exported = j.contains("TIMESTAMP") && j["TIMESTAMP"].is_null(); // The export writes null for an entry without a time.
+
+    // The mapping given last wins, as with the groups of a pattern. One key can fill several fields, so all are read first.
+    std::vector<Found> mapped;
+    std::set<std::string_view> used;
+    for (const auto& mapping : fieldMappings_ | std::views::reverse) {
+        if (std::ranges::contains(mapped, mapping.field, [](const Found& found) -> const auto& { return found.mapping->field; })) continue;
+        const auto place = findKey(j, *mapping.key);
+        if (!place) continue;
+        auto& value = mapped.emplace_back(*mapping.key, *place->second, &mapping).value;
+        used.insert(*mapping.key);
+        // Docker keeps the end of the line.
+        if (auto* text = value.get_ptr<std::string*>()) {
+            if (text->ends_with('\n')) text->pop_back();
+            if (text->ends_with('\r')) text->pop_back();
+        }
+    }
+    for (const auto key : used | std::views::reverse) { // The key a.b before the object a that holds it
+        if (const auto place = findKey(j, key)) place->first->erase(place->second);
+    }
+
     // Remove only the key we consume so any other aliases remain available to filters. A null value counts as a missing key.
     // The name in capitals is the one that --format ndjson writes, also for a missing value. Beside it, a key such as "level"
     // is a custom field, because the message held level=info.
-    auto findField = [&](std::initializer_list<const char*> names, bool required = true) {
+    const auto takeField = [&](LogEntryField field, std::initializer_list<const char*> names = {}, bool required = true) -> std::optional<Found> {
+        const auto own = std::ranges::find_if(mapped, [&](const Found& found) {
+            const auto* standard = std::get_if<LogEntryField>(&found.mapping->field);
+            return standard && *standard == field;
+        });
+        if (own != mapped.end()) return std::move(*own);
         for (const auto* name : names) {
             const auto it = j.find(name);
             if (it == j.end()) continue;
@@ -112,35 +177,36 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
                 continue;
             }
             // Elastic's programs describe the host in an object. Such data of their own stays a custom field.
-            if (required || !it->is_structured()) return it;
+            if (!required && it->is_structured()) continue;
+            Found found{name, std::move(*it)};
+            j.erase(it);
+            return found;
         }
-        return j.end();
+        return std::nullopt;
+    };
+    const auto wrongType = [&](const std::string& key) {
+        entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + key + "' field type");
     };
 
-    const bool exported = j.contains("TIMESTAMP"); // The export writes null for an entry without a time.
-    if (const auto it = findField({"TIMESTAMP", "timestamp", "time", "ts", "@timestamp"}); it != j.end()) {
-        if (it->is_string() || it->is_number()) {
-            auto tsRes = parseJsonTime(*it);
-            if (tsRes) {
-                entry.timestamp = *tsRes;
-            } else {
-                entry.parsingErrors.push_back(tsRes.error());
-            }
+    if (auto time = takeField(LogEntryField::TIMESTAMP, {"TIMESTAMP", "timestamp", "time", "ts", "@timestamp"})) {
+        if (time->value.is_string() || time->value.is_number()) {
+            const auto result = parseJsonTime(time->value, time->mapping ? time->mapping->formats : std::vector<std::string>{});
+            if (result) entry.timestamp = *result;
+            else entry.parsingErrors.push_back(result.error());
         } else {
-            entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
+            wrongType(time->key);
         }
-        j.erase(it);
     } else if (!exported) {
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'timestamp' field");
     }
 
-    if (const auto it = findField({"LEVEL", "level", "log.level", "lvl", "severity"}); it != j.end()) {
-        const bool numeric = it->is_number();
-        if (numeric || it->is_string()) {
+    if (auto found = takeField(LogEntryField::LEVEL, {"LEVEL", "level", "log.level", "lvl", "severity"})) {
+        const bool numeric = found->value.is_number();
+        if (numeric || found->value.is_string()) {
             static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> pinoLevels{
                 {"10", LogLevel::TRACE}, {"20", LogLevel::DEBUG}, {"30", LogLevel::INFO},
                 {"40", LogLevel::WARNING}, {"50", LogLevel::ERROR}, {"60", LogLevel::FATAL}};
-            const auto name = numeric ? decimalText(*it) : std::move(it->get_ref<std::string&>());
+            const auto name = numeric ? decimalText(found->value) : textOf(found->value);
             if (const auto level = Utils::findLogLevel(name, customLevelMappings_, numeric ? pinoLevels : Config::LogLevelMap)) {
                 entry.level = *level;
             } else {
@@ -148,56 +214,59 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
                     "Unknown log level: " + Utils::formatErrorPreview(name) + " (Line: " + std::to_string(lineNumber) + ")");
             }
         } else {
-            entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
+            wrongType(found->key);
         }
-        j.erase(it);
-    } else if (const auto mapped = customLevelMappings_.find(""); mapped != customLevelMappings_.end()) {
-        entry.level = mapped->second;
+    } else if (const auto level = customLevelMappings_.find(""); level != customLevelMappings_.end()) {
+        entry.level = level->second;
     } else {
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'level' field");
     }
 
-    auto readString = [&](std::initializer_list<const char*> names, auto& field, bool required = false, bool number = false) {
-        const auto it = findField(names, required);
-        const bool found = it != j.end();
-        if (found) {
-            if (it->is_string()) {
-                field = std::move(it->get_ref<std::string&>());
-            } else if (number && it->is_number_integer()) {
-                field = it->dump();
-            } else {
-                entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + it.key() + "' field type");
-            }
-            j.erase(it);
-        } else if (required) {
-            entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'message' field");
+    const auto readString = [&](LogEntryField type, std::initializer_list<const char*> names, auto& field, bool required = false, bool number = false) {
+        auto found = takeField(type, names, required);
+        if (!found) return false;
+        // Whoever maps a key wants its value, whatever type it has.
+        if (found->mapping || found->value.is_string() || (number && found->value.is_number_integer())) {
+            field = textOf(found->value);
+        } else {
+            wrongType(found->key);
         }
-        return found;
+        return true;
     };
-    readString({"MESSAGE", "message", "msg"}, entry.message, true);
+    if (!readString(LogEntryField::MESSAGE, {"MESSAGE", "message", "msg"}, entry.message, true)) {
+        entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'message' field");
+    }
     // Python's logging and Log4j write the thread as a number.
-    readString({"THREAD_ID", "threadId", "thread", "thread_id"}, entry.threadId, false, true);
-    readString({"MODULE", "module"}, entry.module);
-    readString({"HOST", "host", "hostname"}, entry.host);
+    readString(LogEntryField::THREAD_ID, {"THREAD_ID", "threadId", "thread", "thread_id"}, entry.threadId, false, true);
+    readString(LogEntryField::MODULE, {"MODULE", "module"}, entry.module);
+    readString(LogEntryField::HOST, {"HOST", "host", "hostname"}, entry.host);
     // Other programs use such names for data of their own, so these count only in the type that the export writes.
-    if (const auto it = j.find("SOURCE_FILE"); it != j.end() && it->is_string()) {
-        entry.sourceFile = std::move(it->get_ref<std::string&>());
+    if (const auto it = j.find("SOURCE_FILE"); !readString(LogEntryField::SOURCE_FILE, {}, entry.sourceFile) && it != j.end() && it->is_string()) {
+        entry.sourceFile = textOf(*it);
         j.erase(it);
     }
-    const auto readNumber = [&](const char* name, auto& field) {
-        if (const auto it = j.find(name); it != j.end() && (it->is_null() || it->is_number_unsigned())) {
+    const auto readNumber = [&](LogEntryField type, const char* name, const char* description, auto& field) {
+        if (auto own = takeField(type)) {
+            Utils::readNumber(textOf(own->value), field, description, entry.parsingErrors);
+        } else if (const auto it = j.find(name); it != j.end() && (it->is_null() || it->is_number_unsigned())) {
             if (it->is_null()) field = {};
             else field = it->get<size_t>();
             j.erase(it);
         }
     };
-    readNumber("LINE_NUMBER", entry.sourceLineNumber);
-    readNumber("ID", entry.id);
-    if (const auto it = j.find("STRUCTURED_FIELD"); it != j.end()) {
+    readNumber(LogEntryField::LINE_NUMBER, "LINE_NUMBER", "line number", entry.sourceLineNumber);
+    readNumber(LogEntryField::ID, "ID", "ID", entry.id);
+    std::map<std::string, std::string> pairs;
+    if (auto own = takeField(LogEntryField::STRUCTURED_FIELD)) {
+        entry.structuredData = textOf(own->value);
+        for (const auto& pattern : own->mapping->compiledKvPatterns) {
+            if (Utils::parseStructuredData(*entry.structuredData, pairs, *pattern)) break;
+        }
+    } else if (const auto it = j.find("STRUCTURED_FIELD"); it != j.end()) {
         // The export expands a text that is JSON. The key stays a custom field, because the default output leaves structured data out.
         if (!it->is_null()) entry.structuredData = it->is_string() ? it->get<std::string>() : it->dump();
     // A value of the wrong type is an error, not a reason to describe the other keys here.
-    } else if (!readString({"structuredData"}, entry.structuredData) && !j.empty()) {
+    } else if (!readString(LogEntryField::STRUCTURED_FIELD, {"structuredData"}, entry.structuredData) && !j.empty()) {
         entry.structuredData = j.dump();
     }
 
@@ -205,6 +274,11 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         if (!value.is_null()) {
             entry.customFields[key] = value.is_string() ? value.get<std::string>() : value.dump();
         }
+    }
+    // Mapped values win over keys of the same name.
+    for (auto& [name, value] : pairs) entry.customFields.insert_or_assign(name, std::move(value));
+    for (auto& own : mapped) {
+        if (const auto* name = std::get_if<std::string>(&own.mapping->field)) entry.customFields.insert_or_assign(*name, textOf(own.value));
     }
 
     if (entry.hasParsingErrors()) {
@@ -255,7 +329,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLine(std::string_view line, size
 }
 
 std::unique_ptr<ILogParser> JsonLogParser::clone() const {
-    return std::make_unique<JsonLogParser>(customLevelMappings_, parserErrorAction_, warningLogger_, retainRaw_);
+    return std::make_unique<JsonLogParser>(*this);
 }
 
 std::optional<ErrorCode::Result<LogEntry>> JsonLogParser::processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) {

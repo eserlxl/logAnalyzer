@@ -84,7 +84,7 @@ std::string findUnknownKey(const nlohmann::json& object, const std::string& sect
                            "logEntryStartPattern", "caseSensitiveParsing", "filterRules", "exportSettings",
                            "parserErrorAction", "maxMultilineBufferSize", "statisticConfigs",
                            "rootFilterExpression"}},
-        {"fieldMappings", {"field", "groupIndex", "formats", "customFieldType"}},
+        {"fieldMappings", {"field", "groupIndex", "key", "formats", "customFieldType"}},
         {"filterRules", {"field", "op", "value", "caseSensitive"}},
         {"exportSettings", {"outputPath", "format", "fieldsToExport", "includeHeader", "jsonIndent", "separator",
                             "textFormatString", "useAnsiColors", "sortBy", "sortOrder", "includeSummary"}},

@@ -216,6 +216,50 @@ TIMESTAMP,LEVEL,MESSAGE,HOST
 2026-01-01 10:00:00,ERROR,disk full,web1
 ```
 
+### JSON logs with other keys
+
+Map the keys of a program that names them differently with [`--field-map KEY=FIELD`](cli-reference.md#other-json-keys).
+Docker's log files, for example, hold the message as `log` and the output stream instead of a level:
+
+```bash
+logAnalyzer container-json.log --input-format json --field-map log=message \
+  --field-map stream=level --map-level stdout=INFO --map-level stderr=ERROR
+```
+
+For `journalctl -o json`, save the mappings and the names of its levels in a file such as `journal.json`:
+
+```json
+{
+  "fieldMappings": [
+    {"key": "__REALTIME_TIMESTAMP", "field": "timestamp"},
+    {"key": "PRIORITY", "field": "level"},
+    {"key": "MESSAGE", "field": "message"},
+    {"key": "_HOSTNAME", "field": "host"},
+    {"key": "SYSLOG_IDENTIFIER", "field": "module"}
+  ],
+  "customLogLevelMappings": {
+    "0": "FATAL", "1": "FATAL", "2": "CRITICAL", "3": "ERROR",
+    "4": "WARNING", "5": "INFO", "6": "INFO", "7": "DEBUG"
+  }
+}
+```
+
+```bash
+journalctl -o json --all --since today | logAnalyzer - --input-format json --config journal.json --min-level ERROR
+```
+
+journald writes a message with control characters as an array of byte values. Because the file maps `MESSAGE`, the array appears as the message.
+
+Other programs need these options with `--input-format json`:
+
+| Program | Options |
+| :--- | :--- |
+| Rust `tracing` | `--field-map fields.message=message --field-map target=module` |
+| Log4j `JsonLayout` | `--field-map instant.epochSecond=timestamp --field-map loggerName=module` (whole seconds) |
+| Serilog compact | `--field-map @t=timestamp --field-map @l=level --field-map @mt=message --map-level =INFO --map-level Verbose=TRACE` |
+| structlog | `--field-map event=message` |
+| python-json-logger | `--field-map asctime=timestamp --field-map levelname=level` |
+
 ### Parsing syslog and nginx logs
 
 For a syslog line such as `Dec 26 12:00:00 host sshd[42]: x`, capture the time, host, program, process ID and message. The first group also takes an ISO 8601 time, which rsyslog writes by default and `journalctl -o short-iso` prints. A time without a year uses the [year inference rule](configuration.md#fieldmappings).

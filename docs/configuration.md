@@ -79,7 +79,7 @@ This configuration parses a custom log format with a custom `session` field, map
 | `version` | string | `"1.0"` | Configuration schema version (non-empty after trimming). |
 | `includes` | array of strings | none | Other JSON configuration files to load and merge before this file. An empty array lists no files. |
 | `lineParsePattern` | string | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` | Regular expression used to parse each log entry. It must match the whole line, like [`--pattern`](cli-reference.md#parsing). |
-| `fieldMappings` | array of objects | `TIMESTAMP` (1), `LEVEL` (2), `MESSAGE` (3) | Maps capture groups in `lineParsePattern` to entry fields. Replaces defaults when specified. Must not be empty. |
+| `fieldMappings` | array of objects | `TIMESTAMP` (1), `LEVEL` (2), `MESSAGE` (3) | Maps capture groups in `lineParsePattern`, or keys of JSON input, to entry fields. Replaces defaults when specified. Must not be empty. |
 | `customLogLevelMappings` | object | `{}` | Maps custom level strings to internal log levels. |
 | `logEntryStartPattern` | string or `null` | `null` | Regular expression matching the first line of a multi-line entry. |
 | `maxMultilineBufferSize` | non-negative integer, size string, or `null` | unset (CLI default: 10 MiB) | Maximum bytes buffered for one multi-line entry. Accepts integers in bytes or size strings (`B`, `BYTES`, `K`, `KB`, `M`, `MB`, `G`, `GB`, `T`, `TB`). |
@@ -91,18 +91,20 @@ This configuration parses a custom log format with a custom `session` field, map
 | `statisticConfigs` | array of objects or `null` | `[]` | Statistics collectors to run on matched entries. |
 
 For JSON Lines, pass [`--input-format json`](cli-reference.md#json-input) on the command line.
-The input format has no configuration key. The pattern and group mappings above apply to text input.
+The input format has no configuration key. The pattern applies to text input.
 
 ### Configuration Sections
 
 #### `fieldMappings`
 
-Maps 1-based capture groups from `lineParsePattern` to standard or custom log entry fields.
+Maps 1-based capture groups from `lineParsePattern`, or the keys of JSON input, to standard or custom log entry fields.
+Text input uses the mappings with a `groupIndex` and JSON input those with a `key`, so one file can hold both.
 
 | Key | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `field` | string | yes | Target field name (non-empty after trimming). Standard names are case-insensitive; any other name creates a custom field in `customFields`. `"CUSTOM"` is reserved and rejected. |
-| `groupIndex` | positive integer | yes | 1-based capture group index (`>= 1`). Group `0` and `null` fail validation. |
+| `groupIndex` | positive integer | unless `key` is set | 1-based capture group index (`>= 1`). Group `0` fails validation, and so does `null` without a `key`. |
+| `key` | string or `null` | no | The key that supplies the field with `--input-format json`, as in [`--field-map KEY=FIELD`](cli-reference.md#other-json-keys): `{"key": "log", "field": "message"}`. |
 | `formats` | array of strings or `null` | no | Timestamp formats for `TIMESTAMP` or key-value regex patterns for `STRUCTURED_FIELD`. |
 | `customFieldType` | string or `null` | no | Optional type hint (non-empty after trimming) for programs that use the library. The CLI does not read it. Allowed only on custom fields; rejected on standard fields. |
 
@@ -193,7 +195,7 @@ Relational rules on `TIMESTAMP` accept the same times as `--start`. A local date
 You can append a space and `HH`, `HH:MM` or `HH:MM:SS`. Omitted minutes and seconds default to zero.
 ISO 8601 times require hours and minutes. Seconds default to zero, so `2026-01-01T10:30` means
 10:30:00 local time and `2026-01-01T10:30+03:00` means `2026-01-01T07:30Z`.
-You can also use Unix seconds or 13-digit milliseconds, or a relative time such as `today`, `yesterday`, `tomorrow`, `30m ago` or `in 1h`.
+You can also use a [Unix time](cli-reference.md#filtering), or a relative time such as `today`, `yesterday`, `tomorrow`, `30m ago` or `in 1h`.
 
 For `LEVEL` rules, relational operators, `EQUALS_I` and `NOT_EQUALS_I` require a recognized log level.
 The same applies to every member of an `IN` or `NOT_IN` array. The program checks names before reading
@@ -242,7 +244,7 @@ if any. Negation preserves errors.
 In a JSON filter condition, `"field": "custom.x"` matches only the literal key `custom.x`.
 The equivalent [CLI expression](cli-reference.md#expression-filter-reference) uses `custom.custom.x`.
 
-Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instants. The loader resolves the same local dates and times, ISO 8601 timestamps and relative times as `--start`. Unix seconds and 13-digit milliseconds can be JSON strings or integers. Use `DATETIME` with `datetimeFormat` for a custom format.
+Relational `TIMESTAMP` conditions with `AUTO` or no `value_type` compare instants. The loader resolves the same local dates and times, ISO 8601 timestamps and relative times as `--start`. Unix times can be JSON strings or integers. Use `DATETIME` with `datetimeFormat` for a custom format.
 
 When saving a filter, the library writes resolved timestamps in UTC, including any fractional seconds, with `datetimeFormat` set to `%Y-%m-%dT%H:%M:%SZ`. A time that is compared with a custom field is written in the same way, but with the `datetimeFormat` of that field; the loader reads such a `value` in either format. A condition without a `datetimeFormat` gets `%Y-%m-%dT%H:%M:%SZ` for its field as well. String values keep their supplied formats. Timestamps without a zone load as local time.
 

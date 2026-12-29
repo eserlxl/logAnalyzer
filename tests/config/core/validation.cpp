@@ -58,6 +58,17 @@ TEST_F(ConfigValidationTest, Validate_FieldMappingMissingGroupIndex) {
     EXPECT_THAT(errors[0], testing::HasSubstr("FieldMapping is missing required 'groupIndex'."));
 }
 
+TEST_F(ConfigValidationTest, Validate_FieldMappingWithAKeyNeedsNoGroupIndex) {
+    settings.fieldMappings = {FieldMapping(LogEntryField::MESSAGE)};
+    settings.fieldMappings[0].key = "log";
+    EXPECT_TRUE(settings.validate().empty());
+    settings.fieldMappings[0].groupIndex = 9;
+    EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("invalid group 9")));
+    settings.fieldMappings = {FieldMapping(LogEntryField::MESSAGE)};
+    settings.fieldMappings[0].key = "";
+    EXPECT_THAT(settings.validate(), testing::ElementsAre("FieldMapping 'key' must not be empty."));
+}
+
 TEST_F(ConfigValidationTest, Validate_FieldMappingGroupIndexZeroRejected) {
     settings.fieldMappings = {
         FieldMapping(LogEntryField::TIMESTAMP, std::make_optional<size_t>(0))

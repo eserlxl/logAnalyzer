@@ -72,6 +72,37 @@ TEST(ConfigUtilsTest, ParseFieldMappingString_KeepsCommasThatStartNoOtherMapping
     EXPECT_EQ(result->formats, (std::vector<std::string>{R"((\w{1,3})=(\d),)"}));
 }
 
+TEST(ConfigUtilsTest, ParseFieldMappingString_JsonInputNamesKeys) {
+    const auto read = [](std::string_view text) { return ConfigUtils::parseFieldMappingString(text, true); };
+    auto result = read(" http:status = code ");
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->key, "http:status");
+    EXPECT_FALSE(result->groupIndex);
+    EXPECT_EQ(std::get<std::string>(result->field), "code");
+    result = read("1=timestamp:%d=%m");
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->key, "1");
+    EXPECT_FALSE(result->groupIndex);
+    EXPECT_EQ(std::get<LogEntryField>(result->field), LogEntryField::TIMESTAMP);
+    EXPECT_EQ(result->formats, (std::vector<std::string>{"%d=%m"}));
+    EXPECT_FALSE(ConfigUtils::parseFieldMappingString("1=level")->key);
+    EXPECT_EQ(read("log").error().message, "Invalid field map format. Expected 'KEY=FIELD[:FORMAT]', got: log");
+    EXPECT_EQ(read(" =message").error().message, "Invalid field map format. Expected 'KEY=FIELD[:FORMAT]', got: =message");
+    EXPECT_EQ(read("log= ").error().message, "Invalid field map format. Field name cannot be empty: log=");
+    EXPECT_EQ(read("log=message,time=when").error().message, "Invalid field map 'log=message,time=when'. Repeat --field-map for each key.");
+    EXPECT_EQ(read("log=message, 1=when").error().message, "Invalid field map 'log=message, 1=when'. Repeat --field-map for each key.");
+    EXPECT_EQ(read("at=time:%F,log=message").error().message, "Invalid field map 'at=time:%F,log=message'. Repeat --field-map for each key.");
+    EXPECT_TRUE(read(R"(data=structured_field:,(\w+)=(\w+))"));
+
+    // Only the formats of the same key belong together.
+    const auto several = ConfigUtils::parseFieldMappingStrings({"a=time:%s", "b=time:%F", "a=time:%T"}, true);
+    ASSERT_TRUE(several.has_value());
+    ASSERT_EQ(several->size(), 2u);
+    EXPECT_EQ(several->at(0).key, "b");
+    EXPECT_EQ(several->at(1).key, "a");
+    EXPECT_EQ(several->at(1).formats, (std::vector<std::string>{"%T", "%s"}));
+}
+
 TEST(ConfigUtilsTest, ParseFieldMappingString_InvalidFormat_EmptyField) {
     auto result = ConfigUtils::parseFieldMappingString("1=");
     ASSERT_FALSE(result.has_value());

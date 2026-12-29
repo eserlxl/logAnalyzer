@@ -52,13 +52,13 @@ waits until analysis succeeds before opening the file.
 | `--pattern REGEX` | ECMAScript regex used to parse each log line (write `[^\]]`, not `[^]]`). It must match the whole line, or the first line of a multi-line entry. End it with `.*` to ignore the rest. Capture groups are assigned by `--field-map`. The built-in pattern matches `YYYY-MM-DD HH:MM:SS LEVEL: message`, and `key=value` pairs inside `message` are extracted as custom fields. | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` |
 | `--multiline-start-pattern REGEX` | Regex matching the start of a new multi-line entry (e.g., `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [A-Z]+:`). Continuation lines are appended to the current entry until the next match or EOF. A warning names an input without a matching line. | `(disabled)` |
 | `--max-multiline-buffer SIZE` | Limits a multi-line entry in bytes. The first line stays whole. Accepts raw bytes or a [size suffix](configuration.md#top-level-keys). `1MB` means 1,048,576 bytes. | `10MB` |
-| `--field-map MAPPING` | Maps a 1-based regex capture group to a field: `INDEX=FIELD[:FORMAT]`. Only `timestamp` and `structured_field` use a `FORMAT`. Standard names (case-insensitive): `timestamp` (`time`), `level` (`lvl`, `severity`), `message` (`msg`, `text`), `id` (`pid`), `source_file` (`source`, `sourceFile`, `file`, `filename`), `line_number` (`line`, `lineNumber`, `line_no`, `lineno`), `thread_id` (`thread`, `threadId`, `tid`, `thread-id`), `module`, `host`, `structured_field`. Unknown names become custom fields. Repeat for each group. | `1=timestamp:%Y-%m-%d %H:%M:%S`, `2=level`, `3=message` |
+| `--field-map MAPPING` | Maps a 1-based regex capture group to a field: `INDEX=FIELD[:FORMAT]`. With `--input-format json`, maps a [key](#other-json-keys): `KEY=FIELD[:FORMAT]`. Only `timestamp` and `structured_field` use a `FORMAT`. Standard names (case-insensitive): `timestamp` (`time`), `level` (`lvl`, `severity`), `message` (`msg`, `text`), `id` (`pid`), `source_file` (`source`, `sourceFile`, `file`, `filename`), `line_number` (`line`, `lineNumber`, `line_no`, `lineno`), `thread_id` (`thread`, `threadId`, `tid`, `thread-id`), `module`, `host`, `structured_field`. Unknown names become custom fields. Repeat for each group or key. | `1=timestamp:%Y-%m-%d %H:%M:%S`, `2=level`, `3=message` |
 | `--on-parse-error OPT` | `skip`/`ignore` drops unparseable lines silently. `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line. Both keep entries with field errors, which count toward the warning cap. `fail`/`throw` exits with an error status on the first unparseable line or field error and prints `Error: <file> line <n>: <reason>` to stderr. | `warn` |
 
 #### JSON input
 
 With `--input-format json`, blank lines are skipped. Malformed JSON and values such as arrays
-follow `--on-parse-error`. The text layout options `--pattern`, `--field-map` and
+follow `--on-parse-error`. The text layout options `--pattern` and
 `--multiline-start-pattern` cannot be combined with JSON input. Use `--format` to choose the output.
 
 The first key in each row that is present and not `null` supplies the field. Key names are case-sensitive.
@@ -79,8 +79,8 @@ Filters and other options use the name of the field: a key `hostname` is `host` 
 
 Timestamp, level and message are required. A missing or mistyped field, or a time in an unknown format, is a field error.
 `warn` and `skip` still keep the object, but not that value; `--text-format '{raw}'` prints the whole line. Use `fail` to reject it.
-Numeric times use Unix seconds, including fractions,
-or 13-digit milliseconds. A JSON number keeps the fraction to about 0.2 microseconds, so write
+Numeric times use Unix seconds or, with exactly 13, 16 or 19 digits, milliseconds, microseconds or nanoseconds.
+Seconds and milliseconds can have a fraction. A JSON number keeps it to about 0.2 microseconds, so write
 the time as a string if you need nanoseconds. Numeric levels use decimal keys for `--map-level` and
 `customLogLevelMappings`. By default, Pino levels `10`, `20`, `30`, `40`, `50` and `60` map to
 `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` and `FATAL` respectively.
@@ -96,6 +96,23 @@ and a thread is a string or a whole number. An object or array under one of thes
 such as `"host":{"name":"web1"}`, and other non-null keys, including unused
 aliases, are [custom fields](#expression-filter-reference). Objects and arrays keep their
 compact JSON representation. An integer beyond 64 bits keeps its digits as text. See [Reading JSON Lines](usage-examples.md#reading-json-lines).
+
+##### Other JSON keys
+
+Use `--field-map KEY=FIELD` for a log with other keys, for example `--field-map log=message`. Key names are case-sensitive here too.
+
+- A mapped key comes before the keys in the table above, which still supply the field in rows where it is missing or `null`.
+  There is no message if the key never occurs.
+- A dot reaches into nested objects: `--field-map user.name=user` reads `ann` from `{"user":{"name":"ann"}}` into the
+  custom field `user`. A key with the whole name `user.name` comes first.
+- If several mappings name one field, the last one whose key is present wins, and the other keys stay custom fields.
+  One key can fill several fields.
+- A key that supplies a field is not a custom field as well, and a line break at the end of its text is left out.
+- Where a field holds text, a number, a boolean, an object or an array becomes its compact JSON text.
+- For `timestamp`, a `FORMAT` is tried before the usual times. For `structured_field`, it extracts pairs, as in [text input](#text-input).
+
+In a configuration file, use [`key`](configuration.md#fieldmappings). A key that contains `=` can be mapped only there. See the
+[mappings for Docker, journald and other programs](usage-examples.md#json-logs-with-other-keys).
 
 #### Text input
 
@@ -170,7 +187,7 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--min-level LEVEL` | | Includes entries at or above `LEVEL` (e.g., `--min-level WARNING` includes `WARNING`, `ERROR`, `CRITICAL`, `FATAL`). Case-insensitive. Leaves out entries with an unknown level such as `SEVERE`; give it a rank with `--map-level SEVERE=ERROR`. | |
 | `--max-level LEVEL` | | Includes entries at or below `LEVEL` (e.g., `--max-level WARNING` includes `TRACE`, `DEBUG`, `INFO`, `WARNING`). Case-insensitive. Leaves out unknown levels too. | |
 | `--map-level KEY=LEVEL` | | Maps a custom level string (`KEY`) in log lines to a built-in `LEVEL` (e.g., `WRN=WARNING`). Repeat as needed. Surrounding whitespace is trimmed; `LEVEL` is case-insensitive. `=INFO` sets the level of entries that have none. | |
-| `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYYMMDD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, optionally followed by `Z` or an offset), Unix timestamps (seconds or 13-digit milliseconds), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
+| `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYYMMDD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, optionally followed by `Z` or an offset), Unix timestamps (seconds, or milliseconds, microseconds or nanoseconds with 13, 16 or 19 digits), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
 | `--end TIME` | | Includes entries before `TIME`; an entry at exactly `TIME` is not included. Accepts the same formats as `--start`. | |
 | `--since DURATION` | | Shorthand for `--start "DURATION ago"`. Accepts `us`, `ms`, `s`, `m`, `h` or `d` (e.g., `350ms`, `30m`, `1h`). Cannot be combined with `--start`. | |
 | `--duration DURATION` | | Sets the window length (`us`, `ms`, `s`, `m`, `h`, `d`). Pair with exactly one of `--start`, `--since` or `--end`. With `--end`, the window runs backwards from that time. | |
@@ -183,7 +200,8 @@ and omitted seconds default to zero. `2026-01-01T10:30` uses local time, while
 
 Unix seconds accept an optional sign and a dot followed by one to nine digits.
 For example, `1735689600.123456` means `2025-01-01T00:00:00.123456Z` and `-0.5` is
-half a second before the epoch. Only integers with exactly 13 digits count as milliseconds.
+half a second before the epoch. Integers with exactly 13, 16 or 19 digits count
+milliseconds, microseconds or nanoseconds. Milliseconds accept a fraction too.
 Eight digits that begin with `19` or `20` are a date, so `20260103` means `2026-01-03`.
 Bounds, timestamp filters, timestamp captures without a format and JSON timestamp strings
 all use these rules.

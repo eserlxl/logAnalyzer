@@ -12,7 +12,8 @@ public:
     JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& levelMappings,
                   ParserErrorAction errorAction,
                   std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt,
-                  bool retainRaw = false);
+                  bool retainRaw = false,
+                  std::vector<FieldMapping> fieldMappings = {}); // Only those with a key apply to JSON input.
 
     // ILogParser overrides
     ErrorCode::Result<LogEntry> parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const override;
@@ -28,7 +29,7 @@ public:
 
     // These are not applicable for a pure JSON parser that doesn't use regex patterns
     std::string getPatternString() const override { return "json"; }
-    const std::vector<FieldMapping>& getFieldMappings() const override { return emptyFieldMappings_; }
+    const std::vector<FieldMapping>& getFieldMappings() const override { return fieldMappings_; }
     const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& getCustomLevelMappings() const override { return customLevelMappings_; }
     std::optional<std::string> getLogEntryStartPatternString() const override { return std::nullopt; }
     size_t getCurrentBufferedLineCount() const override { return 0; } // JSON parsing is line-by-line, no buffering
@@ -41,7 +42,7 @@ private:
     ParserErrorAction parserErrorAction_;
     std::optional<std::function<void(const std::string&)>> warningLogger_;
     bool retainRaw_;
-    std::vector<FieldMapping> emptyFieldMappings_; // JSON parser doesn't use traditional FieldMappings
+    std::vector<FieldMapping> fieldMappings_;
 
     ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const;
     void warnParseError(std::string_view line, size_t lineNumber, const std::string& sourceFile,

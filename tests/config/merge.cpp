@@ -82,6 +82,14 @@ TEST(MergeTest, PartialMergePreservesCustomFieldMappings) {
     EXPECT_EQ(std::get<LogEntryField>(base.fieldMappings[3].field), LogEntryField::LEVEL);
 }
 
+TEST(MergeTest, AKeyMakesADefaultMappingANewOne) {
+    LogAnalyzerSettings base;
+    LogAnalyzerSettings overlay;
+    overlay.fieldMappings[2].key = "log";
+    base.merge(overlay);
+    EXPECT_EQ(base.fieldMappings[2].key, "log");
+}
+
 TEST(MergeTest, ReplacedFieldsKeepTheirPlaceAndNewFieldsTheirOrder) {
     std::vector<FieldMapping> base{{"a", 1}, {"b", 2}, {"a", 3}, {"c", 4}};
     ConfigUtils::mergeFieldMappings(base, {{"d", 5}, {"a", 6}, {"e", 7}, {"d", 8}, {"a", 9}});
@@ -90,6 +98,37 @@ TEST(MergeTest, ReplacedFieldsKeepTheirPlaceAndNewFieldsTheirOrder) {
         merged += std::get<std::string>(mapping.field) + std::to_string(mapping.groupIndex.value()) + ' ';
     }
     EXPECT_EQ(merged, "a6 a9 b2 c4 d5 e7 d8 ");
+}
+
+TEST(MergeTest, AGroupAndAKeyOfOneFieldLeaveEachOtherAlone) {
+    const auto names = [](const std::vector<FieldMapping>& mappings) {
+        std::string text;
+        for (const auto& mapping : mappings) {
+            if (mapping.groupIndex) text += std::to_string(*mapping.groupIndex);
+            text += mapping.key.value_or("") + ' ';
+        }
+        return text;
+    };
+    LogAnalyzerSettings settings;
+    settings.merge(LogAnalyzerSettings::fromJson(R"({"fieldMappings": [{"key": "log", "field": "message"}]})").value());
+    EXPECT_EQ(names(settings.fieldMappings), "1 2 3 log ");
+    settings.addFieldMapping(LogEntryField::MESSAGE, 4);
+    EXPECT_EQ(names(settings.fieldMappings), "1 2 4 log ");
+
+    std::vector<FieldMapping> base{{"a", 1}, {"a", 2}};
+    base[1].key = "both";
+    std::vector<FieldMapping> mappings{{"a", 3}, {"a", std::nullopt}};
+    mappings[1].key = "key";
+    ConfigUtils::mergeFieldMappings(base, mappings);
+    EXPECT_EQ(names(base), "3 key ");
+
+    // Among the keys of one field the last one wins, so the new ones keep their order.
+    base = {{"a", 1}, {"b", 2}};
+    mappings = {{"a", std::nullopt}, {"a", 3}};
+    mappings[0].key = "first";
+    mappings[1].key = "last";
+    ConfigUtils::mergeFieldMappings(base, mappings);
+    EXPECT_EQ(names(base), "first 3last 2 ");
 }
 
 TEST(MergeTest, CollectionMergeIsAdditive) {

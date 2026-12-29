@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include <gtest/gtest.h>
+#include "config/utils.h"
 #include "core/log/json_parser.h"
 #include "filter/parser.h"
 #include <chrono>
@@ -168,6 +169,130 @@ TEST(JsonLogParserTest, SourceLineNumberAndIdNeedTheTypeOfTheExport) {
     EXPECT_EQ(other->customFields, (std::map<std::string, std::string>{{"SOURCE_FILE", "5"}, {"LINE_NUMBER", "-1"}, {"ID", "a-7"}}));
 }
 
+namespace {
+
+// Reads one line with the given --field-map options.
+LogEntry readMapped(const std::vector<std::string>& maps, const std::string& line, ParserErrorAction action = ParserErrorAction::Ignore) {
+    const auto mappings = ConfigUtils::parseFieldMappingStrings(maps, true);
+    if (!mappings) throw std::runtime_error(mappings.error().message);
+    const JsonLogParser parser({{"stderr", LogLevel::ERROR}, {"6", LogLevel::INFO}}, action, std::nullopt, false, *mappings);
+    return parser.clone()->parseLine(line, 7, "app.jsonl").value();
+}
+
+using CustomFields = std::map<std::string, std::string>;
+
+} // namespace
+
+TEST(JsonLogParserTest, AMappedKeyComesBeforeTheStandardOnes) {
+    const std::vector<std::string> maps{"log=message", "stream=level", "app=module"};
+    auto entry = readMapped(maps, R"({"time":0,"level":"INFO","log":"own\r\n","message":"standard","stream":"stderr","app":"a","module":"b"})");
+    EXPECT_FALSE(entry.hasParsingErrors()) << entry.getParsingErrorsAsString();
+    EXPECT_EQ(entry.message, "own");
+    EXPECT_EQ(entry.level, LogLevel::ERROR);
+    EXPECT_EQ(entry.module, "a");
+    // The other names keep their usual part, here as unused aliases.
+    EXPECT_EQ(entry.customFields, (CustomFields{{"level", "INFO"}, {"message", "standard"}, {"module", "b"}}));
+    EXPECT_EQ(entry.structuredData, R"({"level":"INFO","message":"standard","module":"b"})");
+
+    // A missing key and null leave the field to the standard names.
+    for (const std::string missing : {"", R"("log":null,"stream":null,"app":null,)"}) {
+        entry = readMapped(maps, "{" + missing + R"("time":0,"level":"INFO","message":"standard\n"})");
+        EXPECT_FALSE(entry.hasParsingErrors()) << entry.getParsingErrorsAsString();
+        EXPECT_EQ(entry.message, "standard\n");
+        EXPECT_EQ(entry.level, LogLevel::INFO);
+        EXPECT_FALSE(entry.module);
+        EXPECT_TRUE(entry.customFields.empty());
+    }
+}
+
+TEST(JsonLogParserTest, TheMappingGivenLastWinsAndOneKeyFillsSeveralFields) {
+    auto entry = readMapped({"event=message", "log=message", "time=timestamp", "time=when", "thread=host"},
+                            R"({"time":"1970-01-01T00:00:05Z","level":"INFO","event":"e","log":"l","thread":"web1"})");
+    EXPECT_FALSE(entry.hasParsingErrors()) << entry.getParsingErrorsAsString();
+    EXPECT_EQ(entry.message, "l");
+    EXPECT_EQ(entry.timestamp, std::chrono::sys_seconds(std::chrono::seconds(5)));
+    EXPECT_EQ(entry.host, "web1");
+    EXPECT_FALSE(entry.threadId); // "thread" is the host here.
+    EXPECT_EQ(entry.customFields, (CustomFields{{"event", "e"}, {"when", "1970-01-01T00:00:05Z"}}));
+    entry = readMapped({"event=message", "log=message"}, R"({"time":0,"level":"INFO","event":"e"})");
+    EXPECT_EQ(entry.message, "e");
+}
+
+TEST(JsonLogParserTest, ADotReachesIntoNestedObjects) {
+    const std::vector<std::string> maps{"fields.message=message", "k8s.pod.name=pod"};
+    auto entry = readMapped(maps, R"({"time":0,"level":"INFO","fields":{"message":"hi","n":3},"k8s":{"pod":{"name":"p1"},"x":1}})");
+    EXPECT_FALSE(entry.hasParsingErrors()) << entry.getParsingErrorsAsString();
+    EXPECT_EQ(entry.message, "hi");
+    EXPECT_EQ(entry.customFields, (CustomFields{{"fields", R"({"n":3})"}, {"k8s", R"({"pod":{},"x":1})"}, {"pod", "p1"}}));
+    // A key that itself contains the dot comes first, at each level.
+    entry = readMapped(maps, R"({"time":0,"level":"INFO","fields.message":"flat","fields":{"message":"nested"},"k8s.pod":{"name":"p2"},"k8s":5})");
+    EXPECT_EQ(entry.message, "flat");
+    EXPECT_EQ(entry.customFields, (CustomFields{{"fields", R"({"message":"nested"})"}, {"k8s", "5"}, {"k8s.pod", "{}"}, {"pod", "p2"}}));
+    entry = readMapped(maps, R"({"time":0,"level":"INFO","fields.message":null,"fields":{"message":"nested"},"k8s":{"pod":null}})");
+    EXPECT_EQ(entry.message, "nested");
+    EXPECT_FALSE(entry.customFields.contains("pod"));
+    // Both k8s and k8s.pod are objects, and only the second one has the name.
+    entry = readMapped(maps, R"({"time":0,"level":"INFO","k8s":{"x":1},"k8s.pod":{"name":"p3"}})");
+    EXPECT_EQ(entry.customFields["pod"], "p3");
+    entry = readMapped({"a=whole", "a.b.c=part"}, R"({"time":0,"level":"INFO","message":"m","a":{"b.c":1},"a.b":{"c":2}})");
+    EXPECT_EQ(entry.customFields, (CustomFields{{"whole", R"({"b.c":1})"}, {"part", "1"}, {"a.b", R"({"c":2})"}}));
+}
+
+TEST(JsonLogParserTest, AMappedKeyMayHoldAnyTypeWhereTheFieldIsText) {
+    const std::vector<std::string> maps{"a=message", "b=module", "c=host", "d=source_file", "e=thread", "f=structured_field", "g=x", "h=line", "i=id"};
+    auto entry = readMapped(maps, R"({"time":0,"level":"INFO","a":{"k":[1,"ü"]},"b":5,"c":true,"d":1.5,"e":-7,"f":[1],"g":false,"h":" 12 ","i":34})");
+    EXPECT_FALSE(entry.hasParsingErrors()) << entry.getParsingErrorsAsString();
+    EXPECT_EQ(entry.message, R"({"k":[1,"ü"]})");
+    EXPECT_EQ(entry.module, "5");
+    EXPECT_EQ(entry.host, "true");
+    EXPECT_EQ(entry.sourceFile, "1.5");
+    EXPECT_EQ(entry.threadId, "-7");
+    EXPECT_EQ(entry.structuredData, "[1]");
+    EXPECT_EQ(entry.sourceLineNumber, 12u);
+    EXPECT_EQ(entry.id, 34u);
+    EXPECT_EQ(entry.customFields, (CustomFields{{"x", "false"}}));
+
+    entry = readMapped({"a=time", "b=level", "h=line", "i=id"}, R"({"a":[1],"b":true,"h":"x","i":-1,"message":"m"})");
+    EXPECT_EQ(entry.getParsingErrorsAsString(), "Invalid 'a' field type; Invalid 'b' field type; "
+              "Failed to convert line number to unsigned integer: 'x'; Failed to convert ID to unsigned integer: '-1'");
+    EXPECT_EQ(entry.sourceLineNumber, 7u);
+    EXPECT_TRUE(entry.customFields.empty());
+}
+
+TEST(JsonLogParserTest, AMappedTimeTriesItsFormatsFirst) {
+    const std::vector<std::string> maps{"at=timestamp:%Y%m%d%H%M", "at=timestamp:%d.%m.%Y %H.%M"};
+    const auto expected = readMapped({}, R"({"time":"2026-05-04 10:20","level":"INFO","message":"m"})").timestamp;
+    ASSERT_TRUE(expected);
+    for (const std::string text : {R"("04.05.2026 10.20")", "202605041020", R"("2026-05-04T10:20")"}) {
+        const auto entry = readMapped(maps, R"({"level":"INFO","message":"m","at":)" + text + "}");
+        EXPECT_FALSE(entry.hasParsingErrors()) << entry.getParsingErrorsAsString();
+        EXPECT_EQ(entry.timestamp, expected) << text;
+    }
+    EXPECT_EQ(readMapped(maps, R"({"level":"INFO","message":"m","at":"noon"})").getParsingErrorsAsString(),
+              "The time 'noon' does not exist or does not match '%d.%m.%Y %H.%M', '%Y%m%d%H%M'");
+
+    // Without its key the entry has no time, and only the null of the export says so on purpose.
+    EXPECT_EQ(readMapped({"TIMESTAMP=received"}, R"({"TIMESTAMP":0,"level":"INFO","message":"m"})").getParsingErrorsAsString(),
+              "Missing 'timestamp' field");
+    EXPECT_FALSE(readMapped({"TIMESTAMP=received"}, R"({"TIMESTAMP":null,"level":"INFO","message":"m"})").hasParsingErrors());
+}
+
+TEST(JsonLogParserTest, AMappedTextGivesItsPairs) {
+    const auto entry = readMapped({"msg=message", R"(msg=structured_field:(\w+)=(\w+))", "code=status"},
+                                  R"({"time":0,"level":"INFO","msg":"took=12 status=500","took":"other","code":7})");
+    EXPECT_EQ(entry.message, "took=12 status=500");
+    EXPECT_EQ(entry.structuredData, "took=12 status=500");
+    EXPECT_EQ(entry.customFields, (CustomFields{{"took", "12"}, {"status", "7"}}));
+}
+
+TEST(JsonLogParserTest, GroupMappingsDoNotApply) {
+    const JsonLogParser parser({}, ParserErrorAction::Throw, std::nullopt, false, {FieldMapping(LogEntryField::MESSAGE, std::optional<size_t>(1))});
+    EXPECT_TRUE(parser.getFieldMappings().empty());
+    const auto entry = parser.parseLine(R"({"1":"one","time":0,"level":"INFO","message":"m"})", 1, "app.jsonl");
+    ASSERT_TRUE(entry) << entry.error().message;
+    EXPECT_EQ(entry->message, "m");
+}
+
 TEST(JsonLogParserTest, NumericTimestampsAndLevelsUseTheConfiguredMappingsAndClockRange) {
     using namespace std::chrono_literals;
     ::setenv("TZ", "UTC0", 1);
@@ -179,7 +304,8 @@ TEST(JsonLogParserTest, NumericTimestampsAndLevelsUseTheConfiguredMappingsAndClo
     } cases[] = {
         {"1700000000", 1700000000s}, {"1700000000123", 1700000000123ms},
         {"1700000000.123", 1700000000123ms}, {"-0.25", -250ms},
-        {"-1700000000123", -1700000000123ms}, {"1.25e-6", 1250ns}
+        {"-1700000000123", -1700000000123ms}, {"1.25e-6", 1250ns},
+        {"1700000000123.5", 1700000000123500us}, {"-1700000000123.5", -1700000000123500us}
     };
     for (const auto& [number, sinceEpoch] : cases) {
         SCOPED_TRACE(number);
@@ -193,7 +319,7 @@ TEST(JsonLogParserTest, NumericTimestampsAndLevelsUseTheConfiguredMappingsAndClo
     const auto mapped = parser.parseLine(R"({"time":1,"lvl":50,"msg":"ok"})", 2, "app.jsonl");
     ASSERT_TRUE(mapped);
     EXPECT_EQ(mapped->level, LogLevel::WARNING);
-    for (const auto* number : {"999999999999", "18446744073709551615", "1e100"}) {
+    for (const auto* number : {"999999999999", "18446744073709551615", "1e100", "17000000001234.5"}) {
         const auto bad = parser.parseLine(
             std::string(R"({"timestamp":)") + number + R"(,"level":30,"message":"bad"})", 3, "app.jsonl");
         ASSERT_FALSE(bad) << number;

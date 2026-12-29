@@ -10,11 +10,15 @@
 class JsonLogParserFactory : public ILogParserFactory {
 public:
     std::unique_ptr<ILogParser> createParser(const LogAnalyzerSettings& settings) override {
+        for (const auto& mapping : settings.fieldMappings) {
+            if (mapping.key && !mapping.compileKvPattern()) return nullptr; // As for text input
+        }
         return std::make_unique<JsonLogParser>(
             settings.customLogLevelMappings,
             settings.parserErrorAction.value_or(ParserErrorAction::Warn),
             std::nullopt,
-            settings.exportSettings.usesRawText()
+            settings.exportSettings.usesRawText(),
+            settings.fieldMappings
         );
     }
 

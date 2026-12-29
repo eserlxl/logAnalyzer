@@ -43,7 +43,7 @@ LogAnalyzerSettings makeSettings() {
 - `static LogAnalyzerSettings createDefault()` returns the same defaults as `LogAnalyzerSettings{}`. When you construct settings with a different pattern, supply the field mappings too.
 - `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true, std::vector<std::string>* loadedFiles = nullptr, std::set<std::string>* unsetVariables = nullptr)` resolves [includes](configuration.md#configuration-includes) relative to each file, optionally expands environment variables, and validates the merged settings. Pass a vector to record the canonical paths of the main file and its includes, and a set to learn which variables in values are not set.
 - `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)` parses and validates a JSON string. It rejects a non-empty `includes` list because the string has no file path. Use `fromFile` to load includes.
-- `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones.
+- `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones. A mapping with only a `key` leaves those with only a `groupIndex` alone, and the other way round.
 - `std::string toJson() const`: Serializes settings to JSON.
 - `std::vector<std::string> validate() const`: Returns validation error messages (empty when valid).
 - `setLineParsePattern(std::string p)`: Sets the regex for parsing lines. It must match the whole line.
@@ -127,7 +127,9 @@ it with `LogAnalyzer`. It uses the [same keys and aliases as the CLI](cli-refere
 The name that the NDJSON export writes, such as `TIMESTAMP`, comes before the other keys of its field, even with `null`.
 Otherwise only the first key for a field whose value is not null is consumed, even if the value has the wrong type.
 An object or array under an optional key such as `host` is a custom field instead.
-Numeric timestamps are Unix seconds with an optional fraction or 13-digit milliseconds.
+A mapping in `fieldMappings` with a [`key`](configuration.md#fieldmappings) names another key for its field.
+Numeric timestamps are Unix seconds or, with exactly 13, 16 or 19 digits, milliseconds, microseconds or nanoseconds.
+Seconds and milliseconds can have a fraction.
 Numeric levels use their decimal text for lookup in `customLogLevelMappings` before
 the default Pino mappings.
 

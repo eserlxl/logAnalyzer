@@ -269,6 +269,24 @@ TEST_F(FieldMappingTest, FromJson_LargestGroupIndexIsRead) {
     EXPECT_EQ(fm.groupIndex, largest);
 }
 
+TEST_F(FieldMappingTest, FromJson_AKeyStandsInForTheGroup) {
+    const auto read = [](const char* text) { return nlohmann::json::parse(text).get<FieldMapping>(); };
+    auto fm = read(R"({"field": "message", "key": " log "})");
+    EXPECT_EQ(fm.key, " log ");
+    EXPECT_FALSE(fm.groupIndex);
+    EXPECT_EQ(nlohmann::json(fm).dump(), R"({"field":"MESSAGE","formats":[],"key":" log "})");
+    fm = read(R"({"field": "message", "key": "log", "groupIndex": 3})");
+    EXPECT_EQ(fm.groupIndex, 3u);
+    EXPECT_EQ(nlohmann::json(fm).dump(), R"({"field":"MESSAGE","formats":[],"groupIndex":3,"key":"log"})");
+    fm = read(R"({"field": "message", "key": null, "groupIndex": 3})");
+    EXPECT_FALSE(fm.key);
+    EXPECT_EQ(nlohmann::json(fm).dump(), R"({"field":"MESSAGE","formats":[],"groupIndex":3})");
+    for (const auto* wrong : {R"({"field": "message"})", R"({"field": "message", "key": null})", R"({"field": "message", "key": ""})",
+                              R"({"field": "message", "key": 3})", R"({"field": "message", "key": "log", "groupIndex": "3"})"}) {
+        EXPECT_THROW(read(wrong), nlohmann::json::exception) << wrong;
+    }
+}
+
 TEST_F(FieldMappingTest, FromJson_StructuredFieldWithRegex) {
     nlohmann::json j = {
         {"field", "STRUCTURED_FIELD"},

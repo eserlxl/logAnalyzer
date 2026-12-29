@@ -129,12 +129,16 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStric
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid Unix timestamp: " + formatErrorPreview(input)));
     }
 
-    if (ptr == end && digits.size() == 13) {
-        const auto millis = milliseconds(value);
-        const auto whole = floor<seconds>(millis);
-        return checkedEpochTime(whole.count(), input, millis - whole);
-    }
-    return checkedEpochTime(value, input, input.starts_with('-') ? -fraction : fraction);
+    if (input.starts_with('-')) fraction = -fraction;
+
+    // As seconds, a time with so many digits would lie far beyond the range of the clock.
+    const auto precise = [&](auto time) {
+        return checkedEpochTime(duration_cast<seconds>(time).count(), input, time % seconds(1) + fraction / 1000);
+    };
+    if (ptr - digits.data() == 13) return precise(milliseconds(value));
+    if (ptr == end && digits.size() == 16) return precise(microseconds(value));
+    if (ptr == end && digits.size() == 19) return precise(nanoseconds(value));
+    return checkedEpochTime(value, input, fraction);
 }
 
 std::optional<std::string> withoutFraction(const std::string& text, const std::string& format,
@@ -628,6 +632,17 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
     for (const auto& format : formats) tried += (tried.empty() ? "'" : ", '") + format + "'";
     return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed,
                                             "The time '" + formatErrorPreview(timeStr) + "' does not exist or does not match " + tried));
+}
+
+std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
+parseMappedTime(const std::string& timeStr, const std::vector<std::string>& formats) {
+    auto result = parseTimeWithFormats(timeStr, formats);
+    if (!result && result.error().code != Code::ConversionError && !formats.empty()) {
+        // The user can compare the text with the formats, so their error stays.
+        auto standard = parseTime(timeStr);
+        if (standard || standard.error().code == Code::ConversionError) return standard;
+    }
+    return result;
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> validateTimestampCliOption(const std::string &tsStr) {

@@ -309,6 +309,20 @@ TEST_F(ParserSelectionTest, RegexFactoryRejectsInvalidSettingsWithoutReplacingPa
     EXPECT_EQ(analyzer.getSettings().lineParsePattern, pattern);
 }
 
+TEST_F(ParserSelectionTest, JsonFactoryRejectsAnInvalidPatternWithoutReplacingParser) {
+    auto factory = std::make_shared<JsonLogParserFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));
+    ASSERT_TRUE(analyzer.selectParser("json"));
+    auto* parser = analyzer.getCurrentParser();
+    const auto previous = analyzer.getSettings();
+    auto settings = previous;
+    settings.fieldMappings.push_back({LogEntryField::STRUCTURED_FIELD, std::nullopt, {"[unclosed"}});
+    settings.fieldMappings.back().key = "data";
+    EXPECT_FALSE(analyzer.setSettings(settings));
+    EXPECT_EQ(analyzer.getCurrentParser(), parser);
+    EXPECT_EQ(analyzer.getSettings().fieldMappings.size(), previous.fieldMappings.size());
+}
+
 TEST_F(ParserSelectionTest, SettingsSnapshotsBelongToTheCaller) {
     LogAnalyzer other(LogAnalyzerSettings(R"(^(other)$)"));
     const auto& first = analyzer.getSettings();

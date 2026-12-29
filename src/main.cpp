@@ -197,6 +197,11 @@ bool loadAndValidateSettings(
             return false;
         }
     }
+    if (cliOptions.inputFormat != "json" &&
+        std::ranges::none_of(analyzerSettings.fieldMappings, [](const auto& mapping) { return mapping.groupIndex.has_value(); })) {
+        std::cerr << "Configuration error: 'fieldMappings' has no 'groupIndex' for text input. Its keys need --input-format json.\n";
+        return false;
+    }
 
     return true;
 }
@@ -463,29 +468,31 @@ void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLI
             std::cerr << "Warning: The filter compares '" << *text << "' as text, letter by letter, not as a number.\n";
         }
     });
-    if (options.inputFormat != "json") {
+    const bool json = options.inputFormat == "json";
+    if (!json) {
         patterns.push_back(settings.lineParsePattern);
         patterns.push_back(settings.logEntryStartPattern.value_or(""));
-        for (const auto& mapping : settings.fieldMappings) {
-            const auto* field = std::get_if<LogEntryField>(&mapping.field);
-            if (field && *field == LogEntryField::STRUCTURED_FIELD) {
-                patterns.insert(patterns.end(), mapping.formats.begin(), mapping.formats.end());
+    }
+    for (const auto& mapping : settings.fieldMappings) {
+        if (json ? !mapping.key : !mapping.groupIndex) continue; // For the other kind of input
+        const auto* field = std::get_if<LogEntryField>(&mapping.field);
+        if (field && *field == LogEntryField::STRUCTURED_FIELD) {
+            patterns.insert(patterns.end(), mapping.formats.begin(), mapping.formats.end());
+            continue;
+        }
+        for (const auto& format : mapping.formats) {
+            if (!field || *field != LogEntryField::TIMESTAMP) {
+                std::cerr << "Warning: The format '" << format
+                          << "' has no effect. Only the fields timestamp and structured_field use one.\n";
                 continue;
             }
-            for (const auto& format : mapping.formats) {
-                if (!field || *field != LogEntryField::TIMESTAMP) {
-                    std::cerr << "Warning: The format '" << format
-                              << "' has no effect. Only the fields timestamp and structured_field use one.\n";
-                    continue;
-                }
-                // Only the letters: dMYHMS for %d.%M.%Y %H:%M:%S. The month stands beside a day or a year, the minute beside an
-                // hour or a second, and each of them once.
-                static const std::regex other("%[nt%]|%[EO]?(.)|[^%]");
-                static const std::regex mixedUp("M.*[MTR]|[TR].*M|^(?!.*[MTR]).*(m.*[mDFbB]|[DFbB].*m)|(^|[^HIklpSTRz])M(?![HIklpSTRz])|"
-                                                "(^|[^aAbBdejuwyYCgGUVW])m(?![aAbBdejuwyYCgGUVW])");
-                if (std::regex_search(std::regex_replace(format, other, "$1"), mixedUp)) {
-                    std::cerr << "Warning: The time format '" << format << "' seems to mix up %m, the month, and %M, the minute.\n";
-                }
+            // Only the letters: dMYHMS for %d.%M.%Y %H:%M:%S. The month stands beside a day or a year, the minute beside an
+            // hour or a second, and each of them once.
+            static const std::regex other("%[nt%]|%[EO]?(.)|[^%]");
+            static const std::regex mixedUp("M.*[MTR]|[TR].*M|^(?!.*[MTR]).*(m.*[mDFbB]|[DFbB].*m)|(^|[^HIklpSTRz])M(?![HIklpSTRz])|"
+                                            "(^|[^aAbBdejuwyYCgGUVW])m(?![aAbBdejuwyYCgGUVW])");
+            if (std::regex_search(std::regex_replace(format, other, "$1"), mixedUp)) {
+                std::cerr << "Warning: The time format '" << format << "' seems to mix up %m, the month, and %M, the minute.\n";
             }
         }
     }
@@ -517,13 +524,19 @@ std::string hintAboutPairs(const CLIConfig::CLIOptions& options, const std::stri
     return (options.inputFormat == "json" ? " A key NAME that fills no standard field is " : " A pair NAME=VALUE in a message is ") + spelling + '.';
 }
 
-// For a field that no entry has: a JSON log can hold these keys all the same, but the reader takes them for standard fields.
-std::string hintAboutKey(const CLIConfig::CLIOptions& options, std::string key) {
-    static const std::map<std::string, std::string> fields{
+// For a field that no entry has: a JSON log can hold these keys all the same, but the reader takes them for other fields.
+std::string hintAboutKey(const RunContext& run, std::string key) {
+    if (run.cliOptions.inputFormat != "json") return "";
+    std::map<std::string, std::string> fields{
         {"hostname", "host"}, {"ts", "timestamp"}, {"@timestamp", "timestamp"}, {"log.level", "level"}};
+    for (const auto& mapping : run.analyzer.getSettings().fieldMappings) {
+        if (!mapping.key) continue;
+        const auto* field = std::get_if<LogEntryField>(&mapping.field);
+        fields[*mapping.key] = field ? Utils::toLower(Utils::logEntryFieldToString(*field)) : std::get<std::string>(mapping.field);
+    }
     if (key.starts_with("custom.")) key.erase(0, 7);
     const auto field = fields.find(key);
-    if (options.inputFormat != "json" || field == fields.end()) return "";
+    if (field == fields.end()) return "";
     return " JSON input reads the key '" + key + "' as '" + field->second + "'.";
 }
 
@@ -587,7 +600,7 @@ public:
             } else {
                 std::cerr << "Warning: No entry has the field '" << name << "' that the filter asks for."
                           << ((custom ? condition.customField->starts_with("custom.") : field != LogEntryField::TIMESTAMP) ? pairs : "")
-                          << hintAboutKey(options, name) << '\n';
+                          << hintAboutKey(run, name) << '\n';
             }
         }
     }
@@ -706,13 +719,13 @@ bool isRepeated(const LogEntry& entry, const CLIConfig::CLIOptions& options, std
 }
 
 // A misspelled name would otherwise give other results than expected without a word.
-void warnAboutMissingField(std::string_view effect, const CLIConfig::CLIOptions& options, const std::string& field,
+void warnAboutMissingField(std::string_view effect, const RunContext& run, const std::string& field,
                            std::span<const std::string> more = {}) {
     const auto isStandard = [](const std::string& name) { return Utils::stringToLogEntryField(name) != LogEntryField::UNKNOWN; };
     std::cerr << "Warning: " << effect << ", because none has '" << field << '\'';
     for (const auto& name : more) std::cerr << " and '" << name << '\'';
-    std::cerr << '.' << (isStandard(field) || std::ranges::any_of(more, isStandard) ? hintAboutPairs(options) : "") << hintAboutKey(options, field);
-    for (const auto& name : more) std::cerr << hintAboutKey(options, name);
+    std::cerr << '.' << (isStandard(field) || std::ranges::any_of(more, isStandard) ? hintAboutPairs(run.cliOptions) : "") << hintAboutKey(run, field);
+    for (const auto& name : more) std::cerr << hintAboutKey(run, name);
     std::cerr << '\n';
 }
 
@@ -790,7 +803,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     }
     if (intervalWriteFailed) return std::nullopt;
     if (!cliOptions.dedupField.empty() && streamDedupSeen.empty() && streamMatchCount + streamSkipCount != 0) {
-        warnAboutMissingField("--dedup-field kept every entry read", cliOptions, cliOptions.dedupField, cliOptions.additionalDedupFields);
+        warnAboutMissingField("--dedup-field kept every entry read", run, cliOptions.dedupField, cliOptions.additionalDedupFields);
     }
 
     if (cliOptions.countOnly) {
@@ -893,12 +906,12 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
         matchCount = filteredEntries.size();
         if (matchCount != 0 && !sortFieldFound) {
             const auto& custom = exportSettings.customSortField;
-            warnAboutMissingField("--sort-by left the entries in time order", cliOptions,
+            warnAboutMissingField("--sort-by left the entries in time order", run,
                                   custom.empty() ? Utils::toLower(Utils::sortByToString(sortBy)) : "custom." + custom);
         }
     }
     if (deduplicate && matchCount != 0 && !dedupFieldFound && seenKeys.empty()) {
-        warnAboutMissingField("--dedup-field kept every entry read", cliOptions, cliOptions.dedupField, cliOptions.additionalDedupFields);
+        warnAboutMissingField("--dedup-field kept every entry read", run, cliOptions.dedupField, cliOptions.additionalDedupFields);
     }
 
     const auto skip = cliOptions.last ? matchCount - std::min(matchCount, *cliOptions.last)

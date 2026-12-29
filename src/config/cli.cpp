@@ -368,7 +368,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
            maxBufferSize = *size;
        });
 
-    app.add_option("--field-map", appOptions.fieldMaps, "Map regex capture group to a field (e.g., '1=timestamp:%Y-%m-%d %H:%M:%S')");
+    app.add_option("--field-map", appOptions.fieldMaps, "Map a regex capture group, or a key of JSON input, to a field (e.g., '1=timestamp:%Y-%m-%d %H:%M:%S' or 'log=message')");
 
     std::vector<const char*> formats{"text", "json", "ndjson", "csv", "xml"};
     std::string formatNames;
@@ -559,7 +559,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     }
 
     if (appOptions.inputFormat == "json") {
-        for (const auto* option : {"--pattern", "--field-map", "--multiline-start-pattern"}) {
+        for (const auto* option : {"--pattern", "--multiline-start-pattern"}) {
             if (app.count(option)) {
                 return std::unexpected(ErrorCode::Error(::Code::InvalidCLIOption,
                     std::string(option) + " cannot be used with --input-format json."));
@@ -576,7 +576,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     appOptions.maxMultilineBufferSize = maxBufferSize;
 
     // Process field maps from CLI options
-    auto parsedFieldMapsResult = ConfigUtils::parseFieldMappingStrings(appOptions.fieldMaps);
+    auto parsedFieldMapsResult = ConfigUtils::parseFieldMappingStrings(appOptions.fieldMaps, appOptions.inputFormat == "json");
     if (!parsedFieldMapsResult) {
         return std::unexpected(parsedFieldMapsResult.error());
     }

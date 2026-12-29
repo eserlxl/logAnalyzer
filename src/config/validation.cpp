@@ -66,8 +66,9 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
         errors.push_back("'fieldMappings' cannot be empty for parsing to work.");
     }
     for (const auto& fm : fieldMappings) {
+        if (fm.key && fm.key->empty()) errors.push_back("FieldMapping 'key' must not be empty.");
         if (!fm.groupIndex) {
-            errors.push_back("FieldMapping is missing required 'groupIndex'.");
+            if (!fm.key) errors.push_back("FieldMapping is missing required 'groupIndex'.");
         } else if (*fm.groupIndex == 0 || (groupCount && *fm.groupIndex > *groupCount)) {
             const auto* field = std::get_if<LogEntryField>(&fm.field);
             const auto name = field ? Utils::logEntryFieldToString(*field) : std::get<std::string>(fm.field);

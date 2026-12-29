@@ -233,13 +233,88 @@ TEST(CliJsonInputTest, RejectsUnknownFormatsAndTextLayoutOptions) {
     const auto invalid = runProgram({"-", "--input-format", "xml"});
     EXPECT_NE(invalid.exitCode, 0);
     EXPECT_TRUE(invalid.err.contains("--input-format"));
-    for (const std::string option : {"--pattern", "--field-map", "--multiline-start-pattern"}) {
-        const auto result = runProgram({"-", option, option == "--field-map" ? "1=message" : "(.*)",
-                                        "--input-format", "json"});
+    for (const std::string option : {"--pattern", "--multiline-start-pattern"}) {
+        const auto result = runProgram({"-", option, "(.*)", "--input-format", "json"});
         EXPECT_NE(result.exitCode, 0);
         EXPECT_TRUE(result.err.contains("--input-format")) << result.err;
         EXPECT_TRUE(result.err.contains(option)) << result.err;
     }
+}
+
+TEST(CliJsonInputTest, FieldMapsReadTheKeysOfOtherPrograms) {
+    // Docker, journalctl, Rust's tracing and Serilog
+    const auto read = [](std::vector<std::string> args, const std::string& input) {
+        args.insert(args.begin(), {"-", "--input-format", "json"});
+        const auto batch = runProgram(args, {.input = input});
+        EXPECT_EQ(batch.exitCode, 0);
+        EXPECT_EQ(batch.err, "");
+        args.emplace_back("--stream");
+        EXPECT_EQ(runProgram(args, {.input = input}).out, batch.out);
+        return batch.out;
+    };
+    EXPECT_EQ(read({"--field-map", "log=message", "--field-map", "stream=level", "--map-level", "stdout=INFO", "--map-level", "stderr=ERROR"},
+                   R"({"log":"up\n","stream":"stdout","time":"2026-01-01T10:00:00.123456789Z"})" "\n"
+                   R"({"log":"no db\r\n","stream":"stderr","time":"2026-01-01T10:00:01Z"})" "\n"),
+              "2026-01-01 10:00:00 INFO: up\n2026-01-01 10:00:01 ERROR: no db\n");
+    EXPECT_EQ(read({"--field-map", "__REALTIME_TIMESTAMP=timestamp", "--field-map", "PRIORITY=level", "--field-map", "_HOSTNAME=host",
+                    "--field-map", "SYSLOG_IDENTIFIER=module", "--map-level", "3=ERROR", "--min-level", "ERROR",
+                    "--text-format", "{timestamp:%F %T.%6N} {level} {host} {module} {message}"},
+                   R"({"__REALTIME_TIMESTAMP":"1767261600123456","PRIORITY":"3","MESSAGE":"failed","_HOSTNAME":"web1","SYSLOG_IDENTIFIER":"sshd"})" "\n"),
+              "2026-01-01 10:00:00.123456 ERROR web1 sshd failed\n");
+    EXPECT_EQ(read({"--field-map", "fields.message=message", "--field-map", "fields.yaks=yaks", "--expression", "yaks > 2",
+                    "--format", "csv", "--csv-fields", "level,message,yaks,fields,target"},
+                   R"({"timestamp":"2026-01-01T10:00:00Z","level":"INFO","fields":{"message":"shave","yaks":3,"ok":true},"target":"app"})" "\n"
+                   R"({"timestamp":"2026-01-01T10:00:01Z","level":"INFO","fields":{"message":"rest","yaks":1},"target":"app"})" "\n"),
+              "LEVEL,MESSAGE,yaks,fields,target\nINFO,shave,3,\"{\"\"ok\"\":true}\",app\n");
+    EXPECT_EQ(read({"--field-map", "@t=timestamp", "--field-map", "@l=level", "--field-map", "@mt=message", "--map-level", "=INFO"},
+                   R"({"@t":"2026-01-01T10:00:00Z","@mt":"Hello, {User}","User":"ann"})" "\n"
+                   R"({"@t":"2026-01-01T10:00:01Z","@mt":"Failed","@l":"Error"})" "\n"),
+              "2026-01-01 10:00:00 INFO: Hello, {User}\n2026-01-01 10:00:01 ERROR: Failed\n");
+}
+
+TEST(CliJsonInputTest, AConfigurationFileCanNameKeysAndGroups) {
+    TempDir dir;
+    const auto json = dir.write("app.jsonl", R"({"time":0,"log":"own","msg":"standard","level":"INFO","at":1})" "\n");
+    const auto text = dir.write("app.log", "INFO text\n");
+    const auto keys = dir.write("keys.json", R"({"fieldMappings":[{"key":"log","field":"message"},{"key":"at","field":"timestamp"}]})");
+    const auto both = dir.write("both.json", R"json({"lineParsePattern":"(\\w+) (.*)","fieldMappings":[{"key":"log","field":"message"},
+        {"groupIndex":1,"field":"level"},{"groupIndex":2,"field":"message"}]})json");
+    const std::vector<std::string> output{"--format", "csv", "--csv-fields", "timestamp,level,message,at"};
+    const auto run = [&](std::vector<std::string> args) {
+        args.insert(args.end(), output.begin(), output.end());
+        const auto result = runProgram(args);
+        EXPECT_EQ(result.err, "");
+        return result.out;
+    };
+    const std::string header = "TIMESTAMP,LEVEL,MESSAGE,at\n";
+    EXPECT_EQ(run({json, "--input-format", "json", "--config", keys}), header + "1970-01-01 00:00:01,INFO,own,\"\"\n");
+    // The option replaces the mappings of its field and keeps the others.
+    EXPECT_EQ(run({json, "--input-format", "json", "--config", keys, "--field-map", "msg=message"}), header + "1970-01-01 00:00:01,INFO,standard,\"\"\n");
+    EXPECT_EQ(run({json, "--input-format", "json", "--config", both}), header + "1970-01-01 00:00:00,INFO,own,1\n");
+    EXPECT_EQ(run({text, "--config", both}), header + "\"\",INFO,text,\"\"\n");
+
+    const auto refused = runProgram({text, "--config", keys});
+    EXPECT_EQ(refused.exitCode, 1);
+    EXPECT_EQ(refused.err, "Configuration error: 'fieldMappings' has no 'groupIndex' for text input. Its keys need --input-format json.\n");
+}
+
+TEST(CliJsonInputTest, FieldMapsWithKeysAreChecked) {
+    const auto errors = [](std::vector<std::string> args) {
+        args.insert(args.begin(), "-");
+        return runProgram(args, {.input = R"({"time":0,"level":"INFO","log":"m"})" "\n"}).err;
+    };
+    EXPECT_EQ(errors({"--field-map", "log=message"}), "Invalid group index in field map: log=message (a key needs --input-format json)\n");
+    const std::vector<std::string> json{"--input-format", "json", "--field-map"};
+    const auto withMap = [&](const std::string& map) {
+        auto args = json;
+        args.push_back(map);
+        return errors(args);
+    };
+    EXPECT_EQ(withMap("log=message"), "");
+    EXPECT_EQ(withMap("log=message,time=when"), "Invalid field map 'log=message,time=when'. Repeat --field-map for each key.\n");
+    EXPECT_EQ(withMap("log=message:%Y"), "Warning: The format '%Y' has no effect. Only the fields timestamp and structured_field use one.\n");
+    EXPECT_TRUE(withMap("log=structured_field:[").contains("Invalid regex pattern for STRUCTURED_FIELD: ["));
+    EXPECT_TRUE(withMap("time=timestamp:%Y-%M-%d").contains("seems to mix up %m, the month, and %M, the minute."));
 }
 
 TEST(CliJsonInputTest, TextRemainsTheDefaultEvenForJsonlFiles) {

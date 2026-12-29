@@ -151,6 +151,10 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>& formats);
 
+// Tries the formats of a field mapping and then those of parseTime.
+std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
+parseMappedTime(const std::string& timeStr, const std::vector<std::string>& formats);
+
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> validateTimestampCliOption(const std::string &tsStr);
 
 std::expected<std::pair<std::chrono::system_clock::time_point, std::chrono::system_clock::time_point>, ErrorCode::Error>

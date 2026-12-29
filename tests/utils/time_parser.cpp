@@ -502,7 +502,7 @@ TEST(ParseTimeEdgeCases, UnixFractionsUseSignedSecondsAndRequireCompleteDigits) 
     EXPECT_EQ(Utils::parseTime("+1.000000001"), epoch + 1s + 1ns);
     EXPECT_EQ(Utils::parseTime("-0.5"), epoch - 500ms);
     EXPECT_EQ(Utils::parseTime("-1.25"), epoch - 1250ms);
-    EXPECT_EQ(Utils::parseTime("0000000001000.0"), epoch + 1000s);
+    EXPECT_EQ(Utils::parseTime("0000000001000.0"), epoch + 1s);
     EXPECT_EQ(Utils::parseTime("0000000001000"), epoch + 1s);
     EXPECT_EQ(Utils::parseTime("1000"), epoch + 1000s);
     for (const char* text : {"1.", ".5", "-.5", "+-1.2", "1.2.3", "1,5", "1.1234567890", "1.5s"}) {
@@ -511,11 +511,31 @@ TEST(ParseTimeEdgeCases, UnixFractionsUseSignedSecondsAndRequireCompleteDigits) 
     }
 }
 
+TEST(ParseTimeEdgeCases, TheNumberOfDigitsTellsTheUnitOfAUnixTime) {
+    using namespace std::chrono;
+    const auto day = sys_days{2025y/January/1};
+    EXPECT_EQ(Utils::parseTime("1735689600"), day);
+    EXPECT_EQ(Utils::parseTime("1735689600123"), day + 123ms);
+    EXPECT_EQ(Utils::parseTime("1735689600123.4567"), day + 123456700ns);
+    EXPECT_EQ(Utils::parseTime("-1735689600000.5"), sys_days{} - (day - sys_days{}) - 500us);
+    EXPECT_EQ(Utils::parseTime(" 1735689600123456 "), day + 123456us);
+    EXPECT_EQ(Utils::parseTime("1735689600123456789"), day + 123456789ns);
+    EXPECT_EQ(Utils::parseTime("-1735689600123456"), sys_days{} - (day - sys_days{}) - 123456us);
+    EXPECT_EQ(Utils::parseTime("9223372036854775807"), system_clock::time_point::max());
+    EXPECT_EQ(Utils::parseTime("-9223372036854775808"), system_clock::time_point::min());
+    for (const char* text : {"17356896001234", "173568960012345", "17356896001234567", "173568960012345678", "9999999999999",
+                             "9999999999999999", "9223372036854775808", "17356896001234567890", "1735689600123456.5"}) {
+        const auto result = Utils::parseTime(text);
+        ASSERT_FALSE(result) << text;
+        EXPECT_EQ(result.error().code, Code::ConversionError) << text;
+    }
+}
+
 TEST(ParseTimeEdgeCases, UnixFractionsRespectBothClockLimits) {
     using namespace std::chrono;
     EXPECT_EQ(Utils::parseTime("-9223372036.854775808"), system_clock::time_point::min());
     EXPECT_EQ(Utils::parseTime("9223372036.854775807"), system_clock::time_point::max());
-    for (const char* text : {"-9223372036.854775809", "9223372036.854775808", "1735689600123.5",
+    for (const char* text : {"-9223372036.854775809", "9223372036.854775808", "17356896001234.5",
                              "9223372036854775808.0"}) {
         SCOPED_TRACE(text);
         const auto result = Utils::parseTime(text);

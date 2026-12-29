@@ -4,23 +4,29 @@
 #include "config/core.h"
 #include "config/utils.h"
 #include <algorithm>
-#include <iterator>
 
 void ConfigUtils::mergeFieldMappings(std::vector<FieldMapping>& base, const std::vector<FieldMapping>& mappings) {
     // The new list replaces a field as a whole: it may name one field several times.
     // The field keeps its place, because the parser lets a later mapping overwrite an earlier one.
     std::vector<FieldMapping> merged;
-    for (const auto& old : base) {
-        if (!std::ranges::contains(mappings, old.field, &FieldMapping::field)) {
-            merged.push_back(old);
-        } else if (!std::ranges::contains(merged, old.field, &FieldMapping::field)) {
-            std::ranges::copy_if(mappings, std::back_inserter(merged),
-                                 [&](const FieldMapping& mapping) { return mapping.field == old.field; });
+    std::vector<bool> placed(mappings.size());
+    const auto place = [&](const auto& belongsHere) {
+        for (size_t i = 0; i < mappings.size(); ++i) {
+            if (placed[i] || !belongsHere(mappings[i])) continue;
+            merged.push_back(mappings[i]);
+            placed[i] = true;
         }
+    };
+    for (const auto& old : base) {
+        // Text input reads a group and JSON input a key, so a mapping with only one of them leaves the other kind alone.
+        const bool replaced = std::ranges::any_of(mappings, [&](const FieldMapping& mapping) {
+            return mapping.field == old.field && (mapping.key.has_value() == old.key.has_value() ||
+                                                  mapping.groupIndex.has_value() == old.groupIndex.has_value());
+        });
+        if (replaced) place([&](const FieldMapping& mapping) { return mapping.field == old.field; });
+        else merged.push_back(old);
     }
-    std::ranges::copy_if(mappings, std::back_inserter(merged), [&](const FieldMapping& mapping) {
-        return !std::ranges::contains(base, mapping.field, &FieldMapping::field);
-    });
+    place([](const FieldMapping&) { return true; });
     base = std::move(merged);
 }
 
@@ -61,7 +67,7 @@ void LogAnalyzerSettings::merge(const LogAnalyzerSettings& other) {
     static const auto defaults = LogAnalyzerSettings{}.fieldMappings;
     const bool defaultMappings = std::ranges::equal(other.fieldMappings, defaults,
         [](const FieldMapping& a, const FieldMapping& b) {
-            return a.field == b.field && a.groupIndex == b.groupIndex && a.formats == b.formats &&
+            return a.field == b.field && a.groupIndex == b.groupIndex && a.key == b.key && a.formats == b.formats &&
                    a.customFieldType == b.customFieldType && a.compiledKvPattern == b.compiledKvPattern;
         });
     if (!defaultMappings) {

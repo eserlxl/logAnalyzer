@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "core/log/parser_utils.h"
+#include "utils/string.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -256,6 +257,19 @@ size_t extractErrorLineNumber(const ErrorCode::Error& err, size_t fallbackLineNu
         }
     }
     return fallbackLineNumber;
+}
+
+void readNumber(std::string_view captured, std::optional<size_t>& target, const char* name, std::vector<ErrorCode::Error>& errors) {
+    const auto text = trim(std::string(captured));
+    if (text.empty()) return;
+    size_t number = 0;
+    const char* end = text.data() + text.size();
+    if (const auto [ptr, ec] = std::from_chars(text.data(), end, number); ec == std::errc{} && ptr == end) {
+        target = number;
+    } else {
+        errors.emplace_back(Code::ConversionError,
+            "Failed to convert " + std::string(name) + " to unsigned integer: '" + formatErrorPreview(text) + "'");
+    }
 }
 
 std::regex compileRegex(const std::string& pattern, std::regex::flag_type flags) {

@@ -60,7 +60,7 @@ enum class LogEntryField {
   STRUCTURED_FIELD
 };
 
-// Defines the mapping from a regex capture group to a LogEntry field
+// Defines the mapping from a regex capture group, or from a key of JSON input, to a LogEntry field
 struct FieldMapping {
   std::variant<LogEntryField, std::string> field;
   std::optional<size_t> groupIndex; // Use std::optional to represent unset index
@@ -69,6 +69,7 @@ struct FieldMapping {
   using KvPattern = std::shared_ptr<const std::regex>;
   KvPattern compiledKvPattern; // The first pattern remains available to single-pattern callers.
   std::vector<KvPattern> compiledKvPatterns;
+  std::optional<std::string> key; // For JSON input: the key, or a.b for the key b in the object a. Text input reads groupIndex.
 
   // Default constructor
   FieldMapping() : field(LogEntryField::UNKNOWN) {}
@@ -148,9 +149,10 @@ namespace Utils {
 // --- JSON Conversion for FieldMapping ---
 inline void to_json(nlohmann::json& j, const FieldMapping& fm) {
     j = nlohmann::json::object();
+    if (fm.key) j["key"] = *fm.key;
     if (fm.groupIndex) {
         j["groupIndex"] = *fm.groupIndex;
-    } else {
+    } else if (!fm.key) {
         j["groupIndex"] = nullptr;
     }
     // Handle the variant for field
@@ -169,17 +171,22 @@ inline void to_json(nlohmann::json& j, const FieldMapping& fm) {
 
 inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
     fm = FieldMapping{};
-    // Required fields check
-    if (!j.contains("groupIndex")) {
-         throw nlohmann::json::parse_error::create(101, 0, "FieldMapping must contain 'groupIndex'", &j);
+    if (const auto key = j.find("key"); key != j.end() && !key->is_null()) {
+        if (!key->is_string() || key->get_ref<const std::string&>().empty()) {
+            throw nlohmann::json::type_error::create(302, "FieldMapping 'key' must be a non-empty string or null", &j);
+        }
+        fm.key = key->get<std::string>();
     }
 
-    if (const auto& groupIndex = j.at("groupIndex"); groupIndex.is_number_integer()) {
-        if (!groupIndex.is_number_unsigned() && groupIndex.get<long long>() < 0) {
+    const auto groupIndex = j.find("groupIndex");
+    if (groupIndex == j.end()) {
+        if (!fm.key) throw nlohmann::json::parse_error::create(101, 0, "FieldMapping must contain 'groupIndex' or 'key'", &j);
+    } else if (groupIndex->is_number_integer()) {
+        if (!groupIndex->is_number_unsigned() && groupIndex->get<long long>() < 0) {
             throw nlohmann::json::type_error::create(302, "FieldMapping 'groupIndex' must be non-negative when provided", &j);
         }
-        fm.groupIndex = groupIndex.get<size_t>();
-    } else if (!groupIndex.is_null()) {
+        fm.groupIndex = groupIndex->get<size_t>();
+    } else if (!groupIndex->is_null()) {
         throw nlohmann::json::type_error::create(302, "FieldMapping 'groupIndex' must be an integer or null", &j);
     }
 

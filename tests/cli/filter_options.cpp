@@ -358,6 +358,11 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
                   "Warning: No entry has the field 'hostname' that the filter asks for. JSON input reads the key 'hostname' as 'host'.\r\n"
                   "Warning: No entry has the field 'log.level' that the filter asks for. JSON input reads the key 'log.level' as 'level'.\r\n");
         EXPECT_EQ(messages({"--expression", "hostname = web"}, lines), "Warning: No entry has the field 'hostname' that the filter asks for.\r\n");
+        EXPECT_EQ(messages({"--input-format", "json", "--field-map", "host=site", "--field-map", "log=message", "--expression", "host = web and custom.log = x"},
+                           R"({"timestamp":"2026-01-01 10:00:00","level":"INFO","log":"x","host":"web"})" "\n"),
+                  "Warning: No entry has the field 'host' that the filter asks for. A key NAME that fills no standard field is custom.NAME in --expression."
+                  " JSON input reads the key 'host' as 'site'.\r\n"
+                  "Warning: No entry has the field 'log' that the filter asks for. JSON input reads the key 'log' as 'message'.\r\n");
 
         // Every entry has a file and a line of its own, in JSON input an ID too, and they hide keys of these names.
         const std::string keys = R"({"timestamp":"2026-01-01 10:00:00","time":"5","level":"INFO","severity":"low","msg":"x","pid":7,"source":"s","file":"a.go"})" "\n"

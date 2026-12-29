@@ -9,7 +9,6 @@
 #include "utils/time.h"
 #include "utils/string.h"
 #include <array>
-#include <charconv>
 #include <iostream>
 #include <utility>
 
@@ -205,22 +204,11 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         entry.parsingErrors.emplace_back(Code::MalformedLogEntry,
             "Unknown log level: " + Utils::formatErrorPreview(value) + " (Line: " + std::to_string(lineNumber) + ")");
     };
-    const auto readNumber = [&](const std::string& captured, std::optional<size_t>& target, const char* name) {
-        const auto text = Utils::trim(captured);
-        if (text.empty()) return;
-        size_t number = 0;
-        const char* end = text.data() + text.size();
-        if (const auto [ptr, ec] = std::from_chars(text.data(), end, number); ec == std::errc{} && ptr == end) {
-            target = number;
-        } else {
-            entry.parsingErrors.emplace_back(Code::ConversionError,
-                "Failed to convert " + std::string(name) + " to unsigned integer: '" + Utils::formatErrorPreview(text) + "'");
-        }
-    };
     for (const auto& mapping : fieldMappings) {
         const auto* standardField = std::get_if<LogEntryField>(&mapping.field);
         const size_t groupIndex = mapping.groupIndex.value_or(0);
         if (groupIndex == 0 || groupIndex > groupCount) {
+            if (!mapping.groupIndex && mapping.key) continue; // For JSON input
             if (standardField && *standardField != LogEntryField::CUSTOM) {
                 const auto problem = mapping.groupIndex ? "Regex group index " + std::to_string(groupIndex) + " out of bounds for "
                                                         : std::string("No regex group index specified for ");
@@ -244,12 +232,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                         emptyTimestamp();
                         break;
                     }
-                    auto result = Utils::parseTimeWithFormats(extractedValue, mapping.formats);
-                    if (!result && result.error().code != Code::ConversionError && !mapping.formats.empty()) {
-                        // The user can compare the text with the formats, so their error stays.
-                        auto standard = Utils::parseTime(extractedValue);
-                        if (standard || standard.error().code == Code::ConversionError) result = std::move(standard);
-                    }
+                    auto result = Utils::parseMappedTime(extractedValue, mapping.formats);
                     if (result.has_value()) {
                         entry.timestamp = result.value();
                     } else {
@@ -280,7 +263,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     entry.sourceFile = std::move(extractedValue);
                     break;
                 case LogEntryField::LINE_NUMBER:
-                    readNumber(extractedValue, entry.sourceLineNumber, "line number");
+                    Utils::readNumber(extractedValue, entry.sourceLineNumber, "line number", entry.parsingErrors);
                     break;
                 case LogEntryField::MODULE:
                     entry.module = std::move(extractedValue);
@@ -296,7 +279,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     break;
                 }
                 case LogEntryField::ID:
-                    readNumber(extractedValue, entry.id, "ID");
+                    Utils::readNumber(extractedValue, entry.id, "ID", entry.parsingErrors);
                     break;
                 case LogEntryField::CUSTOM:
                     // Custom fields as LogEntryField::CUSTOM should not happen,

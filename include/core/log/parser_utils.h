@@ -7,9 +7,11 @@
 #include "core/error.h"
 #include <istream>
 #include <map>
+#include <optional>
 #include <regex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Utils {
     bool isBlank(std::string_view text);
@@ -27,6 +29,9 @@ namespace Utils {
 
     // Extract a positive line number stored in err.jsonPath, or fall back to fallbackLineNumber.
     size_t extractErrorLineNumber(const ErrorCode::Error& err, size_t fallbackLineNumber);
+
+    // Read a whole number into target. A blank text leaves it as it is, and so does any other text, which is an error of the entry.
+    void readNumber(std::string_view captured, std::optional<size_t>& target, const char* name, std::vector<ErrorCode::Error>& errors);
 
     // std::regex takes the global locale of the program, and a Turkish one does not pair the letters I and i.
     std::regex compileRegex(const std::string& pattern, std::regex::flag_type flags = std::regex::ECMAScript);
