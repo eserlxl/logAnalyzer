@@ -335,6 +335,29 @@ TEST(CliBasicsTest, HelpExitsZero) {
         line.erase(0, line.find_first_not_of(' '));
         EXPECT_TRUE(res.out.contains(line)) << line; // The help breaks a line that is too long.
     }
+    EXPECT_TRUE(res.out.contains("Only file paths can be listed together"));
+    EXPECT_TRUE(res.out.contains("repeat the option for each value"));
+    EXPECT_TRUE(res.out.contains("A comma-separated list is one argument"));
+    EXPECT_TRUE(res.out.contains("docs/cli-reference.md in the source tree"));
+    EXPECT_TRUE(res.out.contains("https://github.com/eserlxl/logAnalyzer/blob/main/docs/cli-reference.md"));
+}
+
+TEST(CliBasicsTest, HelpExplainsStatisticsAndDeduplication) {
+    const auto result = runProgram({"--help"});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+
+    // CLI11 wraps descriptions between words.
+    std::istringstream words(result.out);
+    std::string help;
+    for (std::string word; words >> word;) help += word + ' ';
+    EXPECT_TRUE(help.contains("--stats-output TEXT Write only final JSON reports"));
+    EXPECT_TRUE(help.contains("--stats-interval UINT:POSITIVE With --stream"));
+    EXPECT_TRUE(help.contains("cumulative reports to stderr every N results after deduplication and pagination"));
+    EXPECT_TRUE(help.contains("even with --count"));
+    EXPECT_TRUE(help.contains("With --last, reports wait for EOF"));
+    EXPECT_TRUE(help.contains("Standard names ignore case"));
+    EXPECT_TRUE(help.contains("source (source_file, sourceFile)"));
+    EXPECT_TRUE(help.contains("custom.sourceFile for sourceFile= in a message"));
 }
 
 TEST(CliBasicsTest, StreamMatchesBatchForSmallValidFile) {

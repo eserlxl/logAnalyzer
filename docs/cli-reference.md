@@ -5,6 +5,9 @@ Command-line options for `logAnalyzer`. Run `logAnalyzer --help` for the built-i
 Every option that takes a value requires nonempty text. Both `--keyword ""` and `--keyword=` are errors.
 Omit an option to keep its default or the value from the configuration file.
 
+Only the list of input files accepts several arguments at once. In `--keyword disk full`, `full` is a file path.
+To require both words, use `--keyword disk --keyword full`. In `--csv-fields level,message`, the list is one argument.
+
 Quote filenames and filters that contain brackets so the shell leaves them intact.
 For example, `logAnalyzer '[app]' --regex '[0-9]'` reads the file named `[app]` and selects messages containing a digit.
 Use `--keyword '[app]'` to match the literal text including the brackets.
@@ -473,7 +476,7 @@ For example, `--dedup-field custom.host --dedup-field req` keeps one entry per r
 messages contain pairs such as `host=web1 req=7`. A warning tells when no entry has the fields.
 Standard names ignore case and include `level`, `message`, `sourceFile` (`source`, `source_file`), `id`,
 `lineNumber` (`line_number`, `line`), `threadId` (`thread_id`, `thread`, `tid`), `module`, `host` and `timestamp` (`time`).
-Custom keys are case-sensitive. Use `custom.` when a custom key shares a standard name.
+Custom keys are case-sensitive. Use `custom.` for a shared name, as in `custom.sourceFile` for `sourceFile=` in a message.
 
 In `--text-format`, placeholders can repeat. Braces in field values and unknown placeholders stay literal.
 
@@ -570,7 +573,7 @@ of distinct keys, occupied time buckets, numeric samples or timestamps retained.
 | :--- | :--- | :--- |
 | `--stats NAME` | Enables one collector in either mode. Repeat for more reports. See the names and parameters below. | |
 | `--stats-output PATH` | Writes the final reports to `PATH`, one JSON object per enabled collector, even when no entries match. `-` means standard output. | `(stderr)` |
-| `--stats-interval N` | In `--stream` mode, writes cumulative reports to stderr every `N` results (`N > 0`) without resetting the collectors. Ignored with a warning in batch mode. | |
+| `--stats-interval N` | With `--stream`, writes cumulative reports to stderr every `N` [results on the page](#processing-order) (`N > 0`), even with `--count`. With `--last`, reports wait until EOF. Ignored with a warning in batch mode. | |
 | `--top-n N` | Deprecated. Supplies a fallback size for every `TOP_MESSAGES` collector from the configuration file or `--stats`. A collector's own `top_n` or inline size (e.g., `top_messages:5`) takes precedence. | `10` |
 | `--stats-window SEC` | Counts entries in `SEC`-second buckets. Equivalent to `--stats time_bucket_histogram:SEC`. Deprecated. | |
 | `--find-gaps MS` | Reports gaps between adjacent entries longer than `MS` milliseconds. Equivalent to `--stats find_gaps:MS`. Deprecated. | |

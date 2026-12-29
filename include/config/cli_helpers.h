@@ -43,6 +43,9 @@ inline bool shouldUseColor(Config::ColorOption opt, bool isTerminal,
 // runnable starting point instead of only the flat option list.
 inline std::string usageExamples() {
     return
+        "Only file paths can be listed together. For options marked '...',\n"
+        "repeat the option for each value. A comma-separated list is one argument.\n"
+        "\n"
         "Examples:\n"
         "  logAnalyzer app.log --level ERROR\n"
         "  logAnalyzer app.log --keyword database --keyword timeout --logic OR\n"
@@ -51,7 +54,8 @@ inline std::string usageExamples() {
         "  logAnalyzer app.log --stats count_by_level --stats 'percentile_stats:latency_ms'\n"
         "  cat app.log | logAnalyzer - --level WARN\n"
         "\n"
-        "See docs/cli-reference.md for the full option reference.";
+        "See docs/cli-reference.md in the source tree or read it online at\n"
+        "https://github.com/eserlxl/logAnalyzer/blob/main/docs/cli-reference.md";
 }
 
 } // namespace CLIConfigHelpers

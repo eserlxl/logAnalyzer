@@ -417,12 +417,15 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     // Delimiter removed to support complex strings with commas.
     // Multiple stats should be provided via multiple --stats flags.
 
-    app.add_option("--stats-output", appOptions.statsOutputPath, "Write statistics JSON to this file instead of stderr");
+    app.add_option("--stats-output", appOptions.statsOutputPath, "Write only final JSON reports to this file (- for stdout)");
 
     app.add_option_function<std::string>("--dedup-field", [&](const std::string& field) {
         if (appOptions.dedupField.empty()) appOptions.dedupField = field;
         else appOptions.additionalDedupFields.push_back(field);
-    }, "Keep the first entry per unique value. Repeat to match all fields together. Standard fields: level, message, source (alias: source_file), id, lineNumber (alias: line_number, line), threadId (alias: thread_id, thread, tid), module, host, timestamp (alias: time). Any other name, or custom.KEY, is a custom field key.")
+    }, "Keep the first entry per key. Repeat to combine fields. Standard names ignore case and include "
+       "level, message, source (source_file, sourceFile), id, lineNumber (line_number, line), "
+       "threadId (thread_id, thread, tid), module, host and timestamp (time). Other names are case-sensitive "
+       "custom keys. Use custom.sourceFile for sourceFile= in a message.")
        ->trigger_on_parse();
     app.add_flag("--dedup-keep-last", appOptions.dedupKeepLast, "With --dedup-field, keep the last entry per key (batch mode only; ignored with --stream).");
     app.add_flag("--exit-code", appOptions.exitCodeMode, "Exit with status 0 if the result has an entry, 1 if it has none, 2 after an error (as grep does, for scripting).");
@@ -430,7 +433,9 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     const auto positiveSize = decimalInteger(std::size_t{1});
     const auto positiveInt = decimalInteger(1);
 
-    app.add_option("--stats-interval", appOptions.statsInterval, "In stream mode: emit a partial stats report every N matching entries (N must be > 0)")
+    app.add_option("--stats-interval", appOptions.statsInterval,
+        "With --stream, send cumulative reports to stderr every N results after deduplication and pagination, "
+        "even with --count. With --last, reports wait for EOF.")
        ->transform(positiveSize);
 
     app.add_option("--top-n", appOptions.topMessagesCount, "Number of top messages to show for top_messages statistic (Deprecated: use --stats \"type=TOP_MESSAGES,top_n=X\")")

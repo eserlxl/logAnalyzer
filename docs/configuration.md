@@ -381,7 +381,7 @@ Use `%%N` for a literal `%N`. Default timestamps keep whole-second precision.
 **`textFormatString` placeholders:**
 - `{timestamp}` prints the local timestamp to whole seconds
 - `{timestamp:FORMAT}` uses the same format as `datetimeFormat`, for example `{timestamp:%H:%M:%S.%3N}`
-- `{level}` uses ANSI colors when enabled. `UNKNOWN` has no color.
+- `{level}`: log level (colorized when `useAnsiColors` is `true`, except `UNKNOWN`)
 - `{message}`: log message
 - `{raw}` preserves the original header and buffered continuation lines
 - `{id}`: entry ID
