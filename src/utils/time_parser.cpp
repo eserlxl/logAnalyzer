@@ -303,27 +303,6 @@ bool parseStandardDateTimeTm(std::string_view text, std::string_view format, std
 }
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
-localMidnightOffsetDays(std::chrono::system_clock::time_point now, int dayOffset) {
-    using namespace std::chrono;
-    const std::time_t nowT = floor<seconds>(now.time_since_epoch()).count();
-    std::tm midnight{};
-    std::tm local{};
-    if (!localtime_r(&nowT, &local)) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to determine local time."));
-    }
-    const year_month_day date{sys_days{year{local.tm_year + 1900} / (local.tm_mon + 1) / local.tm_mday} + days{dayOffset}};
-    midnight.tm_year = static_cast<int>(date.year()) - 1900;
-    midnight.tm_mon = static_cast<unsigned>(date.month()) - 1;
-    midnight.tm_mday = static_cast<unsigned>(date.day());
-    std::time_t midnightT = -1;
-    // The calendar of a zone can lack the whole day. The time of the day beside it is good enough then.
-    if (!convertFormattedTime(midnight, false, midnightT, true) && midnightT == static_cast<std::time_t>(-1)) {
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to compute local midnight."));
-    }
-    return checkedEpochTime(midnightT, "local midnight");
-}
-
-std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 parseFixedDateTime(std::string_view input, bool iso) {
     const bool hasSeconds = input.size() >= 19 && input[16] == ':';
     if (input.size() < 16 || (!iso && !hasSeconds) || input[4] != '-' || input[7] != '-' || input[13] != ':') {
@@ -470,13 +449,13 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseRela
     const std::string lowered = Utils::toLower(timeStr);
 
     if (lowered == "today") {
-        return localMidnightOffsetDays(now, 0);
+        return detail::localMidnightOffsetDays(now, 0);
     }
     if (lowered == "yesterday") {
-        return localMidnightOffsetDays(now, -1);
+        return detail::localMidnightOffsetDays(now, -1);
     }
     if (lowered == "tomorrow") {
-        return localMidnightOffsetDays(now, 1);
+        return detail::localMidnightOffsetDays(now, 1);
     }
 
     static const std::regex relative = compileRegex(R"((in\s+)?(\d+\s*[a-zA-Z]+)(\s+ago)?)", std::regex::icase);
@@ -546,6 +525,27 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
     }
 
     return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Unsupported time format: " + formatErrorPreview(trimmed)));
+}
+
+std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
+detail::localMidnightOffsetDays(std::chrono::system_clock::time_point now, int dayOffset) {
+    using namespace std::chrono;
+    const std::time_t nowT = floor<seconds>(now.time_since_epoch()).count();
+    std::tm midnight{};
+    std::tm local{};
+    if (!localtime_r(&nowT, &local)) {
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to determine local time."));
+    }
+    const year_month_day date{sys_days{year{local.tm_year + 1900} / (local.tm_mon + 1) / local.tm_mday} + days{dayOffset}};
+    midnight.tm_year = static_cast<int>(date.year()) - 1900;
+    midnight.tm_mon = static_cast<unsigned>(date.month()) - 1;
+    midnight.tm_mday = static_cast<unsigned>(date.day());
+    std::time_t midnightT = -1;
+    // The calendar of a zone can lack the whole day. The time of the day beside it is good enough then.
+    if (!convertFormattedTime(midnight, false, midnightT, true) && midnightT == static_cast<std::time_t>(-1)) {
+        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Failed to compute local midnight."));
+    }
+    return checkedEpochTime(midnightT, "local midnight");
 }
 
 std::optional<std::chrono::sys_seconds>
@@ -656,19 +656,6 @@ parseMappedTime(const std::string& timeStr, const std::vector<std::string>& form
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> validateTimestampCliOption(const std::string &tsStr) {
     return parseTime(tsStr);
-}
-
-std::expected<std::pair<std::chrono::system_clock::time_point, std::chrono::system_clock::time_point>, ErrorCode::Error>
-parseDayRange(const std::string& dateString) {
-    static const std::vector<std::string> formats = {"%Y-%m-%d", "%Y/%m/%d", "%m-%d-%Y", "%m/%d/%Y"};
-    const auto start = parseTimeWithFormats(dateString, formats);
-    if (!start) {
-        if (start.error().code == Code::ConversionError) return std::unexpected(start.error());
-        return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid date format: " + formatErrorPreview(dateString)));
-    }
-    const auto end = localMidnightOffsetDays(*start, 1);
-    if (!end) return std::unexpected(end.error());
-    return std::make_pair(*start, *end);
 }
 
 } // namespace Utils

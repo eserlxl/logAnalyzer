@@ -26,6 +26,8 @@ size_t findTimeSpecifier(std::string_view format, std::string_view specifiers);
 std::optional<std::chrono::sys_seconds>
 resolveYearlessTime(std::tm tm, std::chrono::system_clock::time_point now,
                     std::optional<std::chrono::minutes> offset = std::nullopt, bool dateOnly = false);
+std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
+localMidnightOffsetDays(std::chrono::system_clock::time_point now, int dayOffset);
 } // namespace detail
 
 // Helper to validate if a date is valid (not normalized by mktime)
@@ -156,9 +158,6 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 parseMappedTime(const std::string& timeStr, const std::vector<std::string>& formats);
 
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> validateTimestampCliOption(const std::string &tsStr);
-
-std::expected<std::pair<std::chrono::system_clock::time_point, std::chrono::system_clock::time_point>, ErrorCode::Error>
-parseDayRange(const std::string& dateString);
 
 } // namespace Utils
 

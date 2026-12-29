@@ -103,8 +103,8 @@ TEST(LogAnalyzerCoreTest, ResultsDoNotDependOnTheGlobalLocale) {
     EXPECT_EQ(FilterExpression(condition).evaluate(entries[0]), true);
     EXPECT_TRUE(RegexFilter::create("^LOGIN").value()->matches(entries[0]));
     entries[0].customFields["user"] = "Iris";
-    EXPECT_TRUE(FieldValueFilter("user", "^iRIS$", PatternType::Regex, false).matches(entries[0]));
-    EXPECT_TRUE(FieldValueFilter("user", "i*", PatternType::Wildcard, false).matches(entries[0]));
+    auto userCond = FilterCondition::createCustomTyped("user", FilterOperator::REGEX, "^iRIS$", FilterValueType::STRING, false).value();
+    EXPECT_EQ(FilterExpression(userCond).evaluate(entries[0]), true);
 }
 
 TEST(LogAnalyzerSortTest, CustomNumbersSortByValueAndEqualOnesKeepTheirOrder) {

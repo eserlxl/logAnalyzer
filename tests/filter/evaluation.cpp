@@ -3,7 +3,6 @@
 
 #include "count_allocations.h"
 #include "helper.h"
-#include "filter/concrete_filters.h"
 #include "filter/condition_evaluation.h"
 #include "filter/legacy.h"
 #include "filter/parser.h"
@@ -157,25 +156,40 @@ TEST_F(FilterTestFixture, EvaluateDoubleComparison) {
 }
 
 
-TEST_F(FilterTestFixture, NumericComparisonFilterUsesTheSameOrderForAllOperators) {
-    using Op = NumericComparisonFilter::Operator;
+TEST_F(FilterTestFixture, NumericComparisonUsesTheSameOrderForAllOperators) {
+    const auto matches = [](const LogEntry& entry, const char* key, double value, FilterOperator op) {
+        const FilterCondition cond(LogEntryField::CUSTOM, op, value, FilterValueType::AUTO, true, std::nullopt, key);
+        const auto result = FilterExpression(cond).evaluate(entry);
+        EXPECT_TRUE(result.has_value());
+        return result.value_or(false);
+    };
     LogEntry entry;
     entry.customFields = {{"ts", "1700000001.5"}, {"dt", "0.0000000005"}, {"sum", "0.30000000000000004"},
-                          {"count", "9007199254740993"}};
-    EXPECT_FALSE(NumericComparisonFilter("ts", 1700000000, Op::EQ).matches(entry));
-    EXPECT_TRUE(NumericComparisonFilter("ts", 1700000000, Op::NEQ).matches(entry));
-    EXPECT_FALSE(NumericComparisonFilter("ts", 1700000000, Op::LTE).matches(entry));
-    EXPECT_FALSE(NumericComparisonFilter("dt", 0, Op::EQ).matches(entry));
-    EXPECT_TRUE(NumericComparisonFilter("dt", 0, Op::GT).matches(entry));
-    EXPECT_TRUE(NumericComparisonFilter("sum", 0.3, Op::EQ).matches(entry));
-    EXPECT_FALSE(NumericComparisonFilter("sum", 0.3, Op::GT).matches(entry));
-    EXPECT_TRUE(NumericComparisonFilter("sum", 0.3, Op::LTE).matches(entry));
-    EXPECT_TRUE(NumericComparisonFilter("count", 9007199254740992.0, Op::GT).matches(entry));
+                          {"count", "9007199254740993"}, {"drift", "-1.5"}};
+    EXPECT_FALSE(matches(entry, "ts", 1700000000, FilterOperator::EQUALS));
+    EXPECT_FALSE(matches(entry, "drift", -1, FilterOperator::EQUALS));
+    EXPECT_TRUE(matches(entry, "ts", 1700000000, FilterOperator::NOT_EQUALS));
+    EXPECT_FALSE(matches(entry, "ts", 1700000000, FilterOperator::LESS_THAN_OR_EQUAL));
+    EXPECT_FALSE(matches(entry, "dt", 0, FilterOperator::EQUALS));
+    EXPECT_TRUE(matches(entry, "dt", 0, FilterOperator::GREATER_THAN));
+    EXPECT_TRUE(matches(entry, "sum", 0.3, FilterOperator::EQUALS));
+    EXPECT_FALSE(matches(entry, "sum", 0.3, FilterOperator::GREATER_THAN));
+    EXPECT_TRUE(matches(entry, "sum", 0.3, FilterOperator::LESS_THAN_OR_EQUAL));
+    EXPECT_TRUE(matches(entry, "count", 9007199254740992.0, FilterOperator::GREATER_THAN));
     entry.customFields["padded"] = "  7 ";
-    EXPECT_TRUE(NumericComparisonFilter("padded", 7, Op::EQ).matches(entry));
+    EXPECT_TRUE(matches(entry, "padded", 7, FilterOperator::EQUALS));
     entry.customFields["sum"] = "0.3";
-    EXPECT_FALSE(NumericComparisonFilter("sum", 0.30000000000000004, Op::LT).matches(entry));
-    EXPECT_TRUE(NumericComparisonFilter("sum", 0.30000000000000004, Op::GTE).matches(entry));
+    EXPECT_FALSE(matches(entry, "sum", 0.30000000000000004, FilterOperator::LESS_THAN));
+    EXPECT_TRUE(matches(entry, "sum", 0.30000000000000004, FilterOperator::GREATER_THAN_OR_EQUAL));
+
+    entry.customFields["value"] = "100.00000000000001";
+    EXPECT_TRUE(matches(entry, "value", 100.0, FilterOperator::EQUALS));
+    EXPECT_FALSE(matches(entry, "value", 100.0, FilterOperator::NOT_EQUALS));
+    for (const auto* distinct : {"100.0000000001", "99.9999999999", "100.000001"}) {
+        entry.customFields["value"] = distinct;
+        EXPECT_FALSE(matches(entry, "value", 100.0, FilterOperator::EQUALS)) << distinct;
+        EXPECT_TRUE(matches(entry, "value", 100.0, FilterOperator::NOT_EQUALS)) << distinct;
+    }
 }
 
 TEST_F(FilterTestFixture, EvaluateBoolComparison) {
@@ -206,6 +220,25 @@ TEST_F(FilterTestFixture, EvaluateBoolComparison) {
     ASSERT_TRUE(createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, "false", FilterValueType::BOOL, true, "is_active").evaluate(entry_one).has_value());
     EXPECT_FALSE(createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, "false", FilterValueType::BOOL, true, "is_active").evaluate(entry_one).value_or(true));
     ASSERT_FALSE(createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, "false", FilterValueType::BOOL, true, "is_active").evaluate(entry_invalid).has_value());
+
+    // Bool aliases and rejected non-bool values under FilterValueType::BOOL
+    const auto boolTrue = createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, "true", FilterValueType::BOOL, true, "is_active");
+    const auto boolFalse = createExpr(LogEntryField::CUSTOM, FilterOperator::EQUALS, "false", FilterValueType::BOOL, true, "is_active");
+    for (const auto* truthy : {"yes", "yEs", "t", "T"}) {
+        auto e = createLogEntry(LogLevel::INFO, "Status", "status.log", {{"is_active", truthy}});
+        EXPECT_EQ(boolTrue.evaluate(e), true) << truthy;
+        EXPECT_EQ(boolFalse.evaluate(e), false) << truthy;
+    }
+    for (const auto* falsy : {"no", "NO", "f", "F"}) {
+        auto e = createLogEntry(LogLevel::INFO, "Status", "status.log", {{"is_active", falsy}});
+        EXPECT_EQ(boolFalse.evaluate(e), true) << falsy;
+        EXPECT_EQ(boolTrue.evaluate(e), false) << falsy;
+    }
+    for (const auto* bad : {"", "0.0", "2", "-1"}) {
+        auto e = createLogEntry(LogLevel::INFO, "Status", "status.log", {{"is_active", bad}});
+        EXPECT_FALSE(boolTrue.evaluate(e).has_value()) << bad;
+        EXPECT_FALSE(boolFalse.evaluate(e).has_value()) << bad;
+    }
 }
 
 TEST_F(FilterTestFixture, EvaluateDateTimeComparison) {

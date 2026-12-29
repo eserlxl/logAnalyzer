@@ -458,37 +458,36 @@ TEST(TimeParserWithFormats, FindsTimesBetweenTwoCloseClockChanges) {
     EXPECT_FALSE(Utils::parseTime("2026-07-01 00:30:00"));
 }
 
-TEST(TimeParserWithFormats, SkippedMidnightDayRangeEndsAtNextLocalMidnight) {
+TEST(TimeParserWithFormats, SkippedMidnightDateStartsAtTransitionAndYearlessSkipsIt) {
     using namespace std::chrono;
     setenv("TZ", "America/Havana", 1);
     tzset();
-    const auto range = Utils::parseDayRange("03/08/2026");
-    ASSERT_TRUE(range) << range.error().message;
-    EXPECT_EQ(range->first, sys_days{2026y/March/8} + 5h);
-    EXPECT_EQ(range->second, sys_days{2026y/March/9} + 4h);
-    EXPECT_EQ(range->second - range->first, 23h);
+    const auto start = Utils::parseTimeWithFormats("03/08/2026", {"%m/%d/%Y"});
+    ASSERT_TRUE(start) << start.error().message;
+    const auto expectedStart = sys_days{2026y/March/8} + 5h;
+    const auto nextMidnight = sys_days{2026y/March/9} + 4h;
+    EXPECT_EQ(*start, expectedStart);
     EXPECT_FALSE(Utils::parseTime("2026-03-08 00:30:00"));
 
     std::tm march8{};
     march8.tm_mon = 2;
     march8.tm_mday = 8;
-    EXPECT_EQ(Utils::detail::resolveYearlessTime(march8, range->second, std::nullopt, true), range->first);
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(march8, nextMidnight, std::nullopt, true), expectedStart);
     // This year has no midnight on that day, the year before has one.
-    EXPECT_EQ(Utils::detail::resolveYearlessTime(march8, range->second), sys_days{2025y/March/8} + 5h);
+    EXPECT_EQ(Utils::detail::resolveYearlessTime(march8, nextMidnight), sys_days{2025y/March/8} + 5h);
 }
 
-TEST(TimeParserWithFormats, DayRangeEndsAtADayThatTheCalendarSkips) {
+TEST(TimeParserWithFormats, ReplacesADayThatTheCalendarSkipsOnlyForRelativeDays) {
     using namespace std::chrono;
     // Samoa crossed the date line and had no 30 December 2011. The invalid time read before must not matter.
     setenv("TZ", "Pacific/Apia", 1);
     tzset();
     for (const auto* before : {"1994-02-30 12:00:00", "2026-02-30 12:00:00"}) {
         (void)Utils::parseTime(before);
-        const auto range = Utils::parseDayRange("2011-12-29");
-        ASSERT_TRUE(range) << range.error().message;
-        EXPECT_EQ(range->first, sys_days{2011y/December/29} + 10h) << before;
-        EXPECT_EQ(range->second, sys_days{2011y/December/30} + 10h) << before;
         EXPECT_FALSE(Utils::parseTimeWithFormats("2011-12-30", {"%Y-%m-%d"})) << before;
+        const auto tomorrow = Utils::detail::localMidnightOffsetDays(sys_days{2011y/December/29} + 10h, 1);
+        ASSERT_TRUE(tomorrow) << tomorrow.error().message;
+        EXPECT_EQ(*tomorrow, sys_days{2011y/December/30} + 10h) << before;
     }
 }
 

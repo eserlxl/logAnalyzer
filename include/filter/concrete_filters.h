@@ -4,157 +4,17 @@
 #pragma once
 
 #include "filter/i_filter.h"
-#include "filter/expression.h"
-#include "core/log/types.h" // For LogLevel, PatternType etc.
-#include "core/error.h"    // For ErrorCode::Result
-#include "utils/core.h"    // For CaseInsensitiveLess
-#include <string>
-#include <vector>
-#include <set>
-#include <memory>
-#include <functional>
+#include "filter/condition.h"
+#include "core/log/types.h"
+#include "core/error.h"
 #include <chrono>
-#include <expected>
-#include <optional>
+#include <memory>
 #include <regex>
-#include <nlohmann/json_fwd.hpp>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace filter {
-
-///
-/// @brief An IFilter implementation that evaluates log entries against a FilterExpression tree.
-///
-/// This class serves as a bridge between the modern, data-driven FilterExpression
-/// system and legacy components that operate on the IFilter interface.
-///
-class ExpressionFilter : public IFilter {
-public:
-    ///
-    /// @brief Constructs an ExpressionFilter from a FilterExpression.
-    /// @param expression The filter expression tree to evaluate. It is moved into the filter.
-    ///
-    explicit ExpressionFilter(FilterExpression expression);
-
-    ///
-    /// @brief Factory method to create an ExpressionFilter from a JSON object.
-    ///
-    /// This method deserializes a JSON object into a FilterExpression and validates it
-    /// before constructing the filter.
-    ///
-    /// @param json_spec The nlohmann::json object representing the filter expression.
-    /// @return A result containing a shared_ptr to the new ExpressionFilter or an error.
-    ///
-    static ErrorCode::Result<std::shared_ptr<ExpressionFilter>> create(const nlohmann::json& json_spec);
-
-    ///
-    /// @brief Evaluates the log entry against the stored filter expression.
-    ///
-    /// Logs an error to stderr and returns `true` (fail-open) if the expression
-    /// evaluation fails for an unexpected reason.
-    ///
-    /// @param entry The log entry to check.
-    /// @return True if the entry matches the expression, false otherwise.
-    ///
-    bool matches(const LogEntry &entry) const override;
-    virtual ~ExpressionFilter() = default;
-
-private:
-    FilterExpression expression_;
-};
-
-/// Potential Regular Expression Denial of Service (ReDoS) Vulnerability:
-///       If pattern (especially with PatternType::Regex or PatternType::Wildcard) is
-///       derived from untrusted user input, a malicious or poorly constructed regex
-///       could lead to excessive CPU consumption and application unresponsiveness.
-///       Consider rigorous sanitization of user-provided patterns, implementing
-///       timeouts (if the regex engine supports it), or using a ReDoS-resistant
-///       regex library.
-///
-/// @brief Filters log entries based on their source file name.
-///
-/// Supports literal, wildcard (glob-like), and regex patterns.
-///
-/// For PatternType::Wildcard, glob patterns (e.g., "*.log", "server*") are converted
-/// into regular expressions. The conversion adds start (^) and end ($) anchors, meaning
-/// the pattern must match the *entire* source file name by default.
-/// For example, "server*" becomes `^server.*$`, which matches "server.log" but NOT
-/// "log-from-server.log". To match substrings with wildcards, you *must* use
-/// leading and/or trailing wildcards in your pattern, e.g., "*server*".
-/// The matching is performed using `std::regex_search` on the anchored regex.
-///
-/// For PatternType::Regex, the provided pattern is used directly with `std::regex_search`.
-///
-/// Case sensitivity can be configured.
-///
-class SourceFileFilter : public IFilter {
-public:
-    explicit SourceFileFilter(std::string pattern,
-                              PatternType type = PatternType::Literal,
-                              bool caseSensitive = false);
-    bool matches(const LogEntry &entry) const override;
-private:
-    std::string pattern_;
-    PatternType type_;
-    bool caseSensitive_;
-    std::optional<std::regex> regexPattern_;
-};
-
-class FieldExistsFilter : public IFilter {
-public:
-    explicit FieldExistsFilter(std::string fieldKey);
-    bool matches(const LogEntry &entry) const override;
-private:
-    std::string fieldKey_;
-};
-
-/// Potential Regular Expression Denial of Service (ReDoS) Vulnerability:
-///       If valuePattern (especially with PatternType::Regex or PatternType::Wildcard) is
-///       derived from untrusted user input, a malicious or poorly constructed regex
-///       could lead to excessive CPU consumption and application unresponsiveness.
-///       Consider rigorous sanitization of user-provided patterns, implementing
-///       timeouts (if the regex engine supports it), or using a ReDoS-resistant
-///       regex library.
-///
-class FieldValueFilter : public IFilter {
-public:
-    FieldValueFilter(std::string fieldKey,
-                     std::string valuePattern,
-                     PatternType type = PatternType::Literal,
-                     bool caseSensitive = false);
-    bool matches(const LogEntry &entry) const override;
-protected:
-    std::string fieldKey_;
-    std::string valuePattern_;
-    PatternType type_;
-    bool caseSensitive_;
-    std::optional<std::regex> regexPattern_;
-};
-
-class PredicateFilter : public IFilter {
-public:
-    using Predicate = std::function<bool(const LogEntry&)>;
-    ///
-    /// @brief Constructs a PredicateFilter with a given predicate.
-    /// @param predicate The predicate function to evaluate. It is moved into the filter.
-    ///                  If the predicate captures external variables by reference (`[&]`),
-    ///                  ensure those variables outlive this PredicateFilter instance
-    ///                  to avoid dangling references and undefined behavior. Value captures (`[=]`)
-    ///                  are generally safer for long-lived filters.
-    ///
-    explicit PredicateFilter(Predicate&& predicate);
-    bool matches(const LogEntry &entry) const override;
-    virtual ~PredicateFilter() = default;
-private:
-    Predicate predicate_;
-};
-
-class LogLevelSetFilter : public IFilter {
-public:
-    explicit LogLevelSetFilter(std::set<LogLevel> allowedLevels);
-    bool matches(const LogEntry &entry) const override;
-private:
-    std::set<LogLevel> allowedLevels_;
-};
 
 class LevelFilter : public IFilter {
 public:
@@ -223,12 +83,6 @@ public:
     TimeRangeFilter(std::chrono::system_clock::time_point start,
                     std::chrono::system_clock::time_point end);
 
-    /// Consider using a dedicated error enum/struct instead of std::string
-    /// for improved performance and structured error reporting in std::expected.
-    static std::expected<TimeRangeFilter, std::string> fromStrings(const std::string& start, const std::string& end);
-    static std::expected<TimeRangeFilter, std::string> forDay(const std::string& dateString);
-    static std::expected<TimeRangeFilter, std::string> since(const std::string& relativeTime);
-
     bool matches(const LogEntry &entry) const override;
 private:
     std::chrono::system_clock::time_point startTime_;
@@ -257,52 +111,5 @@ private:
     Logic logic_;
     std::vector<std::shared_ptr<IFilter>> filters_;
 };
-
-class NumericComparisonFilter : public IFilter {
-public:
-    enum class Operator {
-        EQ,  // Equal to
-        NEQ, // Not equal to
-        GT,  // Greater than
-        LT,  // Less than
-        GTE, // Greater than or equal to
-        LTE  // Less than or equal to
-    };
-
-    NumericComparisonFilter(std::string fieldKey, double value, Operator op);
-    bool matches(const LogEntry &entry) const override;
-protected:
-    std::string fieldKey_;
-    double value_;
-    Operator op_;
-};
-
-class BoolFilter : public IFilter {
-public:
-    explicit BoolFilter(std::string fieldKey, bool value, bool caseSensitive = false);
-    bool matches(const LogEntry &entry) const override;
-protected:
-    std::string fieldKey_;
-    bool value_;
-    bool caseSensitive_;
-};
-
-class ValueSetFilter : public IFilter {
-public:
-    ValueSetFilter(std::string fieldKey, std::set<std::string> values, bool caseSensitive = false);
-    bool matches(const LogEntry &entry) const override;
-protected:
-    std::string fieldKey_;
-    std::set<std::string, LogAnalyzerInternal::CaseInsensitiveLess> valueSetInsensitive_;
-    std::set<std::string> valueSetSensitive_;
-    bool caseSensitive_;
-};
-
-// Other names for the filters above. A key such as "a.b.c" is one key of `customFields`,
-// never a field "c" inside "b" inside "a".
-using DottedKeyFieldValueFilter = FieldValueFilter;
-using DottedKeyNumericComparisonFilter = NumericComparisonFilter;
-using DottedKeyBoolFilter = BoolFilter;
-using DottedKeyValueSetFilter = ValueSetFilter;
 
 } // namespace filter

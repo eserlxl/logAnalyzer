@@ -4,9 +4,8 @@
 #include "helper.h"
 #include "filter/expression.h" // Added
 #include "filter/condition.h" // Added
-#include "filter/types.h" // Added
-#include "filter/concrete_filters.h" // Added for filter types used in createExpr
-#include "core/log/types.h" // Added for LogEntry and LogLevel
+#include "filter/types.h"
+#include "core/log/types.h"
 #include <ctime>
 
 using namespace filter;

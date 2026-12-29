@@ -4,9 +4,8 @@
 #include <gtest/gtest.h>
 #include "filter/core.h"
 #include "filter/condition.h" // Added
-#include "filter/types.h" // Added
+#include "filter/types.h"
 #include "filter/expression.h"
-#include "filter/concrete_filters.h" // Added
 #include "core/log/types.h"
 #include "utils/version.h"
 #include "utils/ip_address.h"
@@ -80,31 +79,18 @@ TEST_F(FilterIteration2Test, ErrorPropagation) {
     EXPECT_EQ(result.error().code, Code::ConversionError);
 }
 
-// 4. DottedKey filter tests (renamed from CustomField*)
-TEST_F(FilterIteration2Test, DottedKeyFilters) {
+// 4. Dotted custom field names are whole literal keys in customFields
+TEST_F(FilterIteration2Test, DottedCustomKeysAreWholeNames) {
     LogEntry entry = createEntry("msg", {{"a.b.c", "target"}});
 
-    DottedKeyFieldValueFilter filter("a.b.c", "target");
-    EXPECT_TRUE(filter.matches(entry));
+    const auto matchCond = FilterCondition::createCustomTyped("a.b.c", FilterOperator::EQUALS, "target", FilterValueType::STRING).value();
+    EXPECT_EQ(FilterExpression(matchCond).evaluate(entry), true);
 
-    DottedKeyFieldValueFilter filterFail("a.b.c", "other");
-    EXPECT_FALSE(filterFail.matches(entry));
-}
+    const auto mismatchCond = FilterCondition::createCustomTyped("a.b.c", FilterOperator::EQUALS, "other", FilterValueType::STRING).value();
+    EXPECT_EQ(FilterExpression(mismatchCond).evaluate(entry), false);
 
-// 5. SourceFileFilter glob matching tests (Anchored)
-TEST_F(FilterIteration2Test, SourceFileFilterGlobAnchored) {
-    LogEntry entry;
-    entry.sourceFile = "server.log";
-
-    SourceFileFilter filter1("server*", PatternType::Wildcard);
-    EXPECT_TRUE(filter1.matches(entry));
-
-    SourceFileFilter filter2("*.log", PatternType::Wildcard);
-    EXPECT_TRUE(filter2.matches(entry));
-
-    entry.sourceFile = "my-server.log";
-    EXPECT_FALSE(filter1.matches(entry)); // ^server.*$ does not match my-server.log
-    
-    SourceFileFilter filter3("*server*", PatternType::Wildcard);
-    EXPECT_TRUE(filter3.matches(entry));
+    for (const auto* otherKey : {"a.b", "c", "b.c"}) {
+        const auto otherCond = FilterCondition::createCustomTyped(otherKey, FilterOperator::EQUALS, "target", FilterValueType::STRING).value();
+        EXPECT_EQ(FilterExpression(otherCond).evaluate(entry), false) << otherKey;
+    }
 }

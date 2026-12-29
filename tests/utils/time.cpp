@@ -315,56 +315,6 @@ TEST(UtilsTime, ParseTimeSupportsUnixTimestampAndTrimmedInput) {
     EXPECT_FALSE(Utils::parseTime("1700000000xyz").has_value());
 }
 
-TEST(UtilsTime, ParseDayRange) {
-    using namespace Utils;
-    const ScopedTimezone tz("UTC0");
-
-    // Test with YYYY-MM-DD
-    auto range1 = parseDayRange("2023-10-27").value();
-    auto start1 = createTimePoint(2023, 10, 27, 0, 0, 0);
-    auto end1 = start1 + std::chrono::days(1);
-    EXPECT_EQ(range1.first, start1);
-    EXPECT_EQ(range1.second, end1);
-
-    // Test with YYYY/MM/DD
-    auto range2 = parseDayRange("2023/10/27").value();
-    EXPECT_EQ(range2.first, start1);
-    EXPECT_EQ(range2.second, end1);
-
-    // Test with MM-DD-YYYY
-    auto range3 = parseDayRange("10-27-2023").value();
-    EXPECT_EQ(range3.first, start1);
-    EXPECT_EQ(range3.second, end1);
-
-    // Test with MM/DD/YYYY
-    auto range4 = parseDayRange("10/27/2023").value();
-    EXPECT_EQ(range4.first, start1);
-    EXPECT_EQ(range4.second, end1);
-
-    // Test invalid formats
-    EXPECT_FALSE(parseDayRange("27-10-2023").has_value());
-    EXPECT_FALSE(parseDayRange("2023-10-32").has_value());
-    EXPECT_FALSE(parseDayRange("2023-13-27").has_value());
-    EXPECT_FALSE(parseDayRange("2023-02-30").has_value());
-
-    // Test DST transitions in America/New_York
-    {
-        ScopedTimezone tz("America/New_York");
-
-        // Spring Forward (2023-03-12): day is 23 hours
-        auto start_spring = createTimePoint(2023, 3, 12, 0, 0, 0);
-        auto range_spring = parseDayRange("2023-03-12").value();
-        EXPECT_EQ(range_spring.first, start_spring);
-        EXPECT_EQ(range_spring.second - range_spring.first, std::chrono::hours(23));
-
-        // Fall Back (2023-11-05): day is 25 hours
-        auto start_fall = createTimePoint(2023, 11, 5, 0, 0, 0);
-        auto range_fall = parseDayRange("2023-11-05").value();
-        EXPECT_EQ(range_fall.first, start_fall);
-        EXPECT_EQ(range_fall.second - range_fall.first, std::chrono::hours(25));
-    }
-}
-
 TEST(UtilsTime, FormatTimestamp) {
     auto testTimePoint = createTimePoint(2023, 10, 27, 10, 30, 0);
     std::string format = "%Y-%m-%d %H:%M:%S";
@@ -740,11 +690,4 @@ TEST(UtilsTime, FractionAndOffsetAreIncludedInClockRangeCheck) {
     EXPECT_EQ(Utils::parseISO8601("2262-04-11T23:47:16.854775807Z"),
               system_clock::time_point::max());
     EXPECT_FALSE(Utils::parseISO8601("2262-04-11T23:47:16.854775808Z").has_value());
-}
-
-TEST(UtilsTime, DayRangeRejectsAnUnrepresentableEnd) {
-    const ScopedTimezone tz("UTC0");
-    const auto result = Utils::parseDayRange("2262-04-11");
-    ASSERT_FALSE(result.has_value());
-    EXPECT_NE(result.error().message.find("out of range"), std::string::npos);
 }

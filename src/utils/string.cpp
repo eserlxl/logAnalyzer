@@ -343,41 +343,6 @@ std::string escapeJsonString(const std::string& input) {
     return output;
 }
 
-std::string globToRegex(const std::string& globPattern) {
-    std::string regexPattern = "^"; // Start anchor
-    for (char c : globPattern) {
-        switch (c) {
-            case '*':
-                regexPattern += ".*";
-                break;
-            case '?':
-                regexPattern += ".";
-                break;
-            case '.':
-            case '+':
-            case '^':
-            case '$':
-            case '(':
-            case ')':
-            case '[':
-            case ']':
-            case '{':
-            case '}':
-            case '|':
-            case '\\':
-            case '-': // Escape '-' only if not defining a character range. For glob, it's always literal.
-                regexPattern.push_back('\\'); // Escape regex special characters
-                regexPattern += c;
-                break;
-            default:
-                regexPattern += c;
-                break;
-        }
-    }
-    regexPattern += "$"; // End anchor
-    return regexPattern;
-}
-
 } // namespace Utils
 
 

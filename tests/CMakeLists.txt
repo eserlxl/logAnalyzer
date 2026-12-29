@@ -99,7 +99,6 @@ set(TEST_SOURCES
     "filter/core_json/rule.cpp"
     "filter/core/unit/advanced.cpp"
     "filter/core/unit/basic.cpp"
-    "filter/core/unit/field.cpp"
     "filter/iteration/2.cpp"
     "filter/iteration/13.cpp"
     "filter/iteration/15.cpp"

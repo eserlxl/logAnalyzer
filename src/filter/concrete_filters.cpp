@@ -2,188 +2,13 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "filter/concrete_filters.h"
-#include "filter/condition_evaluation.h"
 #include "utils/string.h"
 #include "utils/core.h"
 #include <algorithm>
 #include <regex>
-#include <nlohmann/json.hpp> // For ExpressionFilter::create
-#include <iostream> // For std::cerr in ExpressionFilter::matches
+#include <utility>
 
 namespace filter {
-
-namespace {
-    std::optional<std::string> getFieldValue(const LogEntry& entry, const std::string& fieldKey) {
-        if (auto it = entry.customFields.find(fieldKey); it != entry.customFields.end()) {
-            return it->second;
-        }
-        return std::nullopt;
-    }
-
-    std::optional<std::regex> createRegexForPattern(const std::string& pattern, PatternType type, bool caseSensitive) {
-        if (type == PatternType::Literal) {
-            return std::nullopt;
-        }
-
-        auto flags = std::regex::ECMAScript;
-        if (!caseSensitive) {
-            flags |= std::regex::icase;
-        }
-
-        if (type == PatternType::Wildcard) {
-            std::string regexStr = Utils::globToRegex(pattern);
-            return Utils::compileRegex(regexStr, flags);
-        } else { // Regex
-            return Utils::compileRegex(pattern, flags);
-        }
-    }
-}
-
-NumericComparisonFilter::NumericComparisonFilter(std::string fieldKey, double value, Operator op)
-    : fieldKey_(std::move(fieldKey)), value_(value), op_(op) {}
-
-bool NumericComparisonFilter::matches(const LogEntry &entry) const {
-    auto valueStrOpt = getFieldValue(entry, fieldKey_);
-    if (!valueStrOpt) return false;
-    const auto actualValue = detail::parseFilterNumber(Utils::trim(*valueStrOpt));
-    if (!actualValue) return false;
-
-    const auto order = detail::compareNumbers(*actualValue, detail::filterNumberFromFloat(value_));
-    if (order == std::partial_ordering::unordered) return false;
-    switch (op_) {
-        case Operator::EQ:  return order == 0;
-        case Operator::NEQ: return order != 0;
-        case Operator::GT:  return order > 0;
-        case Operator::LT:  return order < 0;
-        case Operator::GTE: return order >= 0;
-        case Operator::LTE: return order <= 0;
-    }
-    return false;
-}
-
-BoolFilter::BoolFilter(std::string fieldKey, bool value, bool caseSensitive)
-    : fieldKey_(std::move(fieldKey)), value_(value), caseSensitive_(caseSensitive) {}
-
-bool BoolFilter::matches(const LogEntry &entry) const {
-    auto valueStrOpt = getFieldValue(entry, fieldKey_);
-    if (!valueStrOpt) {
-        return false;
-    }
-
-    if (caseSensitive_) {
-        // Strict parsing for case-sensitive mode
-        if (value_) {
-            return (*valueStrOpt == "true" || *valueStrOpt == "1");
-        } else {
-            return (*valueStrOpt == "false" || *valueStrOpt == "0");
-        }
-    }
-
-    return detail::parseFilterBool(Utils::trim(*valueStrOpt), true) == value_;
-}
-
-
-FieldValueFilter::FieldValueFilter(std::string fieldKey, std::string valuePattern, PatternType type, bool caseSensitive)
-    : fieldKey_(std::move(fieldKey)),
-      valuePattern_(std::move(valuePattern)),
-      type_(type),
-      caseSensitive_(caseSensitive),
-      regexPattern_(createRegexForPattern(valuePattern_, type_, caseSensitive_)) {}
-
-bool FieldValueFilter::matches(const LogEntry &entry) const {
-    auto actualValueOpt = getFieldValue(entry, fieldKey_);
-    if (!actualValueOpt) {
-        return false;
-    }
-
-    const std::string& actualValue = *actualValueOpt;
-
-    if (type_ == PatternType::Literal) {
-        if (caseSensitive_) {
-            return actualValue == valuePattern_;
-        } else {
-            return Utils::caseInsensitiveEquals(actualValue, valuePattern_);
-        }
-    }
-    else {
-        if (regexPattern_.has_value()) {
-            return std::regex_search(actualValue, *regexPattern_);
-        }
-        return false; // Should not happen if constructor logic is correct
-    }
-}
-
-ValueSetFilter::ValueSetFilter(std::string fieldKey, std::set<std::string> values, bool caseSensitive)
-    : fieldKey_(std::move(fieldKey)), caseSensitive_(caseSensitive) {
-    if (caseSensitive_) {
-        // For case-sensitive, we need a different set
-        valueSetSensitive_ = std::move(values);
-    } else {
-        for (const auto& val : values) {
-            valueSetInsensitive_.insert(val);
-        }
-    }
-}
-
-bool ValueSetFilter::matches(const LogEntry &entry) const {
-    auto actualValueOpt = getFieldValue(entry, fieldKey_);
-    if (!actualValueOpt) {
-        return false;
-    }
-
-    if (caseSensitive_) {
-        return valueSetSensitive_.count(*actualValueOpt) > 0;
-    } else {
-        return valueSetInsensitive_.count(*actualValueOpt) > 0;
-    }
-}
-
-
-SourceFileFilter::SourceFileFilter(std::string pattern, PatternType type, bool caseSensitive)
-    : pattern_(std::move(pattern)),
-      type_(type),
-      caseSensitive_(caseSensitive),
-      regexPattern_(createRegexForPattern(pattern_, type_, caseSensitive_)) {}
-
-bool SourceFileFilter::matches(const LogEntry &entry) const {
-    if (type_ == PatternType::Literal) {
-        if (caseSensitive_) {
-            return entry.sourceFile == pattern_;
-        } else {
-            return Utils::caseInsensitiveEquals(entry.sourceFile, pattern_);
-        }
-    } else {
-        if (regexPattern_.has_value()) {
-            return std::regex_search(entry.sourceFile, *regexPattern_);
-        }
-        return false;
-    }
-}
-
-FieldExistsFilter::FieldExistsFilter(std::string fieldKey) : fieldKey_(std::move(fieldKey)) {}
-
-bool FieldExistsFilter::matches(const LogEntry &entry) const {
-    return entry.customFields.count(fieldKey_) > 0;
-}
-
-PredicateFilter::PredicateFilter(Predicate&& predicate) : predicate_(std::move(predicate)) {}
-
-bool PredicateFilter::matches(const LogEntry &entry) const {
-    if (predicate_) {
-        return predicate_(entry);
-    }
-    return false; // Or some other default behavior if predicate is not set
-}
-
-
-
-
-
-LogLevelSetFilter::LogLevelSetFilter(std::set<LogLevel> allowedLevels) : allowedLevels_(std::move(allowedLevels)) {}
-
-bool LogLevelSetFilter::matches(const LogEntry &entry) const {
-    return allowedLevels_.count(entry.level) > 0;
-}
 
 KeywordFilter::KeywordFilter(std::string keyword, bool isCaseSensitive)
     : keywords_({std::move(keyword)}), logic_(Logic::OR), isCaseSensitive_(isCaseSensitive) {}
@@ -242,36 +67,6 @@ bool TimeRangeFilter::matches(const LogEntry &entry) const {
            entry.timestamp.value() < endTime_;
 }
 
-std::expected<TimeRangeFilter, std::string> TimeRangeFilter::fromStrings(const std::string& start, const std::string& end) {
-    auto startTime = Utils::parseAbsoluteTime(start);
-    if (!startTime) {
-        return std::unexpected(startTime.error().toString());
-    }
-
-    auto endTime = Utils::parseAbsoluteTime(end);
-    if (!endTime) {
-        return std::unexpected(endTime.error().toString());
-    }
-
-    return TimeRangeFilter(*startTime, *endTime);
-}
-
-std::expected<TimeRangeFilter, std::string> TimeRangeFilter::since(const std::string& relativeTime) {
-    auto startTime = Utils::parseRelativeTime(relativeTime);
-    if (!startTime) {
-        return std::unexpected(startTime.error().toString());
-    }
-    return TimeRangeFilter(*startTime, std::chrono::system_clock::now());
-}
-
-std::expected<TimeRangeFilter, std::string> TimeRangeFilter::forDay(const std::string& dateString) {
-    auto dayRange = Utils::parseDayRange(dateString);
-    if (!dayRange) {
-        return std::unexpected(dayRange.error().toString());
-    }
-    return TimeRangeFilter(dayRange->first, dayRange->second);
-}
-
 bool CompositeFilter::matches(const LogEntry &entry) const {
     if (filters_.empty()) {
         return logic_ == Logic::AND;
@@ -286,34 +81,6 @@ bool CompositeFilter::matches(const LogEntry &entry) const {
             return filter->matches(entry);
         });
     }
-}
-
-// --- ExpressionFilter Implementation ---
-
-ExpressionFilter::ExpressionFilter(FilterExpression expression)
-    : expression_(std::move(expression)) {}
-
-ErrorCode::Result<std::shared_ptr<ExpressionFilter>> ExpressionFilter::create(const nlohmann::json& json_spec) {
-    FilterExpression expr;
-    if (auto result = from_json(json_spec, expr); !result) {
-        return std::unexpected(result.error());
-    }
-
-    if (auto validationResult = expr.validate(); !validationResult) {
-        return std::unexpected(validationResult.error());
-    }
-    
-    return std::make_shared<ExpressionFilter>(std::move(expr));
-}
-
-bool ExpressionFilter::matches(const LogEntry &entry) const {
-    auto result = expression_.evaluate(entry);
-    if (!result) {
-        // As per design, log error and fail-open (return true)
-        std::cerr << "Error evaluating filter expression: " << result.error().message << '\n';
-        return true;
-    }
-    return *result;
 }
 
 } // namespace filter

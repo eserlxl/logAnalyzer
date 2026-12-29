@@ -32,22 +32,6 @@ bool caseInsensitiveEnds(std::string_view text, std::string_view suffix);
 bool isNumeric(std::string_view s);
 std::string escapeJsonString(const std::string& input);
 
-/**
- * @brief Converts a limited glob pattern to a regex string.
- *
- * This implementation supports:
- * - `*`: matches any sequence of zero or more characters.
- * - `?`: matches any single character.
- *
- * It does NOT support more advanced glob features like character sets (`[a-z]`),
- * negations (`[!abc]`), or brace expansion (`{foo,bar}`).
- *
- * @param globPattern The glob pattern to convert.
- * @return A string representing the equivalent regular expression.
- */
-std::string globToRegex(const std::string& globPattern);
-
-
 } // namespace Utils
 
 #endif // UTILS_STRING_H

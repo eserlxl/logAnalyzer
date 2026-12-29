@@ -3,7 +3,6 @@
 
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
-#include "filter/concrete_filters.h"
 #include "filter/expression.h"
 #include "filter/condition.h"
 #include "filter/parser.h"
@@ -84,8 +83,8 @@ TEST_F(FilterIteration15Test, ConditionVectorJsonFailsWithWrongOperator) {
     EXPECT_EQ(fromJsonResult.error().code, Code::InvalidArgument);
 }
 
-// Test ExpressionFilter bridge class
-TEST_F(FilterIteration15Test, ExpressionFilterBridge) {
+// Test FilterExpression JSON deserialization and mixed condition/operands rejection
+TEST_F(FilterIteration15Test, ExpressionFromJsonEvaluatesAndRejectsMixedConditionAndOperands) {
     nlohmann::json exprJson = {
         {"condition", {
             {"field", "level"},
@@ -95,18 +94,20 @@ TEST_F(FilterIteration15Test, ExpressionFilterBridge) {
         }}
     };
 
-    auto filterResult = ExpressionFilter::create(exprJson);
-    ASSERT_TRUE(filterResult.has_value());
-    auto filter = filterResult.value();
+    FilterExpression expr;
+    auto parsed = from_json(exprJson, expr);
+    ASSERT_TRUE(parsed.has_value());
+    ASSERT_TRUE(expr.validate().has_value());
 
     LogEntry entryInfo = createEntry(LogLevel::INFO, "info message");
     LogEntry entryWarn = createEntry(LogLevel::WARNING, "warn message");
 
-    EXPECT_FALSE(filter->matches(entryInfo));
-    EXPECT_TRUE(filter->matches(entryWarn));
+    EXPECT_EQ(expr.evaluate(entryInfo), false);
+    EXPECT_EQ(expr.evaluate(entryWarn), true);
 
     exprJson["operands"] = nlohmann::json::array();
-    const auto mixed = ExpressionFilter::create(exprJson);
+    FilterExpression mixedExpr;
+    const auto mixed = from_json(exprJson, mixedExpr);
     ASSERT_FALSE(mixed);
     EXPECT_EQ(mixed.error().jsonPath, "/operands");
     EXPECT_NE(mixed.error().message.find("condition"), std::string::npos);

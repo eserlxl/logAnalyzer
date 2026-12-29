@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include <gtest/gtest.h>
-#include "filter/concrete_filters.h"
 #include "filter/parser.h"
 #include "utils/time.h"
 #include <array>
@@ -305,7 +304,6 @@ TEST(QueryValues, IntegersBeyond64BitsCompareExactly) {
 
     // A floating-point number has no digits of its own.
     entry.customFields["run"] = "18446744073709551616";
-    EXPECT_TRUE(NumericComparisonFilter("run", 18446744073709549568.0, NumericComparisonFilter::Operator::EQ).matches(entry));
     ASSERT_TRUE(from_json({{"field", "run"}, {"op", "EQUALS"}, {"value", 18446744073709549568.0}}, condition));
     EXPECT_EQ(FilterExpression::makeCondition(condition).evaluate(entry), true);
 }
@@ -321,15 +319,17 @@ TEST(QueryValues, NonDecimalAndNonFiniteValuesRemainText) {
         expectQuery("value = " + value, entry, false);
     }
 
-    NumericComparisonFilter numeric("value", 16, NumericComparisonFilter::Operator::EQ);
+    const FilterExpression numeric(
+        FilterCondition(LogEntryField::CUSTOM, FilterOperator::EQUALS, 16.0, FilterValueType::AUTO, true, std::nullopt, "value"));
     for (const auto* value : {"16ms", "inf", "nan", "0x10"}) {
         entry.customFields["value"] = value;
-        EXPECT_FALSE(numeric.matches(entry)) << value;
+        EXPECT_EQ(numeric.evaluate(entry), false) << value;
     }
     entry.customFields["value"] = "16";
-    NumericComparisonFilter infinite("value", std::numeric_limits<double>::infinity(),
-                                     NumericComparisonFilter::Operator::EQ);
-    EXPECT_FALSE(infinite.matches(entry));
+    const FilterExpression infinite(
+        FilterCondition(LogEntryField::CUSTOM, FilterOperator::EQUALS, std::numeric_limits<double>::infinity(),
+                        FilterValueType::AUTO, true, std::nullopt, "value"));
+    EXPECT_EQ(infinite.evaluate(entry), false);
 }
 
 TEST(QueryValues, FormattedDatetimeConditionsAgreeWithEntryTimestamps) {

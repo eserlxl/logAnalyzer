@@ -249,17 +249,6 @@ TEST_F(StringUtilsTest, EscapeJsonString) {
 
 }
 
-TEST_F(StringUtilsTest, GlobToRegex) {
-    EXPECT_EQ(Utils::globToRegex("file*.txt"), "^file.*\\.txt$");
-    EXPECT_EQ(Utils::globToRegex("file?.log"), "^file.\\.log$");
-    EXPECT_EQ(Utils::globToRegex("config.json"), "^config\\.json$");
-    // Test with all special regex characters that should be escaped, including '-'
-    EXPECT_EQ(Utils::globToRegex("special_chars-^$()[]{}|\\.+"), R"(^special_chars\-\^\$\(\)\[\]\{\}\|\\\.\+$)");
-    EXPECT_EQ(Utils::globToRegex(""), "^$"); // Empty glob
-    EXPECT_EQ(Utils::globToRegex("*"), "^.*$"); // Only asterisk
-    EXPECT_EQ(Utils::globToRegex("?"), "^.$"); // Only question mark
-}
-
 TEST_F(StringUtilsTest, IsNumeric) {
     const struct {
         std::string_view input;
