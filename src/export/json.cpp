@@ -43,6 +43,7 @@ std::string dumpLogJson(const json& value, int indent, LogControls logControls) 
 
 // JSON conversion for ExportFieldMapping
 void to_json(nlohmann::json& j, const ExportFieldMapping& efm) {
+    j = json::object();
     j["customHeader"] = efm.customHeader;
     std::visit([&](auto&& arg) {
         using T = std::decay_t<decltype(arg)>;
@@ -116,6 +117,7 @@ json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFie
         if (const auto* name = std::get_if<std::string>(&fieldMapping.field)) {
             const auto it = Utils::findCustomField(entry, fieldMapping.prefixedName, *name);
             if (it != entry.customFields.end()) entryJson[key] = it->second;
+            else entryJson.erase(key);
             continue;
         }
         json& value = entryJson[key] = nullptr;

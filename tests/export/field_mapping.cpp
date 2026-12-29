@@ -17,6 +17,19 @@ TEST(ExportFieldMappingTest, ToJson) {
     ASSERT_EQ(j["datetimeFormat"], "%Y-%m-%d");
 }
 
+TEST(ExportFieldMappingTest, ToJsonReplacesPreviousColumn) {
+    const ExportFieldMapping date(LogEntryField::TIMESTAMP, "date", "%F");
+    json column = date;
+    to_json(column, ExportFieldMapping(LogEntryField::MESSAGE));
+    EXPECT_EQ(column, (json{{"field", "MESSAGE"}, {"customHeader", ""}}));
+    EXPECT_EQ(std::get<LogEntryField>(column.get<ExportFieldMapping>().field), LogEntryField::MESSAGE);
+
+    to_json(column, ExportFieldMapping("raw", "original"));
+    EXPECT_EQ(column, (json{{"field", "custom.raw"}, {"customHeader", "original"}}));
+    to_json(column, date);
+    EXPECT_EQ(column, json(date));
+}
+
 TEST(ExportFieldMappingTest, FromJsonValid) {
     json j = {{"field", "LEVEL"}, {"customHeader", "Lvl"}};
     ExportFieldMapping efm = j;

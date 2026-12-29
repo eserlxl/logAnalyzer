@@ -211,6 +211,22 @@ TEST(ExporterJsonTest, RequestedFieldsWithoutAValueAreNull) {
     EXPECT_EQ(json::parse(out).at("entries").at(0), expected);
 }
 
+TEST(ExporterJsonTest, LastCustomAliasWinsEvenWhenAbsent) {
+    ExportSettings settings;
+    settings.format = ExportFormat::JSON;
+    settings.fieldsToExport = {{LogEntryField::HOST}, {"display", "HOST"}, {"name", "custom.HOST"},
+                               {"name", "who"}, {"display", "who"}};
+    const auto missing = createLogEntry(1, LogLevel::INFO, "msg", std::nullopt, {{"name", "Ben"}});
+    auto empty = missing;
+    empty.customFields["display"] = "";
+
+    std::ostringstream out;
+    Exporter{}.exportLogEntries(out, {missing, empty}, settings);
+    const auto rows = json::parse(out.str()).at("entries");
+    EXPECT_EQ(rows.at(0), (json{{"HOST", nullptr}, {"custom.HOST", "Ben"}}));
+    EXPECT_EQ(rows.at(1), (json{{"HOST", nullptr}, {"custom.HOST", "Ben"}, {"custom.custom.HOST", ""}, {"who", ""}}));
+}
+
 TEST(ExporterJsonTest, EmptyKeyIsPreservedOnlyInDefaultFields) {
     const auto entry = createLogEntry(1, LogLevel::INFO, "x", std::nullopt, {{"", "e"}, {"_", "other"}});
     Exporter exporter;

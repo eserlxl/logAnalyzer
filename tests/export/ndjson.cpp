@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "helper.h"
+#include "core/log/json_parser.h"
 #include "export/core.h"
 #include <sstream>
 
@@ -49,6 +50,25 @@ TEST(ExporterNdjsonTest, MissingSelectedCustomFieldProducesAnEmptyObject) {
     exporter.exportLogEntry(single, entry, settings);
     EXPECT_EQ(batch.str(), "{}\n");
     EXPECT_EQ(single.str(), "{}\n");
+}
+
+TEST(ExporterNdjsonTest, LastCustomAliasWinsForMissingNullAndEmptyValues) {
+    JsonLogParser parser({}, ParserErrorAction::Throw);
+    const std::vector entries{
+        parser.parseLine(R"({"time":0,"level":"info","msg":"ok","name":"Ben"})", 1, "in").value(),
+        parser.parseLine(R"({"time":0,"level":"info","msg":"ok","name":"Ben","display":null})", 2, "in").value(),
+        parser.parseLine(R"({"time":0,"level":"info","msg":"ok","name":"Ben","display":""})", 3, "in").value(),
+        parser.parseLine(R"({"time":0,"level":"info","msg":"ok","name":"Ben","display":"Ana"})", 4, "in").value(),
+    };
+    ExportSettings settings;
+    settings.format = ExportFormat::NDJSON;
+    settings.fieldsToExport = {{"name", "who"}, {"display", "who"}};
+    Exporter exporter;
+    std::ostringstream batch, single;
+    exporter.exportLogEntries(batch, entries, settings);
+    for (const auto& entry : entries) exporter.exportLogEntry(single, entry, settings);
+    EXPECT_EQ(batch.str(), "{}\n{}\n{\"who\":\"\"}\n{\"who\":\"Ana\"}\n");
+    EXPECT_EQ(single.str(), batch.str());
 }
 
 TEST(ExporterNdjsonTest, NoArrayWrapper) {
