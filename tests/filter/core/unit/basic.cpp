@@ -2,10 +2,13 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include <gtest/gtest.h>
+#include "analyzer/core.h"
 #include "filter/concrete_filters.h"
+#include "filter/parser.h"
 #include "core/log/types.h"
 #include <chrono>
 #include <map>
+#include <ranges>
 
 using namespace filter;
 
@@ -177,6 +180,26 @@ TEST_F(FilterTest, KeywordFilterSpecialCharacters) {
 }
 
 // --- Composite and Exclusion Filters ---
+
+TEST_F(FilterTest, SimplifyPreservesInvalidGroups) {
+    LogAnalyzer analyzer;
+    analyzer.replaceEntries({createLogEntry(1, "app.log", now, LogLevel::INFO, "ok")});
+    const auto info = parseQuery("level = INFO").value();
+    for (auto op : {FilterLogicalOperator::AND, FilterLogicalOperator::OR}) {
+        const FilterExpression emptyGroup(op);
+        const auto invalid = op == FilterLogicalOperator::AND
+            ? FilterExpression::makeAnd({emptyGroup, info})
+            : FilterExpression::makeOr({info, emptyGroup});
+        EXPECT_FALSE(invalid.validate());
+        EXPECT_EQ(std::ranges::distance(analyzer.streamFilteredEntries(invalid)), 0);
+
+        const FilterExpression nested(op, {info, FilterExpression::makeEmpty()});
+        const auto valid = FilterExpression(op, {nested, nested.Not()}).simplify();
+        EXPECT_TRUE(valid.validate());
+        ASSERT_EQ(valid.getExpressions().size(), 3u);
+        EXPECT_TRUE(valid.getExpressions().back().isNegated());
+    }
+}
 
 TEST_F(FilterTest, CompositeFilterAND) {
     CompositeFilter and_filter(CompositeFilter::Logic::AND);

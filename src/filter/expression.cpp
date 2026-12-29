@@ -136,11 +136,12 @@ ErrorCode::Result<void> FilterExpression::validate() const {
 
 FilterExpression FilterExpression::simplify() const {
     if (isLogical()) {
-        // Basic simplification: flatten nested AND/OR of the same type
         std::vector<FilterExpression> flattened;
         for (const auto& child : expressions_) {
             auto expr = child.simplify();
-            if (expr.isLogical() && expr.getLogicalOperator() == logicalOperator_ && !expr.isNegated()) {
+            // An operandless group must survive for validation to reject it.
+            if (expr.isLogical() && expr.getLogicalOperator() == logicalOperator_ &&
+                !expr.isNegated() && !expr.expressions_.empty()) {
                 std::ranges::move(expr.expressions_, std::back_inserter(flattened));
             } else {
                 flattened.push_back(std::move(expr));
