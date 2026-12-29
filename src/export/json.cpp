@@ -34,8 +34,8 @@ void to_json(nlohmann::json& j, const ExportFieldMapping& efm) {
                 j["field"] = efm.prefixedName;
                 return;
             }
-            const bool needsPrefix = arg.starts_with("custom.") ||
-                                     Utils::stringToLogEntryField(arg) != LogEntryField::UNKNOWN;
+            const auto named = ExportFieldMapping::fromName(arg);
+            const bool needsPrefix = arg.starts_with("custom.") || (named && std::holds_alternative<LogEntryField>(named->field));
             j["field"] = needsPrefix ? "custom." + arg : arg;
             if (needsPrefix && efm.customHeader.empty()) {
                 j["customHeader"] = arg; // Else the prefix would become part of the output name.
@@ -120,6 +120,7 @@ json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFie
                 value = Utils::parseLogJson(*entry.structuredData);
                 if (value.is_discarded()) value = *entry.structuredData;
                 break;
+            case LogEntryField::RAW: set(entry.raw); break;
             default: break;
         }
     }

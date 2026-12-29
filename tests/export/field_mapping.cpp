@@ -104,6 +104,23 @@ TEST(ExportFieldMappingTest, PrefixedNamesAndAliasesSurviveSavingAndLoading) {
     EXPECT_TRUE(out.str().contains("<severity>low</severity>"));
 }
 
+TEST(ExportFieldMappingTest, RawAndACustomFieldNamedRawSurviveSavingAndLoading) {
+    const json original = ExportFieldMapping(LogEntryField::RAW, "line");
+    EXPECT_EQ(original, json({{"field", "RAW"}, {"customHeader", "line"}}));
+    EXPECT_EQ(std::get<LogEntryField>(original.get<ExportFieldMapping>().field), LogEntryField::RAW);
+
+    const json custom = ExportFieldMapping("raw");
+    EXPECT_EQ(custom, json({{"field", "custom.raw"}, {"customHeader", "raw"}}));
+    auto entry = createLogEntry(1, LogLevel::INFO, "msg", std::nullopt, {{"raw", "5"}});
+    entry.raw = "INFO msg raw=5";
+    ExportSettings settings;
+    settings.format = ExportFormat::NDJSON;
+    settings.fieldsToExport = {original.get<ExportFieldMapping>(), custom.get<ExportFieldMapping>()};
+    std::ostringstream out;
+    Exporter{}.exportLogEntries(out, {entry}, settings);
+    EXPECT_EQ(out.str(), R"({"line":"INFO msg raw=5","raw":"5"})" "\n");
+}
+
 TEST(ExportFieldMappingTest, FromJsonInvalidFieldType) {
     json j = {{"field", 123}};
     ASSERT_THROW(j.get<ExportFieldMapping>(), ExportException);

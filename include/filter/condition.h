@@ -278,6 +278,9 @@ struct FilterCondition {
         if (field == LogEntryField::CUSTOM && (!customField || customField->empty())) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Custom field name cannot be empty."));
         }
+        if (field == LogEntryField::RAW) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "RAW is a field of exports only."));
+        }
         const auto* text = std::get_if<std::string>(&value);
         if (op == FilterOperator::IN || op == FilterOperator::NOT_IN) {
             auto* values = std::get_if<std::vector<std::string>>(&value);

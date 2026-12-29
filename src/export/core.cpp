@@ -24,7 +24,7 @@ ErrorCode::Result<ExportFieldMapping> ExportFieldMapping::fromName(
         mapping.prefixedName = name;
         return mapping;
     }
-    const auto field = Utils::stringToLogEntryField(name);
+    const auto field = Utils::caseInsensitiveEquals(name, "raw") ? LogEntryField::RAW : Utils::stringToLogEntryField(name);
     if (field != LogEntryField::UNKNOWN) {
         return ExportFieldMapping(field, header);
     }
@@ -238,6 +238,7 @@ std::string Exporter::standardFieldValue(
         case LogEntryField::MODULE: return entry.module.value_or("");
         case LogEntryField::HOST: return entry.host.value_or("");
         case LogEntryField::STRUCTURED_FIELD: return entry.structuredData.value_or("");
+        case LogEntryField::RAW: return entry.raw.value_or("");
         default: return "";
     }
 }

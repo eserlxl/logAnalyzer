@@ -58,6 +58,20 @@ TEST_F(CliOrderAndLimitTest, CountAndSelectiveOutputFitWithoutStoringAllEntries)
     EXPECT_EQ(run({"--keyword", "y", "--text-format", "{message}"}).out, "y\n");
     EXPECT_EQ(run({"--expression", "message = 'y'", "--text-format", "{message}"}).out, "y\n");
     EXPECT_EQ(run({"--expression", "message contains 'x'", "--limit", "1", "--text-format", "{message}"}).out, "x\n");
+
+    // A count writes no entry, so none keeps its original line beside its message.
+    std::string wide;
+    for (int i = 0; i < 10000; ++i) wide += "2026-01-01 10:00:00 INFO: " + std::string(2000, 'x') + '\n';
+    const auto widePath = dir.write("wide.log", wide);
+    for (const std::vector<std::string>& output : {
+             std::vector<std::string>{"--format", "csv", "--csv-fields", "raw"},
+             {"--config", dir.write("fields.json", R"({"exportSettings": {"format": "csv", "fieldsToExport": [{"field": "raw"}]}})")},
+             {"--config", dir.write("text.json", R"({"exportSettings": {"textFormatString": "{raw}"}})")}}) {
+        std::vector<std::string> args{widePath, "--count", "--offset", "1", "--stats", "count_by_level"};
+        args.insert(args.end(), output.begin(), output.end());
+        const auto count = runProgram(args, {.env = {"HOME=" + dir.path().string()}, .dataLimit = 40 * 1024 * 1024});
+        EXPECT_EQ(count.out, "9999\n") << output.back() << count.err;
+    }
 }
 
 TEST_F(CliOrderAndLimitTest, SmallSortedPagesFitWithinTwentyMiB) {

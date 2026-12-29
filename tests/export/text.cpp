@@ -181,6 +181,36 @@ TEST(ExporterTextTest, OnlyActiveRawTemplatesRetainInput) {
     }
 }
 
+TEST(ExporterTextTest, RawInAFieldListRetainsInput) {
+    LogAnalyzerSettings settings(R"(^prefix (.*)$)");
+    settings.addFieldMapping(LogEntryField::MESSAGE, 1);
+    settings.exportSettings.fieldsToExport = nlohmann::json::parse(R"([{"field":"Raw"},{"field":"custom.raw"}])")
+        .get<std::vector<ExportFieldMapping>>();
+    const std::pair<ExportFormat, std::string_view> cases[] = {
+        {ExportFormat::JSON, R"({"entries":[{"RAW":"prefix raw=1 <\"b\">","custom.raw":"1"}],"summary":{"count":1}})" "\n"},
+        {ExportFormat::NDJSON, R"({"RAW":"prefix raw=1 <\"b\">","custom.raw":"1"})" "\n"},
+        {ExportFormat::CSV, "RAW,custom.raw\n\"prefix raw=1 <\"\"b\"\">\",1\n"},
+        {ExportFormat::XML, "<RAW>prefix raw=1 &lt;&quot;b&quot;&gt;</RAW>"},
+    };
+    for (const auto& [format, expected] : cases) {
+        SCOPED_TRACE(static_cast<int>(format));
+        settings.exportSettings.format = format;
+        std::istringstream input(R"(prefix raw=1 <"b">)");
+        const auto entries = LogAnalyzer(settings).parseAndReport(input, "app", ParserErrorAction::Throw).first;
+        std::ostringstream out;
+        Exporter{}.exportLogEntries(out, entries, settings.exportSettings);
+        if (format == ExportFormat::XML) {
+            EXPECT_TRUE(out.str().contains(expected)) << out.str();
+        } else {
+            EXPECT_EQ(out.str(), expected);
+        }
+    }
+    settings.exportSettings.format = ExportFormat::PLAINTEXT;
+    EXPECT_FALSE(settings.exportSettings.usesRawText()); // Text output ignores the field list.
+    settings.exportSettings.format.reset();
+    EXPECT_FALSE(settings.exportSettings.usesRawText());
+}
+
 TEST(ExporterTextTest, CustomFieldsPlaceholder) {
     Exporter exporter;
     LogEntry entry = createLogEntry(

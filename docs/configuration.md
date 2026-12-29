@@ -356,7 +356,7 @@ Text sorts by byte value. Equal keys keep timestamp order. The CLI uses the same
 
 | Key | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `field` | string | yes | `custom.KEY` looks up `custom.KEY` first, then `KEY` if absent. Unprefixed names resolve to a standard field (case-insensitive) first, then to a custom field. |
+| `field` | string | yes | `custom.KEY` looks up `custom.KEY` first, then `KEY` if absent. Unprefixed names resolve to a standard field (case-insensitive) first, then to a custom field. `raw` is the original text of the entry. |
 | `customHeader` | string or `null` | no | Output key, CSV header, or XML tag name. Defaults to the field name, including the `custom.` prefix when written. |
 | `datetimeFormat` | string or `null` | no | Non-empty timestamp format string. Valid only when `field` is `TIMESTAMP`. |
 
@@ -391,7 +391,8 @@ Use `%%N` for a literal `%N`. Default timestamps keep whole-second precision.
 - `{customFields}`: all custom fields formatted as `key1:value1;key2:value2`
 - `{custom.KEY}`: value of custom field `KEY` (empty if absent)
 
-The parser retains the input text only when the active `PLAINTEXT` template contains `{raw}`.
+The parser retains the input text only when the active `PLAINTEXT` template contains `{raw}` or, with
+another format, `fieldsToExport` names `raw`.
 It removes a leading UTF-8 BOM from each input and joins lines with LF, preserving indentation.
 The exporter adds the final LF. If `maxMultilineBufferSize` truncates an entry, `{raw}` contains
 the whole first line and only the continuation text that fit. With `--input-format json` it is

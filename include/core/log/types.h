@@ -57,7 +57,8 @@ enum class LogEntryField {
   MODULE,
   HOST,
   CUSTOM,
-  STRUCTURED_FIELD
+  STRUCTURED_FIELD,
+  RAW // The original text of an entry. Only an export names it. Elsewhere, raw is a custom field.
 };
 
 // Defines the mapping from a regex capture group, or from a key of JSON input, to a LogEntry field

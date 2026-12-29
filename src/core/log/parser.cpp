@@ -282,6 +282,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     Utils::readNumber(extractedValue, entry.id, "ID", entry.parsingErrors);
                     break;
                 case LogEntryField::CUSTOM:
+                case LogEntryField::RAW:
                     // Custom fields as LogEntryField::CUSTOM should not happen,
                     // they should be handled by the std::string alternative.
                     break;

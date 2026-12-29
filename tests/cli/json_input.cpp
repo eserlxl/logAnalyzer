@@ -200,6 +200,11 @@ TEST(CliJsonInputTest, RawKeepsTheOriginalJsonText) {
         const auto result = runProgram({"-", "--input-format", "json", "--level", "ERROR", "--text-format", "{raw}", mode}, options);
         ASSERT_EQ(result.exitCode, 0) << result.err;
         EXPECT_EQ(result.out, match + "\n");
+
+        const auto field = runProgram({"-", "--input-format", "json", "--level", "ERROR", "--format", "ndjson",
+                                       "--json-fields", "raw as line", mode}, options);
+        ASSERT_EQ(field.exitCode, 0) << field.err;
+        EXPECT_EQ(nlohmann::json::parse(field.out), nlohmann::json({{"line", match}}));
     }
 }
 

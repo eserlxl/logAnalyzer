@@ -207,6 +207,11 @@ bool loadAndValidateSettings(
 }
 
 void prepareExportSettings(ExportSettings& exportSettings, const CLIConfig::CLIOptions& cliOptions) {
+    if (cliOptions.countOnly) { // No entry is written, so none has to keep its original line.
+        exportSettings.fieldsToExport.clear();
+        exportSettings.textFormatString.reset();
+        return;
+    }
     const auto outputFormat = exportSettings.format.value_or(ExportFormat::PLAINTEXT);
     if (!exportSettings.textFormatString) {
         exportSettings.textFormatString = cliOptions.textOutputFormat;

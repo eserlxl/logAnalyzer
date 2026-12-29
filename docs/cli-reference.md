@@ -373,6 +373,10 @@ To select a literal key such as `[app]`, use [`fieldsToExport`](configuration.md
 Text input has no `ID` unless you map one. JSON input gets a generated `ID`.
 Use `custom.id` or `custom.pid` to select an input key named `id` or `pid`.
 
+`raw` is the entry's original text, as in `--text-format '{raw}'`. For example,
+`--level ERROR --format csv --csv-fields timestamp,level,raw` keeps the whole entry next to its parsed fields.
+Use `custom.raw` for an input key with that name.
+
 In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are required. The alias keeps its spelling.
 For example, `level` produces `LEVEL` and `level as level` produces `level`.
 JSON and NDJSON omit missing custom fields, leaving `{}` if none of the selected fields are present.

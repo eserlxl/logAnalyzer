@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include "core/log/types.h"
 #include "utils/core.h"
@@ -83,10 +84,10 @@ struct ExportSettings {
         return name.starts_with(prefix) ? name.substr(prefix.size()) : std::string_view{};
     }
 
-    // Only a text template with {raw} needs the original line of an entry.
+    // Only a text template with {raw} and a field list with raw need the original line of an entry.
     bool usesRawText() const {
-        return format.value_or(ExportFormat::PLAINTEXT) == ExportFormat::PLAINTEXT &&
-               textFormatString && textFormatString->contains("{raw}");
+        if (format.value_or(ExportFormat::PLAINTEXT) == ExportFormat::PLAINTEXT) return textFormatString && textFormatString->contains("{raw}");
+        return std::ranges::contains(fieldsToExport, decltype(ExportFieldMapping::field)(LogEntryField::RAW), &ExportFieldMapping::field);
     }
 };
 

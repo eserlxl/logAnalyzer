@@ -39,6 +39,25 @@ void expectBatchMatchesStream(const std::vector<std::string>& baseArgs,
     EXPECT_EQ(stream.err, batch.err);
 }
 
+TEST(CliStreamOutputTest, RawFieldHoldsTheWholeEntry) {
+    TempDir dir;
+    const auto logPath = dir.write("app.log",
+        "2026-01-01 10:00:00 ERROR: failed, raw=5\r\n  at main\r\n"
+        "2026-01-01 10:00:01 INFO: hello\n");
+    const std::vector<std::string> args{logPath, "--multiline-start-pattern", R"(^\d{4}-)"};
+    const auto expect = [&](const std::string& format, const std::string& option, const std::string& fields, std::string_view expected) {
+        auto all = args;
+        all.insert(all.end(), {"--format", format, option, fields});
+        expectBatchMatchesStream(all, {.env = {"TZ=UTC"}}, expected);
+    };
+    expect("csv", "--csv-fields", "raw, level", "RAW,LEVEL\n"
+        "\"2026-01-01 10:00:00 ERROR: failed, raw=5\n  at main\",ERROR\n"
+        "2026-01-01 10:00:01 INFO: hello,INFO\n");
+    expect("ndjson", "--json-fields", "RAW as line, custom.raw",
+        R"({"custom.raw":"5","line":"2026-01-01 10:00:00 ERROR: failed, raw=5\n  at main"})" "\n"
+        R"({"line":"2026-01-01 10:00:01 INFO: hello"})" "\n");
+}
+
 TEST(CliStreamOutputTest, TextMatchesBatchByteForByte) {
     TempDir dir;
     const auto logPath = dir.write("app.log",

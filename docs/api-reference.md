@@ -475,7 +475,7 @@ struct LogEntry {
 ```
 
 To retain `raw`, set a [text template containing `{raw}`](configuration.md#exportsettings)
-before loading. Direct parser users can pass `retainRaw = true`.
+or add `LogEntryField::RAW` to `fieldsToExport` for another format before loading. Direct parser users can pass `retainRaw = true`.
 
 ### `AnalysisReport`
 

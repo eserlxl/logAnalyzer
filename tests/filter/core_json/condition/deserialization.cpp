@@ -289,6 +289,13 @@ TEST_F(FilterJsonTest, ValueTypeHasToBeANameOrANumber) {
     EXPECT_FALSE(FilterCondition::createTyped(LogEntryField::MESSAGE, FilterOperator::EQUALS, "a", FilterValueType::UNKNOWN));
 }
 
+TEST_F(FilterJsonTest, RawIsACustomFieldHere) {
+    FilterCondition fc;
+    ASSERT_TRUE(from_json({{"field", "raw"}, {"op", "EQUALS"}, {"value", "5"}}, fc));
+    EXPECT_EQ(fc.customField, "raw");
+    EXPECT_FALSE(FilterCondition::createString(LogEntryField::RAW, FilterOperator::EQUALS, "5"));
+}
+
 TEST_F(FilterJsonTest, FromJsonFailureOutOfRangeValueTypeInt) {
     // The last two are unsigned and would end up as INT in the enum's eight bits.
     for (const nlohmann::json& badType : {nlohmann::json(-1), nlohmann::json(10), nlohmann::json(256), nlohmann::json(257),

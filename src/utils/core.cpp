@@ -78,6 +78,7 @@ std::string logEntryFieldToString(LogEntryField field) {
         case LogEntryField::HOST: return "HOST";
         case LogEntryField::CUSTOM: return "CUSTOM";
         case LogEntryField::STRUCTURED_FIELD: return "STRUCTURED_FIELD";
+        case LogEntryField::RAW: return "RAW";
         default: return "UNKNOWN";
     }
 }
