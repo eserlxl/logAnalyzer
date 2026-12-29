@@ -599,6 +599,22 @@ TEST(CliConfigFileTest, StatisticShorthandsAndLegacyFlagsStillWork) {
     EXPECT_EQ(readReports().at("gap_detector").at("threshold_ms"), 1000);
 }
 
+TEST(CliConfigFileTest, PercentileListsAcceptLineEndsInFilesAndOptions) {
+    TempDir dir;
+    const auto config = dir.write("stats.json", R"({"statisticConfigs":[{"type":"PERCENTILE_STATS",
+        "params":{"field":"message","percentiles":"50,\n90\r\n"}}]})");
+    const ProgramOptions options{.input = "2026-01-01 10:00:00 INFO: 7\n",
+                                 .env = {"HOME=" + dir.path().string(), "TZ=UTC0"}};
+    for (const auto& result : {
+             runProgram({"-", "--count", "--config", config}, options),
+             runProgram({"-", "--count", "--stats", "type=PERCENTILE_STATS,field=message,percentiles=50;90\r"}, options)}) {
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "1\n");
+        EXPECT_TRUE(result.err.contains(R"("p50":7.0,"p90":7.0)")) << result.err;
+        EXPECT_FALSE(result.err.contains("p95"));
+    }
+}
+
 TEST(CliConfigFileTest, PercentilesIncludeRatesAndNumericMessagesInBothModes) {
     TempDir dir;
     const auto output = (dir.path() / "reports.json").string();

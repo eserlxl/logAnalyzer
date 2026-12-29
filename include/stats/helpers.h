@@ -57,7 +57,7 @@ inline void trimInPlace(std::string& value) {
 inline bool parsePercentileList(std::string_view value, std::vector<double>& out) {
     out.clear();
     const auto flush = [&out](std::string token) -> bool {
-        trimInPlace(token);
+        token = Utils::trim(token);
         const auto number = Utils::withoutPlus(token);
         const char* end = number.data() + number.size();
         double parsed;

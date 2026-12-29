@@ -681,11 +681,15 @@ TEST_F(StatisticsTest, ParsePercentileList) {
     ASSERT_TRUE(stats::detail::parsePercentileList("  50 , 90 ", out));  // trimmed
     ASSERT_EQ(out.size(), 2u);
 
+    ASSERT_TRUE(stats::detail::parsePercentileList("\v+50;\n90,\f99.5\r\n", out));
+    EXPECT_EQ(out, (std::vector<double>{50, 90, 99.5}));
+
     ASSERT_TRUE(stats::detail::parsePercentileList("100", out));  // boundary accepted
     ASSERT_EQ(out.size(), 1u);
     EXPECT_DOUBLE_EQ(out[0], 100.0);
 
-    for (const char* bad : {"0", "-5", "150", "abc", "", "50,", "99.9ms", "nan", "inf", "1e999"}) {
+    for (const char* bad : {"0", "-5", "150", "abc", "", "50,", "99.9ms", "nan", "inf", "1e999",
+                            "50;\r\n;90", "5\n0;90", "50;\nabc", "50;101\r\n"}) {
         EXPECT_FALSE(stats::detail::parsePercentileList(bad, out))
             << "'" << bad << "' should be rejected";
     }
