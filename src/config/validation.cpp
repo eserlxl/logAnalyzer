@@ -172,7 +172,8 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
                 std::vector<double> parsed;
                 if (!stats::detail::parsePercentileList(it_pct->second, parsed)) {
                     errors.push_back("Statistic 'PERCENTILE_STATS' has invalid 'percentiles': "
-                                     "expected a semicolon-separated list of numbers in (0, 100].");
+                                     "expected a comma- or semicolon-separated list of numbers in (0, 100]. "
+                                     "Use semicolons with --stats.");
                 }
             }
         }

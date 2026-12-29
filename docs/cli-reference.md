@@ -508,7 +508,8 @@ Time filters still use the full timestamp.
 
 `--csv-fields` and `--json-fields` accept both `'level,message'` and `'[level,message]'`.
 To select a literal key such as `[app]`, use [`fieldsToExport`](configuration.md#exportsettings).
-Text input has no `ID` unless you map one. JSON input gets a generated `ID`.
+Only JSON and logfmt (`key=value`) entries get a generated `ID` as a fallback.
+A mapping or the JSON `ID` key takes precedence, and IDs can repeat.
 Use `custom.id` or `custom.pid` to select an input key named `id` or `pid`.
 
 `raw` is the entry's original text, as in `--text-format '{raw}'`. For example,
@@ -610,7 +611,8 @@ Use a short name or a [parameter list](configuration.md#statisticconfigs). Unkno
 - `time_bucket_histogram[:BUCKET_SECONDS]`, `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`
 - `type=FIELD_VALUE_COUNT,target_field=level` or `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`
 - `percentile_stats:FIELD` reports count, min, max, mean, population standard deviation and P50/P95/P99.
-  Separate a custom list with semicolons and quote it in the shell, for example `--stats 'type=PERCENTILE_STATS,field=latency,percentiles=50;90;99.9'`.
+  Configuration files accept commas or semicolons between percentiles. With `--stats`, commas separate parameters,
+  so use semicolons between percentiles and quote the argument in the shell, for example `--stats 'type=PERCENTILE_STATS,field=latency,percentiles=50;90;99.9'`.
 
 Percentile statistics read `id` and `lineNumber` (aliases `line`, `line_number`) directly.
 Write `custom.KEY` to skip the standard field of that name.

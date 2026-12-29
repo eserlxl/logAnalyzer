@@ -296,7 +296,7 @@ struct AnalysisReport {
 };
 
 struct LogEntry {
-  std::optional<size_t> id; // Unique identifier for each log entry
+  std::optional<size_t> id; // IDs can repeat. JSON and logfmt generate a fallback from the source, line number and text.
   std::string sourceFile; // The file from which this entry was read
   std::optional<size_t> sourceLineNumber; // Line number in the source file
   std::optional<std::chrono::system_clock::time_point> timestamp;

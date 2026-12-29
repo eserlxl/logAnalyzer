@@ -538,12 +538,14 @@ TEST_F(ConfigValidationTest, ValidateStatisticConfig_PercentileStats_Valid) {
 }
 
 TEST_F(ConfigValidationTest, ValidateStatisticConfig_PercentileStats_CustomPercentilesValid) {
-    settings.statisticConfigs = {
-        StatisticConfig{StatisticType::PERCENTILE_STATS,
-                        {{"field", "latency_ms"}, {"percentiles", "50,90,99.9"}}}
-    };
-    errors = settings.validate();
-    ASSERT_TRUE(errors.empty());
+    for (const char* list : {"50,90,99.9", "50;90;99.9"}) {
+        settings.statisticConfigs = {
+            StatisticConfig{StatisticType::PERCENTILE_STATS,
+                            {{"field", "latency_ms"}, {"percentiles", list}}}
+        };
+        errors = settings.validate();
+        ASSERT_TRUE(errors.empty()) << list;
+    }
 }
 
 TEST_F(ConfigValidationTest, ValidateStatisticConfig_PercentileStats_InvalidPercentileRejected) {
@@ -553,7 +555,9 @@ TEST_F(ConfigValidationTest, ValidateStatisticConfig_PercentileStats_InvalidPerc
                             {{"field", "latency_ms"}, {"percentiles", bad}}}
         };
         errors = settings.validate();
-        EXPECT_THAT(errors, testing::ElementsAre(testing::HasSubstr("expected a semicolon-separated list"))) << bad;
+        EXPECT_THAT(errors, testing::ElementsAre(
+            "Statistic 'PERCENTILE_STATS' has invalid 'percentiles': expected a comma- or semicolon-separated list "
+            "of numbers in (0, 100]. Use semicolons with --stats.")) << bad;
     }
 }
 
