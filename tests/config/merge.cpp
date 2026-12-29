@@ -4,8 +4,9 @@
 #include <gtest/gtest.h>
 #include "config/settings.h"
 #include "config/utils.h"
+#include "core/log/parser.h"
 #include "export/core.h"
-#include "export/core.h"
+#include <sstream>
 
 TEST(MergeTest, PartialMergeDoesNotOverwriteDefaults) {
     LogAnalyzerSettings base;
@@ -47,6 +48,29 @@ TEST(MergeTest, AnEmptyOverlayKeepsEverySettingAndAFullOneSetsEach) {
     LogAnalyzerSettings filled;
     filled.merge(full);
     EXPECT_EQ(filled.toJson(), full.toJson());
+}
+
+TEST(MergeTest, RecognitionAndOriginalTextAreIndependentOptIns) {
+    LogAnalyzerSettings settings, overlay;
+    overlay.recognizeFormats = true;
+    settings.merge(overlay);
+    const std::string line = "[WARN] low disk";
+    auto parser = DefaultLogParser::create(settings).value();
+    auto entry = parser->parseLine(line, 1, "in").value();
+    EXPECT_EQ(entry.level, LogLevel::WARNING);
+    EXPECT_FALSE(entry.raw);
+
+    LogAnalyzerSettings keep;
+    keep.exportSettings.keepRecognizedText = true;
+    settings.merge(keep);
+    settings.merge({});
+    parser = DefaultLogParser::create(settings).value();
+    entry = parser->parseLine(line, 1, "in").value();
+    EXPECT_EQ(entry.raw, line);
+    std::ostringstream out;
+    Exporter{}.exportLogEntry(out, entry, settings.exportSettings);
+    EXPECT_EQ(out.str(), line + '\n');
+    EXPECT_FALSE(parser->parseLine("2026-12-20 10:00:00 INFO: ok", 2, "in").value().raw);
 }
 
 TEST(MergeTest, AnEmptyStartPatternReplacesTheInheritedOne) {

@@ -48,6 +48,7 @@ void ExportSettings::merge(const ExportSettings& other) {
     }
     if (other.sortOrder) sortOrder = other.sortOrder;
     if (other.includeSummary) includeSummary = other.includeSummary;
+    if (other.keepRecognizedText) keepRecognizedText = true;
 }
 
 void Exporter::exportLogEntries(

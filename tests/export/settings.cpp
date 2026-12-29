@@ -320,6 +320,39 @@ TEST(ExportSettingsTest, NdjsonRoundTrip) {
     ASSERT_EQ(es2.format.value(), ExportFormat::NDJSON);
 }
 
+TEST(ExportSettingsTest, MergeCoversEveryExportSetting) {
+    auto overlay = json::parse(R"({
+        "outputPath":"out.csv", "format":"CSV", "fieldsToExport":[{"field":"message","customHeader":"body"}],
+        "includeHeader":false, "jsonIndent":2, "separator":"|", "textFormatString":"{message}", "useAnsiColors":true,
+        "sortBy":"custom.user", "sortOrder":"desc", "includeSummary":false
+    })").get<ExportSettings>();
+    overlay.logControls = LogControls::Show;
+    overlay.keepRecognizedText = true;
+
+    ExportSettings merged;
+    merged.sortBy = filter::SortBy::MESSAGE;
+    merged.merge(overlay);
+    merged.merge({});
+
+    // A new member must also have its merge rule checked here.
+    const auto& [path, format, fields, header, indent, separator, text, colors, sortBy, customSort,
+                 order, summary, controls, keep] = merged;
+    EXPECT_EQ(path, overlay.outputPath);
+    EXPECT_EQ(format, overlay.format);
+    EXPECT_EQ(json(fields), json(overlay.fieldsToExport));
+    EXPECT_EQ(header, overlay.includeHeader);
+    EXPECT_EQ(indent, overlay.jsonIndent);
+    EXPECT_EQ(separator, overlay.separator);
+    EXPECT_EQ(text, overlay.textFormatString);
+    EXPECT_EQ(colors, overlay.useAnsiColors);
+    EXPECT_EQ(sortBy, overlay.sortBy);
+    EXPECT_EQ(customSort, overlay.customSortField);
+    EXPECT_EQ(order, overlay.sortOrder);
+    EXPECT_EQ(summary, overlay.includeSummary);
+    EXPECT_EQ(controls, LogControls::Keep);
+    EXPECT_TRUE(keep);
+}
+
 TEST(ExportSettingsTest, MergeLeavesLogControlsAndTheExporterFollowsThem) {
     ExportSettings settings;
     settings.logControls = LogControls::Show;
