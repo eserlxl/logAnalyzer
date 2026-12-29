@@ -121,6 +121,31 @@ bool isTerminal(std::FILE* stream) {
 #endif
 }
 
+// Messages quote names and values of logs, files and settings, and a terminal would act on control characters in them.
+class VisibleMessages : public std::streambuf {
+public:
+    VisibleMessages() : terminal_(isTerminal(stderr) ? std::cerr.rdbuf() : nullptr) {
+        if (terminal_) std::cerr.rdbuf(this);
+    }
+    ~VisibleMessages() override {
+        if (terminal_) std::cerr.rdbuf(terminal_);
+    }
+
+private:
+    std::streamsize xsputn(const char* text, std::streamsize size) override {
+        const auto visible = Exporter::visibleControls(std::string(text, static_cast<size_t>(size)), LogControls::Show);
+        return terminal_->sputn(visible.data(), std::ssize(visible)) == std::ssize(visible) ? size : 0;
+    }
+    int_type overflow(int_type c) override {
+        if (c == traits_type::eof()) return traits_type::not_eof(c);
+        const char byte = traits_type::to_char_type(c);
+        return xsputn(&byte, 1) == 1 ? c : traits_type::eof();
+    }
+    int sync() override { return terminal_->pubsync(); }
+
+    std::streambuf* terminal_;
+};
+
 #if !defined(_WIN32)
 CancellationToken streamInterruptToken;
 static_assert(std::atomic<bool>::is_always_lock_free);
@@ -464,8 +489,9 @@ bool checkInputs(const CLIConfig::CLIOptions& cliOptions, bool& hasLiveInput) {
 }
 
 bool writeReports(std::ostream& out, const std::map<std::string, nlohmann::json>& reports, int jsonIndent) {
+    const bool terminal = (&out == &std::cerr && isTerminal(stderr)) || (&out == &std::cout && isTerminal(stdout));
     for (const auto& reportPair : reports) {
-        out << dumpLogJson(reportPair.second, jsonIndent) << '\n';
+        out << dumpLogJson(reportPair.second, jsonIndent, terminal ? LogControls::Show : LogControls::Keep) << '\n';
     }
     out.flush();
     return out.good();
@@ -808,7 +834,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
 #endif
     if (!cliOptions.countOnly && outputFormat == ExportFormat::CSV && exportSettings.includeHeader.value_or(true)) {
         exporter.exportCsvHeader(*output.outputStream, exportSettings.fieldsToExport,
-                                 exportSettings.separator.value_or(','));
+                                 exportSettings.separator.value_or(','), exportSettings.logControls);
         if (!output.writeOk()) return std::nullopt;
     }
     std::optional<Exporter::JsonDocument> document;
@@ -1020,6 +1046,7 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
 std::optional<int> runCommandLine(int argc, char* argv[], bool& exitCodeMode) {
     // Standard input that is shared with C streams takes a call for each letter.
     std::ios::sync_with_stdio(false);
+    VisibleMessages visibleMessages; // The line above gave std::cerr a new buffer.
 
     LogAnalyzerSettings analyzerSettings;
 
@@ -1075,13 +1102,19 @@ std::optional<int> runCommandLine(int argc, char* argv[], bool& exitCodeMode) {
     }
     OutputTarget output(outputPath);
 
+    const bool terminal = isTerminal(stdout);
+    // Only an explicit request for colors applies to the log itself.
+    if (terminal && outputPath.empty()) {
+        exportSettings.logControls = exportSettings.useAnsiColors.value_or(false) ? LogControls::ShowExceptColors : LogControls::Show;
+    }
+
     // An explicit --color auto overrides the file setting once the destination is known.
     const char* noColorEnv = std::getenv("NO_COLOR");
     const bool noColor = (noColorEnv != nullptr && noColorEnv[0] != '\0');
     if (cliOptions.colorOption == CLIConfig::ColorOption::AUTO &&
         (cliSettings.exportSettings.useAnsiColors.has_value() || !exportSettings.useAnsiColors)) {
         exportSettings.useAnsiColors = CLIConfigHelpers::shouldUseColor(
-            cliOptions.colorOption, isTerminal(stdout), !outputPath.empty(), noColor);
+            cliOptions.colorOption, terminal, !outputPath.empty(), noColor);
     }
 
     CompositeFilter rootFilter(CompositeFilter::Logic::AND);

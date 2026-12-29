@@ -11,13 +11,14 @@
 void Exporter::exportCsvHeader(
     std::ostream& os,
     const std::vector<ExportFieldMapping>& fields,
-    char separator) {
+    char separator,
+    LogControls logControls) {
     if (fields.empty()) {
         return;
     }
     const auto resolvedFields = resolveExportFieldMappings(fields);
     for (size_t i = 0; i < resolvedFields.size(); ++i) {
-        os << formatCsvField(outputName(resolvedFields[i]), separator);
+        os << formatCsvField(visibleControls(outputName(resolvedFields[i]), logControls), separator);
         if (i < resolvedFields.size() - 1) os << separator;
     }
     os << '\n';
@@ -27,9 +28,12 @@ void Exporter::exportCsvRow(
     std::ostream& os,
     const LogEntry& entry,
     const std::vector<ExportFieldMapping>& fields,
-    char separator) {
+    char separator,
+    LogControls logControls) {
     for (size_t i = 0; i < fields.size(); ++i) {
-        os << formatCsvField(fieldValue(entry, fields[i]), separator);
+        auto value = fieldValue(entry, fields[i]);
+        if (logControls != LogControls::Keep) value = visibleControls(std::move(value), logControls);
+        os << formatCsvField(value, separator);
         if (i < fields.size() - 1) os << separator;
     }
     os << '\n';
@@ -65,9 +69,9 @@ void Exporter::exportAsCsv(
     const auto& fields = settings.fieldsToExport.empty() ? defaults : settings.fieldsToExport;
     const char separator = settings.separator.value_or(',');
     if (includeHeader) {
-        exportCsvHeader(os, fields, separator);
+        exportCsvHeader(os, fields, separator, settings.logControls);
     }
     for (const auto& entry : entries) {
-        exportCsvRow(os, entry, fields, separator);
+        exportCsvRow(os, entry, fields, separator, settings.logControls);
     }
 }

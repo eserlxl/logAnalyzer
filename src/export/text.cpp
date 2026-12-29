@@ -18,7 +18,8 @@ void Exporter::exportAsText(
 std::string Exporter::formatEntryForText(
     const LogEntry& entry,
     const std::string& formatString,
-    bool useColors) {
+    bool useColors,
+    LogControls logControls) {
 
     const auto formatLevel = [&]() {
         using namespace Utils::AnsiColor;
@@ -101,6 +102,10 @@ std::string Exporter::formatEntryForText(
             if (close != std::string::npos && formatString[close] == '}') {
                 const std::string_view token(formatString.data() + i, close - i + 1);
                 if (auto value = resolve(token)) {
+                    // The level and a formatted time hold no text of the log.
+                    if (logControls != LogControls::Keep && token != PLACEHOLDER_LEVEL && !token.starts_with(PLACEHOLDER_TIMESTAMP_PREFIX)) {
+                        *value = visibleControls(std::move(*value), logControls);
+                    }
                     result += *value;
                     i = close + 1;
                     continue;

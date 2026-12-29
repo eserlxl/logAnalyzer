@@ -389,7 +389,9 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_flag("--include-summary", appOptions.includeSummary, "Include summary in JSON output (default: true; pass --include-summary=false to omit)");
     app.add_flag("--pretty", appOptions.prettyPrint, "Pretty-print JSON output");
 
-    app.add_option("--color", appOptions.colorOption, "Control output color (always, auto, never)")
+    app.add_option("--color", appOptions.colorOption,
+        "Color the level: always, never or auto (default: on a terminal, unless NO_COLOR has a value). On a terminal, always "
+        "also shows the colors of the log in text and CSV, which otherwise appear as codes like ^[[31m.")
        ->type_name("TEXT")
        ->transform(oneOf(Config::ColorOptionMap));
 

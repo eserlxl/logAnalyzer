@@ -143,15 +143,23 @@ namespace {
             } while (!nextSuffix.try_emplace(tag, 2).second);
         }
     }
+}
 
-    std::string jsonPrimitiveToXmlText(const json& j) {
-        if (j.is_string()) {
-            return xmlEscape(j.get_ref<const std::string&>());
-        }
-        return xmlEscape(j.dump());
-    }
+void Exporter::exportAsXml(
+    std::ostream& os,
+    const std::vector<LogEntry>& entries,
+    const ExportSettings& settings) {
 
-    void jsonToXml(const json& j, std::ostream& os, int indentLevel) {
+    const auto escape = [&](const std::string& value) {
+        // XML 1.0 forbids ESC even in a color sequence.
+        if (settings.logControls == LogControls::Keep) return xmlEscape(value);
+        return xmlEscape(visibleControls(value, LogControls::Show));
+    };
+    const auto jsonPrimitiveToXmlText = [&](const json& j) {
+        return j.is_string() ? escape(j.get_ref<const std::string&>()) : escape(j.dump());
+    };
+
+    const auto jsonToXml = [&](this auto&& self, const json& j, int indentLevel) -> void {
         std::string indent(indentLevel * 2, ' ');
         std::vector<std::string> tags;
         if (j.is_object()) {
@@ -167,18 +175,12 @@ namespace {
                 os << jsonPrimitiveToXmlText(value);
             } else {
                 os << '\n';
-                jsonToXml(value, os, indentLevel + 1);
+                self(value, indentLevel + 1);
                 os << indent;
             }
             os << "</" << tag << ">" << '\n';
         }
-    }
-}
-
-void Exporter::exportAsXml(
-    std::ostream& os,
-    const std::vector<LogEntry>& entries,
-    const ExportSettings& settings) {
+    };
 
     os << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" << '\n';
     os << "<log>" << '\n';
@@ -186,10 +188,10 @@ void Exporter::exportAsXml(
     if (settings.fieldsToExport.empty()) {
         for (const auto& entry : entries) {
             os << "  <entry>" << '\n';
-            os << "    <ID>" << xmlEscape(standardFieldValue(entry, LogEntryField::ID, std::nullopt)) << "</ID>" << '\n';
-            os << "    <TIMESTAMP>" << xmlEscape(standardFieldValue(entry, LogEntryField::TIMESTAMP, std::nullopt)) << "</TIMESTAMP>" << '\n';
-            os << "    <LEVEL>" << xmlEscape(standardFieldValue(entry, LogEntryField::LEVEL, std::nullopt)) << "</LEVEL>" << '\n';
-            os << "    <MESSAGE>" << xmlEscape(standardFieldValue(entry, LogEntryField::MESSAGE, std::nullopt)) << "</MESSAGE>" << '\n';
+            os << "    <ID>" << escape(standardFieldValue(entry, LogEntryField::ID, std::nullopt)) << "</ID>" << '\n';
+            os << "    <TIMESTAMP>" << escape(standardFieldValue(entry, LogEntryField::TIMESTAMP, std::nullopt)) << "</TIMESTAMP>" << '\n';
+            os << "    <LEVEL>" << escape(standardFieldValue(entry, LogEntryField::LEVEL, std::nullopt)) << "</LEVEL>" << '\n';
+            os << "    <MESSAGE>" << escape(standardFieldValue(entry, LogEntryField::MESSAGE, std::nullopt)) << "</MESSAGE>" << '\n';
             std::vector<std::string> tags;
             tags.reserve(entry.customFields.size());
             for (const auto& [key, value] : entry.customFields) {
@@ -201,7 +203,7 @@ void Exporter::exportAsXml(
             size_t index = 0;
             for (const auto& [key, value] : entry.customFields) {
                 const auto& tag = tags[index++];
-                os << "    <" << tag << ">" << xmlEscape(value) << "</" << tag << ">" << '\n';
+                os << "    <" << tag << ">" << escape(value) << "</" << tag << ">" << '\n';
             }
             os << "  </entry>" << '\n';
         }
@@ -233,16 +235,16 @@ void Exporter::exportAsXml(
             if (field && *field == LogEntryField::STRUCTURED_FIELD) {
                 const json structuredJson = Utils::parseLogJson(value);
                 if (structuredJson.is_discarded()) {
-                    os << xmlEscape(value);
+                    os << escape(value);
                 } else if (structuredJson.is_structured()) {
                     os << '\n';
-                    jsonToXml(structuredJson, os, 3);
+                    jsonToXml(structuredJson, 3);
                     os << "    ";
                 } else {
                     os << jsonPrimitiveToXmlText(structuredJson);
                 }
             } else {
-                os << xmlEscape(value);
+                os << escape(value);
             }
             os << "</" << xmlTag << ">" << '\n';
         }

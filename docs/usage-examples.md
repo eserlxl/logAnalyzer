@@ -90,12 +90,19 @@ logAnalyzer large_log.log --stream --level ERROR --output filtered_errors.txt
 # Read rotated logs, compressed or not, from the oldest to the newest
 gunzip -cf app.log.2.gz app.log.1 app.log | logAnalyzer - --level ERROR
 
-# Read a log with color codes
+# Read a log with color codes in the timestamp or level
 sed $'s/\x1b\\[[0-9:;]*[mK]//g' app.log | logAnalyzer - --level ERROR
+
+# Keep the colors in error messages
+docker logs app 2>&1 | logAnalyzer - --level ERROR --color always
 
 # Follow a growing log file and filter in stream mode
 tail -F app.log | logAnalyzer - --stream --keyword "error"
 ```
+
+On a terminal, text, CSV and XML show the code for red as `^[[31m`. JSON and NDJSON use escapes.
+In text and CSV, `--color always` displays message colors while `^[[2J` stays visible and cannot
+clear the screen. A pipe such as `| less -R` receives the original controls in those formats.
 
 In one stream, an entry can go on in the next file, such as a stack trace with `--multiline-start-pattern`.
 If the last line of a file has no line break, the first line of the next file is joined to it.

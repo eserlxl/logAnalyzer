@@ -8,6 +8,7 @@
 #include "../utils/log_json.h"
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <iostream>
 #include <vector>
 #include <map>
@@ -18,8 +19,26 @@ using json = nlohmann::json;
 // The serializer doubles its initial 512 spaces only once before the first write.
 constexpr int maxJsonIndent = 1024;
 
-std::string dumpLogJson(const json& value, int indent) {
-    return value.dump(std::min(indent, maxJsonIndent), ' ', false, json::error_handler_t::replace);
+std::string dumpLogJson(const json& value, int indent, LogControls logControls) {
+    auto text = value.dump(std::min(indent, maxJsonIndent), ' ', false, json::error_handler_t::replace);
+    if (logControls == LogControls::Keep) return text;
+
+    // The dump is valid UTF-8. DEL and C1 controls can only occur inside JSON strings.
+    std::string escaped;
+    size_t start = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const unsigned char c = text[i];
+        if (c != 0x7f && c != 0xc2) continue;
+        const unsigned char code = c == 0xc2 ? text[i + 1] : c;
+        if (code > 0x9f) continue;
+        escaped.append(text, start, i - start);
+        escaped += std::format("\\u{:04x}", code);
+        if (c == 0xc2) ++i;
+        start = i + 1;
+    }
+    if (start == 0) return text;
+    escaped.append(text, start);
+    return escaped;
 }
 
 // JSON conversion for ExportFieldMapping
@@ -162,7 +181,7 @@ void Exporter::exportAsJson(
 Exporter::JsonDocument::JsonDocument(std::ostream& os, const ExportSettings& settings)
     : os_(os), indent_(std::min(settings.jsonIndent.value_or(-1), maxJsonIndent)), fieldIndent_(std::max(indent_, 0), ' '),
       entryIndent_(fieldIndent_ + fieldIndent_), includeSummary_(settings.includeSummary.value_or(true)),
-      fields_(resolveExportFieldMappings(settings.fieldsToExport)) {
+      logControls_(settings.logControls), fields_(resolveExportFieldMappings(settings.fieldsToExport)) {
     const bool pretty = indent_ >= 0;
     os_ << (pretty ? "{\n" : "{") << fieldIndent_ << (pretty ? "\"entries\": [" : "\"entries\":[");
 }
@@ -170,7 +189,7 @@ Exporter::JsonDocument::JsonDocument(std::ostream& os, const ExportSettings& set
 void Exporter::JsonDocument::write(const LogEntry& entry) {
     if (count_++ != 0) os_ << ',';
     const auto entryJson = fields_.empty() ? buildDefaultEntryJson(entry, false) : buildEntryJson(entry, fields_);
-    const auto serialized = dumpLogJson(entryJson, indent_);
+    const auto serialized = dumpLogJson(entryJson, indent_, logControls_);
     if (indent_ < 0) {
         os_ << serialized;
         return;
@@ -204,27 +223,19 @@ void Exporter::JsonDocument::end() {
 void Exporter::exportNdjsonEntry(
     std::ostream& os,
     const LogEntry& entry,
-    const ExportSettings& settings) {
-    if (settings.fieldsToExport.empty()) {
-        os << dumpLogJson(buildDefaultEntryJson(entry, true)) << '\n';
-    } else {
-        os << dumpLogJson(buildEntryJson(entry, resolveExportFieldMappings(settings.fieldsToExport))) << '\n';
-    }
+    const std::vector<ExportFieldMapping>& resolvedFields,
+    LogControls logControls) {
+    const auto entryJson = resolvedFields.empty() ? buildDefaultEntryJson(entry, true) : buildEntryJson(entry, resolvedFields);
+    os << dumpLogJson(entryJson, -1, logControls) << '\n';
 }
 
 void Exporter::exportAsNdjson(
     std::ostream& os,
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
-    if (settings.fieldsToExport.empty()) {
-        for (const auto& entry : entries) {
-            os << dumpLogJson(buildDefaultEntryJson(entry, true)) << '\n';
-        }
-        return;
-    }
     const auto resolvedFields = resolveExportFieldMappings(settings.fieldsToExport);
     for (const auto& entry : entries) {
-        os << dumpLogJson(buildEntryJson(entry, resolvedFields)) << '\n';
+        exportNdjsonEntry(os, entry, resolvedFields, settings.logControls);
     }
 }
 

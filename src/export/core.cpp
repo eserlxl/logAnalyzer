@@ -5,6 +5,7 @@
 #include "utils/dedup.h"
 #include "utils/string.h"
 #include <chrono>
+#include <format>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -90,19 +91,19 @@ void Exporter::exportLogEntry(
             os << formatEntryForText(
                 entry,
                 settings.textFormatString.value_or("{timestamp} [{level}] {message}"),
-                settings.useAnsiColors.value_or(false)) << '\n';
+                settings.useAnsiColors.value_or(false), settings.logControls) << '\n';
             break;
         case ExportFormat::CSV: {
             const char separator = settings.separator.value_or(',');
             if (!settings.fieldsToExport.empty()) {
-                exportCsvRow(os, entry, settings.fieldsToExport, separator);
+                exportCsvRow(os, entry, settings.fieldsToExport, separator, settings.logControls);
             } else {
-                exportCsvRow(os, entry, entryExportFieldMappings(entry), separator);
+                exportCsvRow(os, entry, entryExportFieldMappings(entry), separator, settings.logControls);
             }
             break;
         }
         case ExportFormat::NDJSON:
-            exportNdjsonEntry(os, entry, settings);
+            exportNdjsonEntry(os, entry, resolveExportFieldMappings(settings.fieldsToExport), settings.logControls);
             break;
         case ExportFormat::JSON:
         case ExportFormat::XML:
@@ -199,6 +200,39 @@ std::vector<ExportFieldMapping> Exporter::resolveExportFieldMappings(
     }
 
     return resolved;
+}
+
+std::string Exporter::visibleControls(std::string text, LogControls logControls) {
+    if (logControls == LogControls::Keep) return text;
+
+    std::string result;
+    result.reserve(text.size());
+    for (size_t i = 0; i < text.size(); ++i) {
+        const unsigned char c = text[i];
+        const unsigned char next = i + 1 < text.size() ? text[i + 1] : 0;
+        if (logControls == LogControls::ShowExceptColors && c == '\033' && next == '[') {
+            const auto end = text.find_first_not_of("0123456789;:", i + 2);
+            if (end != std::string::npos && text[end] == 'm') {
+                result.append(text, i, end - i + 1);
+                i = end;
+                continue;
+            }
+        }
+        if (c < 0x20 && c != '\t' && c != '\n') {
+            result += '^';
+            result += static_cast<char>(c ^ 0x40);
+        } else if (c == 0x7f) {
+            result += "^?";
+        } else if (c == 0xc2 && next >= 0x80 && next <= 0x9f) {
+            result += std::format("<U+{:04X}>", next);
+            ++i;
+        } else if (c == 0xc2 && i + 1 == text.size()) {
+            result += "\xef\xbf\xbd"; // The text that follows could make a C1 control of it.
+        } else {
+            result += text[i];
+        }
+    }
+    return result;
 }
 
 std::string Exporter::formatCsvField(const std::string& value, char separator) {

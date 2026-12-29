@@ -22,7 +22,7 @@ Only `--offset` accepts zero, including `+0`.
 | `--version` | | Prints the version and exits. | |
 | `--config FILE` | | Loads settings from a JSON configuration file or a pipe, as in `--config <(command)`. Command-line options override file settings. | |
 | `--output FILE` | | Writes matching entries (or `--count`) to `FILE` instead of standard output. `-` means standard output. | `(stdout)` |
-| `--color OPT` | | Controls ANSI color: `always`, `auto` (colors when stdout is a TTY, not redirected to a file, and `NO_COLOR` is unset or empty), or `never`. | `auto` |
+| `--color OPT` | | `auto` colors the level in text output to a terminal when `NO_COLOR` is unset or empty. `never` disables level colors. `always` colors the level and lets the terminal display ANSI colors from the log in text and CSV output. | `auto` |
 | `--stream` | | Reads one entry at a time. Writes entries in `text`, `csv`, `json`, or `ndjson` format. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
 | `--exit-code` | | Exits with status `0` for a nonempty page and `1` for an empty page in both modes. An error gives `2` instead of `1`, as with `grep`. | `false` |
@@ -359,10 +359,14 @@ The reader removes an initial UTF-8 BOM and normalizes CRLF to LF. Text output a
 each formatted entry, even if the input ended without a newline. The first line stays whole.
 `--max-multiline-buffer` can truncate continuation lines.
 
-Text output prints control characters as they are, also those that JSON input writes as `\u001b` or `\n`.
-A terminal can act on them, and one message can look like several entries. For a log from a source you
-do not trust, pipe the output to `less` or use `--format ndjson`, which writes every character below
-U+0020 as an escape.
+On a terminal, text, CSV and XML show control characters from the log so a message cannot clear the
+screen. ESC appears as `^[`, carriage return as `^M`, DEL as `^?` and U+009B as `<U+009B>` (with
+the brackets escaped in XML). Tabs and line feeds stay intact.
+JSON, NDJSON and statistics use escapes such as `\u007f` and `\u009b` on a terminal. Messages on a terminal
+show control characters as well.
+Use `--color always` to see the log's colors in text or CSV. A pipe such as `| less -R` or an output
+file receives the original control characters in those formats. XML forbids ESC, so terminal XML
+shows color codes as text even with `--color always`.
 
 Use `--text-format '{timestamp:%H:%M:%S.%N}'` to print local time with nine fractional digits.
 The format accepts `strftime` directives. A final literal `Z` selects UTC.
@@ -413,8 +417,8 @@ so `custom.custom.x` can also reach `custom.x`. Unprefixed names select standard
 | `csv` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus all custom field names found across exported entries | `Timestamp`, `Level`, `Message`, `File` |
 | `xml` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus each entry's custom fields | Not supported |
 
-JSON and XML hold only valid text: bytes that are not UTF-8 become U+FFFD (`�`). In XML, so do characters that it
-does not allow, such as the escape of a color code. Text and CSV output keep the original bytes.
+JSON and XML replace invalid UTF-8 with U+FFFD (`�`). In pipes and files, XML also replaces characters
+that XML forbids, such as ESC, and text and CSV preserve invalid UTF-8 bytes.
 
 Every CSV row fills every column. Text such as `job-17=done`, with another key name on each line, makes thousands of
 columns and a file of many gigabytes. A warning tells when there are more than 1,000 key names. Choose the columns with

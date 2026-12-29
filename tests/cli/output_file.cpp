@@ -676,6 +676,211 @@ TEST_P(CliOutputFileTest, NormalRunWritesSameBytesAsStdout) {
     EXPECT_EQ(readFileBytes(outPath), stdoutRes.out);
 }
 
+TEST_P(CliOutputFileTest, OnlyATerminalShowsControlsInMessagesAndRawLines) {
+    TempDir dir;
+    const std::string header = "2026-01-01 10:00:01 ERROR: ";
+    const std::string message = "a \033[2Jb\177\a\n\tİstanbul, çığ\r\xc2\x80\xc2\x9b\xc2\x9f\xc2\xa0\x9b\xff\xc2";
+    const std::string visible = "a ^[[2Jb^?^G\r\n\tİstanbul, çığ^M<U+0080><U+009B><U+009F>\xc2\xa0\x9b\xff\xef\xbf\xbd";
+    const ProgramOptions opts{.input = header + message + "\n", .terminalOutput = true};
+    auto args = withMode({"-", "--multiline-start-pattern", "^2026-", "--keyword", "\033[2J",
+                          "--text-format", "{level}: {message}|{raw}"});
+    const auto terminal = runProgram(args, opts);
+    ASSERT_EQ(terminal.exitCode, 0) << terminal.err;
+    EXPECT_EQ(terminal.out, "\033[31mERROR\033[0m: " + visible + "|" + header + visible + "\r\n");
+
+    const auto expected = "ERROR: " + message + "|" + opts.input;
+    const auto pipe = runProgram(args, {.input = opts.input});
+    ASSERT_EQ(pipe.exitCode, 0) << pipe.err;
+    EXPECT_EQ(pipe.out, expected);
+    const auto path = (dir.path() / "rows").string();
+    args.insert(args.end(), {"--output", path});
+    const auto file = runProgram(args, opts);
+    ASSERT_EQ(file.exitCode, 0) << file.err;
+    EXPECT_EQ(readFileBytes(path), expected);
+}
+
+TEST_P(CliOutputFileTest, OnlyExplicitColorKeepsCompleteLogColors) {
+    TempDir dir;
+    const auto config = dir.write("color.json", R"({"exportSettings":{"useAnsiColors":true}})");
+    const std::string colors = "\033[31ma\033[1;38;5;196mb\033[38:2::1:2:3mc\033[m";
+    const std::string shown = "^[[31ma^[[1;38;5;196mb^[[38:2::1:2:3mc^[[m";
+    const std::string input = "2026-01-01 10:00:00 INFO: " + colors + "\033[2J\033]0;x\a\033[?1m\xc2\x9b" "31m\033[31\n";
+    const std::string otherCodes = "^[[2J^[]0;x^G^[[?1m<U+009B>31m^[[31\r\n";
+    const auto check = [&](std::vector<std::string> args, bool keep, bool noColor = false) {
+        SCOPED_TRACE(::testing::PrintToString(args));
+        args.insert(args.end(), {"-", "--text-format", "{message}"});
+        ProgramOptions opts{.input = input, .terminalOutput = true};
+        if (noColor) opts.env = {"NO_COLOR=1"};
+        const auto result = runProgram(withMode(args), opts);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, (keep ? colors : shown) + otherCodes);
+    };
+    check({}, false);
+    check({}, false, true);
+    check({"--color", "always"}, true);
+    check({"--color", "always"}, true, true);
+    check({"--config", config}, true);
+    check({"--config", config, "--color", "auto"}, false);
+    check({"--config", config, "--color", "never"}, false);
+
+    const auto csv = runProgram(withMode({"-", "--format", "csv", "--csv-fields", "message", "--color", "always"}),
+                                {.input = input, .terminalOutput = true});
+    ASSERT_EQ(csv.exitCode, 0) << csv.err;
+    EXPECT_EQ(csv.out, "MESSAGE\r\n" + colors + otherCodes);
+}
+
+TEST_P(CliOutputFileTest, TerminalEscapesLogFieldsAndKeepsUserFormatting) {
+    const ProgramOptions opts{
+        .input = R"({"time":0,"level":"INFO","msg":"a\r\bb","module":"m\u001f","host":"h\u009b","thread":"t\u0000",)"
+                 R"("SOURCE_FILE":"s\u001b[2J","structuredData":"data\r","k\u0007":"v\u007f"})" "\n",
+        .terminalOutput = true};
+    const auto text = runProgram(withMode({"-", "--input-format", "json", "--text-format",
+        "\033[1m{message}|{module}|{host}|{threadId}|{sourceFile}|{customFields}"}), opts);
+    ASSERT_EQ(text.exitCode, 0) << text.err;
+    EXPECT_EQ(text.out, "\033[1ma^M^Hb|m^_|h<U+009B>|t^@|s^[[2J|k^G:v^?\r\n");
+    const auto args = withMode({"-", "--input-format", "json", "--format", "csv", "--csv-sep", "\037",
+        "--csv-fields", "message as msg\a,structured_field,k\a as key"});
+    const auto csv = runProgram(args, opts);
+    ASSERT_EQ(csv.exitCode, 0) << csv.err;
+    EXPECT_EQ(csv.out, "msg^G\037STRUCTURED_FIELD\037key\r\na^M^Hb\037data^M\037v^?\r\n");
+    const auto pipe = runProgram(args, {.input = opts.input});
+    ASSERT_EQ(pipe.exitCode, 0) << pipe.err;
+    EXPECT_EQ(pipe.out, "msg\a\037STRUCTURED_FIELD\037key\n\"a\r\bb\"\037\"data\r\"\037v\177\n");
+}
+
+TEST(CliBatchOutputTest, TerminalShowsControlsInDiscoveredCsvHeadersAndXmlValues) {
+    const ProgramOptions opts{
+        .input = R"({"ID":9,"time":0,"level":"ERROR","msg":"a \u001b[2Jb","k\u001b":"v\u0007","x":"\u009b"})" "\n",
+        .terminalOutput = true};
+    const auto csv = runProgram({"-", "--input-format", "json", "--format", "csv"}, opts);
+    ASSERT_EQ(csv.exitCode, 0) << csv.err;
+    EXPECT_EQ(csv.out, "ID,TIMESTAMP,LEVEL,MESSAGE,k^[,x\r\n9,1970-01-01 00:00:00,ERROR,a ^[[2Jb,v^G,<U+009B>\r\n");
+    const auto xml = runProgram({"-", "--input-format", "json", "--format", "xml"}, opts);
+    ASSERT_EQ(xml.exitCode, 0) << xml.err;
+    EXPECT_TRUE(xml.out.contains("<MESSAGE>a ^[[2Jb</MESSAGE>")) << xml.out;
+    EXPECT_TRUE(xml.out.contains("<k_>v^G</k_>")) << xml.out;
+    EXPECT_TRUE(xml.out.contains("<x>&lt;U+009B&gt;</x>")) << xml.out;
+}
+
+TEST_P(CliOutputFileTest, TerminalKeepsDistinctKeysWithTheSameVisibleSpelling) {
+    const ProgramOptions opts{
+        .input = R"({"ID":1,"time":0,"level":"INFO","msg":"a","k\u0007":"one","k^G":"two"})" "\n",
+        .terminalOutput = true};
+    const auto text = runProgram(withMode({"-", "--input-format", "json", "--text-format",
+        "{custom.k\a}|{custom.k^G}|{customFields}"}), opts);
+    ASSERT_EQ(text.exitCode, 0) << text.err;
+    EXPECT_EQ(text.out, "one|two|k^G:one;k^G:two\r\n");
+    if (!GetParam()) {
+        const auto csv = runProgram({"-", "--input-format", "json", "--format", "csv"}, opts);
+        ASSERT_EQ(csv.exitCode, 0) << csv.err;
+        EXPECT_EQ(csv.out, "ID,TIMESTAMP,LEVEL,MESSAGE,k^G,k^G\r\n1,1970-01-01 00:00:00,INFO,a,one,two\r\n");
+    }
+}
+
+TEST(CliBatchOutputTest, TerminalXmlShowsControlsDecodedFromStructuredData) {
+    TempDir dir;
+    const auto config = dir.write("xml.json", R"({"exportSettings":{"format":"xml","fieldsToExport":[{"field":"structured_field"}]}})");
+    const auto xml = runProgram({"-", "--input-format", "json", "--config", config, "--color", "always"},
+        {.input = R"({"time":0,"level":"INFO","msg":"ok","structuredData":"{\"a\":[\"\\u001b[31m\\u009b\\u007f\"]}"})" "\n",
+         .terminalOutput = true});
+    ASSERT_EQ(xml.exitCode, 0) << xml.err;
+    EXPECT_TRUE(xml.out.contains("<item>^[[31m&lt;U+009B&gt;^?</item>")) << xml.out;
+}
+
+TEST_P(CliOutputFileTest, TerminalUsesOriginalMessagesForDeduplicationStatisticsAndJson) {
+    const ProgramOptions opts{.input = "2026-01-01 10:00:00 INFO: ^G\n2026-01-01 10:00:01 INFO: \a\n", .terminalOutput = true};
+    auto args = withMode({"-", "--text-format", "{lineNumber}|{message}", "--dedup-field", "message", "--stats", "unique_messages"});
+    if (!GetParam()) args.insert(args.end(), {"--sort-by", "message"});
+    const auto text = runProgram(args, opts);
+    ASSERT_EQ(text.exitCode, 0) << text.err;
+    EXPECT_EQ(text.out, GetParam() ? "1|^G\r\n2|^G\r\n" : "2|^G\r\n1|^G\r\n");
+    EXPECT_EQ(text.err, "\n--- Statistics ---\n"
+        R"({"counts":{"\u0007":1,"^G":1},"name":"unique_messages","total_unique_messages":2})" "\n");
+    for (const char* format : {"json", "ndjson"}) {
+        const auto result = runProgram(withMode({"-", "--format", format, "--json-fields", "message"}), opts);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_TRUE(result.out.contains(R"({"MESSAGE":"\u0007"})")) << result.out;
+    }
+}
+
+TEST_P(CliOutputFileTest, OnlyTerminalJsonAndNdjsonEscapeDelAndC1Controls) {
+    const std::string input = R"({"time":0,"level":"INFO","msg":"İ\u007f\u0080\u009b\u009f\u00a0","k\u009b":"\u007f"})" "\n";
+    for (const char* format : {"json", "ndjson"}) {
+        SCOPED_TRACE(format);
+        const auto args = withMode({"-", "--input-format", "json", "--format", format, "--color", "always"});
+        const auto terminal = runProgram(args, {.input = input, .terminalOutput = true});
+        ASSERT_EQ(terminal.exitCode, 0) << terminal.err;
+        EXPECT_TRUE(terminal.out.contains(R"(İ\u007f\u0080\u009b\u009f)" "\xc2\xa0")) << terminal.out;
+        EXPECT_TRUE(terminal.out.contains(R"("k\u009b":"\u007f")")) << terminal.out;
+
+        const auto pipe = runProgram(args, {.input = input});
+        ASSERT_EQ(pipe.exitCode, 0) << pipe.err;
+        EXPECT_TRUE(pipe.out.contains("İ\177\xc2\x80\xc2\x9b\xc2\x9f\xc2\xa0")) << pipe.out;
+        EXPECT_TRUE(pipe.out.contains("\"k\xc2\x9b\":\"\177\"")) << pipe.out;
+        EXPECT_EQ(nlohmann::json::parse(terminal.out), nlohmann::json::parse(pipe.out));
+    }
+}
+
+TEST_P(CliOutputFileTest, StatisticsEscapeControlsOnlyOnTheirOwnTerminal) {
+    const std::string input = "2026-01-01 10:00:00 INFO: a\177\xc2\x9b\n";
+    const std::string shown = R"({"counts":{"a\u007f\u009b":1},"name":"unique_messages","total_unique_messages":1})" "\r\n";
+    const std::string raw = R"({"counts":{"a)" "\177\xc2\x9b" R"(":1},"name":"unique_messages","total_unique_messages":1})" "\n";
+    auto args = withMode({"-", "--count", "--stats", "unique_messages"});
+    if (GetParam()) args.insert(args.end(), {"--stats-interval", "1"});
+    const auto terminal = runProgram(args, {.input = input, .terminalErrors = true});
+    ASSERT_EQ(terminal.exitCode, 0) << terminal.err;
+    EXPECT_EQ(terminal.err, (GetParam() ? shown : "") + "\r\n--- Statistics ---\r\n" + shown);
+    const auto pipe = runProgram(args, {.input = input, .terminalOutput = true});
+    ASSERT_EQ(pipe.exitCode, 0) << pipe.err;
+    EXPECT_EQ(pipe.err, (GetParam() ? raw : "") + "\n--- Statistics ---\n" + raw);
+
+    TempDir dir;
+    args.insert(args.end(), {"--output", (dir.path() / "count").string(), "--stats-output", "-"});
+    const auto out = runProgram(args, {.input = input, .terminalOutput = true});
+    ASSERT_EQ(out.exitCode, 0) << out.err;
+    EXPECT_EQ(out.out, shown);
+    args.back() = (dir.path() / "report").string();
+    const auto file = runProgram(args, {.input = input, .terminalOutput = true, .terminalErrors = true});
+    ASSERT_EQ(file.exitCode, 0) << file.err;
+    EXPECT_EQ(readFileBytes(args.back()), raw);
+}
+
+TEST_P(CliOutputFileTest, MessagesShowControlsOnlyOnATerminal) {
+    TempDir dir;
+    const auto path = dir.write("bad\033[2J\xc2\x9b.log", "bad\033\xc2\x9b\n");
+    const auto config = dir.write("filter.json", R"({"rootFilterExpression":{"condition":{
+        "field":"n","op":"GREATER_THAN","value_type":"INT","value":"0"}}})");
+    const std::string input = R"({"time":0,"level":"INFO","lvl\u0007":{},"msg":"x","SOURCE_FILE":"s\u001b[2J","n":"x\u009b"})" "\n";
+    const auto messages = [&](bool terminal) {
+        std::vector<std::string> texts;
+        for (auto args : {std::vector<std::string>{path, "--color", "always"},
+                          {"-", "--input-format", "json", "--config", config, "--field-map", "lvl\a=level"},
+                          {"-", "--input-format", "json", "--dedup-field", "no\a"}}) {
+            const auto result = runProgram(withMode(args), {.input = input, .terminalErrors = terminal});
+            EXPECT_EQ(result.exitCode, 0);
+            texts.push_back(result.err);
+        }
+        return texts;
+    };
+    const auto shown = messages(true);
+    EXPECT_TRUE(shown[0].contains("bad^[[2J<U+009B>.log: Line does not match log pattern: bad\\x1b<U+009B>\r\n")) << shown[0];
+    EXPECT_TRUE(shown[1].contains("Invalid 'lvl^G' field type\r\n")) << shown[1];
+    EXPECT_TRUE(shown[1].contains(" in s^[[2J: ")) << shown[1];
+    EXPECT_TRUE(shown[1].contains(": x<U+009B>\r\n")) << shown[1];
+    EXPECT_TRUE(shown[2].contains("'no^G'")) << shown[2];
+    const auto raw = messages(false);
+    EXPECT_TRUE(raw[0].contains("bad\033[2J\xc2\x9b.log: Line does not match log pattern: bad\\x1b\xc2\x9b\n")) << raw[0];
+    EXPECT_TRUE(raw[1].contains("Invalid 'lvl\a' field type\n")) << raw[1];
+    EXPECT_TRUE(raw[2].contains("'no\a'")) << raw[2];
+}
+
+TEST_P(CliOutputFileTest, TerminalKeepsColorsOfATimeFormatAndSplitsNoControl) {
+    const auto result = runProgram(withMode({"-", "--input-format", "text", "--text-format", "{timestamp:\033[32m%H:%M\033[0m} {custom.a}{custom.b}"}),
+                                   {.input = "2026-01-01 10:00:00 INFO: a=\xc2 b=\x9b" "2J\n", .terminalOutput = true});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, "\033[32m10:00\033[0m \xef\xbf\xbd\x9b" "2J\r\n");
+}
+
 TEST_P(CliOutputFileTest, RunWithoutMatchesCreatesEmptyFile) {
     TempDir dir;
     const std::string logPath = dir.write("app.log", kSampleLog);

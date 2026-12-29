@@ -319,3 +319,17 @@ TEST(ExportSettingsTest, NdjsonRoundTrip) {
     ASSERT_TRUE(es2.format.has_value());
     ASSERT_EQ(es2.format.value(), ExportFormat::NDJSON);
 }
+
+TEST(ExportSettingsTest, MergeLeavesLogControlsAndTheExporterFollowsThem) {
+    ExportSettings settings;
+    settings.logControls = LogControls::Show;
+    ExportSettings other;
+    other.textFormatString = "{message}";
+    other.logControls = LogControls::ShowExceptColors;
+    settings.merge(other);
+    LogEntry entry;
+    entry.message = "\033[31mred";
+    std::ostringstream out;
+    Exporter().exportLogEntry(out, entry, settings);
+    EXPECT_EQ(out.str(), "^[[31mred\n");
+}

@@ -26,6 +26,8 @@ enum class ExportFormat {
     UNKNOWN // Default for unrecognized formats
 };
 
+enum class LogControls { Keep, Show, ShowExceptColors };
+
 // Forward declarations to break include cycles
 namespace filter { enum class SortBy : uint8_t; }
 namespace filter { enum class SortOrder : uint8_t; }
@@ -71,6 +73,7 @@ struct ExportSettings {
     std::string customSortField;
     std::optional<filter::SortOrder> sortOrder;
     std::optional<bool> includeSummary;
+    LogControls logControls = LogControls::Keep;
 
     // Constructor to provide sane defaults for common use cases.
     ExportSettings() = default; 
@@ -93,7 +96,7 @@ struct ExportSettings {
 // --- JSON Conversion for ExportSettings ---
 void to_json(nlohmann::json& j, const ExportSettings& es);
 void from_json(const nlohmann::json& j, ExportSettings& es);
-std::string dumpLogJson(const nlohmann::json& value, int indent = -1);
+std::string dumpLogJson(const nlohmann::json& value, int indent = -1, LogControls logControls = LogControls::Keep);
 
 class Exporter {
 public:
@@ -126,6 +129,7 @@ public:
         std::string fieldIndent_;
         std::string entryIndent_;
         bool includeSummary_;
+        LogControls logControls_;
         std::vector<ExportFieldMapping> fields_;
         size_t count_ = 0;
     };
@@ -134,11 +138,15 @@ public:
     void exportCsvHeader(
         std::ostream& os,
         const std::vector<ExportFieldMapping>& fields,
-        char separator = ',');
+        char separator = ',',
+        LogControls logControls = LogControls::Keep);
 
     // Format a single CSV field with RFC 4180 quoting/escaping. Public and static
     // so both the batch CSV exporter and the streaming CSV path share one escaper.
     static std::string formatCsvField(const std::string& value, char separator);
+
+    // A terminal acts on control characters. Writes them in a visible form, such as ^[ for ESC and <U+009B> for a C1 control.
+    static std::string visibleControls(std::string text, LogControls logControls);
 
 private:
     // Exports filtered log entries as JSON
@@ -174,12 +182,14 @@ private:
         std::ostream& os,
         const LogEntry& entry,
         const std::vector<ExportFieldMapping>& fields,
-        char separator);
+        char separator,
+        LogControls logControls);
 
     void exportNdjsonEntry(
         std::ostream& os,
         const LogEntry& entry,
-        const ExportSettings& settings);
+        const std::vector<ExportFieldMapping>& resolvedFields,
+        LogControls logControls);
 
     static nlohmann::json buildEntryJson(
         const LogEntry& entry,
@@ -192,7 +202,8 @@ private:
     static std::string formatEntryForText(
         const LogEntry& entry,
         const std::string& formatString,
-        bool useColors);
+        bool useColors,
+        LogControls logControls);
 
         static std::vector<ExportFieldMapping> defaultExportFieldMappings();
         static std::vector<ExportFieldMapping> entryExportFieldMappings(const LogEntry& entry);

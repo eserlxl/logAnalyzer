@@ -346,7 +346,7 @@ The analyzer's JSON uses `LogEntry::toJson()`. Its CSV columns are `id,timestamp
 `Exporter::exportLogEntries(out, entries, settings)` writes entries to the supplied stream in their original order.
 For text, CSV or NDJSON, use `exportLogEntry` for a single entry. `Exporter::JsonDocument` writes a JSON document
 entry by entry: call `write` for each entry and `end` once. For CSV, set `fieldsToExport`
-and call `exportCsvHeader` once with the same fields and separator. Without `fieldsToExport`
+and call `exportCsvHeader` once with the same fields, separator and `logControls`. Without `fieldsToExport`
 there is no header, and each row holds the custom fields of its own entry.
 The CLI opens `outputPath` in either mode and applies `sortBy` and `sortOrder` before batch export.
 
@@ -356,8 +356,9 @@ The CLI opens `outputPath` in either mode and applies `sortBy` and `sortOrder` b
 | Text | `textFormatString` sets the template and `useAnsiColors` controls level colors. |
 | CSV | `separator` sets the delimiter and `includeHeader` controls the header row. |
 | JSON | `jsonIndent` sets the indentation width. Leave it unset or use `-1` in C++ for compact output. `includeSummary` controls the entry count summary. |
+| Terminal output | `logControls` defaults to `LogControls::Keep`. `LogControls::Show` makes controls visible, using escapes in JSON and NDJSON. `LogControls::ShowExceptColors` also lets ANSI colors through in text and CSV. |
 
-`ExportSettings::merge` applies each supplied value, including `false`, and replaces the field list when the incoming list is nonempty.
+`ExportSettings::merge` applies each supplied value, including `false`, and replaces the field list when the incoming list is nonempty. It leaves `logControls` as it is, and a configuration file cannot set it.
 
 Both `exportAsJson` and `exportAsCsv` return a `Code::Unexpected` error if the
 output stream rejects a write or throws a write exception.
