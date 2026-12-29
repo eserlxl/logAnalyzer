@@ -99,6 +99,26 @@ TEST(CliKnownFormatsTest, FiltersAndExportsUseTheParsedFields) {
     }
 }
 
+TEST(CliKnownFormatsTest, LevelFiltersUseTheDiagnosticInMixedLayouts) {
+    const ProgramOptions input{.input = R"({"ts":1,"level":7,"msg":"sample"})" "\n"
+        "2026-12-29 13:07:05.1 UTC [7] user@db ERROR:  denied\n"
+        "[29-Dec-2026 13:07:05 UTC] PHP Warning:  no key\n"
+        "2026-12-29T13:07:05Z 8 [Warning] slow\n"
+        "2026-12-29 13:07:05\terror lost\n"
+        "fail: Web.Server[13]\n"
+        "Dec 29 13:07:05 host kernel: [12.345] WARNING: CPU: 4\n"
+        "Dec 29 13:07:05 host CRON[48]: (alert) CMD (notify)\n", .env = {"TZ=UTC"}};
+    const auto result = runProgram({"-", "--stream", "--map-level", "7=DEBUG", "--map-level", "Warning=ERROR",
+                                    "--level", "ERROR", "--text-format", "{lineNumber} {message}"}, input);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.err, "");
+    EXPECT_EQ(result.out, "2 denied\n3 no key\n4 slow\n5 lost\n6 Web.Server[13]\n7 CPU: 4\n");
+    const auto count = runProgram({"-", "--map-level", "7=DEBUG", "--min-level", "WARNING", "--count"}, input);
+    EXPECT_EQ(count.exitCode, 0) << count.err;
+    EXPECT_EQ(count.err, "");
+    EXPECT_EQ(count.out, "6\n");
+}
+
 TEST(CliKnownFormatsTest, ConfiguredTemplateAndKeysApplyWithTheBuiltInPattern) {
     TempDir dir;
     const auto config = dir.write("layout.json", R"({

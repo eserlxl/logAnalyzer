@@ -187,11 +187,12 @@ std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
 
 namespace {
 
-enum class TimeKind { Plain, Bracketed, Yearless, Iso, IsoWithOffset };
+enum class TimeKind { None, Plain, Bracketed, DayFirst, Yearless, Iso, IsoWithOffset };
 
 struct Time {
     std::chrono::system_clock::time_point value;
     TimeKind kind = TimeKind::Plain;
+    bool marked = false;
 };
 
 bool takeFraction(string_view& text, string_view& fraction) {
@@ -288,6 +289,7 @@ bool dayFirstTime(string_view& text, Time& time, bool bracketed) {
     const auto parsed = Utils::parseISO8601(iso);
     if (!parsed) return false;
     time.value = *parsed;
+    time.kind = TimeKind::DayFirst;
     // PHP names the zone inside the brackets. Without a table of zones the time counts as local.
     if (const auto end = text.find_first_of(" \t]", 1);
         bracketed && text.starts_with(' ') && end != string_view::npos && text[end] == ']') text.remove_prefix(end);
@@ -343,9 +345,11 @@ bool namedTime(string_view& text, Time& time) {
 
 // A tab, a pipe or a spaced dash can introduce a level or follow a logger name.
 bool skipSeparators(string_view& text) {
-    bool separated = text.starts_with('\t');
+    bool separated = false;
     while (!text.empty()) {
+        const auto before = text;
         const bool spaced = skipBlanks(text);
+        if (before.substr(0, before.size() - text.size()).contains('\t')) separated = true;
         const bool dash = spaced && text.size() > 1 && text.front() == '-' && blanks.contains(text[1]);
         if (!dash && !text.starts_with('|')) break;
         text.remove_prefix(1);
@@ -355,11 +359,12 @@ bool skipSeparators(string_view& text) {
 }
 
 // After a blank, the colon of "::1" or ":8080" belongs to the message.
-void skipHeaderSeparator(string_view& text) {
+bool skipHeaderSeparator(string_view& text) {
     auto after = text;
     const bool spaced = skipBlanks(after);
-    if (take(after, ':') && (!spaced || after.empty() || blanks.contains(after.front()))) text = after;
-    skipSeparators(text);
+    const bool colon = take(after, ':') && (!spaced || after.empty() || blanks.contains(after.front()));
+    if (colon) text = after;
+    return skipSeparators(text) || colon;
 }
 
 std::optional<Time> takeTime(string_view& line) {
@@ -374,7 +379,7 @@ std::optional<Time> takeTime(string_view& line) {
     }
     // Elasticsearch writes [time][level][module] without blanks.
     if (!(timeBoundary(text) || (bracketed && text.starts_with('['))) || text.starts_with(']')) return std::nullopt;
-    skipHeaderSeparator(text);
+    time.marked = skipHeaderSeparator(text);
     line = text;
     return time;
 }
@@ -396,8 +401,9 @@ struct Level {
     bool adjacentColon;
 };
 
-std::optional<Level> readLevel(string_view text, const LevelMappings& levels, bool afterTime) {
+std::optional<Level> readLevel(string_view text, const LevelMappings& levels, TimeKind kind, bool marked = false) {
     if (text.empty()) return std::nullopt;
+    const bool afterTime = kind != TimeKind::None;
     string_view name, module;
     bool explicitLevel = true;
     bool adjacentColon = false;
@@ -439,7 +445,7 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, bo
             }
         } else {
             auto after = text;
-            explicitLevel = skipSeparators(after);
+            explicitLevel = marked || skipHeaderSeparator(after);
             if (!explicitLevel && !capitals(name)) return std::nullopt;
         }
     }
@@ -450,8 +456,28 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, bo
     if (!value && afterTime && (bracket == 0 ? label == "Note" || label == "System" : label == "LOG" && text.starts_with(':'))) {
         value = LogLevel::INFO;
     }
+    if (!value && bracket == string_view::npos) {
+        auto rest = text;
+        if (take(rest, ':') && skipBlanks(rest)) {
+            const auto category = word(rest);
+            const auto id = category.rfind('[');
+            if (id != string_view::npos && id != 0 && category.ends_with(']') &&
+                digits(category.substr(id + 1, category.size() - id - 2))) {
+                if (label == "fail") value = LogLevel::ERROR;
+                if (label == "dbug") value = LogLevel::DEBUG;
+                if (label == "trce") value = LogLevel::TRACE;
+            }
+        } else if (label == "DPANIC" && text.starts_with('\t')) {
+            value = LogLevel::CRITICAL;
+        } else if (kind == TimeKind::DayFirst && skipBlanks(rest) && take(rest, '[') &&
+                   !rest.starts_with(']') && rest.contains(']')) {
+            if (label == "FINE" || label == "FINER") value = LogLevel::DEBUG;
+            if (label == "FINEST") value = LogLevel::TRACE;
+            if (label == "CONFIG") value = LogLevel::INFO;
+        }
+    }
     // PostgreSQL writes [unknown] for a missing name.
-    if (!value || (value == LogLevel::UNKNOWN && !levels.contains(label))) return std::nullopt;
+    if (!value || (bracket == 0 && value == LogLevel::UNKNOWN && !levels.contains(label))) return std::nullopt;
     skipHeaderSeparator(text);
     return Level{*value, module, text, explicitLevel, adjacentColon};
 }
@@ -495,7 +521,7 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
             pid = program.substr(bracket + 1, program.size() - bracket - 2);
             program = program.substr(0, bracket);
         } else {
-            tag = kind != TimeKind::Iso && !readLevel(text, levels, true); // app.db ERROR: boom
+            tag = kind != TimeKind::Iso && !readLevel(text, levels, kind); // app.db ERROR: boom
         }
     }
     if (tag) {
@@ -506,8 +532,34 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
         return false;
     }
     if (!host.empty()) entry.host = host;
-    if (const auto level = readLevel(text, levels, true); level && level->explicitLevel) applyLevel(*level, entry);
+    auto body = text;
+    if (entry.module == "kernel" && body.starts_with('[')) {
+        const auto end = body.find(']');
+        auto uptime = body.substr(1, end - 1);
+        skipBlanks(uptime);
+        if (const auto dot = uptime.find('.'); end != string_view::npos && dot != string_view::npos &&
+            digits(uptime.substr(0, dot)) && digits(uptime.substr(dot + 1))) {
+            body.remove_prefix(end + 1);
+            skipBlanks(body);
+        }
+    } else if ((entry.module == "CRON" || entry.module == "CROND") && body.starts_with('(')) {
+        // The first parentheses of a CMD record hold the account.
+        if (const auto end = body.find(')'); end != string_view::npos && body.substr(end).starts_with(") CMD (")) body = {};
+    }
+    if (const auto level = readLevel(body, levels, kind); level && level->explicitLevel) applyLevel(*level, entry);
     else entry.message = text;
+    return true;
+}
+
+bool postgresHeader(string_view pid, string_view account, string_view text, const LevelMappings& levels, LogEntry& entry) {
+    if (!take(pid, '[') || !pid.ends_with(']') || !digits(pid.substr(0, pid.size() - 1)) ||
+        !account.contains('@') || account.starts_with('@') || account.ends_with('@') ||
+        !text.substr(0, text.find_first_of(blanks)).ends_with(':')) return false;
+    const auto level = readLevel(text, levels, TimeKind::Plain);
+    if (!level) return false;
+    entry.threadId = pid.substr(0, pid.size() - 1);
+    entry.module = account;
+    applyLevel(*level, entry);
     return true;
 }
 
@@ -544,8 +596,9 @@ void applicationHeader(string_view text, TimeKind kind, const LevelMappings& lev
             auto& field = digits(name) ? thread : module;
             if (field.empty()) field = name;
         }
-        if (skipSeparators(text)) bare = false;
-        if (const auto level = readLevel(text, levels, true)) {
+        const bool marked = skipSeparators(text);
+        if (marked) bare = false;
+        if (const auto level = readLevel(text, levels, TimeKind::Plain, marked)) {
             if (!module.empty()) entry.module = module;
             if (!thread.empty()) entry.threadId = thread;
             applyLevel(*level, entry);
@@ -563,7 +616,7 @@ void applicationHeader(string_view text, TimeKind kind, const LevelMappings& lev
 }
 
 // PHP Fatal error:  Uncaught Error: boom
-bool phpMessage(string_view text, LogEntry& entry) {
+bool phpMessage(string_view text, const LevelMappings& levels, LogEntry& entry) {
     constexpr std::pair<string_view, LogLevel> kinds[]{
         {"PHP Fatal error: ", LogLevel::FATAL}, {"PHP Recoverable fatal error: ", LogLevel::ERROR},
         {"PHP Parse error: ", LogLevel::ERROR}, {"PHP Warning: ", LogLevel::WARNING},
@@ -572,7 +625,8 @@ bool phpMessage(string_view text, LogEntry& entry) {
     if (kind == std::end(kinds)) return false;
     text.remove_prefix(kind->first.size());
     skipBlanks(text);
-    entry.level = kind->second;
+    const auto mapped = levels.find(std::string(kind->first.substr(4, kind->first.find(':') - 4)));
+    entry.level = mapped == levels.end() ? kind->second : mapped->second;
     entry.module = "PHP";
     entry.message = text;
     return true;
@@ -583,15 +637,21 @@ bool phpMessage(string_view text, LogEntry& entry) {
 bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEntry& entry, bool customFields) {
     if (const auto time = takeTime(line)) {
         entry.timestamp = time->value;
-        if (const auto level = readLevel(line, levels, true)) {
+        if (const auto level = readLevel(line, levels, time->kind, time->marked)) {
+            // A mapped number can also be PostgreSQL's process ID.
+            if (line.starts_with('[') && digit(line[1])) {
+                const auto pid = word(line);
+                const auto account = word(line);
+                if (postgresHeader(pid, account, line, levels, entry)) return true;
+            }
             applyLevel(*level, entry);
-        } else if (!phpMessage(line, entry) && !syslogHeader(line, time->kind, levels, entry, customFields)) {
+        } else if (!phpMessage(line, levels, entry) && !syslogHeader(line, time->kind, levels, entry, customFields)) {
             applicationHeader(line, time->kind, levels, entry);
         }
         return true;
     }
 
-    const auto level = readLevel(line, levels, false);
+    const auto level = readLevel(line, levels, TimeKind::None);
     if (!level) return false;
     auto message = level->message;
     if (const auto time = takeTime(message)) {

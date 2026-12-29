@@ -97,9 +97,12 @@ escapes and contributes no message pairs. In other text headers, a timestamp or 
 stand alone. A missing level becomes `UNKNOWN` unless you supply a default such as `--map-level =INFO`.
 Header fields and top-level logfmt keys take precedence over [pairs in the message](#text-input).
 
-After a timestamp the reader looks for a level in the next three parts. An uppercase level such
-as `INFO` can stand beside a logger name or thread, as in `[main] app.db INFO ready`.
-Brackets, a colon before a space, a spaced dash, a pipe or a tab also identify levels in lower case.
+In an application header the reader looks for a level in the first three parts after the timestamp.
+Two ordinary names need brackets or a separator between them, as in `[main] app.db INFO ready`
+or `main | app.db | INFO ready`. Plain `main app.db INFO ready` stays in the message.
+An uppercase level can stand alone. Brackets, a colon before a blank or the end of the line,
+or a spaced dash, pipe or tab on either side also identify lowercase levels.
+After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`.
 Without a time, use a marked level such as `[warn]`, `<warn>`, `(warn)`, `warn:` or `warn|`.
 An ordinary sentence such as `Error opening file` stays unrecognized.
 
@@ -136,6 +139,13 @@ left column in [filters](#filtering), including `--level` and `--min-level`.
 | `TRACE` | `TRC`, `TRACE1` through `TRACE8` |
 
 After a time, `[Note]` and `[System]` from MySQL and `LOG:` from PostgreSQL also mean `INFO`.
+In a PostgreSQL header such as `[7] joe@shop ERROR:`, the number is the process ID even with
+`--map-level 7=DEBUG`. Map a PHP diagnostic by its full name, as in `--map-level 'Fatal error=CRITICAL'`.
+
+The .NET console labels `fail:`, `dbug:` and `trce:` before a category such as `Web.Server[13]`
+mean `ERROR`, `DEBUG` and `TRACE`. In tab-separated zap output, `DPANIC` means `CRITICAL`.
+Between a day-first Tomcat timestamp and a bracketed thread, `FINE` and `FINER` mean `DEBUG`,
+`FINEST` means `TRACE` and `CONFIG` means `INFO`.
 
 #### JSON input
 

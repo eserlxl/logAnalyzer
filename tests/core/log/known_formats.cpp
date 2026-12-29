@@ -25,6 +25,7 @@ constexpr std::string_view unknown[]{
     "hello world", "Got ERROR from server", "    at com.foo.Bar(Foo.java:12)", "Traceback (most recent call last):",
     "2026-13-45 13:07:05 x", "Error opening file", "12:34:56 message", "{not json}", "foo=bar baz", "a=b msg=c",
     "Note: read this", "[System] tray", "LOG: rotated", "[unknown] boom", "<error>text</error>", "(warn)ing: text", "warn:low",
+    "fail: no route", "fail: Hosting[bad]", "dbug: [1]", "trce: Web[0", "DPANIC: text",
     "2026-02-30 13:07:0529-Dec-2026 13:07:05 x", "web-1  | 10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
     "h - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" ok 12"};
 
@@ -69,6 +70,13 @@ std::vector<Example> examples() {
          dec29, ERROR, "kex failed port=22", "sshd", "host", "", {{"pid", "812"}, {"port", "22"}}},
         {"Dec  9 03:04:05 host kernel: [12.3] x", dec9, UNKNOWN, "[12.3] x", "kernel", "host"},
         {"Dec 9 03:04:05 host kernel: [12.3] x", dec9, UNKNOWN, "[12.3] x", "kernel", "host"},
+        {"Dec 29 13:07:05 host kernel: [  12.3456] WARNING: CPU: 4", dec29, WARNING, "CPU: 4", "kernel", "host"},
+        {"Dec 29 13:07:05 host kernel: [12.3] WARNING on disk", dec29, UNKNOWN, "[12.3] WARNING on disk", "kernel", "host"},
+        {"Dec 29 13:07:05 host kernel: [UFW BLOCK] WARNING: x", dec29, UNKNOWN, "[UFW BLOCK] WARNING: x", "kernel", "host"},
+        {"Dec 29 13:07:05 host app: [12.3] WARNING: x", dec29, UNKNOWN, "[12.3] WARNING: x", "app", "host"},
+        {"Dec 29 13:07:05 host CRON[9]: (alert) CMD (notify)", dec29, UNKNOWN, "(alert) CMD (notify)", "CRON", "host", "", {{"pid", "9"}}},
+        {"Dec 29 13:07:05 host CROND: (warn) no spool", dec29, WARNING, "no spool", "CROND", "host"},
+        {"Dec 29 13:07:05 host job: (alert) CMD (notify)", dec29, CRITICAL, "CMD (notify)", "job", "host"},
         {"Dec 29 13:07:05 web nginx: 10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
          dec29, UNKNOWN, "10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12", "nginx", "web"},
         {"Dec 29 13:07:05 web lighttpd: 10.0.0.1 example.org - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
@@ -149,6 +157,16 @@ std::vector<Example> examples() {
         {"2026-12-29T13:07:05Z\terror\tqueue.go:128\tdropped", base, ERROR, "queue.go:128\tdropped"},
         {"2026-12-29 13:07:05,123:ERROR:root:boom", base + 123ms, ERROR, "root:boom"},
         {"2026-12-29 13:07:05 upgrade info:amd64 7.1-3", base, UNKNOWN, "upgrade info:amd64 7.1-3"},
+        {"2026-12-29 13:07:05|error lost", base, ERROR, "lost"},
+        {"2026-12-29 13:07:05 \tinfo ready", base, INFO, "ready"},
+        {"2026-12-29 13:07:05 - warn low", base, WARNING, "low"},
+        {"2026-12-29 13:07:05 app.db  \tinfo open", base, INFO, "open", "app.db"},
+        {"2026-12-29 13:07:05 warn  \tfull", base, WARNING, "full"},
+        {"2026-12-29 13:07:05 warn : full", base, WARNING, "full"},
+        {"2026-12-29 13:07:05 warn ::1", base, UNKNOWN, "warn ::1"},
+        {"2026-12-29 13:07:05 warn :8080", base, UNKNOWN, "warn :8080"},
+        {"2026-12-29 13:07:05 error rates fell", base, UNKNOWN, "error rates fell"},
+        {"2026-12-29 13:07:05 - info:amd64 update", base, UNKNOWN, "info:amd64 update"},
         {"2026-12-29 13:07:05 Note: read this", base, UNKNOWN, "Note: read this"},
         {"2026-12-29 13:07:05.5 [LOG] read this", base + 500ms, UNKNOWN, "[LOG] read this"},
         {"[2026-12-29 13:07:05] [worker]: done", base, UNKNOWN, "done", "worker"},
@@ -173,6 +191,19 @@ std::vector<Example> examples() {
         {"[29-Dec-2026 13:07:05] NOTICE: fpm is running, pid 812", base, INFO, "fpm is running, pid 812"},
         {"29-Dec-2026 13:07:05.123 SEVERE [main] org.apache.catalina.core.StandardService Failed to start",
          base + 123ms, ERROR, "[main] org.apache.catalina.core.StandardService Failed to start"},
+        {"29-Dec-2026 13:07:05 FINE [main] open", base, DEBUG, "[main] open"},
+        {"29-Dec-2026 13:07:05 FINER [main] enter", base, DEBUG, "[main] enter"},
+        {"29-Dec-2026 13:07:05 FINEST [main] read", base, TRACE, "[main] read"},
+        {"29-Dec-2026 13:07:05 CONFIG [main] env", base, INFO, "[main] env"},
+        {"29-Dec-2026 13:07:05 FINE weather", base, UNKNOWN, "FINE weather"},
+        {"2026-12-29 13:07:05 CONFIG [profile] changed", base, UNKNOWN, "CONFIG [profile] changed"},
+        {"2026-12-29T13:07:05Z\tDPANIC\tstore.go:42\tfault", base, CRITICAL, "store.go:42\tfault"},
+        {"2026-12-29 13:07:05 DPANIC problem", base, UNKNOWN, "DPANIC problem"},
+        {"2026-12-29 13:07:05 PANIC\tproblem", base, FATAL, "problem"},
+        {"2026-12-29 13:07:05 fail: Web.Server[13]", base, ERROR, "Web.Server[13]"},
+        {"fail: Hosting[0]", std::nullopt, ERROR, "Hosting[0]"},
+        {"dbug: Hosting[1]", std::nullopt, DEBUG, "Hosting[1]"},
+        {"trce: Hosting[2]", std::nullopt, TRACE, "Hosting[2]"},
         {"2026-12-29 13:07:05,123 fail2ban.actions        [812]: NOTICE  [sshd] Ban 203.0.113.7",
          base + 123ms, INFO, "[sshd] Ban 203.0.113.7", "fail2ban.actions", "", "812"},
         {"[2026-12-29T13:07:05,123][WARN ][o.e.n.Node               ] [node-1] high disk watermark",
@@ -410,6 +441,13 @@ TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
     EXPECT_EQ(syslog.customFields.at("bytes"), "7");
     EXPECT_EQ(syslog.level, DEBUG);
     EXPECT_EQ(log("Dec 29 13:07:05 host db: ERROR on disk").message, "ERROR on disk");
+    const auto cron = log("Dec 29 13:07:05 host CROND[7]: (alert) CMD (notify)");
+    EXPECT_EQ(cron.message, "(alert) CMD (notify)");
+    EXPECT_EQ(cron.level, INFO);
+    EXPECT_EQ(log("2026-12-29 13:07:05.1 UNKNOWN: link").level, UNKNOWN);
+    EXPECT_EQ(log("2026-12-29 13:07:05 app UNKNOWN: link").message, "link");
+    EXPECT_EQ(log("2026-12-29 13:07:05 unknown host").level, INFO);
+    EXPECT_EQ(log("2026-12-29 13:07:05 [unknown] ERROR: lost").threadId, "unknown");
     EXPECT_EQ(log("2026-12-29T13:07:05Z host db: hello").message, "host db: hello");
     EXPECT_EQ(log("[2026-12-29T13:07:05+03] host db[1]: hello").message, "host db[1]: hello");
     EXPECT_EQ(log("Dec 29 13:07:05 ERROR hello").message, "hello");
@@ -436,6 +474,30 @@ TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
     EXPECT_EQ(log("[trivial] hello").message, "hello");
 }
 
+TEST_F(KnownFormatsTest, MappingsRespectDiagnosticNamesAndProcessIds) {
+    settings.customLogLevelMappings = {{"7", DEBUG}, {"error", CRITICAL}, {"warning", ERROR}, {"FATAL ERROR", CRITICAL},
+                                       {"fail", DEBUG}, {"DPANIC", ERROR}, {"fine", TRACE}, {"unknown", WARNING}};
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    const auto log = [&](std::string_view line) { return parser->parseLine(line, 1, "f").value(); };
+    const auto pg = log("2026-12-29 13:07:05 UTC [7] joe@shop ERROR:  denied");
+    EXPECT_EQ(pg.threadId, "7");
+    EXPECT_EQ(pg.module, "joe@shop");
+    EXPECT_EQ(pg.level, CRITICAL);
+    EXPECT_EQ(pg.message, "denied");
+    EXPECT_EQ(log("2026-12-29 13:07:05 [7] [unknown]@[unknown] FATAL:  bad").level, FATAL);
+    EXPECT_EQ(log("2026-12-29 13:07:05 [7] ERROR rate down").level, DEBUG);
+    EXPECT_EQ(log("2026-12-29 13:07:05 [7] joe@shop ERROR rate down").level, DEBUG);
+    EXPECT_EQ(log("2026-12-29 13:07:05 [7] joe@shop DETAIL:  note").level, DEBUG);
+    EXPECT_EQ(log("[7] hello").level, DEBUG);
+    EXPECT_EQ(log("[29-Dec-2026 13:07:05 UTC] PHP Warning:  missing").level, ERROR);
+    EXPECT_EQ(log("[29-Dec-2026 13:07:05 UTC] PHP Fatal error:  missing").level, CRITICAL);
+    EXPECT_EQ(log("[29-Dec-2026 13:07:05 UTC] PHP Notice:  missing").level, INFO);
+    EXPECT_EQ(log("fail: Hosting[2]").level, DEBUG);
+    EXPECT_EQ(log("2026-12-29 13:07:05\tDPANIC\tfault").level, ERROR);
+    EXPECT_EQ(log("29-Dec-2026 13:07:05 FINE [main] open").level, TRACE);
+    EXPECT_EQ(log("2026-12-29 13:07:05.1 UNKNOWN: link").level, WARNING);
+}
+
 TEST_F(KnownFormatsTest, InputNamesAreIndependentOfFilterNames) {
     auto parser = RegexLogParserFactory{}.createParser(settings);
     for (const auto& [name, level] : std::map<std::string, LogLevel>{
@@ -450,6 +512,10 @@ TEST_F(KnownFormatsTest, InputNamesAreIndependentOfFilterNames) {
         EXPECT_EQ(Utils::stringToLogLevel(name), UNKNOWN);
     }
     EXPECT_FALSE(parser->parseLine("[TRACE9] text", 1, "f"));
+    for (const auto* name : {"fail", "dbug", "trce", "DPANIC", "FINE", "FINER", "FINEST", "CONFIG"}) {
+        EXPECT_EQ(Utils::stringToLogLevel(name), UNKNOWN);
+        EXPECT_FALSE(parser->parseLine(std::string(R"({"ts":1,"level":")") + name + R"(","msg":"x"})", 1, "f"));
+    }
     EXPECT_EQ(Utils::findLogLevel("INF", {}, {{"inf", ERROR}}), ERROR);
     EXPECT_EQ(Utils::findLogLevel("INF", {{"inf", DEBUG}}, {{"inf", ERROR}}), DEBUG);
 }
