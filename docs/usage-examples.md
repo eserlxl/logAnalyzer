@@ -82,7 +82,7 @@ logAnalyzer app.log --expression 'not level=DEBUG and msg contains "session"'
 logAnalyzer large_log.log --stream --level ERROR --output filtered_errors.txt
 ```
 
-**Note:** `--stream` supports `text`, `csv`, and `ndjson` output. `--sort-by`, `--order`, and `--dedup-keep-last` are ignored with a warning in stream mode. Statistics and first-match deduplication (`--dedup-field`) work in stream mode.
+**Note:** `--stream` supports `text`, `csv`, `json`, and `ndjson` output. `--sort-by`, `--order`, and `--dedup-keep-last` are ignored with a warning in stream mode. Statistics and first-match deduplication (`--dedup-field`) work in stream mode.
 
 ### Example 5: Process Logs from Standard Input
 

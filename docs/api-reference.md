@@ -332,7 +332,8 @@ Export filtered logs directly from `LogAnalyzer` as JSON or CSV. For `PLAINTEXT`
 
 The analyzer's JSON uses `LogEntry::toJson()`. Its CSV columns are `id,timestamp,level,message,source_file`.
 `Exporter::exportLogEntries(out, entries, settings)` writes entries to the supplied stream in their original order.
-For text, CSV or NDJSON, use `exportLogEntry` for a single entry. For CSV, set `fieldsToExport`
+For text, CSV or NDJSON, use `exportLogEntry` for a single entry. `Exporter::JsonDocument` writes a JSON document
+entry by entry: call `write` for each entry and `end` once. For CSV, set `fieldsToExport`
 and call `exportCsvHeader` once with the same fields and separator. Without `fieldsToExport`
 there is no header, and each row holds the custom fields of its own entry.
 The CLI opens `outputPath` in either mode and applies `sortBy` and `sortOrder` before batch export.

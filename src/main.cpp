@@ -744,9 +744,9 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     const auto outputFormat = exportSettings.format.value_or(ExportFormat::PLAINTEXT);
     const auto jsonIndent = exportSettings.jsonIndent.value_or(-1);
 
-    if (!cliOptions.countOnly && outputFormat != ExportFormat::PLAINTEXT &&
-        outputFormat != ExportFormat::CSV && outputFormat != ExportFormat::NDJSON) {
-        std::cerr << "Error: Streaming mode only supports 'text', 'csv', or 'ndjson' output format." << '\n';
+    if (!cliOptions.countOnly && outputFormat != ExportFormat::PLAINTEXT && outputFormat != ExportFormat::CSV &&
+        outputFormat != ExportFormat::JSON && outputFormat != ExportFormat::NDJSON) {
+        std::cerr << "Error: Streaming mode only supports 'text', 'csv', 'json', or 'ndjson' output format." << '\n';
         return std::nullopt;
     }
 
@@ -766,6 +766,11 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
                                  exportSettings.separator.value_or(','));
         if (!output.writeOk()) return std::nullopt;
     }
+    std::optional<Exporter::JsonDocument> document;
+    if (!cliOptions.countOnly && outputFormat == ExportFormat::JSON) {
+        document.emplace(*output.outputStream, exportSettings);
+        if (!output.writeOk()) return std::nullopt;
+    }
 
     size_t streamMatchCount = 0;
     size_t streamSkipCount = 0;
@@ -777,7 +782,11 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         const bool reportDue = statisticsEnabled && cliOptions.statsInterval &&
                                streamMatchCount % *cliOptions.statsInterval == 0;
         if (!cliOptions.countOnly) {
-            exporter.exportLogEntry(*output.outputStream, entry, exportSettings);
+            if (document) {
+                document->write(entry);
+            } else {
+                exporter.exportLogEntry(*output.outputStream, entry, exportSettings);
+            }
             if (hasLiveInput || reportDue) {
                 output.outputStream->flush();
             }
@@ -819,6 +828,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         warnAboutMissingField("--dedup-field kept every entry read", run, cliOptions.dedupField, cliOptions.additionalDedupFields);
     }
 
+    if (document) document->end(); // After an error, the document stays incomplete.
     if (cliOptions.countOnly) {
         *output.outputStream << streamMatchCount << '\n';
     }

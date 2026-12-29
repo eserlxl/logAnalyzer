@@ -330,8 +330,8 @@ Complete `rootFilterExpression` configuration example:
 Configures output format, destination, sorting, and field selection. Every property also accepts `null` to reset it to unset.
 
 With `--stream`, the CLI opens and truncates `outputPath` after validation and flushes any
-CSV header before reading input. Streaming entries requires `text`, `csv` or `ndjson`.
-`--stream --count` writes just the number, even if `format` is `json` or `xml`.
+CSV header before reading input. Streaming entries requires `text`, `csv`, `json` or `ndjson`.
+`--stream --count` writes just the number, even if `format` is `xml`.
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |

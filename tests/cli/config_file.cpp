@@ -255,7 +255,7 @@ TEST(CliConfigFileTest, StreamingWarnsOnceForConfiguredSorts) {
     }
 }
 
-TEST(CliConfigFileTest, StreamAcceptsConfiguredJsonAndXmlOnlyForCounts) {
+TEST(CliConfigFileTest, StreamAcceptsConfiguredXmlOnlyForCounts) {
     TempDir dir;
     const ProgramOptions input{.input = "2026-01-01 10:00:00 INFO: ready\n"};
     for (const char* format : {"json", "xml"}) {
@@ -264,9 +264,14 @@ TEST(CliConfigFileTest, StreamAcceptsConfiguredJsonAndXmlOnlyForCounts) {
         const json config = {{"exportSettings", {{"format", format}, {"outputPath", output}}}};
         const auto path = dir.write("config.json", config.dump());
         const auto rows = runProgram({"-", "--stream", "--config", path}, input);
-        EXPECT_EQ(rows.exitCode, 1);
-        EXPECT_TRUE(rows.err.contains("Streaming mode only supports")) << rows.err;
-        EXPECT_EQ(readOutput(output), "old results\n");
+        if (std::string_view(format) == "xml") {
+            EXPECT_EQ(rows.exitCode, 1);
+            EXPECT_TRUE(rows.err.contains("Streaming mode only supports")) << rows.err;
+            EXPECT_EQ(readOutput(output), "old results\n");
+        } else {
+            EXPECT_EQ(rows.exitCode, 0) << rows.err;
+            EXPECT_EQ(json::parse(readOutput(output))["summary"]["count"], 1);
+        }
 
         const auto count = runProgram({"-", "--stream", "--config", path, "--count"}, input);
         EXPECT_EQ(count.exitCode, 0) << count.err;

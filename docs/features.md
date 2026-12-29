@@ -18,7 +18,7 @@
 | **Automatic Type Inference** | Infers semantic version, IP address, number, or boolean comparisons automatically from expression values (quote numbers or booleans with `=`/`!=` to force text comparison). |
 | **Complex Filter Expressions** | Combines conditions with parenthesized `and`/`&&`, `or`/`\|\|`, and `not`/`!` logic. |
 | **Filter JSON Roundtrip** | Serializes and deserializes `filter::FilterExpression` trees to/from JSON for config files and C++ API workflows. |
-| **Export Formats** | Choose columns for CSV, keys for JSON or NDJSON, or a template for text. Select XML fields in [`exportSettings`](configuration.md#exportsettings). Streaming supports text, CSV and NDJSON. |
+| **Export Formats** | Choose columns for CSV, keys for JSON or NDJSON, or a template for text. Select XML fields in [`exportSettings`](configuration.md#exportsettings). Streaming supports text, CSV, JSON and NDJSON. |
 | **Statistical Analysis** | Computes entry rates, log level counts, unique/top messages, field value counts, top-N field values, time-bucket histograms, P50/P95/P99 (or custom) percentiles for `id`, `lineNumber`, or numeric custom fields, moving average rates, and gap detection in both modes. In streaming mode `--stats-interval N` emits cumulative reports. |
 | **Deduplication** | `--dedup-field FIELD` keeps the first match per value in batch sort order or streaming input order. Batch mode can keep the last with `--dedup-keep-last`. |
 | **Output & Exit Control** | After deduplication, `--offset` and `--limit` select a [page](cli-reference.md#processing-order). Only streaming stops reading when it fills. Statistics and `--count` cover that page. With `--exit-code`, a nonempty page returns `0`, an empty page `1` and an error `2`. |

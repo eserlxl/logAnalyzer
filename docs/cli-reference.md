@@ -23,7 +23,7 @@ Only `--offset` accepts zero, including `+0`.
 | `--config FILE` | | Loads settings from a JSON configuration file or a pipe, as in `--config <(command)`. Command-line options override file settings. | |
 | `--output FILE` | | Writes matching entries (or `--count`) to `FILE` instead of standard output. `-` means standard output. | `(stdout)` |
 | `--color OPT` | | Controls ANSI color: `always`, `auto` (colors when stdout is a TTY, not redirected to a file, and `NO_COLOR` is unset or empty), or `never`. | `auto` |
-| `--stream` | | Reads one entry at a time. Writes entries in `text`, `csv`, or `ndjson` format. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
+| `--stream` | | Reads one entry at a time. Writes entries in `text`, `csv`, `json`, or `ndjson` format. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
 | `--exit-code` | | Exits with status `0` for a nonempty page and `1` for an empty page in both modes. An error gives `2` instead of `1`, as with `grep`. | `false` |
 
@@ -41,8 +41,9 @@ A path that is a folder, lies in a missing folder or may not be written also end
 
 After checking options, paths and inputs, `--stream` opens and truncates the output file
 before reading the first line. It flushes the CSV header immediately when enabled, even
-if no entries match. If the run fails later, the rows written so far stay in the file. Batch mode
-waits until analysis succeeds before opening the file.
+if no entries match. If reading the input or writing the rows fails later, the rows written
+so far stay in the file, and a `json` document lacks its end. Batch mode waits until analysis
+succeeds before opening the file.
 
 ### Parsing
 
@@ -325,7 +326,7 @@ and `2e0` keep timestamp order. Empty strings, `NaN`, `inf` and `12ms` count as 
 
 | Option | Shorthand | Description | Default |
 | :--- | :--- | :--- | :--- |
-| `--format [text\|json\|ndjson\|csv\|xml]` | | Output format. `ndjson` writes one JSON object per line. With `--stream`, `json` and `xml` require `--count`. | `text` |
+| `--format [text\|json\|ndjson\|csv\|xml]` | | Output format. `ndjson` writes one JSON object per line. With `--stream`, `xml` requires `--count`. | `text` |
 | `--text-format FORMAT_STRING` | | The `text` template accepts `{timestamp}`, `{timestamp:FORMAT}`, `{level}`, `{message}`, `{raw}`, `{id}`, `{sourceFile}`, `{lineNumber}`, `{threadId}`, `{module}`, `{host}`, `{customFields}`, and `{custom.KEY}` (empty when `KEY` is absent). | `{timestamp} {level}: {message}` |
 | `--csv-sep CHAR` | | One single-byte character for `csv` output. Double quotes, carriage returns, line feeds and NUL are invalid. | `,` |
 | `--csv-fields "FIELDS"` | | Comma-separated list of fields for `csv` output, with optional `as Alias` headers (e.g., `timestamp as Time, level, message`). | Batch: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `--stream`: `Timestamp, Level, Message, File` |
@@ -402,7 +403,7 @@ so `custom.custom.x` can also reach `custom.x`. Unprefixed names select standard
 | Format | Batch mode (default fields) | `--stream` mode (default fields) |
 | :--- | :--- | :--- |
 | `text` | `{timestamp} {level}: {message}` | `{timestamp} {level}: {message}` |
-| `json` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus each entry's custom fields (wrapped in `{"entries":[...],"summary":{"count":N}}`) | Not supported |
+| `json` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus each entry's custom fields (wrapped in `{"entries":[...],"summary":{"count":N}}`) | Same as batch |
 | `ndjson` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, `SOURCE_FILE`, `LINE_NUMBER`, `THREAD_ID`, `MODULE`, `HOST`, plus each entry's custom fields | Same as batch |
 | `csv` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus all custom field names found across exported entries | `Timestamp`, `Level`, `Message`, `File` |
 | `xml` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus each entry's custom fields | Not supported |

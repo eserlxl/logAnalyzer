@@ -112,6 +112,25 @@ public:
         const LogEntry& entry,
         const ExportSettings& settings);
 
+    // Writes entries one by one as the JSON document that exportLogEntries writes for all of them.
+    // Without end(), the document stays incomplete.
+    class JsonDocument {
+    public:
+        JsonDocument(std::ostream& os, const ExportSettings& settings);
+        JsonDocument(const JsonDocument&) = delete; // A copy would count its own entries.
+        void write(const LogEntry& entry);
+        void end();
+
+    private:
+        std::ostream& os_;
+        int indent_; // Negative for one line
+        std::string fieldIndent_;
+        std::string entryIndent_;
+        bool includeSummary_;
+        std::vector<ExportFieldMapping> fields_;
+        size_t count_ = 0;
+    };
+
     // Write the CSV header row for a field list.
     void exportCsvHeader(
         std::ostream& os,

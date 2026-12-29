@@ -34,7 +34,7 @@
 
 - **Stream and Batch Processing**: Analyze files or standard input in batch mode or line-by-line with `--stream`.
 - **Expression Language**: Filter with `=`, `!=`, `<`, `>`, `<=`, `>=`, `in (...)`, `contains`/`starts_with`/`ends_with` (and `_i` case-insensitive forms), `regex`, `is present`/`is absent`, and nested `and`/`or`/`not` logic.
-- **Export Formats**: Output `text`, `json`, `ndjson`, `csv`, or `xml`. `text`, `csv`, and `ndjson` also work in `--stream` mode.
+- **Export Formats**: Output `text`, `json`, `ndjson`, `csv`, or `xml`. All but `xml` also work in `--stream` mode.
 - **Statistics**: Compute entry rates, log level counts, unique/top messages, field value counts, top-N field values, time-bucket histograms, P50/P95/P99 (or custom) percentiles, moving average rates, and gap detection in batch or `--stream` mode.
 - **Pagination, Counts, and Deduplication**: `--limit N`, `--offset N`, `--count`, `--exit-code`, `--dedup-field FIELD`, and `--dedup-keep-last`.
 - **Configuration Files**: Load reusable settings from a JSON configuration file via `--config`.

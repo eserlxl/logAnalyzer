@@ -258,6 +258,34 @@ TEST(CliStreamOutputTest, CsvAndNdjsonMatchBatchByteForByte) {
     EXPECT_EQ(emptyCsv.out, "Timestamp,Level,Message,File\n");
 }
 
+TEST(CliStreamOutputTest, JsonIsTheSameSingleDocumentAsInBatchMode) {
+    TempDir dir;
+    const std::string log = "2026-01-01 10:00:00 INFO: a user=x\n"
+                            "2026-01-01 10:00:01 ERROR: \"b\" user=y\n"
+                            "2026-01-01 10:00:02 ERROR: c user=x\n";
+    const auto path = dir.write("app.log", log);
+    const ProgramOptions options{.env = {"TZ=UTC"}};
+    expectBatchMatchesStream({path, "--format", "json", "--json-fields", "level,message as text", "--level", "ERROR"}, options,
+        R"({"entries":[{"LEVEL":"ERROR","text":"\"b\" user=y"},{"LEVEL":"ERROR","text":"c user=x"}],"summary":{"count":2}})" "\n");
+    expectBatchMatchesStream({path, "--format", "json", "--level", "FATAL"}, options, R"({"entries":[],"summary":{"count":0}})" "\n");
+    for (const std::vector<std::string>& more : {std::vector<std::string>{}, {"--include-summary=false"}, {"--level", "FATAL"},
+             {"--limit", "1"}, {"--offset", "1", "--limit", "1"}, {"--last", "2"}, {"--dedup-field", "user"}}) {
+        for (const bool pretty : {false, true}) {
+            std::vector<std::string> args{path, "--format", "json"};
+            args.insert(args.end(), more.begin(), more.end());
+            if (pretty) args.push_back("--pretty");
+            expectBatchMatchesStream(args, options);
+        }
+    }
+
+    // An incomplete document cannot be mistaken for the whole result.
+    const auto broken = dir.write("broken.log", log + "!\n");
+    const auto failed = runProgram({broken, "--stream", "--format", "json", "--on-parse-error", "fail"}, options);
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_TRUE(failed.out.contains("c user=x")) << failed.out;
+    EXPECT_FALSE(json::accept(failed.out));
+}
+
 TEST(CliStreamOutputTest, CountPrintsOnlyTheNumberInAllStreamFormats) {
     TempDir dir;
     const auto logPath = dir.write("app.log",
@@ -352,6 +380,13 @@ TEST(CliStreamOutputTest, CsvHeaderIsVisibleOnAnIdlePipe) {
     EXPECT_EQ(result.out, "Timestamp,Level,Message,File\n");
 }
 
+TEST(CliStreamOutputTest, JsonEntriesAppearOnAnOpenPipe) {
+    const auto result = runProgram({"-", "--stream", "--format", "json", "--json-fields", "message"},
+        {.input = "2026-01-01 10:00:01 INFO: live\n", .limit = std::chrono::seconds(1), .keepStdinOpen = true});
+    ASSERT_TRUE(result.timedOut);
+    EXPECT_EQ(result.out, R"({"entries":[{"MESSAGE":"live"})");
+}
+
 TEST(CliStreamOutputTest, OnlyATerminalWithoutNoColorGetsColors) {
     const auto hasColors = [](bool terminal, std::vector<std::string> env) {
         const auto result = runProgram({"-"}, {.input = "2026-01-01 10:00:00 INFO: Message\n", .env = std::move(env), .terminalOutput = terminal});
@@ -373,12 +408,14 @@ TEST(CliStreamOutputTest, OutputErrorsStopBeforeReadingStdin) {
     EXPECT_EQ(open.exitCode, 1);
     EXPECT_EQ(open.err, "Error: Could not open output file: " + path + "\n");
 
-    const auto csv = dir.write("out.csv", "");
+    const auto file = dir.write("out", "");
     opts.failFileWrites = true;
-    const auto write = runProgram({"-", "--stream", "--format", "csv", "--output", csv}, opts);
-    EXPECT_FALSE(write.timedOut);
-    EXPECT_EQ(write.exitCode, 1);
-    EXPECT_EQ(write.err, "Error: failed to write output to " + csv + "\n");
+    for (const char* format : {"csv", "json"}) { // Both begin before the first entry
+        const auto write = runProgram({"-", "--stream", "--format", format, "--output", file}, opts);
+        EXPECT_FALSE(write.timedOut);
+        EXPECT_EQ(write.exitCode, 1);
+        EXPECT_EQ(write.err, "Error: failed to write output to " + file + "\n");
+    }
 }
 
 TEST(CliStreamOutputTest, MappedFieldsSurviveHostSortingAndSelection) {

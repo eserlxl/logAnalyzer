@@ -154,48 +154,51 @@ void Exporter::exportAsJson(
     std::ostream& os,
     const std::vector<LogEntry>& entries,
     const ExportSettings& settings) {
-    
-    const int indent = std::min(settings.jsonIndent.value_or(-1), maxJsonIndent);
-    const bool pretty = indent >= 0;
-    const std::string fieldIndent(pretty ? indent : 0, ' ');
-    const std::string entryIndent = fieldIndent + fieldIndent;
-    const auto resolvedFields = settings.fieldsToExport.empty()
-        ? std::vector<ExportFieldMapping>{}
-        : resolveExportFieldMappings(settings.fieldsToExport);
-    os << (pretty ? "{\n" : "{") << fieldIndent << (pretty ? "\"entries\": [" : "\"entries\":[");
+    JsonDocument document(os, settings);
+    for (const auto& entry : entries) document.write(entry);
+    document.end();
+}
 
-    for (size_t i = 0; i < entries.size(); ++i) {
-        if (i != 0) os << ',';
-        const auto& entry = entries[i];
-        const auto entryJson = resolvedFields.empty()
-            ? buildDefaultEntryJson(entry, false)
-            : buildEntryJson(entry, resolvedFields);
-        const auto serialized = dumpLogJson(entryJson, indent);
+Exporter::JsonDocument::JsonDocument(std::ostream& os, const ExportSettings& settings)
+    : os_(os), indent_(std::min(settings.jsonIndent.value_or(-1), maxJsonIndent)), fieldIndent_(std::max(indent_, 0), ' '),
+      entryIndent_(fieldIndent_ + fieldIndent_), includeSummary_(settings.includeSummary.value_or(true)),
+      fields_(resolveExportFieldMappings(settings.fieldsToExport)) {
+    const bool pretty = indent_ >= 0;
+    os_ << (pretty ? "{\n" : "{") << fieldIndent_ << (pretty ? "\"entries\": [" : "\"entries\":[");
+}
+
+void Exporter::JsonDocument::write(const LogEntry& entry) {
+    if (count_++ != 0) os_ << ',';
+    const auto entryJson = fields_.empty() ? buildDefaultEntryJson(entry, false) : buildEntryJson(entry, fields_);
+    const auto serialized = dumpLogJson(entryJson, indent_);
+    if (indent_ < 0) {
+        os_ << serialized;
+        return;
+    }
+    std::string_view lines = serialized;
+    auto end = lines.find('\n');
+    while (end != std::string_view::npos) {
+        os_ << '\n' << entryIndent_ << lines.substr(0, end);
+        lines.remove_prefix(end + 1);
+        end = lines.find('\n');
+    }
+    os_ << '\n' << entryIndent_ << lines;
+}
+
+void Exporter::JsonDocument::end() {
+    const bool pretty = indent_ >= 0;
+    if (pretty && count_ != 0) os_ << '\n' << fieldIndent_;
+    os_ << ']';
+    if (includeSummary_) {
         if (pretty) {
-            std::string_view lines = serialized;
-            auto end = lines.find('\n');
-            while (end != std::string_view::npos) {
-                os << '\n' << entryIndent << lines.substr(0, end);
-                lines.remove_prefix(end + 1);
-                end = lines.find('\n');
-            }
-            os << '\n' << entryIndent << lines;
+            os_ << ",\n" << fieldIndent_ << "\"summary\": {\n" << entryIndent_ << "\"count\": "
+                << std::to_string(count_) << '\n' << fieldIndent_ << '}';
         } else {
-            os << serialized;
+            os_ << ",\"summary\":{\"count\":" << std::to_string(count_) << '}';
         }
     }
-    if (pretty && !entries.empty()) os << '\n' << fieldIndent;
-    os << ']';
-    if (settings.includeSummary.value_or(true)) {
-        if (pretty) {
-            os << ",\n" << fieldIndent << "\"summary\": {\n" << entryIndent << "\"count\": "
-               << std::to_string(entries.size()) << '\n' << fieldIndent << '}';
-        } else {
-            os << ",\"summary\":{\"count\":" << std::to_string(entries.size()) << '}';
-        }
-    }
-    if (pretty) os << '\n';
-    os << "}\n";
+    if (pretty) os_ << '\n';
+    os_ << "}\n";
 }
 
 void Exporter::exportNdjsonEntry(
