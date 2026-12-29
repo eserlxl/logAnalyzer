@@ -98,7 +98,9 @@ TEST_F(CLIConfigTest, TailMode) {
 TEST_F(CLIConfigTest, TailInterval) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--tail", "--tail-interval", "500"});
     ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result->second.tailInterval, std::chrono::milliseconds(500));
+    ASSERT_TRUE(result->second.tailMode);
+    EXPECT_FALSE(parse({"log_analyzer", "dummy_log_file.log", "--tail", "--tail-interval", "0"}).has_value());
+    EXPECT_FALSE(parse({"log_analyzer", "dummy_log_file.log", "--tail", "--tail-interval", "-5"}).has_value());
 }
 
 TEST_F(CLIConfigTest, MaxMultilineBufferHumanReadable) {

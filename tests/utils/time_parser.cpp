@@ -4,7 +4,7 @@
 // Focused tests for the format-driven and CLI-facing entry points in
 // src/utils/time_parser.cpp that had no direct coverage: parseTimeWithFormats
 // (custom strptime-style formats, fallback chain, failure, empty-formats
-// delegation), validateTimestampCliOption (the CLI validator wrapper), and the
+// delegation) and the
 // empty-input error paths of parseTime and parseDuration.
 
 #include "gtest/gtest.h"
@@ -363,7 +363,7 @@ TEST(TimeParserWithFormats, RepeatedHourUsesEarlierInstantAfterEitherSideOfTrans
     for (const char* neighbor : {"2026-10-25 01:59:59", "2026-10-25 03:00:00"}) {
         SCOPED_TRACE(neighbor);
         ASSERT_TRUE(Utils::parseTime(neighbor));
-        EXPECT_EQ(Utils::validateTimestampCliOption("2026-10-25 02:00:00"), first);
+        EXPECT_EQ(Utils::parseTime("2026-10-25 02:00:00"), first);
         ASSERT_TRUE(Utils::parseTime(neighbor));
         EXPECT_EQ(Utils::parseTimeWithFormats("25/Oct/2026 02:30", {"%d/%b/%Y %H:%M"}), first + 30min);
     }
@@ -422,7 +422,7 @@ TEST(TimeParserWithFormats, SkippedMidnightIsValidOnlyForADate) {
     setenv("TZ", "Africa/Cairo", 1);
     tzset();
     const auto first = sys_days{2026y/April/23} + 22h;
-    EXPECT_EQ(Utils::validateTimestampCliOption("2026-04-24"), first);
+    EXPECT_EQ(Utils::parseTime("2026-04-24"), first);
     EXPECT_EQ(Utils::parseTimeWithFormats("24/Apr/2026", {"%d/%b/%Y"}), first);
     EXPECT_EQ(Utils::parseTimeWithFormats("2026-04-24 %H", {"%Y-%m-%d %%H"}), first);
     EXPECT_FALSE(Utils::parseTime("2026-04-24 00:00:00"));
@@ -443,7 +443,7 @@ TEST(TimeParserWithFormats, SkippedMidnightIsValidOnlyForADate) {
     tzset();
     for (const auto* before : {"2008-01-01", "2008-07-01"}) {
         EXPECT_TRUE(Utils::parseTime(before));
-        EXPECT_EQ(Utils::validateTimestampCliOption("2008-06-24"), sys_days{2008y/June/24} + 5h) << before;
+        EXPECT_EQ(Utils::parseTime("2008-06-24"), sys_days{2008y/June/24} + 5h) << before;
     }
     EXPECT_FALSE(Utils::parseTime("2008-06-24 00:30:00"));
 }
@@ -506,13 +506,6 @@ TEST(TimeParserWithFormats, EmptyFormatsDelegatesToParseTime) {
     ASSERT_TRUE(direct.has_value());
     ASSERT_TRUE(viaFormats.has_value());
     EXPECT_EQ(viaFormats.value(), direct.value());
-}
-
-TEST(ValidateTimestampCliOption, AcceptsValidAndRejectsInvalid) {
-    EXPECT_TRUE(Utils::validateTimestampCliOption("1700000000").has_value());
-
-    auto bad = Utils::validateTimestampCliOption("definitely not a timestamp");
-    EXPECT_FALSE(bad.has_value());
 }
 
 TEST(ParseTimeEdgeCases, UnixFractionsUseSignedSecondsAndRequireCompleteDigits) {

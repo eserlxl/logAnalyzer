@@ -18,7 +18,6 @@ public:
     // ILogParser overrides
     ErrorCode::Result<LogEntry> parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const override;
     std::unique_ptr<ILogParser> clone() const override;
-    std::string getLineFilterRegex() const override { return ".*"; } // JSON lines don't typically need filtering by regex
 
     std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) override;
     std::vector<ErrorCode::Result<LogEntry>> flushRemaining() override;
@@ -29,7 +28,6 @@ public:
 
     std::string getPatternString() const override { return "json"; }
     const std::vector<FieldMapping>& getFieldMappings() const override { return fieldMappings_; }
-    const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& getCustomLevelMappings() const override { return customLevelMappings_; }
     std::optional<std::string> getLogEntryStartPatternString() const override { return std::nullopt; }
     size_t getCurrentBufferedLineCount() const override { return 0; } // JSON parsing is line-by-line, no buffering
     std::string_view getCurrentBufferedContent() const override { return ""; } // No buffering

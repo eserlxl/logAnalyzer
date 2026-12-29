@@ -10,7 +10,6 @@
 #include <cstdlib>
 #include <climits>
 #include <thread>
-#include <variant>
 
 namespace {
 class ScopedTimezone {
@@ -52,29 +51,6 @@ std::chrono::system_clock::time_point createTimePoint(int year, int month, int d
         throw std::runtime_error("Failed to create time_t for test.");
     }
     return std::chrono::system_clock::from_time_t(tt);
-}
-
-TEST(UtilsTime, AddAndSubtractDuration) {
-    using namespace std::chrono;
-    using namespace std::chrono_literals;
-    const system_clock::time_point base{250ms};
-    const struct {
-        std::variant<seconds, minutes, hours, days> duration;
-        seconds offset;
-    } cases[] = {
-        {0s, 0s},
-        {2s, 2s},
-        {-3min, -180s},
-        {4h, 14400s},
-        {days{-5}, -432000s},
-    };
-    for (const auto& [duration, offset] : cases) {
-        SCOPED_TRACE(offset.count());
-        std::visit([&](auto value) {
-            EXPECT_EQ(Utils::add_duration(base, value), base + offset);
-            EXPECT_EQ(Utils::subtract_duration(base, value), base - offset);
-        }, duration);
-    }
 }
 
 TEST(UtilsTime, FormatUtcUsesUtcWithDefaultAndCustomFormats) {
@@ -288,20 +264,6 @@ TEST(UtilsTime, ParseISO8601) {
     EXPECT_FALSE(parseISO8601("2023-10-27T10:30:00+XX:00").has_value()); // Invalid offset hours
 }
 
-TEST(UtilsTime, ParseIso8601LegacyApiMatchesExpected) {
-    std::tm tm_utc = {};
-    tm_utc.tm_year = 2023 - 1900;
-    tm_utc.tm_mon = 10 - 1;
-    tm_utc.tm_mday = 27;
-    tm_utc.tm_hour = 10;
-    tm_utc.tm_min = 30;
-    tm_utc.tm_sec = 0;
-    auto expected_tp_utc = std::chrono::system_clock::from_time_t(timegm(&tm_utc));
-
-    EXPECT_EQ(Utils::parse_iso8601("2023-10-27T10:30:00Z"), expected_tp_utc);
-    EXPECT_THROW(Utils::parse_iso8601("2023-10-27 10:30:00"), std::runtime_error);
-}
-
 TEST(UtilsTime, ParseTimeSupportsUnixTimestampAndTrimmedInput) {
     auto expected = std::chrono::system_clock::from_time_t(static_cast<time_t>(1700000000));
     auto parsedUnix = Utils::parseTime("1700000000");
@@ -443,56 +405,6 @@ TEST(UtilsTime, ParseUtcRejectsDatesOutsideTheClockRange) {
     }
 }
 
-TEST(UtilsTime, ParseZoneChecksTheAdjustedInstantAgainstTheClockRange) {
-    using namespace std::chrono;
-    const ScopedTimezone tz("UTC0");
-    const auto* utc = locate_zone("UTC");
-    for (const auto* text : {"9999-12-31 23:59:59 UTC", "1600-01-01 00:00:00 UTC",
-                             "1677-09-21 00:12:43.145224191 UTC", "2262-04-11 23:47:16.854775808 UTC"}) {
-        SCOPED_TRACE(text);
-        try {
-            Utils::parse_zone(text, utc);
-            FAIL() << "Expected a range error";
-        } catch (const std::runtime_error& error) {
-            EXPECT_EQ(error.what(), std::string("Timestamp out of range: ") + text);
-        }
-    }
-    // The local time and the instant both have to be inside the range.
-    EXPECT_NO_THROW(Utils::parse_zone("2262-04-10 23:00:00 +0000", utc, "%F %T %z"));
-    EXPECT_NO_THROW(Utils::parse_zone("1677-09-22 01:00:00 +00:00", utc, "%F %T %Ez"));
-    for (const auto* text : {"2262-04-10 23:00:00 -0100", "2262-04-10 23:00:00 -2500", "1677-09-22 01:00:00 +2500",
-                             "2262-04-12 23:00:00 +5000"}) {
-        SCOPED_TRACE(text);
-        EXPECT_THROW(Utils::parse_zone(text, utc, "%F %T %z"), std::runtime_error);
-    }
-    EXPECT_THROW(Utils::parse_zone("2262-04-11 23:00:00", locate_zone("America/New_York"), "%F %T"),
-                 std::runtime_error);
-}
-
-TEST(UtilsTime, ParseZoneKeepsEveryDigitOfAFractionNearBothClockLimits) {
-    using namespace std::chrono;
-    const ScopedTimezone tz("UTC0");
-    const auto* utc = locate_zone("UTC");
-    EXPECT_EQ(Utils::parse_zone("1677-09-22 01:02:03.123456789 -0100", utc, "%F %T %z"),
-              sys_days{1677y/9/22} + 2h + 2min + 3s + 123456789ns);
-    EXPECT_EQ(Utils::parse_zone("2262-04-10 01:02:03.123456789 +01:00", utc, "%F %T %Ez"),
-              sys_days{2262y/4/10} + 2min + 3s + 123456789ns);
-    EXPECT_EQ(Utils::parse_zone("1969-12-31 23:59:59.5 UTC", utc), system_clock::time_point{-500ms});
-}
-
-TEST(UtilsTime, ParseZoneResolvesRepeatedHoursAndRejectsSkippedHours) {
-    using namespace std::chrono;
-    const ScopedTimezone tz("UTC");
-    const auto* zone = locate_zone("America/New_York");
-    const auto day = sys_days{2026y/November/1};
-    EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00 EST", zone), day + 6h + 30min);
-    EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00.123456789 EST", zone), day + 6h + 30min + 123456789ns);
-    EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00 EDT", zone), day + 5h + 30min);
-    EXPECT_EQ(Utils::parse_zone("2026-11-01 01:30:00", zone, "%Y-%m-%d %H:%M:%S"), day + 5h + 30min);
-    EXPECT_THROW(Utils::parse_zone("2026-03-08 02:30:00 EST", zone), std::runtime_error);
-    EXPECT_THROW(Utils::parse_zone("2026-03-08 02:30:00", zone, "%Y-%m-%d %H:%M:%S"), std::runtime_error);
-}
-
 TEST(UtilsTime, ParseAbsoluteTimeRespectsDstAutoDetection) {
     ScopedTimezone tz("America/New_York");
 
@@ -501,52 +413,6 @@ TEST(UtilsTime, ParseAbsoluteTimeRespectsDstAutoDetection) {
 
     auto expected = createTimePoint(2023, 7, 1, 12, 0, 0);
     EXPECT_EQ(parsed.value(), expected);
-}
-
-// --- HighResTimer (public C++ API in utils/time.h) ---
-
-// The elapsed* accessors must report the same frozen interval in consistent
-// units once the timer is stopped (so the ratios are exact up to rounding).
-TEST(HighResTimerTest, ElapsedUnitsAreConsistentWhenStopped) {
-    Utils::HighResTimer timer;
-    timer.start();
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    timer.stop();
-
-    const double sec = timer.elapsedSeconds();
-    const double ms = timer.elapsedMilliseconds();
-    const double us = timer.elapsedMicroseconds();
-    const double ns = timer.elapsedNanoseconds();
-
-    EXPECT_GT(ms, 0.0);
-    EXPECT_NEAR(ms, sec * 1000.0, ms * 1e-6 + 1e-9);
-    EXPECT_NEAR(us, ms * 1000.0, us * 1e-6 + 1e-9);
-    EXPECT_NEAR(ns, us * 1000.0, ns * 1e-6 + 1e-9);
-}
-
-// After stop(), the reported elapsed time must not keep advancing.
-TEST(HighResTimerTest, StopFreezesElapsed) {
-    Utils::HighResTimer timer;
-    timer.start();
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    timer.stop();
-
-    const double first = timer.elapsedSeconds();
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    const double second = timer.elapsedSeconds();
-
-    EXPECT_DOUBLE_EQ(first, second);
-}
-
-// A timer that is still running keeps accumulating time across reads.
-TEST(HighResTimerTest, RunningTimerAccumulates) {
-    Utils::HighResTimer timer;
-    timer.start();
-    const double first = timer.elapsedMilliseconds();
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    const double second = timer.elapsedMilliseconds();
-
-    EXPECT_GT(second, first);
 }
 
 TEST(UtilsTime, ParseFractionalSecondsAndCompactOffsets) {
@@ -662,12 +528,12 @@ TEST(UtilsTime, RelativeTimeAndCheckedShiftRejectOverflow) {
     EXPECT_EQ(beforeAll.error().message, "Time out of range: shifted timestamp precedes representable range.");
 }
 
-TEST(UtilsTime, CliTimeAcceptsDateOnlyAndUnpaddedLocalTimes) {
+TEST(UtilsTime, ParseTimeAcceptsDateOnlyAndUnpaddedLocalTimes) {
     const ScopedTimezone tz("UTC-3");
     const auto midnight = std::chrono::sys_days{std::chrono::year{2023}/10/27};
     const auto january = std::chrono::sys_days{std::chrono::year{2023}/1/1};
-    EXPECT_EQ(Utils::validateTimestampCliOption("2023-10-27"), midnight - std::chrono::hours(3));
-    EXPECT_EQ(Utils::validateTimestampCliOption("2023-1-01 10:00:00"), january + std::chrono::hours(7));
+    EXPECT_EQ(Utils::parseTime("2023-10-27"), midnight - std::chrono::hours(3));
+    EXPECT_EQ(Utils::parseTime("2023-1-01 10:00:00"), january + std::chrono::hours(7));
 }
 
 TEST(UtilsTime, SignedEpochCountsOnlyDigitsForTheUnit) {
@@ -680,7 +546,7 @@ TEST(UtilsTime, SignedEpochCountsOnlyDigitsForTheUnit) {
 
 TEST(UtilsTime, FractionAndOffsetAreIncludedInClockRangeCheck) {
     using std::chrono::system_clock;
-    EXPECT_EQ(Utils::validateTimestampCliOption("1677-09-21T00:12:43.145224192Z"),
+    EXPECT_EQ(Utils::parseTime("1677-09-21T00:12:43.145224192Z"),
               system_clock::time_point::min());
     EXPECT_EQ(Utils::parseISO8601("1677-09-21T01:12:43.145224192+01:00"),
               system_clock::time_point::min());

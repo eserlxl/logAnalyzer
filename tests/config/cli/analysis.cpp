@@ -122,15 +122,17 @@ TEST_F(CLIConfigTest, TopNOnlyFillsMissingTopMessageSizes) {
 }
 
 TEST_F(CLIConfigTest, StatsWindow) {
+    testing::internal::CaptureStderr();
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--stats-window", "300"});
+    const auto stderrOutput = testing::internal::GetCapturedStderr();
     ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
-    ASSERT_TRUE(options.statsWindow.has_value());
-    ASSERT_EQ(options.statsWindow.value(), std::chrono::seconds(300));
-    ASSERT_EQ(settings.statisticConfigs.size(), 1);
+    auto& settings = result.value().first;
+    ASSERT_EQ(settings.statisticConfigs.size(), 1u);
     ASSERT_EQ(settings.statisticConfigs[0].type, StatisticType::TIME_BUCKET_HISTOGRAM);
     ASSERT_TRUE(settings.statisticConfigs[0].params.contains("bucket"));
     ASSERT_EQ(settings.statisticConfigs[0].params.at("bucket"), "300");
+    EXPECT_NE(stderrOutput.find("Warning: --stats-window is deprecated. Use --stats time_bucket_histogram:300 instead."),
+              std::string::npos);
 }
 
 TEST_F(CLIConfigTest, StatsWindowReportsSixtySecondBuckets) {
@@ -165,9 +167,7 @@ TEST_F(CLIConfigTest, StatsWindowReportsSixtySecondBuckets) {
 TEST_F(CLIConfigTest, FindGapsDuration) {
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--find-gaps", "5000"});
     ASSERT_TRUE(result.has_value());
-    auto& [settings, options] = result.value();
-    ASSERT_TRUE(options.findGapsDuration.has_value());
-    ASSERT_EQ(options.findGapsDuration.value(), std::chrono::milliseconds(5000));
+    auto& settings = result.value().first;
     ASSERT_EQ(settings.statisticConfigs.size(), 1u);
     ASSERT_EQ(settings.statisticConfigs[0].type, StatisticType::FIND_GAPS);
     ASSERT_EQ(settings.statisticConfigs[0].params.at("threshold_ms"), "5000");
@@ -398,12 +398,15 @@ TEST_F(CLIConfigTest, StatisticsAndTailIntervalsUseDecimalIntegers) {
     ASSERT_TRUE(padded) << padded.error().message;
     EXPECT_EQ(padded->second.statsInterval, 10u);
     EXPECT_EQ(padded->second.topMessagesCount, 8);
-    EXPECT_EQ(padded->second.statsWindow, std::chrono::seconds(10));
-    EXPECT_EQ(padded->second.findGapsDuration, std::chrono::milliseconds(8));
+    ASSERT_EQ(padded->first.statisticConfigs.size(), 2u);
+    EXPECT_EQ(padded->first.statisticConfigs[0].type, StatisticType::TIME_BUCKET_HISTOGRAM);
+    EXPECT_EQ(padded->first.statisticConfigs[0].params.at("bucket"), "10");
+    EXPECT_EQ(padded->first.statisticConfigs[1].type, StatisticType::FIND_GAPS);
+    EXPECT_EQ(padded->first.statisticConfigs[1].params.at("threshold_ms"), "8");
 
-    const auto tail = parse({"log_analyzer", "dummy_log_file.log", "--tail", "--tail-interval", "010"});
+    const auto tail = parse({"log_analyzer", "dummy_log_file.log", "--tail", "--tail-interval", "08"});
     ASSERT_TRUE(tail) << tail.error().message;
-    EXPECT_EQ(tail->second.tailInterval, std::chrono::milliseconds(10));
+    EXPECT_TRUE(tail->second.tailMode);
 }
 
 TEST_F(CLIConfigTest, StatisticsAndTailIntervalsRejectInvalidOrOutOfRangeValues) {

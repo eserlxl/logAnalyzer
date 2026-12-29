@@ -203,7 +203,6 @@ set(LIB_SOURCES
     src/utils/version.cpp
     src/utils/time.cpp
     src/utils/time_parser.cpp
-    src/utils/timer.cpp
     src/utils/string.cpp
     src/utils/core.cpp
 )

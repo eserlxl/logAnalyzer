@@ -25,14 +25,6 @@ std::optional<IpAddress> parseIpAddress(const std::string& ipStr) {
     return std::nullopt; // Failed to parse as either IPv4 or IPv6
 }
 
-std::string IpAddress::toString() const {
-    char str[INET6_ADDRSTRLEN];
-    // The members are public, so the family may not fit the bytes.
-    const void* bytes = std::get_if<std::array<unsigned char, 4>>(&addressBytes);
-    if (family != AF_INET) bytes = std::get_if<std::array<unsigned char, 16>>(&addressBytes);
-    return bytes && inet_ntop(family, bytes, str, sizeof(str)) ? str : "";
-}
-
 // Comparison operators
 bool IpAddress::operator==(const IpAddress& other) const {
     return family == other.family && addressBytes == other.addressBytes;

@@ -35,7 +35,6 @@ public:
         std::optional<filter::FilterLogicalOperator> filterLogic;
         std::optional<std::chrono::system_clock::time_point> startTime;
         std::optional<std::chrono::system_clock::time_point> endTime;
-        std::optional<std::chrono::microseconds> duration;
         std::optional<filter::SortBy> sortBy;
         std::string customSortField;
         std::optional<filter::SortOrder> sortOrder;
@@ -52,7 +51,6 @@ public:
         bool streamMode = false;
         CLIConfig::ParserErrorAction parserErrorAction = CLIConfig::ParserErrorAction::Warn; // Default to Warn
         bool tailMode = false;
-        std::chrono::milliseconds tailInterval = std::chrono::milliseconds(1000);
         std::string complexFilterExpression; // --expression filter
         std::vector<std::string> jsonFields; // Configurable JSON fields
 
@@ -64,8 +62,6 @@ public:
 
         // Stats options (part of IStatisticCollector refactor)
         std::vector<std::string> enabledStatistics; // For IStatisticCollector
-        std::optional<std::chrono::seconds> statsWindow;
-        std::optional<std::chrono::milliseconds> findGapsDuration;
         bool readFromStdin = false; // Input from stdin
         bool exitAfterParse = false; // To handle --help, --version
         std::string configPath; // Path to the configuration file

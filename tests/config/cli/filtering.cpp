@@ -125,8 +125,6 @@ TEST_F(CLIConfigTest, FilterDurationWithStartTime) {
     ASSERT_EQ(options.startTime.value(), expectedStartTime);
     ASSERT_TRUE(options.endTime.has_value());
     ASSERT_EQ(options.endTime.value(), expectedEndTime);
-    ASSERT_TRUE(options.duration.has_value());
-    ASSERT_EQ(options.duration.value(), std::chrono::hours(1));
 }
 
 TEST_F(CLIConfigTest, FilterDurationWithEndTime) {
@@ -143,8 +141,6 @@ TEST_F(CLIConfigTest, FilterDurationWithEndTime) {
     ASSERT_EQ(options.startTime.value(), expectedStartTime);
     ASSERT_TRUE(options.endTime.has_value());
     ASSERT_EQ(options.endTime.value(), expectedEndTime);
-    ASSERT_TRUE(options.duration.has_value());
-    ASSERT_EQ(options.duration.value(), std::chrono::hours(2));
 }
 
 TEST_F(CLIConfigTest, LogLevelCaseInsensitivity) {
@@ -252,13 +248,16 @@ TEST_F(CLIConfigTest, WholeNumberOptionsAcceptOneLeadingPlus) {
     EXPECT_EQ(result->first.statisticConfigs[0].params.at("top_n"), "1");
 
     const auto padded = parse({"log_analyzer", "dummy_log_file.log", "--offset=+0", "--limit=+010",
-                               "--stats-window", "+010", "--find-gaps", "+08", "--tail", "--tail-interval=+010"});
+                               "--stats-window", "+010", "--find-gaps", "+08", "--tail", "--tail-interval=+08"});
     ASSERT_TRUE(padded) << padded.error().message;
     EXPECT_EQ(padded->second.offset, 0u);
     EXPECT_EQ(padded->second.limit, 10u);
-    EXPECT_EQ(padded->second.statsWindow, std::chrono::seconds(10));
-    EXPECT_EQ(padded->second.findGapsDuration, std::chrono::milliseconds(8));
-    EXPECT_EQ(padded->second.tailInterval, std::chrono::milliseconds(10));
+    ASSERT_EQ(padded->first.statisticConfigs.size(), 2u);
+    EXPECT_EQ(padded->first.statisticConfigs[0].type, StatisticType::TIME_BUCKET_HISTOGRAM);
+    EXPECT_EQ(padded->first.statisticConfigs[0].params.at("bucket"), "10");
+    EXPECT_EQ(padded->first.statisticConfigs[1].type, StatisticType::FIND_GAPS);
+    EXPECT_EQ(padded->first.statisticConfigs[1].params.at("threshold_ms"), "8");
+    EXPECT_TRUE(padded->second.tailMode);
 }
 
 TEST_F(CLIConfigTest, LeadingPlusPreservesIntegerRangesAndErrorText) {

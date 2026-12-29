@@ -35,7 +35,6 @@ enum class LogLevel {
 
 // Moved into Utils namespace
 namespace Utils {
-    LogLevel stringToLogLevel(const std::string &levelStr, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> &customMappings);
     LogLevel stringToLogLevel(const std::string &levelStr);
     // The level of a name in a log, first as written, then without the blanks around it: log4j and logback write "[INFO ]".
     std::optional<LogLevel> findLogLevel(const std::string& name, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& custom,
@@ -252,7 +251,6 @@ enum class ParseError {
     UNKNOWN_ERROR,
     INVALID_REGEX_PATTERN,
     FILE_ERROR, // For file not found/not readable errors
-    SETTINGS_RESTORE_FAILED, // For when restoring settings fails
     CANCELLED // For operation cancellation
 };
 
@@ -284,8 +282,6 @@ struct LogParseError {
                 error = ParseError::FILE_ERROR;
             } else if (err.code == Code::InvalidRegex) {
                 error = ParseError::INVALID_REGEX_PATTERN;
-            } else if (err.code == Code::SettingsRestoreFailed) {
-                error = ParseError::SETTINGS_RESTORE_FAILED;
             } else {
                 error = ParseError::UNKNOWN_ERROR;
             }

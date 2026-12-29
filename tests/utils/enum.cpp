@@ -122,37 +122,6 @@ TEST(UtilsEnumConversionTest, StringToStatisticType) {
     EXPECT_FALSE(Utils::stringToStatisticType("INVALID_STAT").has_value());
 }
 
-// --- PatternType Enum Conversions ---
-TEST(UtilsEnumConversionTest, PatternTypeToString) {
-    EXPECT_EQ(Utils::patternTypeToString(PatternType::Literal), "Literal");
-    EXPECT_EQ(Utils::patternTypeToString(PatternType::Regex), "Regex");
-    EXPECT_EQ(Utils::patternTypeToString(PatternType::Wildcard), "Wildcard");
-}
-
-TEST(UtilsEnumConversionTest, StringToPatternType) {
-    EXPECT_EQ(Utils::stringToPatternType("LITERAL").value(), PatternType::Literal);
-    EXPECT_EQ(Utils::stringToPatternType("regex").value(), PatternType::Regex);
-    EXPECT_EQ(Utils::stringToPatternType("Wildcard").value(), PatternType::Wildcard);
-    EXPECT_FALSE(Utils::stringToPatternType("FUZZY").has_value());
-}
-
-// --- ParseError Enum Conversions ---
-TEST(UtilsEnumConversionTest, ParseErrorToString) {
-    EXPECT_EQ(Utils::parseErrorToString(ParseError::SUCCESS), "Success");
-    EXPECT_EQ(Utils::parseErrorToString(ParseError::PARTIAL_FAILURE), "Partial Failure");
-    EXPECT_EQ(Utils::parseErrorToString(ParseError::UNKNOWN_ERROR), "Unknown Error");
-    EXPECT_EQ(Utils::parseErrorToString(ParseError::INVALID_REGEX_PATTERN), "Invalid Regex Pattern");
-}
-
-TEST(UtilsEnumConversionTest, StringToParseError) {
-    EXPECT_EQ(Utils::stringToParseError("SUCCESS").value(), ParseError::SUCCESS);
-    EXPECT_EQ(Utils::stringToParseError("partial failure").value(), ParseError::PARTIAL_FAILURE);
-    EXPECT_EQ(Utils::stringToParseError("PARTIAL_FAILURE").value(), ParseError::PARTIAL_FAILURE); // Alias
-    EXPECT_EQ(Utils::stringToParseError("unknown error").value(), ParseError::UNKNOWN_ERROR);
-    EXPECT_EQ(Utils::stringToParseError("invalid_regex_pattern").value(), ParseError::INVALID_REGEX_PATTERN);
-    EXPECT_FALSE(Utils::stringToParseError("CRASH").has_value());
-}
-
 // --- SortBy Enum Conversions ---
 TEST(UtilsEnumConversionTest, SortByToString) {
     EXPECT_EQ(Utils::sortByToString(SortBy::TIMESTAMP), "TIMESTAMP");
@@ -192,24 +161,12 @@ TEST(UtilsEnumConversionTest, SortOrderToString) {
     EXPECT_EQ(Utils::sortOrderToString(SortOrder::DESCENDING), "DESCENDING");
 }
 
-TEST(UtilsEnumConversionTest, StringToSortOrder) {
-    EXPECT_EQ(Utils::stringToSortOrder("ASCENDING").value(), SortOrder::ASCENDING);
-    EXPECT_EQ(Utils::stringToSortOrder("asc").value(), SortOrder::ASCENDING); // Alias
-    EXPECT_EQ(Utils::stringToSortOrder("DESCENDING").value(), SortOrder::DESCENDING);
-    EXPECT_EQ(Utils::stringToSortOrder("desc").value(), SortOrder::DESCENDING); // Alias
-    EXPECT_FALSE(Utils::stringToSortOrder(" asc ").has_value());
-    EXPECT_FALSE(Utils::stringToSortOrder("RANDOM").has_value());
-}
-
 TEST(UtilsEnumConversionTest, HighBitInputIsHandledSafely) {
     const std::string highBit(1, static_cast<char>(0xFF));
     EXPECT_EQ(Utils::stringToLogLevel(highBit), LogLevel::UNKNOWN);
     EXPECT_FALSE(Utils::stringToExportFormat(highBit).has_value());
     EXPECT_FALSE(Utils::stringToStatisticType(highBit).has_value());
-    EXPECT_FALSE(Utils::stringToPatternType(highBit).has_value());
-    EXPECT_FALSE(Utils::stringToParseError(highBit).has_value());
     EXPECT_FALSE(Utils::stringToSortBy(highBit).has_value());
-    EXPECT_FALSE(Utils::stringToSortOrder(highBit).has_value());
 }
 
 int main(int argc, char **argv) {

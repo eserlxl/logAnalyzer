@@ -9,7 +9,7 @@
 #include <array>
 #include <variant> // For std::variant
 
-// Include for inet_pton and inet_ntop
+// Include for inet_pton
 #include <arpa/inet.h>
 #include <sys/socket.h>
 
@@ -28,11 +28,6 @@ struct IpAddress {
     // Constructor for IPv6
     explicit IpAddress(std::array<unsigned char, 16> bytes) : addressBytes(bytes), family(AF_INET6) {}
 
-    // Check if the address is IPv4
-    bool isIPv4() const { return family == AF_INET; }
-    // Check if the address is IPv6
-    bool isIPv6() const { return family == AF_INET6; }
-
     // Comparison operators
     bool operator==(const IpAddress& other) const;
     bool operator!=(const IpAddress& other) const;
@@ -40,9 +35,6 @@ struct IpAddress {
     bool operator<=(const IpAddress& other) const;
     bool operator>(const IpAddress& other) const;
     bool operator>=(const IpAddress& other) const;
-
-    // Utility function to convert to string
-    std::string toString() const;
 };
 
 std::optional<IpAddress> parseIpAddress(const std::string& ipStr);

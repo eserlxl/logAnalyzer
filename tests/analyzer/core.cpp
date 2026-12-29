@@ -79,7 +79,7 @@ TEST(LogAnalyzerCoreTest, ResultsDoNotDependOnTheGlobalLocale) {
     byClass.addFieldMapping("number", 1);
     byClass.logEntryStartPattern = "^[[:DIGIT:]]";
     EXPECT_TRUE(byClass.validate().empty());
-    EXPECT_EQ(Utils::parse_zone("2026-04-12 12:00:00.5", locate_zone("UTC"), "%Y-%m-%d %H:%M:%S"), noon + 500ms);
+    EXPECT_EQ(Utils::parseISO8601("2026-04-12T12:00:00.5Z"), noon + 500ms);
     EXPECT_EQ(Utils::parseTimeWithFormats("12/Apr/2026:12:00:00.5 +0000", {"%d/%b/%Y:%H:%M:%S %z"}), noon + 500ms);
     EXPECT_TRUE(Utils::parseTime("IN 10s"));
     EXPECT_TRUE(Utils::parseTime("10s AGO"));

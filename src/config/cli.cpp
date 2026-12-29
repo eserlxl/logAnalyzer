@@ -106,11 +106,9 @@ Result<void> applyStatisticsOptions(CLIConfig::CLIOptions& appOptions,
         sc.type = StatisticType::TIME_BUCKET_HISTOGRAM;
         sc.params["bucket"] = std::to_string(statsWindowSec);
         settings.statisticConfigs.push_back(sc);
-        appOptions.statsWindow = std::chrono::seconds(statsWindowSec);
     }
     
     if (gapDurationMs > 0) {
-        appOptions.findGapsDuration = std::chrono::milliseconds(gapDurationMs);
         StatisticConfig sc;
         sc.type = StatisticType::FIND_GAPS;
         sc.params["threshold_ms"] = std::to_string(gapDurationMs);
@@ -159,7 +157,6 @@ Result<void> applyTimeRangeOptions(CLIConfig::CLIOptions& appOptions,
     if (!shifted) {
         return std::unexpected(ErrorCode::Error(shifted.error().code, "--duration: " + shifted.error().message));
     }
-    appOptions.duration = *duration;
     if (backwards) {
         appOptions.startTime = *shifted;
     } else {
@@ -596,8 +593,6 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         !(filter::detail::compareLogLevel(*appOptions.minLogLevel, *appOptions.maxLogLevel) <= 0)) {
         std::cerr << "Warning: No entry can match: no level lies between --min-level and --max-level.\n";
     }
-
-    if(appOptions.tailMode) appOptions.tailInterval = std::chrono::milliseconds(tailIntervalMs);
 
     if (auto res = resolveInputSources(app, appOptions); !res) {
         return std::unexpected(res.error());

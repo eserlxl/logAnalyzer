@@ -17,7 +17,7 @@ protected:
 
 TEST_F(FilterTest, RegexFilterCaseSensitive) {
     auto filter_res_cs = RegexFilter::create("Error", true); // Using the new factory, case sensitive
-    ASSERT_TRUE(filter_res_cs.has_value()) << filter_res_cs.error();
+    ASSERT_TRUE(filter_res_cs.has_value()) << filter_res_cs.error().toString();
     auto filter_cs = filter_res_cs.value();
 
     auto entry1 = createLogEntry(1, LogLevel::INFO, "error found", now, {}, "app.log");
@@ -26,7 +26,7 @@ TEST_F(FilterTest, RegexFilterCaseSensitive) {
     EXPECT_TRUE(filter_cs->matches(entry2));
 
     auto filter_res_icase = RegexFilter::create("[Ee]rror", false); // Using the new factory, case insensitive flag will be applied
-    ASSERT_TRUE(filter_res_icase.has_value()) << filter_res_icase.error();
+    ASSERT_TRUE(filter_res_icase.has_value()) << filter_res_icase.error().toString();
     auto filter_icase = filter_res_icase.value();
 
     EXPECT_TRUE(filter_icase->matches(entry1)); // Should match 'error'
@@ -34,7 +34,7 @@ TEST_F(FilterTest, RegexFilterCaseSensitive) {
 
     // Test with a complex regex and mixed case
     auto filter_complex_res = RegexFilter::create("^(warn|error|fatal).*$", false);
-    ASSERT_TRUE(filter_complex_res.has_value()) << filter_complex_res.error();
+    ASSERT_TRUE(filter_complex_res.has_value()) << filter_complex_res.error().toString();
     auto filter_complex = filter_complex_res.value();
     EXPECT_TRUE(filter_complex->matches(createLogEntry(3, LogLevel::WARNING, "Warning: Something happened", now, {}, "app.log")));
     EXPECT_TRUE(filter_complex->matches(createLogEntry(4, LogLevel::ERROR, "ERROR: Critical issue", now, {}, "app.log")));

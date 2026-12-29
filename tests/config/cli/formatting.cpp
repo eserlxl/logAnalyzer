@@ -85,7 +85,6 @@ TEST_F(CLIConfigTest, SortAliasesMatchLibraryAndConfiguration) {
         const auto cli = parse({"log_analyzer", "dummy_log_file.log", "--order", name});
         ASSERT_TRUE(cli);
         EXPECT_EQ(cli->second.sortOrder, order);
-        EXPECT_EQ(Utils::stringToSortOrder(name), order);
         const nlohmann::json config = {{"sortOrder", " " + name + " "}};
         EXPECT_EQ(config.get<ExportSettings>().sortOrder, order);
     }

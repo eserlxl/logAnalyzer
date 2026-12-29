@@ -25,7 +25,6 @@ public:
                                   size_t lineNumber,
                                   const std::string& sourceFile) const = 0; // Added sourceFile and ErrorCode::Result<LogEntry>
     virtual std::unique_ptr<ILogParser> clone() const = 0;
-    virtual std::string getLineFilterRegex() const { return ".*"; } // Returns the primary regex string used to match log lines, serving as a general line filter.
 
     // Multi-line log processing
     // Returns an optional ErrorCode::Result<LogEntry> if a full log entry is formed.
@@ -51,9 +50,6 @@ public:
 
     // Returns the field mappings configured for the parser.
     virtual const std::vector<FieldMapping>& getFieldMappings() const = 0;
-
-    // Returns the custom log level mappings.
-    virtual const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& getCustomLevelMappings() const = 0;
 
     // Returns the optional pattern string used to identify the start of a log entry.
     virtual std::optional<std::string> getLogEntryStartPatternString() const = 0;
@@ -125,12 +121,10 @@ public:
         const std::string& sourceFile) override;
 
     std::unique_ptr<ILogParser> clone() const override;
-    std::string getLineFilterRegex() const override { return patternString; }
 
     // ILogParser overrides for introspection
     std::string getPatternString() const override { return patternString; }
     const std::vector<FieldMapping>& getFieldMappings() const override { return fieldMappings; }
-    const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& getCustomLevelMappings() const override { return customLevelMappings; }
     std::optional<std::string> getLogEntryStartPatternString() const override { return logEntryStartPatternString; }
     size_t getCurrentBufferedLineCount() const override { return bufferedLineCount; }
     std::string_view getCurrentBufferedContent() const override { return currentLogEntryBuffer; }

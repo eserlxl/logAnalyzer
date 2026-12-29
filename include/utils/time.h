@@ -58,79 +58,8 @@ std::string format_utc(const std::chrono::system_clock::time_point& tp, const st
  */
 std::chrono::system_clock::time_point parse_utc(const std::string& time_str, const std::string& format_str = "%Y-%m-%d %H:%M:%S UTC");
 
-// Explicit Time Zone Support
-namespace tz {
-    // Represents a time zone, leveraging C++20's std::chrono::time_zone.
-    using Zone = std::chrono::time_zone;
-}
-
-/**
- * @brief Formats a time_point into a string in a specific time zone.
- *
- * @param tp The time_point to format.
- * @param zone The target time zone.
- * @param format_str The desired output format string.
- * @return The formatted string in the specified time zone.
- */
-std::string format_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* zone, const std::string& format_str = "%Y-%m-%d %H:%M:%S %Z");
-
-/**
- * @brief Parses a string (potentially with timezone info) into a time_point.
- *
- * A repeated local time selects the earlier occurrence unless the abbreviation
- * identifies the later one. Nonexistent local times throw.
- *
- * @param time_str The time string to parse.
- * @param zone The time zone to assume for the time string.
- * @param format_str The format of the input time string.
- * @return The parsed time_point.
- */
-std::chrono::system_clock::time_point parse_zone(const std::string& time_str, const tz::Zone* zone, const std::string& format_str = "%Y-%m-%d %H:%M:%S %Z");
-
-/**
- * @brief Validates both time zones and returns the same instant unchanged.
- *
- * A std::chrono::system_clock::time_point is zone-independent (UTC); use
- * format_zone() to format the instant in a target time zone.
- *
- * @param tp The time_point representing the instant.
- * @param from_zone The source time zone (must be non-null).
- * @param to_zone The target time zone (must be non-null).
- * @return The same instant unchanged.
- */
-std::chrono::system_clock::time_point convert_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* from_zone, const tz::Zone* to_zone);
-
-// Date and Time Arithmetic
-std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::seconds duration);
-std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::minutes duration);
-std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::hours duration);
-std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::days duration);
-
-std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::seconds duration);
-std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::minutes duration);
-std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::hours duration);
-std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::days duration);
-
-// High-Resolution Timing
-class HighResTimer {
-public:
-    HighResTimer();
-    void start();
-    void stop();
-    double elapsedSeconds() const;
-    double elapsedMilliseconds() const;
-    double elapsedMicroseconds() const;
-    double elapsedNanoseconds() const;
-
-private:
-    std::chrono::high_resolution_clock::time_point startTime;
-    std::chrono::high_resolution_clock::time_point stopTime;
-    bool running;
-};
-
 // Enhanced Parsing and Formatting
 std::string format_iso8601(const std::chrono::system_clock::time_point& tp);
-std::chrono::system_clock::time_point parse_iso8601(const std::string& time_str);
 
 
 std::string formatTimestamp(std::chrono::system_clock::time_point tp, std::string_view format = "%Y-%m-%d %H:%M:%S");
@@ -156,8 +85,6 @@ parseTimeWithFormats(const std::string& timeStr, const std::vector<std::string>&
 // Tries the formats of a field mapping and then those of parseTime.
 std::expected<std::chrono::system_clock::time_point, ErrorCode::Error>
 parseMappedTime(const std::string& timeStr, const std::vector<std::string>& formats);
-
-std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> validateTimestampCliOption(const std::string &tsStr);
 
 } // namespace Utils
 

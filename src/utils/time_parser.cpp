@@ -654,8 +654,4 @@ parseMappedTime(const std::string& timeStr, const std::vector<std::string>& form
     return result;
 }
 
-std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> validateTimestampCliOption(const std::string &tsStr) {
-    return parseTime(tsStr);
-}
-
 } // namespace Utils

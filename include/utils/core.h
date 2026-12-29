@@ -36,23 +36,13 @@ namespace AnsiColor {
     inline constexpr std::string_view RED = "\033[31m";
     inline constexpr std::string_view GREEN = "\033[32m";
     inline constexpr std::string_view YELLOW = "\033[33m";
-    inline constexpr std::string_view BLUE = "\033[34m";
-    inline constexpr std::string_view MAGENTA = "\033[35m";
     inline constexpr std::string_view CYAN = "\033[36m";
-    inline constexpr std::string_view WHITE = "\033[37m";
-    inline constexpr std::string_view BOLD = "\033[1m";
-    inline constexpr std::string_view FAINT = "\033[2m";
-    inline constexpr std::string_view ITALIC = "\033[3m";
-    inline constexpr std::string_view UNDERLINE = "\033[4m";
 } // namespace AnsiColor
 
 // Constant for stdin file path representation
 inline constexpr std::string_view STDIN_FILE_PATH = "-"; // Made inline constexpr
 
 // --- General Utilities ---
-// File System Utilities
-bool fileExists(const std::string& filePath);
-
 // --- Time Utilities ---
 // Provided by utils/time.h
 
@@ -73,17 +63,10 @@ std::optional<ExportFormat> stringToExportFormat(const std::string& formatStr);
 std::string statisticTypeToString(StatisticType type);
 std::optional<StatisticType> stringToStatisticType(const std::string& typeStr);
 
-std::string patternTypeToString(PatternType type);
-std::optional<PatternType> stringToPatternType(const std::string& typeStr);
-
-std::string parseErrorToString(ParseError error);
-std::optional<ParseError> stringToParseError(const std::string& errorStr);
-
 std::string sortByToString(filter::SortBy sort);
 std::optional<filter::SortBy> stringToSortBy(const std::string& sortStr);
 
 std::string sortOrderToString(filter::SortOrder order);
-std::optional<filter::SortOrder> stringToSortOrder(const std::string& orderStr);
 
 } // namespace Utils
 

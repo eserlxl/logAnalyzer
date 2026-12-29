@@ -2,8 +2,6 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include "utils/time.h"
-#include "utils/string.h"
-#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <format>
@@ -132,75 +130,6 @@ size_t detail::findTimeSpecifier(std::string_view fmt, std::string_view specifie
     return std::string_view::npos;
 }
 
-std::string format_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* zone, const std::string& format_str) {
-    if (!zone) return "Invalid time zone";
-    // Truncate to whole seconds so %S matches strftime-style output without fractional digits.
-    const auto zt = std::chrono::zoned_time(zone, std::chrono::floor<std::chrono::seconds>(tp));
-    std::string result;
-    for (size_t pos = 0; pos < format_str.size(); ++pos) {
-        // std::format wants a conversion first and no brace, so other text is written separately.
-        const size_t brace = std::min(format_str.find_first_of("{}", pos), format_str.size());
-        const size_t conversion = std::min(format_str.find('%', pos), brace);
-        result.append(format_str, pos, conversion - pos);
-        if (conversion < brace) {
-            result += std::vformat("{:" + format_str.substr(conversion, brace - conversion) + "}", std::make_format_args(zt));
-        }
-        if (brace < format_str.size()) result += format_str[brace];
-        pos = brace;
-    }
-    return result;
-}
-
-std::chrono::system_clock::time_point parse_zone(const std::string& time_str, const tz::Zone* zone, const std::string& format_str) {
-    if (!zone) throw std::runtime_error("Invalid time zone provided for parsing.");
-    using Clock = std::chrono::system_clock;
-    const bool usesOffset = detail::findTimeSpecifier(format_str, "z") != std::string_view::npos;
-    std::chrono::minutes offset{0};
-    std::string abbreviation;
-    const auto read = [&](auto& local) {
-        std::istringstream ss(time_str);
-        ss.imbue(std::locale::classic());
-        ss >> std::chrono::parse(format_str, local, abbreviation, offset);
-        if (ss.fail()) throw std::runtime_error("Failed to parse time string with format.");
-        ss >> std::ws;
-        if (!ss.eof()) throw std::runtime_error("Trailing characters in time string: " + time_str);
-    };
-    // The integers of the clock overflow on a date outside its range, floating-point numbers do not.
-    // One day at each end is left for the rounding and for the zone.
-    std::chrono::local_time<std::chrono::duration<double, std::nano>> approximate;
-    read(approximate);
-    const auto local = approximate.time_since_epoch();
-    if (std::max(std::chrono::abs(local), std::chrono::abs(local - offset)) > Clock::duration::max() - std::chrono::days{1}) {
-        throw std::runtime_error("Timestamp out of range: " + time_str);
-    }
-    std::chrono::local_time<Clock::duration> local_tp;
-    read(local_tp);
-    if (usesOffset) {
-        return Clock::time_point(local_tp.time_since_epoch()) - offset;
-    }
-    const auto info = zone->get_info(local_tp);
-    if (info.result == std::chrono::local_info::ambiguous) {
-        const bool later = abbreviation == info.second.abbrev && abbreviation != info.first.abbrev;
-        return zone->to_sys(local_tp, later ? std::chrono::choose::latest : std::chrono::choose::earliest);
-    }
-    return zone->to_sys(local_tp);
-}
-
-std::chrono::system_clock::time_point convert_zone(const std::chrono::system_clock::time_point& tp, const tz::Zone* from_zone, const tz::Zone* to_zone) {
-    if (!from_zone || !to_zone) throw std::runtime_error("Invalid time zone provided for conversion.");
-    return tp;
-}
-
-std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::seconds duration) { return tp + duration; }
-std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::minutes duration) { return tp + duration; }
-std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::hours duration) { return tp + duration; }
-std::chrono::system_clock::time_point add_duration(const std::chrono::system_clock::time_point& tp, std::chrono::days duration) { return tp + duration; }
-
-std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::seconds duration) { return tp - duration; }
-std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::minutes duration) { return tp - duration; }
-std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::hours duration) { return tp - duration; }
-std::chrono::system_clock::time_point subtract_duration(const std::chrono::system_clock::time_point& tp, std::chrono::days duration) { return tp - duration; }
-
 std::string format_iso8601(const std::chrono::system_clock::time_point& tp) {
     auto text = format_utc(tp, "%Y-%m-%dT%H:%M:%S");
     if (const auto fraction = fractionalNanoseconds(tp); fraction != 0) {
@@ -208,12 +137,6 @@ std::string format_iso8601(const std::chrono::system_clock::time_point& tp) {
         text.erase(text.find_last_not_of('0') + 1);
     }
     return text + 'Z';
-}
-
-std::chrono::system_clock::time_point parse_iso8601(const std::string& time_str) {
-    auto res = parseISO8601(time_str);
-    if (!res) throw std::runtime_error("Failed to parse ISO 8601 time string: " + time_str + ". Error: " + res.error().message);
-    return *res;
 }
 
 std::string formatTimestamp(std::chrono::system_clock::time_point tp, std::string_view format) {

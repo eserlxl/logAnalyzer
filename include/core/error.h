@@ -16,15 +16,12 @@ enum class Code {
     InvalidRegex,
     MalformedLogEntry,
     InvalidCLIOption,
-    StatisticNotFound,
     TimestampParsingFailed,
-    SettingsRestoreFailed,
     BufferLimitExceeded, // Multi-line buffer overflow
     ConversionError, // Type conversion failures
     JsonParseError, // JSON parsing failures
     JsonTypeError, // For type mismatches in JSON processing
     MissingField, // For when a required field is missing in input data
-    NotImplemented, // Unimplemented features
     FieldNotFound, // When a log entry field is not found
     UnknownJsonError, // For generic JSON errors not covered by others
     ValidationError, // Added ValidationError
@@ -83,15 +80,12 @@ struct Error : public std::runtime_error {
             case Code::InvalidRegex: return "InvalidRegex";
             case Code::MalformedLogEntry: return "MalformedLogEntry";
             case Code::InvalidCLIOption: return "InvalidCLIOption";
-            case Code::StatisticNotFound: return "StatisticNotFound";
             case Code::TimestampParsingFailed: return "TimestampParsingFailed";
-            case Code::SettingsRestoreFailed: return "SettingsRestoreFailed";
             case Code::BufferLimitExceeded: return "BufferLimitExceeded";
             case Code::ConversionError: return "ConversionError";
             case Code::JsonParseError: return "JsonParseError";
             case Code::JsonTypeError: return "JsonTypeError";
             case Code::MissingField: return "MissingField";
-            case Code::NotImplemented: return "NotImplemented";
             case Code::FieldNotFound: return "FieldNotFound";
             case Code::UnknownJsonError: return "UnknownJsonError";
             case Code::ValidationError: return "ValidationError";
@@ -116,12 +110,6 @@ struct Error : public std::runtime_error {
 // Helper function to expose Code -> String conversion within namespace
 inline std::string toString(Code code) {
     return Error::toString(code);
-}
-
-// Overload operator<< for ErrorCode::Error to enable streaming to ostream
-inline std::ostream& operator<<(std::ostream& os, const ErrorCode::Error& error) {
-    os << error.toString();
-    return os;
 }
 
 // Type alias for std::expected to simplify function signatures

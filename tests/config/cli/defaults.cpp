@@ -19,7 +19,6 @@ TEST_F(CLIConfigTest, DefaultValues) {
     ASSERT_FALSE(options.filterLogic.has_value());
     ASSERT_FALSE(options.startTime.has_value());
     ASSERT_FALSE(options.endTime.has_value());
-    ASSERT_FALSE(options.duration.has_value());
     ASSERT_FALSE(options.sortBy.has_value());
     ASSERT_FALSE(options.sortOrder.has_value());
     ASSERT_EQ(options.outputFormat, "text");
@@ -34,12 +33,9 @@ TEST_F(CLIConfigTest, DefaultValues) {
     ASSERT_FALSE(options.streamMode);
     ASSERT_EQ(options.parserErrorAction, CLIConfig::ParserErrorAction::Warn);
     ASSERT_FALSE(options.tailMode);
-    ASSERT_EQ(options.tailInterval, std::chrono::milliseconds(1000));
     ASSERT_TRUE(options.complexFilterExpression.empty());
     ASSERT_TRUE(options.jsonFields.empty());
     ASSERT_TRUE(options.enabledStatistics.empty());
-    ASSERT_FALSE(options.statsWindow.has_value());
-    ASSERT_FALSE(options.findGapsDuration.has_value());
     ASSERT_FALSE(options.readFromStdin); // Should be false if file path provided
 
     // Verify LogAnalyzerSettings default values (based on CLIConfig defaults)

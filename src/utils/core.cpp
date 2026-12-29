@@ -11,7 +11,6 @@
 #include <charconv>
 #include <map>
 #include <cmath>
-#include <filesystem>
 #include <limits>
 #include <string>
 #include <optional>
@@ -23,16 +22,6 @@ namespace Utils {
 LogLevel stringToLogLevel(const std::string &levelStr) {
     const auto it = Config::LogLevelMap.find(levelStr);
     return it != Config::LogLevelMap.end() ? it->second : LogLevel::UNKNOWN;
-}
-
-LogLevel stringToLogLevel(const std::string &levelStr, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> &customMappings) {
-    // CaseInsensitiveLess comparator handles case insensitivity directly for the map lookup.
-    auto it = customMappings.find(levelStr);
-    if (it != customMappings.end()) {
-        return it->second;
-    }
-    // Fallback to default conversion (which is case-insensitive) if not found in custom mappings.
-    return stringToLogLevel(levelStr);
 }
 
 std::optional<LogLevel> findLogLevel(const std::string& name, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& custom,
@@ -56,12 +45,6 @@ std::string logLevelToString(LogLevel level) {
         case LogLevel::UNKNOWN: return "UNKNOWN";
     }
     return "UNKNOWN";
-}
-
-// File System Utilities
-bool fileExists(const std::string& filePath) {
-    std::error_code ec;
-    return std::filesystem::is_regular_file(filePath, ec) && !ec;
 }
 
 // Enum to string and string to enum conversions for various types
@@ -157,52 +140,6 @@ std::optional<StatisticType> stringToStatisticType(const std::string& typeStr) {
     return std::nullopt;
 }
 
-// PatternType
-std::string patternTypeToString(PatternType type) {
-    switch (type) {
-        case PatternType::Literal: return "Literal";
-        case PatternType::Regex: return "Regex";
-        case PatternType::Wildcard: return "Wildcard";
-        default: return "Unknown";
-    }
-}
-
-std::optional<PatternType> stringToPatternType(const std::string& typeStr) {
-    const auto upperTypeStr = toUpper(typeStr);
-
-    if (upperTypeStr == "LITERAL") return PatternType::Literal;
-    if (upperTypeStr == "REGEX") return PatternType::Regex;
-    if (upperTypeStr == "WILDCARD") return PatternType::Wildcard;
-    return std::nullopt;
-}
-
-// ParseError
-std::string parseErrorToString(ParseError error) {
-    switch (error) {
-        case ParseError::SUCCESS: return "Success";
-        case ParseError::PARTIAL_FAILURE: return "Partial Failure";
-        case ParseError::UNKNOWN_ERROR: return "Unknown Error";
-        case ParseError::INVALID_REGEX_PATTERN: return "Invalid Regex Pattern";
-        case ParseError::FILE_ERROR: return "File Error";
-        case ParseError::SETTINGS_RESTORE_FAILED: return "Settings Restore Failed";
-        case ParseError::CANCELLED: return "Cancelled";
-        default: return "Unknown";
-    }
-}
-
-std::optional<ParseError> stringToParseError(const std::string& errorStr) {
-    const auto upperErrorStr = toUpper(errorStr);
-
-    if (upperErrorStr == "SUCCESS") return ParseError::SUCCESS;
-    if (upperErrorStr == "PARTIAL FAILURE" || upperErrorStr == "PARTIAL_FAILURE") return ParseError::PARTIAL_FAILURE;
-    if (upperErrorStr == "UNKNOWN ERROR" || upperErrorStr == "UNKNOWN_ERROR") return ParseError::UNKNOWN_ERROR;
-    if (upperErrorStr == "INVALID REGEX PATTERN" || upperErrorStr == "INVALID_REGEX_PATTERN") return ParseError::INVALID_REGEX_PATTERN;
-    if (upperErrorStr == "FILE ERROR" || upperErrorStr == "FILE_ERROR") return ParseError::FILE_ERROR;
-    if (upperErrorStr == "SETTINGS RESTORE FAILED" || upperErrorStr == "SETTINGS_RESTORE_FAILED") return ParseError::SETTINGS_RESTORE_FAILED;
-    if (upperErrorStr == "CANCELLED") return ParseError::CANCELLED;
-    return std::nullopt;
-}
-
 // SortBy
 std::string sortByToString(filter::SortBy sort) {
     switch (sort) {
@@ -232,12 +169,6 @@ std::string sortOrderToString(filter::SortOrder order) {
         case filter::SortOrder::DESCENDING: return "DESCENDING";
         default: return "UNKNOWN";
     }
-}
-
-std::optional<filter::SortOrder> stringToSortOrder(const std::string& orderStr) {
-    const auto it = Config::SortOrderMap.find(orderStr);
-    if (it == Config::SortOrderMap.end()) return std::nullopt;
-    return it->second;
 }
 
 std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view sizeStr) {

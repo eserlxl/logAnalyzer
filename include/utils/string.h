@@ -13,8 +13,6 @@ namespace Utils {
 
 // Note: Case-insensitive comparisons are ASCII-only and not locale-dependent.
 char asciiToLower(char c);
-void replaceAll(std::string &str, const std::string &from, const std::string &to);
-void replaceAllIgnoreCase(std::string& str, const std::string& from, const std::string& to);
 std::string trim(const std::string& str, std::string_view whitespace = " \t\n\r\f\v");
 
 // std::from_chars reads no leading plus sign.
@@ -29,8 +27,6 @@ bool caseInsensitiveEquals(std::string_view s1, std::string_view s2);
 bool caseInsensitiveSearch(std::string_view text, std::string_view pattern);
 bool caseInsensitiveStarts(std::string_view text, std::string_view prefix);
 bool caseInsensitiveEnds(std::string_view text, std::string_view suffix);
-bool isNumeric(std::string_view s);
-std::string escapeJsonString(const std::string& input);
 
 } // namespace Utils
 
