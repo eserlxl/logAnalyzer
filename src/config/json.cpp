@@ -390,7 +390,9 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
             if (auto result = filter::from_json(*root, fe)) {
                 settings.rootFilterExpression = fe;
             } else {
-                errors.push_back("Error parsing 'rootFilterExpression': " + result.error().message);
+                const auto& error = result.error();
+                errors.push_back("Error parsing 'rootFilterExpression': " +
+                                 (error.jsonPath.starts_with("/operands[") ? error.toString() : error.message));
             }
         }
 

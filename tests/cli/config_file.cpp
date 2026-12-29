@@ -694,6 +694,9 @@ TEST(CliConfigFileTest, InvalidFilterValuesFailBeforeTheFirstLine) {
     expectError({{"filterRules", {{{"field", "message"}, {"op", "IS_PRESENT"}, {"value", "false"}}}}}, "filterRules[0]", "takes no value");
     expectError({{"filterRules", {{{"field", "level"}, {"op", "EQUALS"}, {"value", "INFO"}, {"caseSensitive", "yes"}}}}},
                 "filterRules", "'caseSensitive'. Expected boolean.");
+    expectError(json::parse(R"({"rootFilterExpression":{"operator":"AND","operands":[{},
+        {"condition":{"field":"message","op":"EQUALS","value_type":"BOOL","value":"maybe"}}
+    ]}})"), "/operands[1]/condition/value", "Invalid boolean value: maybe");
     for (const char* type : {"IP_ADDRESS", "VERSION"}) {
         expectError({{"rootFilterExpression", {{"condition", {
             {"field", "message"}, {"op", "EQUALS"}, {"value_type", type}, {"value", "not-an-ip"}

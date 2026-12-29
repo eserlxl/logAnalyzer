@@ -138,6 +138,22 @@ TEST_F(LogAnalyzerConfigTest, FromJsonRootFilterExpression) {
     ASSERT_EQ(std::get<std::string>(settings.rootFilterExpression->getExpressions()[1].getExpressions()[1].getCondition()->value), "critical");
 }
 
+TEST_F(LogAnalyzerConfigTest, FromJsonNamesTheFailingOperandWithoutChangingRuleErrors) {
+    const auto result = LogAnalyzerSettings::fromJson(R"({
+        "filterRules":[{"field":"message","op":"REGEX","value":3}],
+        "rootFilterExpression":{"operator":"AND","operands":[{},
+            {"operator":"OR","operands":[
+                {"condition":{"field":"message","op":"EQUALS","value_type":"BOOL","value":"maybe"}}
+            ]}
+        ]}
+    })");
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), testing::ElementsAre(
+        "Error parsing 'filterRules[0]': Invalid type for key: 'value'. Expected string.",
+        "Error parsing 'rootFilterExpression': InvalidArgument: Invalid boolean value: maybe "
+        "at JSON path: /operands[1]/operands[0]/condition/value"));
+}
+
 TEST_F(LogAnalyzerConfigTest, FromJsonOptionalFields) {
     std::string jsonContent1 = R"({
         "logEntryStartPattern": "^START",
