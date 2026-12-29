@@ -956,11 +956,12 @@ std::optional<std::size_t> runBatchMode(const RunContext& run, bool writeStatsFi
             sortFieldFound = sortFieldFound || std::ranges::any_of(filteredEntries, [&](const LogEntry& entry) {
                 return getFieldValue(entry, sortField).has_value();
             });
-            std::stable_sort(filteredEntries.begin(), filteredEntries.end(), [&](const LogEntry& a, const LogEntry& b) {
+            const auto less = [&](const LogEntry& a, const LogEntry& b) {
                 return sortOrder == SortOrder::ASCENDING
                     ? LogAnalyzer::lessByField(a, b, sortBy)
                     : LogAnalyzer::lessByField(b, a, sortBy);
-            });
+            };
+            if (!std::ranges::is_sorted(filteredEntries, less)) std::ranges::stable_sort(filteredEntries, less);
         }
         dedupFieldFound |= Utils::applyDedupField(filteredEntries, cliOptions.dedupField, cliOptions.dedupKeepLast,
                                                   cliOptions.additionalDedupFields);

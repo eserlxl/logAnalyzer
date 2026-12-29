@@ -20,6 +20,7 @@ ErrorCode::Result<std::vector<LogEntry>> sortEntries(
         return LogAnalyzer::lessByField(b, a, sortBy);
     };
 
+    if (std::is_sorted(entries->begin(), entries->end(), sortLambda)) return entries;
     std::stable_sort(entries->begin(), entries->end(), sortLambda);
     return entries;
 }

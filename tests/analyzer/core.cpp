@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Eser KUBALI
 
 #include <gtest/gtest.h>
+#include "count_allocations.h"
 #include "analyzer/core.h"
 #include "filter/expression.h"
 #include "filter/concrete_filters.h"
@@ -11,6 +12,7 @@
 #include "filter/types.h"
 #include "stats/core.h"
 #include "utils/time.h"
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <filesystem>
@@ -105,6 +107,42 @@ TEST(LogAnalyzerCoreTest, ResultsDoNotDependOnTheGlobalLocale) {
     entries[0].customFields["user"] = "Iris";
     auto userCond = FilterCondition::createCustomTyped("user", FilterOperator::REGEX, "^iRIS$", FilterValueType::STRING, false).value();
     EXPECT_EQ(FilterExpression(userCond).evaluate(entries[0]), true);
+}
+
+TEST(LogAnalyzerSortTest, StandardSortsKeepTiesAndSkipAlreadyOrderedEntries) {
+    LogAnalyzer analyzer;
+    const FilterExpression all;
+    for (const std::string_view keys : {"aaaaaabbbbbbcccccc", "ccccccbbbbbbaaaaaa", "cabbacacbbaccabacb", "aaaaaaaaaaaaaaaaaa"}) {
+        SCOPED_TRACE(keys);
+        std::vector<LogEntry> entries;
+        for (const char key : keys) {
+            auto& entry = entries.emplace_back();
+            entry.id = entries.size();
+            entry.sourceFile = key;
+            entry.sourceLineNumber = key - 'a' + 1;
+        }
+        analyzer.replaceEntries(entries);
+        const auto before = allocations;
+        const auto plain = analyzer.getFilteredEntries(all);
+        const auto filtering = allocations - before;
+        ASSERT_TRUE(plain);
+        EXPECT_EQ(*plain, entries);
+
+        for (auto order : {SortOrder::ASCENDING, SortOrder::DESCENDING}) {
+            auto expected = entries;
+            if (order == SortOrder::ASCENDING) std::ranges::stable_sort(expected, {}, &LogEntry::sourceFile);
+            else std::ranges::stable_sort(expected, std::ranges::greater{}, &LogEntry::sourceFile);
+            for (auto field : {SortBy::LINE_NUMBER, SortBy::SOURCE}) {
+                SCOPED_TRACE(::testing::Message() << static_cast<int>(field) << ' ' << static_cast<int>(order));
+                const auto start = allocations;
+                const auto sorted = analyzer.getSortedFilteredEntries(all, field, order);
+                const auto used = allocations - start;
+                ASSERT_TRUE(sorted);
+                EXPECT_EQ(*sorted, expected);
+                if (expected == entries) EXPECT_EQ(used, filtering);
+            }
+        }
+    }
 }
 
 TEST(LogAnalyzerSortTest, CustomNumbersSortByValueAndEqualOnesKeepTheirOrder) {
