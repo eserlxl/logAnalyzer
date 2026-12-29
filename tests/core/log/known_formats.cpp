@@ -52,6 +52,20 @@ std::vector<Example> examples() {
         {"::1 - frank miller [10/Oct/2026:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 -",
          sys_days{2026y/October/10} + 20h + 55min + 36s, UNKNOWN, "GET /a.gif HTTP/1.0", "", "::1", "",
          {{"method", "GET"}, {"path", "/a.gif"}, {"status", "200"}, {"user", "frank miller"}}},
+        {R"(192.0.2.8 - Ann - Ops [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
+         base, UNKNOWN, "GET /old", "", "192.0.2.8", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "Ann - Ops"}}},
+        {R"(192.0.2.8 - "" [29/Dec/2026:13:07:05 +0000] "GET / HTTP/1.1" 401 -)",
+         base, UNKNOWN, "GET / HTTP/1.1", "", "192.0.2.8", "", {{"method", "GET"}, {"path", "/"}, {"status", "401"}, {"user", R"("")"}}},
+        {R"(192.0.2.8 - a\" [b [29/Dec/2026:13:07:05 +0000] "GET / HTTP/1.1" 401 -)",
+         base, UNKNOWN, "GET / HTTP/1.1", "", "192.0.2.8", "", {{"method", "GET"}, {"path", "/"}, {"status", "401"}, {"user", R"(a\" [b)"}}},
+        {R"(site.test:443 192.0.2.8 ident Lee [Ops] [29/Dec/2026:13:07:05 +0000] "GET /old junk" 400 -)",
+         base, UNKNOWN, "GET /old junk", "", "192.0.2.8", "",
+         {{"vhost", "site.test:443"}, {"user", "Lee [Ops]"}, {"status", "400"}}},
+        {R"(2001:db8::9 ident Ann Lee [29/Dec/2026:13:07:05 +0000] "SSH-2.0-Go probe" 400 -)",
+         base, UNKNOWN, "SSH-2.0-Go probe", "", "2001:db8::9", "", {{"user", "Ann Lee"}, {"status", "400"}}},
+        {R"([ERROR] web - - [29/Dec/2026:13:07:05 +0000] "GET / HTTP/1.1" 500 -)",
+         std::nullopt, ERROR, R"(web - - [29/Dec/2026:13:07:05 +0000] "GET / HTTP/1.1" 500 -)"},
         {"www.example.org:443 10.0.0.1 - joe [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7 \"-\" \"curl\"",
          base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "",
          {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}, {"user", "joe"}, {"user_agent", "curl"}, {"vhost", "www.example.org:443"}}},
@@ -81,6 +95,10 @@ std::vector<Example> examples() {
          dec29, UNKNOWN, "10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12", "nginx", "web"},
         {"Dec 29 13:07:05 web lighttpd: 10.0.0.1 example.org - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
          dec29, UNKNOWN, "10.0.0.1 example.org - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12", "lighttpd", "web"},
+        {R"(Dec 29 13:07:05 web httpd[41]: client ident Ann [29/Dec/2026:13:07:06 +0300] "GET /old" 503 -)",
+         dec29, UNKNOWN, R"(client ident Ann [29/Dec/2026:13:07:06 +0300] "GET /old" 503 -)", "httpd", "web", "", {{"pid", "41"}}},
+        {R"(2026-12-29T13:07:05+00:00 web nginx: client ident Ann [29/Dec/2026:13:07:06 +0300] "GET /old" 503 -)",
+         base, UNKNOWN, R"(client ident Ann [29/Dec/2026:13:07:06 +0300] "GET /old" 503 -)", "nginx", "web"},
         {"2026-12-29T13:07:05Z web nginx[8]: 10.0.0.1 - joe [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
          base, UNKNOWN, "10.0.0.1 - joe [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12", "nginx", "web", "", {{"pid", "8"}}},
         {"Dec 29 13:07:05 host nginx:1.27[1234]: up", dec29, UNKNOWN, "up", "nginx:1.27", "host", "", {{"pid", "1234"}}},
@@ -413,6 +431,12 @@ TEST_F(KnownFormatsTest, WebQuotesStayLiteralAndMissingValuesStayAbsent) {
     EXPECT_FALSE(missing->host);
     EXPECT_TRUE(missing->message.empty());
     EXPECT_EQ(missing->customFields, (std::map<std::string, std::string>{{"status", "400"}}));
+    const auto simple = parser->parseLine(R"(host - Lee [Ops] [29/Dec/2026:13:07:05 +0000] "GET /old?a=b" 200 1)", 3, "f");
+    ASSERT_TRUE(simple);
+    EXPECT_EQ(simple->customFields.at("user"), "Lee [Ops]");
+    EXPECT_EQ(simple->customFields.at("method"), "GET");
+    EXPECT_EQ(simple->customFields.at("path"), "/old?a=b");
+    EXPECT_FALSE(parser->parseLine(R"(host - user [bad] "GET /" 400 0 "-" "agent [29/Dec/2026:13:07:05 +0000] "GET /" 503 1)", 4, "f"));
 }
 
 TEST_F(KnownFormatsTest, TimeAndHeaderBoundaries) {

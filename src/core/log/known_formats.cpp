@@ -4,6 +4,7 @@
 #include "core/log/known_formats.h"
 #include "config/common_types.h"
 #include "core/log/parser_utils.h"
+#include "utils/ip_address.h"
 #include "utils/time.h"
 #include <algorithm>
 #include <chrono>
@@ -80,6 +81,8 @@ std::string isoTime(string_view year, int month, string_view day, string_view cl
     return iso;
 }
 
+bool hasOuterHeader(string_view line);
+
 } // namespace
 
 bool startsJsonObject(std::string_view line) {
@@ -90,27 +93,43 @@ bool startsJsonObject(std::string_view line) {
 }
 
 bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields) {
+    const auto original = line;
     auto host = word(line);
     const auto ident = word(line);
-    if (host.empty() || ident.empty()) return false;
-    // Apache's vhost_combined puts the name of the server before the client. IDENT is "-" almost everywhere.
-    string_view vhost = "-";
-    if (auto rest = line; word(rest) == "-" && !rest.starts_with('[')) {
-        // docker logs -t and kubectl logs --timestamps write a time there.
-        if (!Utils::parseISO8601(std::string(host))) vhost = host;
-        host = ident;
-        line = rest;
+    if (host.empty() || ident.empty() || ident == "|") return false;
+    // The user may contain " [" or " - ", and Apache writes "" for an empty one.
+    string_view user;
+    for (auto pos = line.find('['); pos != string_view::npos; pos = line.find('[', pos + 1)) {
+        const auto date = line.substr(pos + 1);
+        if (pos == 0 || !blanks.contains(line[pos - 1]) || date.size() < 27 || date[2] != '/' || date[6] != '/' ||
+            date[11] != ':' || date[17] != ':' || date[20] != ' ' || (date[21] != '+' && date[21] != '-') || date[26] != ']') continue;
+        user = line.substr(0, line.find_last_not_of(blanks, pos - 1) + 1);
+        line = date;
+        break;
     }
-    const auto bracket = line.find(" [");
-    if (bracket == string_view::npos || bracket == 0) return false;
-    const auto user = line.substr(0, line.find_last_not_of(' ', bracket) + 1);
-    // Another "-" belongs to a line behind a header: Dec 29 13:07:05 web01 nginx: 192.0.2.1 - - [...]
-    if (user.contains(" - ") || user.ends_with(" -")) return false;
-    line.remove_prefix(bracket + 2);
+    // A date after an open quote belongs to a request or an agent.
+    bool quote = false;
+    for (size_t i = 0; i < user.size(); ++i) {
+        if (user[i] == '\\') ++i;
+        else if (user[i] == '"') quote = !quote;
+    }
+    if (user.empty() || quote) return false;
+    auto rest = user;
+    const auto third = word(rest);
+    // docker logs -t puts a timestamp in the same position as Apache's virtual host.
+    const bool docker = third == "-" && !rest.empty() && host.size() >= 19 && host[10] == 'T' && Utils::parseISO8601(std::string(host));
+    if (ident != "-" && !docker && hasOuterHeader(original)) return false;
+    const auto colon = host.find(':');
+    string_view vhost = "-";
+    // An address after name:port is the client. In 192.0.2.7:4711 - jane doe the port is the client's.
+    if (!rest.empty() && (third == "-" || (colon != string_view::npos && colon != 0 && digits(host.substr(colon + 1)) &&
+                                           Utils::parseIpAddress(std::string(ident))))) {
+        if (!docker) vhost = host;
+        host = ident;
+        user = rest;
+    }
 
     // 29/Dec/2026:13:07:06 +0300]
-    if (line.size() < 27 || line[2] != '/' || line[6] != '/' || line[11] != ':' || line[17] != ':' || line[20] != ' ' ||
-        (line[21] != '+' && line[21] != '-') || line[26] != ']') return false;
     const auto month = monthNumber(line.substr(3, 3));
     if (!month) return false;
     auto iso = isoTime(line.substr(7, 4), month, line.substr(0, 2), line.substr(12, 8));
@@ -146,8 +165,9 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields) {
     auto parts = *request;
     const auto method = word(parts);
     const auto path = word(parts);
-    if (!method.empty() && !path.empty() && parts.starts_with("HTTP/") && parts.size() > 5 &&
-        parts.find_first_of(blanks) == string_view::npos) {
+    const bool simple = method == "GET" && path.starts_with('/') && parts.empty();
+    if (simple || (!method.empty() && !path.empty() && parts.starts_with("HTTP/") && parts.size() > 5 &&
+                   parts.find_first_of(blanks) == string_view::npos)) {
         field("method", method);
         field("path", path);
     }
@@ -507,6 +527,12 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
         if (afterTime) skipBlanks(text);
     } else skipSeparators(text, true);
     return Level{*value, module, text, explicitLevel, adjacentColon};
+}
+
+bool hasOuterHeader(string_view line) {
+    if (takeTime(line)) return true;
+    const auto level = readLevel(line, {}, TimeKind::None);
+    return level && level->explicitLevel;
 }
 
 void applyLevel(const Level& level, LogEntry& entry) {

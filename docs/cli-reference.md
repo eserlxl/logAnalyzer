@@ -95,8 +95,11 @@ Double-quoted keys and values decode `\"`, `\\`, `\n`, `\t`, `\r` and `\uXXXX`.
 After the first pair, a bare key means `true`. The last value for a repeated key wins. JSON and logfmt share the
 [JSON field rules](#json-input), including errors for missing fields and configured key mappings.
 
-For access logs, `-` means absent. The path includes the query string. The request keeps its
-escapes and contributes no message pairs. In other text headers, a timestamp or a level can
+For access logs, `-` means absent. User names can contain spaces, dashes and brackets.
+In `vhost_combined`, a leading `name:port` identifies the virtual host. When IDENT has a value, the client after it must be an IP address.
+The reader extracts the method and path from a versioned HTTP request or a simple `GET /path`.
+The path includes the query string. The request keeps its escapes and contributes no message pairs.
+In other text headers, a timestamp or a level can
 stand alone. A missing level becomes `UNKNOWN` unless you supply a default such as `--map-level =INFO`.
 Header fields and top-level logfmt keys take precedence over [pairs in the message](#text-input).
 
