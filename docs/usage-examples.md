@@ -114,6 +114,23 @@ printf '%s\n' "$events" | logAnalyzer - --limit 1 --text-format '{message}'
 The streaming command prints `late` and exits even if the writer keeps the pipe open.
 The batch command waits for EOF, sorts by timestamp and prints `early`.
 
+#### Watching a live log
+
+```bash
+# Count errors and print final statistics when stopped with Ctrl-C
+tail -F app.log | logAnalyzer - --stream --level ERROR --count --stats count_by_level
+
+# Write cumulative statistics to stderr after every 100 matching entries
+tail -F app.log | logAnalyzer - --stream --level ERROR --stats count_by_level --stats-interval 100
+
+# Stop after 10 matching entries with the count and final report
+tail -F app.log | logAnalyzer - --stream --level ERROR --limit 10 --count --stats count_by_level
+```
+
+On POSIX systems, Ctrl-C ends the first command cleanly, writes the count and final reports (and
+closes `--format json` or flushes `--last`), and exits with status `130`. Press Ctrl-C a second
+time to exit immediately.
+
 ### Example 6: Statistical Analysis
 
 ```bash

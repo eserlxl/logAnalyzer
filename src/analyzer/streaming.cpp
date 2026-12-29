@@ -28,21 +28,30 @@ ErrorCode::Result<AnalysisReport> LogAnalyzer::streamIn(
     return appendStream(is, sourceIdentifier, errorAction, cancellationToken, std::move(progressCallback), nullptr);
 }
 
-ErrorCode::Result<void> LogAnalyzer::analyzeStream(const std::vector<std::string>& filePaths, std::function<bool(const LogEntry&)> entryCallback, ParserErrorAction errorAction) {
+ErrorCode::Result<void> LogAnalyzer::analyzeStream(
+    const std::vector<std::string>& filePaths,
+    std::function<bool(const LogEntry&)> entryCallback,
+    ParserErrorAction errorAction,
+    std::optional<CancellationToken*> cancellationToken
+) {
     auto parser = cloneParser();
     if (!parser) {
         return std::unexpected(ErrorCode::Error::unexpected("Failed to clone parser for stream analysis"));
     }
-    return analyzeStreamWithParser(filePaths, entryCallback, errorAction, *parser);
+    return analyzeStreamWithParser(filePaths, entryCallback, errorAction, *parser, cancellationToken);
 }
 
 ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
     const std::vector<std::string>& filePaths, const std::function<bool(const LogEntry&)>& entryCallback,
-    ParserErrorAction errorAction, ILogParser& parser) {
+    ParserErrorAction errorAction, ILogParser& parser,
+    std::optional<CancellationToken*> cancellationToken) {
     if (!entryCallback) return std::unexpected(ErrorCode::Error::invalidArgument("entryCallback"));
+    const auto* token = cancellationToken.value_or(nullptr);
+    const auto cancelled = [token] { return token && token->isCancelled(); };
     // The built-in parsers set the source before they read one from the line, which can be empty.
     const bool useSourceFallback = dynamic_cast<DefaultLogParser*>(&parser) == nullptr && typeid(parser) != typeid(JsonLogParser);
     for (const auto& filePath : filePaths) {
+        if (cancelled()) break;
         std::ifstream file;
         const auto opened = LogAnalyzerInternal::openInputStream(filePath, file);
         if (!opened) return std::unexpected(opened.error());
@@ -70,14 +79,15 @@ ErrorCode::Result<void> LogAnalyzer::analyzeStreamWithParser(
             }
             return {};
         };
-        while (shouldContinue && Utils::readLogLine(*input, line, lineNumber == 0)) {
+        while (shouldContinue && !cancelled() && Utils::readLogLine(*input, line, lineNumber == 0)) {
+            if (cancelled()) break;
             lineNumber++;
             if (auto result = LogAnalyzerInternal::processLine(parser, line, lineNumber, displaySource)) {
                 if (auto delivered = deliver(*result); !delivered) return delivered;
             }
         }
 
-        if (input->bad()) {
+        if (input->bad() && !cancelled()) {
             return std::unexpected(ErrorCode::Error::fileNotReadable(displaySource));
         }
 
@@ -99,7 +109,7 @@ std::expected<void, LogParseError> LogAnalyzer::analyzeStream(const std::vector<
         return std::unexpected(LogParseError{ParseError::INVALID_REGEX_PATTERN, parser.error().message, 0});
     }
 
-    auto result = analyzeStreamWithParser(filePaths, entryCallback, ParserErrorAction::Warn, **parser);
+    auto result = analyzeStreamWithParser(filePaths, entryCallback, ParserErrorAction::Warn, **parser, std::nullopt);
     if (!result) {
         return std::unexpected(LogParseError{ParseError::UNKNOWN_ERROR, result.error().message, 0});
     }

@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <poll.h>
@@ -36,6 +37,7 @@ struct ProgramOptions {
     rlim_t dataLimit = 0; // Bytes of memory the program may request; 0 sets no limit.
     bool terminalOutput = false; // Standard output is a terminal, which turns "\n" into "\r\n".
     bool terminalErrors = false; // The same for standard error.
+    bool ignoreSigint = false;
 };
 
 struct ProgramResult {
@@ -43,6 +45,7 @@ struct ProgramResult {
     std::string out;
     std::string err;
     bool timedOut = false;
+    int termSignal = 0;
 };
 
 inline std::size_t countLines(std::string_view text) {
@@ -290,233 +293,320 @@ inline std::vector<std::string> buildEnvironment(const std::vector<std::string>&
 
 } // namespace run_program_detail
 
-inline ProgramResult runProgram(const std::vector<std::string>& args, const ProgramOptions& options = {}) {
+class RunningProgram {
+public:
+    RunningProgram(const std::vector<std::string>& args, const ProgramOptions& options = {})
+        : pendingInput_(options.input),
+          keepStdinOpen_(options.keepStdinOpen),
+          deadline_(std::chrono::steady_clock::now() + options.limit) {
 #ifndef LOGANALYZER_PROGRAM
 #error "LOGANALYZER_PROGRAM must be defined for CLI end-to-end tests"
 #endif
-    using namespace run_program_detail;
+        using namespace run_program_detail;
 
-    ScopedFd inRead, inWrite;
-    ScopedFd outRead, outWrite;
-    ScopedFd errRead, errWrite;
-    if (options.stdinFile.empty()) {
-        makePipe(inRead, inWrite);
-    } else {
-        inRead.reset(::open(options.stdinFile.c_str(), O_RDONLY | O_CLOEXEC | O_NOCTTY));
-        if (!inRead.valid()) {
-            throw std::runtime_error("cannot open " + options.stdinFile + ": " + std::strerror(errno));
+        ScopedFd inRead;
+        ScopedFd outWrite;
+        ScopedFd errWrite;
+        if (options.stdinFile.empty()) {
+            makePipe(inRead, inWrite_);
+        } else {
+            inRead.reset(::open(options.stdinFile.c_str(), O_RDONLY | O_CLOEXEC | O_NOCTTY));
+            if (!inRead.valid()) {
+                throw std::runtime_error("cannot open " + options.stdinFile + ": " + std::strerror(errno));
+            }
         }
-    }
-    options.terminalOutput ? makeTerminal(outRead, outWrite) : makePipe(outRead, outWrite);
-    options.terminalErrors ? makeTerminal(errRead, errWrite) : makePipe(errRead, errWrite);
+        options.terminalOutput ? makeTerminal(outRead_, outWrite) : makePipe(outRead_, outWrite);
+        options.terminalErrors ? makeTerminal(errRead_, errWrite) : makePipe(errRead_, errWrite);
 
-    std::vector<std::string> argvStorage;
-    argvStorage.reserve(args.size() + 1);
-    argvStorage.emplace_back(LOGANALYZER_PROGRAM);
-    for (const auto& arg : args) {
-        argvStorage.push_back(arg);
-    }
-    std::vector<char*> argv;
-    argv.reserve(argvStorage.size() + 1);
-    for (auto& s : argvStorage) {
-        argv.push_back(s.data());
-    }
-    argv.push_back(nullptr);
+        std::vector<std::string> argvStorage;
+        argvStorage.reserve(args.size() + 1);
+        argvStorage.emplace_back(LOGANALYZER_PROGRAM);
+        for (const auto& arg : args) {
+            argvStorage.push_back(arg);
+        }
+        std::vector<char*> argv;
+        argv.reserve(argvStorage.size() + 1);
+        for (auto& s : argvStorage) {
+            argv.push_back(s.data());
+        }
+        argv.push_back(nullptr);
 
-    std::vector<std::string> envStorage = buildEnvironment(options.env);
-    std::vector<char*> envp;
-    envp.reserve(envStorage.size() + 1);
-    for (auto& s : envStorage) {
-        envp.push_back(s.data());
-    }
-    envp.push_back(nullptr);
+        std::vector<std::string> envStorage = buildEnvironment(options.env);
+        std::vector<char*> envp;
+        envp.reserve(envStorage.size() + 1);
+        for (auto& s : envStorage) {
+            envp.push_back(s.data());
+        }
+        envp.push_back(nullptr);
 
-    const pid_t pid = ::fork();
-    if (pid < 0) {
-        throw std::runtime_error("fork failed: " + std::string(std::strerror(errno)));
-    }
+        pid_ = ::fork();
+        if (pid_ < 0) {
+            throw std::runtime_error("fork failed: " + std::string(std::strerror(errno)));
+        }
 
-    if (pid == 0) {
-        // Put the child in its own process group so timeout kills the whole tree.
-        ::setpgid(0, 0);
-        if (options.failFileWrites) {
-            // Keep pipes usable but make regular file writes fail after a successful open.
-            const rlimit limit{0, 0};
-            if (::signal(SIGXFSZ, SIG_IGN) == SIG_ERR || ::setrlimit(RLIMIT_FSIZE, &limit) != 0) {
+        if (pid_ == 0) {
+            // Put the child in its own process group so timeout kills the whole tree.
+            ::setpgid(0, 0);
+            // The background job of a script starts with SIGINT ignored, and this process would inherit that.
+            if (::signal(SIGINT, options.ignoreSigint ? SIG_IGN : SIG_DFL) == SIG_ERR) {
                 ::_exit(126);
             }
-        }
-        if (options.dataLimit != 0) {
-            const rlimit limit{options.dataLimit, options.dataLimit};
-            if (::setrlimit(RLIMIT_DATA, &limit) != 0) {
-                ::_exit(126);
-            }
-        }
-        redirectStdFd(inRead.get(), STDIN_FILENO);
-        redirectStdFd(outWrite.get(), STDOUT_FILENO);
-        redirectStdFd(errWrite.get(), STDERR_FILENO);
-        ::execve(argvStorage[0].c_str(), argv.data(), envp.data());
-        ::_exit(127);
-    }
-
-    // Also set process group from the parent to avoid a race before execve.
-    ::setpgid(pid, pid);
-
-    inRead.close();
-    outWrite.close();
-    errWrite.close();
-
-    if (inWrite.valid()) {
-        setNonblock(inWrite.get());
-    }
-    setNonblock(outRead.get());
-    setNonblock(errRead.get());
-
-    if (options.input.empty() && !options.keepStdinOpen) {
-        inWrite.close();
-    }
-
-    ScopedSigpipeIgnore sigpipeGuard;
-    ProgramResult result;
-    const auto deadline = std::chrono::steady_clock::now() + options.limit;
-    std::size_t inputOffset = 0;
-
-    auto killProcessGroup = [&]() {
-        ::kill(-pid, SIGKILL);
-        result.timedOut = true;
-    };
-
-    while (outRead.valid() || errRead.valid() || (inWrite.valid() && inputOffset < options.input.size())) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
-            killProcessGroup();
-            break;
-        }
-
-        const auto remainingMs =
-            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        const int pollTimeout = remainingMs <= 0
-            ? 1
-            : static_cast<int>(std::min<long long>(remainingMs, std::numeric_limits<int>::max()));
-
-        struct pollfd fds[3];
-        nfds_t nfds = 0;
-        int inIndex = -1;
-        int outIndex = -1;
-        int errIndex = -1;
-
-        if (inWrite.valid() && inputOffset < options.input.size()) {
-            inIndex = static_cast<int>(nfds);
-            fds[nfds++] = {inWrite.get(), POLLOUT, 0};
-        }
-        if (outRead.valid()) {
-            outIndex = static_cast<int>(nfds);
-            fds[nfds++] = {outRead.get(), POLLIN, 0};
-        }
-        if (errRead.valid()) {
-            errIndex = static_cast<int>(nfds);
-            fds[nfds++] = {errRead.get(), POLLIN, 0};
-        }
-
-        const int ready = ::poll(fds, nfds, pollTimeout);
-        if (ready < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            killProcessGroup();
-            break;
-        }
-        if (ready == 0) {
-            continue;
-        }
-
-        if (inIndex >= 0) {
-            const short revents = fds[inIndex].revents;
-            if ((revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
-                inWrite.close();
-            } else if ((revents & POLLOUT) != 0) {
-                while (inputOffset < options.input.size()) {
-                    const ssize_t written = ::write(
-                        inWrite.get(),
-                        options.input.data() + inputOffset,
-                        options.input.size() - inputOffset);
-                    if (written > 0) {
-                        inputOffset += static_cast<std::size_t>(written);
-                        continue;
-                    }
-                    if (written < 0 && errno == EINTR) {
-                        continue;
-                    }
-                    if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                        break;
-                    }
-                    // EPIPE or other write failure: child stopped reading stdin.
-                    inWrite.close();
-                    break;
-                }
-                if (inWrite.valid() && inputOffset == options.input.size() && !options.keepStdinOpen) {
-                    inWrite.close();
+            if (options.failFileWrites) {
+                // Keep pipes usable but make regular file writes fail after a successful open.
+                const rlimit limit{0, 0};
+                if (::signal(SIGXFSZ, SIG_IGN) == SIG_ERR || ::setrlimit(RLIMIT_FSIZE, &limit) != 0) {
+                    ::_exit(126);
                 }
             }
-        }
-
-        if (outIndex >= 0) {
-            const short revents = fds[outIndex].revents;
-            if ((revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-                drainPipe(outRead, result.out);
-            } else if ((revents & POLLNVAL) != 0) {
-                outRead.close();
-            }
-        }
-
-        if (errIndex >= 0) {
-            const short revents = fds[errIndex].revents;
-            if ((revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-                drainPipe(errRead, result.err);
-            } else if ((revents & POLLNVAL) != 0) {
-                errRead.close();
-            }
-        }
-    }
-
-    outRead.close();
-    errRead.close();
-    if (result.timedOut || !options.keepStdinOpen) {
-        inWrite.close();
-    }
-
-    int status = 0;
-    if (result.timedOut) {
-        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-        }
-    } else {
-        for (;;) {
-            const pid_t waited = ::waitpid(pid, &status, WNOHANG);
-            if (waited == pid) {
-                if (WIFEXITED(status)) {
-                    result.exitCode = WEXITSTATUS(status);
-                } else if (WIFSIGNALED(status)) {
-                    result.exitCode = 128 + WTERMSIG(status);
+            if (options.dataLimit != 0) {
+                const rlimit limit{options.dataLimit, options.dataLimit};
+                if (::setrlimit(RLIMIT_DATA, &limit) != 0) {
+                    ::_exit(126);
                 }
-                break;
             }
-            if (waited < 0) {
+            redirectStdFd(inRead.get(), STDIN_FILENO);
+            redirectStdFd(outWrite.get(), STDOUT_FILENO);
+            redirectStdFd(errWrite.get(), STDERR_FILENO);
+            ::execve(argvStorage[0].c_str(), argv.data(), envp.data());
+            ::_exit(127);
+        }
+
+        // Also set process group from the parent to avoid a race before execve.
+        ::setpgid(pid_, pid_);
+
+        inRead.close();
+        outWrite.close();
+        errWrite.close();
+
+        if (inWrite_.valid()) {
+            setNonblock(inWrite_.get());
+        }
+        setNonblock(outRead_.get());
+        setNonblock(errRead_.get());
+
+        if (pendingInput_.empty() && !keepStdinOpen_) {
+            inWrite_.close();
+        }
+    }
+
+    RunningProgram(const RunningProgram&) = delete;
+    RunningProgram& operator=(const RunningProgram&) = delete;
+
+    ~RunningProgram() {
+        if (!finished_ && pid_ > 0) {
+            ::kill(-pid_, SIGKILL);
+            outRead_.close();
+            errRead_.close();
+            inWrite_.close();
+            int status = 0;
+            while (::waitpid(pid_, &status, 0) < 0 && errno == EINTR) {
+            }
+        }
+    }
+
+    void writeInput(std::string_view data) {
+        if (inWrite_.valid()) {
+            pendingInput_.append(data);
+        }
+    }
+
+    void closeInput() {
+        keepStdinOpen_ = false;
+        if (inWrite_.valid() && inputOffset_ == pendingInput_.size()) {
+            inWrite_.close();
+        }
+    }
+
+    void sendSignal(int sig) const {
+        if (!finished_ && pid_ > 0) {
+            ::kill(pid_, sig);
+        }
+    }
+
+    const ProgramResult& result() const {
+        return result_;
+    }
+
+    bool waitUntil(const std::function<bool(const ProgramResult&)>& ready) {
+        using namespace run_program_detail;
+        if (ready && ready(result_)) {
+            return true;
+        }
+        ScopedSigpipeIgnore sigpipeGuard;
+        while (outRead_.valid() || errRead_.valid() || (inWrite_.valid() && inputOffset_ < pendingInput_.size())) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline_) {
+                killProcessGroup();
+                return false;
+            }
+
+            const auto remainingMs =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline_ - now).count();
+            const int pollTimeout = remainingMs <= 0
+                ? 1
+                : static_cast<int>(std::min<long long>(remainingMs, std::numeric_limits<int>::max()));
+
+            struct pollfd fds[3];
+            nfds_t nfds = 0;
+            int inIndex = -1;
+            int outIndex = -1;
+            int errIndex = -1;
+
+            if (inWrite_.valid() && inputOffset_ < pendingInput_.size()) {
+                inIndex = static_cast<int>(nfds);
+                fds[nfds++] = {inWrite_.get(), POLLOUT, 0};
+            }
+            if (outRead_.valid()) {
+                outIndex = static_cast<int>(nfds);
+                fds[nfds++] = {outRead_.get(), POLLIN, 0};
+            }
+            if (errRead_.valid()) {
+                errIndex = static_cast<int>(nfds);
+                fds[nfds++] = {errRead_.get(), POLLIN, 0};
+            }
+
+            const int pollReady = ::poll(fds, nfds, pollTimeout);
+            if (pollReady < 0) {
                 if (errno == EINTR) {
                     continue;
                 }
-                break;
-            }
-            if (std::chrono::steady_clock::now() >= deadline) {
                 killProcessGroup();
-                inWrite.close();
-                while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-                }
-                break;
+                return false;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (pollReady == 0) {
+                continue;
+            }
+
+            if (inIndex >= 0) {
+                const short revents = fds[inIndex].revents;
+                if ((revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+                    inWrite_.close();
+                } else if ((revents & POLLOUT) != 0) {
+                    while (inputOffset_ < pendingInput_.size()) {
+                        const ssize_t written = ::write(
+                            inWrite_.get(),
+                            pendingInput_.data() + inputOffset_,
+                            pendingInput_.size() - inputOffset_);
+                        if (written > 0) {
+                            inputOffset_ += static_cast<std::size_t>(written);
+                            continue;
+                        }
+                        if (written < 0 && errno == EINTR) {
+                            continue;
+                        }
+                        if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                            break;
+                        }
+                        // EPIPE or other write failure: child stopped reading stdin.
+                        inWrite_.close();
+                        break;
+                    }
+                    if (inWrite_.valid() && inputOffset_ == pendingInput_.size() && !keepStdinOpen_) {
+                        inWrite_.close();
+                    }
+                }
+            }
+
+            if (outIndex >= 0) {
+                const short revents = fds[outIndex].revents;
+                if ((revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+                    drainPipe(outRead_, result_.out);
+                } else if ((revents & POLLNVAL) != 0) {
+                    outRead_.close();
+                }
+            }
+
+            if (errIndex >= 0) {
+                const short revents = fds[errIndex].revents;
+                if ((revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+                    drainPipe(errRead_, result_.err);
+                } else if ((revents & POLLNVAL) != 0) {
+                    errRead_.close();
+                }
+            }
+
+            if (ready && ready(result_)) {
+                return true;
+            }
         }
+        return ready ? ready(result_) : true;
     }
 
-    inWrite.close();
-    return result;
+    bool waitForOutput(std::string_view text) {
+        return waitUntil([text](const ProgramResult& r) { return r.out.contains(text); });
+    }
+
+    bool waitForError(std::string_view text) {
+        return waitUntil([text](const ProgramResult& r) { return r.err.contains(text); });
+    }
+
+    ProgramResult wait() {
+        if (finished_) {
+            return result_;
+        }
+        waitUntil({});
+        outRead_.close();
+        errRead_.close();
+        if (result_.timedOut || !keepStdinOpen_) {
+            inWrite_.close();
+        }
+
+        int status = 0;
+        if (result_.timedOut) {
+            while (::waitpid(pid_, &status, 0) < 0 && errno == EINTR) {
+            }
+        } else {
+            for (;;) {
+                const pid_t waited = ::waitpid(pid_, &status, WNOHANG);
+                if (waited == pid_) {
+                    if (WIFEXITED(status)) {
+                        result_.exitCode = WEXITSTATUS(status);
+                    } else if (WIFSIGNALED(status)) {
+                        result_.termSignal = WTERMSIG(status);
+                        result_.exitCode = 128 + result_.termSignal;
+                    }
+                    break;
+                }
+                if (waited < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    break;
+                }
+                if (std::chrono::steady_clock::now() >= deadline_) {
+                    killProcessGroup();
+                    inWrite_.close();
+                    while (::waitpid(pid_, &status, 0) < 0 && errno == EINTR) {
+                    }
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }
+
+        inWrite_.close();
+        finished_ = true;
+        return result_;
+    }
+
+private:
+    void killProcessGroup() {
+        ::kill(-pid_, SIGKILL);
+        result_.timedOut = true;
+    }
+
+    pid_t pid_ = -1;
+    run_program_detail::ScopedFd inWrite_;
+    run_program_detail::ScopedFd outRead_;
+    run_program_detail::ScopedFd errRead_;
+    std::string pendingInput_;
+    std::size_t inputOffset_ = 0;
+    bool keepStdinOpen_ = false;
+    std::chrono::steady_clock::time_point deadline_;
+    ProgramResult result_;
+    bool finished_ = false;
+};
+
+inline ProgramResult runProgram(const std::vector<std::string>& args, const ProgramOptions& options = {}) {
+    return RunningProgram(args, options).wait();
 }

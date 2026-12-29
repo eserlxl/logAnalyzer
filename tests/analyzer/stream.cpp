@@ -690,6 +690,144 @@ TEST_F(LogAnalyzerStreamTest, StopSkipsBufferedEntryAndRemainingFiles) {
     EXPECT_EQ(messages, (std::vector<std::string>{"Message 1 from file 1"}));
 }
 
+TEST_F(LogAnalyzerStreamTest, CancelFromCallbackFlushesPendingEntryAndSkipsNextFile) {
+    ::setenv("TZ", "UTC", 1);
+    ::tzset();
+    auto settings = analyzer.getSettings();
+    settings.lineParsePattern = R"(^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] (\w+): ([\s\S]*)$)";
+    settings.logEntryStartPattern = R"(^\[\d{4}-)";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+
+    std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_cancel_stream_XXXXXX").string();
+    const int fd = ::mkstemp(path.data());
+    ASSERT_GE(fd, 0);
+    ::close(fd);
+    struct Cleanup { std::string p; ~Cleanup() { std::filesystem::remove(p); } } cleanup{path};
+    std::ofstream(path)
+        << "[2023-10-27 10:00:01] INFO: first\n"
+        << "  cont 1\n"
+        << "[2023-10-27 10:00:02] ERROR: second\n"
+        << "  cont 2\n"
+        << "[2023-10-27 10:00:03] INFO: third\n";
+
+    const std::string missing = path + ".missing";
+    CancellationToken token;
+    std::vector<std::string> messages;
+    const auto result = analyzer.analyzeStream({path, missing}, [&](const LogEntry& entry) {
+        messages.push_back(entry.message);
+        token.cancel();
+        return true;
+    }, ParserErrorAction::Throw, &token);
+
+    ASSERT_TRUE(result) << result.error().toString();
+    EXPECT_EQ(messages, (std::vector<std::string>{"first\n  cont 1", "second"}));
+
+    // A token cancelled beforehand opens no file at all.
+    messages.clear();
+    const auto skipped = analyzer.analyzeStream({missing}, [&](const LogEntry& entry) {
+        messages.push_back(entry.message);
+        return true;
+    }, ParserErrorAction::Throw, &token);
+    ASSERT_TRUE(skipped) << skipped.error().toString();
+    EXPECT_TRUE(messages.empty());
+
+    // A null token pointer leaves parsing enabled.
+    const auto all = analyzer.analyzeStream({path}, [&](const LogEntry& entry) {
+        messages.push_back(entry.message);
+        return true;
+    }, ParserErrorAction::Throw, static_cast<CancellationToken*>(nullptr));
+    ASSERT_TRUE(all) << all.error().toString();
+    EXPECT_EQ(messages.size(), 3u);
+}
+
+TEST_F(LogAnalyzerStreamTest, CancelDuringReadDropsPartialLineAndIgnoresInterruptedReadError) {
+    ::setenv("TZ", "UTC", 1);
+    ::tzset();
+    auto settings = analyzer.getSettings();
+    settings.logEntryStartPattern = R"(^\d{4}-)";
+    ASSERT_TRUE(analyzer.setSettings(settings));
+
+    struct CinGuard {
+        std::streambuf* saved = std::cin.rdbuf();
+        ~CinGuard() {
+            std::cin.rdbuf(saved);
+            std::cin.clear();
+        }
+    };
+
+    struct CancelOnUnderflowBuf : std::streambuf {
+        std::string data;
+        CancellationToken* token;
+        bool failOnEof;
+        bool supplied = false;
+
+        CancelOnUnderflowBuf(std::string text, CancellationToken* tok, bool fail)
+            : data(std::move(text)), token(tok), failOnEof(fail) {}
+
+        int_type underflow() override {
+            if (!supplied) {
+                supplied = true;
+                setg(data.data(), data.data(), data.data() + data.size());
+                return traits_type::to_int_type(*gptr());
+            }
+            if (token) token->cancel();
+            if (failOnEof) throw std::runtime_error("interrupted read");
+            return traits_type::eof();
+        }
+    };
+
+    const std::string missing = (std::filesystem::temp_directory_path() / "loganalyzer_never_opened.log").string();
+
+    // Cancelled mid-line on EOF: drop the partial line just read, still flush the pending entry.
+    {
+        CinGuard guard;
+        CancellationToken token;
+        CancelOnUnderflowBuf buf(
+            "2026-01-01 10:00:00 INFO: first\n  detail\n2026-01-01 10:00:01 INFO: half", &token, false);
+        std::cin.rdbuf(&buf);
+        std::cin.clear();
+
+        std::vector<std::string> messages;
+        const auto res = analyzer.analyzeStream({"-", missing}, [&](const LogEntry& entry) {
+            messages.push_back(entry.message);
+            return true;
+        }, ParserErrorAction::Throw, &token);
+        ASSERT_TRUE(res) << res.error().toString();
+        EXPECT_EQ(messages, (std::vector<std::string>{"first\n  detail"}));
+    }
+
+    // Read failure caused by interruption returns success and delivers the pending entry.
+    {
+        CinGuard guard;
+        CancellationToken token;
+        CancelOnUnderflowBuf buf("2026-01-01 10:00:00 INFO: pending\n", &token, true);
+        std::cin.rdbuf(&buf);
+        std::cin.clear();
+
+        std::vector<std::string> messages;
+        const auto res = analyzer.analyzeStream({"-", missing}, [&](const LogEntry& entry) {
+            messages.push_back(entry.message);
+            return true;
+        }, ParserErrorAction::Throw, &token);
+        ASSERT_TRUE(res) << res.error().toString();
+        EXPECT_EQ(messages, (std::vector<std::string>{"pending"}));
+    }
+
+    // Without cancellation, the same read failure still reports FileNotReadable.
+    {
+        CinGuard guard;
+        CancelOnUnderflowBuf buf("2026-01-01 10:00:00 INFO: pending\n", nullptr, true);
+        std::cin.rdbuf(&buf);
+        std::cin.clear();
+
+        const auto res = analyzer.analyzeStream({"-"}, [](const LogEntry&) {
+            return true;
+        }, ParserErrorAction::Throw);
+        ASSERT_FALSE(res);
+        EXPECT_EQ(res.error(), ErrorCode::Error::fileNotReadable("stdin"));
+    }
+}
+
 TEST_F(LogAnalyzerStreamTest, EveryFileHasItsOwnEntriesLineNumbersAndWarnings) {
     auto settings = analyzer.getSettings();
     settings.logEntryStartPattern = "^[2X]";

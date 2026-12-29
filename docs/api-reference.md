@@ -213,8 +213,12 @@ for every parser action and leaves all three unchanged.
 Both `streamIn` and `streamAnalyze` treat an unopened file stream or a failed read
 before EOF as a read error. Empty input and a final line without a newline are valid.
 
-Use `analyzeStream(paths, callback, action)` to visit files in order. Return
+Use `analyzeStream(paths, callback, action, cancellationToken)` to visit files in order. Return
 `false` from the callback to stop. With `Throw`, the first parse error ends the call.
+A missing or null cancellation token leaves parsing enabled. Cancellation is checked after each
+line that was read: cancelling `analyzeStream` drops the line just read, stops reading without
+opening further files, delivers any pending multi-line entry, and returns success even when an
+interrupted read failed.
 Use `streamAnalyze` to yield entries from an input stream as they are parsed.
 With `ParserErrorAction::Throw`, iterating `streamAnalyze` throws
 `ErrorCode::Error` at the failed line. `Warn` reports parse failures to standard error and
@@ -222,8 +226,7 @@ With `ParserErrorAction::Throw`, iterating `streamAnalyze` throws
 If a read fails, the next attempt to advance the generator throws `ErrorCode::Error`
 with `Code::FileNotReadable` for every parser action. The generator discards any
 incomplete entry and skips the `Complete` progress notification.
-A missing or null cancellation token leaves parsing enabled. Cancellation is checked between
-lines. Cancelling `streamAnalyze` ends iteration without reporting a read error.
+Cancellation in `streamAnalyze` is checked between lines and ends iteration without reporting a read error.
 A cancelled load waiting on a pipe can finish when the next line arrives or the pipe closes.
 Its report has the status `CANCELLED`. The entries read so far are stored, and `load` replaces the
 earlier entries with them.
@@ -249,6 +252,15 @@ ErrorCode::Result<AnalysisReport> streamIn(
     ParserErrorAction errorAction,
     std::optional<CancellationToken*> cancellationToken = std::nullopt,
     std::optional<ProgressCallback> progressCallback = std::nullopt
+);
+```
+
+```cpp
+ErrorCode::Result<void> analyzeStream(
+    const std::vector<std::string>& filePaths,
+    std::function<bool(const LogEntry&)> entryCallback,
+    ParserErrorAction errorAction,
+    std::optional<CancellationToken*> cancellationToken = std::nullopt
 );
 ```
 

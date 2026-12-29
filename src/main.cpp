@@ -43,7 +43,10 @@
 #if defined(_WIN32)
 #include <io.h>
 #else
+#include <atomic>
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -117,6 +120,43 @@ bool isTerminal(std::FILE* stream) {
     return ::isatty(::fileno(stream)) != 0;
 #endif
 }
+
+#if !defined(_WIN32)
+CancellationToken streamInterruptToken;
+static_assert(std::atomic<bool>::is_always_lock_free);
+// Set before the handler is installed.
+int streamInterruptNullFd = -1;
+bool streamInterruptNewline = false;
+
+// Runs in a signal handler: use only lock-free atomics and async-signal-safe calls.
+void handleStreamInterrupt(int) {
+    const int savedErrno = errno;
+    streamInterruptToken.cancel();
+    if (streamInterruptNullFd >= 0) {
+        while (::dup2(streamInterruptNullFd, STDIN_FILENO) < 0 && errno == EINTR) {}
+    }
+    if (streamInterruptNewline) {
+        // The terminal has written ^C. Do not wait for a terminal that is stopped or full: nothing could end the program then.
+        pollfd terminal{STDERR_FILENO, POLLOUT, 0};
+        if (::poll(&terminal, 1, 0) == 1 && (terminal.revents & POLLOUT)) (void)!::write(STDERR_FILENO, "\n", 1);
+    }
+    errno = savedErrno;
+}
+
+// The first Ctrl-C then ends the input, and the program still writes its results. The second one ends the program at once.
+std::optional<CancellationToken*> endInputOnInterrupt(bool readFromStdin) {
+    struct sigaction action {};
+    if (::sigaction(SIGINT, nullptr, &action) != 0 || action.sa_handler == SIG_IGN) return std::nullopt;
+    if (readFromStdin && (streamInterruptNullFd = ::open("/dev/null", O_RDONLY | O_CLOEXEC)) < 0) return std::nullopt;
+    streamInterruptNewline = isTerminal(stderr);
+    action = {};
+    action.sa_handler = handleStreamInterrupt;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART | SA_RESETHAND;
+    if (::sigaction(SIGINT, &action, nullptr) != 0) return std::nullopt;
+    return &streamInterruptToken;
+}
+#endif
 
 struct OutputTarget {
     std::string outputPath;
@@ -761,6 +801,11 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
     if (!output.ensureOpen()) {
         return std::nullopt;
     }
+    std::optional<CancellationToken*> interrupted;
+#if !defined(_WIN32)
+    // Before the first output, so that Ctrl-C cannot cut a JSON document. A read of a named pipe given by path cannot be ended.
+    if (cliOptions.readFromStdin || !hasLiveInput) interrupted = endInputOnInterrupt(cliOptions.readFromStdin);
+#endif
     if (!cliOptions.countOnly && outputFormat == ExportFormat::CSV && exportSettings.includeHeader.value_or(true)) {
         exporter.exportCsvHeader(*output.outputStream, exportSettings.fieldsToExport,
                                  exportSettings.separator.value_or(','));
@@ -814,7 +859,7 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, bool hasLiveInpu
         return true;
     };
 
-    const auto res = analyzer.analyzeStream(inputPaths, streamEntryCallback, parserErrorAction);
+    const auto res = analyzer.analyzeStream(inputPaths, streamEntryCallback, parserErrorAction, interrupted);
     filter.report(res.has_value());
     if (!res) {
         std::cerr << "Error: " << res.error().message << '\n';
@@ -1087,6 +1132,15 @@ int main(int argc, char *argv[]) {
 #endif
 
     bool exitCodeMode = false;
-    if (const auto status = runCommandLine(argc, argv, exitCodeMode)) return *status;
+    if (const auto status = runCommandLine(argc, argv, exitCodeMode)) {
+#if !defined(_WIN32)
+        if (streamInterruptToken.isCancelled()) {
+            std::cout.flush();
+            std::cerr.flush();
+            ::raise(SIGINT); // The first one reset the handler. A shell sees status 130.
+        }
+#endif
+        return *status;
+    }
     return exitCodeMode ? 2 : 1; // As with grep, 1 would mean that nothing matched.
 }

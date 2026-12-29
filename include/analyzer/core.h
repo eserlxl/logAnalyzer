@@ -129,8 +129,13 @@ public:
         std::optional<CancellationToken*> cancellationToken = std::nullopt,
         std::optional<ProgressCallback> progressCallback = std::nullopt
     );
-    ErrorCode::Result<void> analyzeStream(const std::vector<std::string>& filePaths, std::function<bool(const LogEntry&)> entryCallback, ParserErrorAction errorAction);
-    [[deprecated("Use analyzeStream(const std::vector<std::string>&, std::function<bool(const LogEntry&)>, ParserErrorAction) instead.")]]
+    ErrorCode::Result<void> analyzeStream(
+        const std::vector<std::string>& filePaths,
+        std::function<bool(const LogEntry&)> entryCallback,
+        ParserErrorAction errorAction,
+        std::optional<CancellationToken*> cancellationToken = std::nullopt
+    );
+    [[deprecated("Use analyzeStream(const std::vector<std::string>&, std::function<bool(const LogEntry&)>, ParserErrorAction, std::optional<CancellationToken*>) instead.")]]
     std::expected<void, LogParseError> analyzeStream(const std::vector<std::string>& filePaths, std::function<bool(const LogEntry&)> entryCallback, const std::string& pattern);
     
     std::generator<const LogEntry&> streamFilteredEntries(filter::FilterExpression expression) const;
@@ -246,7 +251,8 @@ private:
         std::optional<ProgressCallback> progressCallback, ILogParser* parser);
     static ErrorCode::Result<void> analyzeStreamWithParser(
         const std::vector<std::string>& filePaths, const std::function<bool(const LogEntry&)>& entryCallback,
-        ParserErrorAction errorAction, ILogParser& parser);
+        ParserErrorAction errorAction, ILogParser& parser,
+        std::optional<CancellationToken*> cancellationToken = std::nullopt);
     std::future<ErrorCode::Result<AnalysisReport>> launchLoad(
         std::function<ErrorCode::Result<AnalysisReport>()> task);
 

@@ -465,8 +465,13 @@ the final reports go to a file. If a final or interval report cannot be written
 to stderr, the program exits with an error status. A failed interval report stops
 input processing after the current row and skips the final report.
 
-The number from `--count` and the final reports appear at the end of the input. Ctrl-C ends the program
-without them. For a live log, use `--stream` with `--stats-interval`, or with `--limit N` to finish after `N` results.
+The number from `--count` and the final reports appear at the end of the input. On POSIX systems
+with `--stream`, Ctrl-C (`SIGINT`) on standard input or regular files ends the input cleanly:
+any pending entry is delivered, an incomplete line is dropped, `--last`, the end of a `json`
+document, `--count` and the final reports are written, and the program then exits by `SIGINT`
+(status `130`). A second Ctrl-C ends the program at once. In batch mode, or when one of the inputs is
+a named pipe given by its path, the first Ctrl-C does that. For a live log, you can also use `--stream`
+with `--stats-interval` for periodic reports, or with `--limit N` to finish after `N` results.
 
 Use a short name or a [parameter list](configuration.md#statisticconfigs). Unknown parameters are errors.
 

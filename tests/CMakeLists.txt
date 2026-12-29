@@ -122,6 +122,7 @@ set(TEST_SOURCES
     "cli/encoding.cpp"
     "cli/dedup.cpp"
     "cli/stream_output.cpp"
+    "cli/stream_interrupt.cpp"
     "cli/input.cpp"
     "cli/json_input.cpp"
     "cli/order_and_limit.cpp"
