@@ -31,7 +31,7 @@ Add `--verbose` to see output from passing tests. See the [build guide](docs/bui
 for running a subset or using a multi-configuration generator.
 
 Compiler warnings do not stop the build. With CMake 3.24 or newer, `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`
-on the first command makes them errors, as in the CI.
+on the first command makes them errors.
 
 #### Test Data and Advanced Configuration
 
