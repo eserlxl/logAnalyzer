@@ -30,7 +30,7 @@ sudo apt-get install -y build-essential g++-14 cmake git tzdata
 #### On Arch Linux
 
 ```bash
-sudo pacman -Syu gcc cmake git
+sudo pacman -Syu gcc make cmake git
 ```
 
 #### On macOS
@@ -105,7 +105,9 @@ To use a sibling directory such as `headers`, configure the build with
 `find_package(logAnalyzer CONFIG REQUIRED)` and link `logAnalyzer::LogAnalyzerLib`
 to include `<analyzer/core.h>` without adding include paths. For the personal
 installation above, configure the consuming project with `-DCMAKE_PREFIX_PATH="$HOME/.local"`.
-The package also looks for [nlohmann/json](build.md#dependencies).
+The package also looks for [nlohmann/json](build.md#dependencies). Its types are part of the interface, so use
+the version and the `JSON_` options that the library was built with.
+To link the static library into a shared one, build it with `-DCMAKE_POSITION_INDEPENDENT_CODE=ON`.
 A project that embeds the sources with `add_subdirectory` or `FetchContent` links the same target.
 
 ## Updating `logAnalyzer`

@@ -51,7 +51,7 @@ succeeds before opening the file.
 | :--- | :--- | :--- |
 | `--input-format [text\|json]` | Read text logs or one JSON object per line from files or standard input. Works in batch and `--stream` mode. | `text` |
 | `--pattern REGEX` | ECMAScript regex used to parse each log line (write `[^\]]`, not `[^]]`). It must match the whole line, or the first line of a multi-line entry. End it with `.*` to ignore the rest. Capture groups are assigned by `--field-map`. The built-in pattern matches `YYYY-MM-DD HH:MM:SS LEVEL: message`, and `key=value` pairs inside `message` are extracted as custom fields. | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` |
-| `--multiline-start-pattern REGEX` | Regex matching the start of a new multi-line entry (e.g., `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [A-Z]+:`). Continuation lines are appended to the current entry until the next match or EOF. A warning names an input without a matching line. | `(disabled)` |
+| `--multiline-start-pattern REGEX` | Regex matching the start of a new multi-line entry (e.g., `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [A-Z]+:`). Continuation lines are appended to the current entry until the next match or EOF. A warning names an input of several lines in which none matches. | `(disabled)` |
 | `--max-multiline-buffer SIZE` | Limits a multi-line entry in bytes. The first line stays whole. Accepts raw bytes or a [size suffix](configuration.md#top-level-keys). `1MB` means 1,048,576 bytes. | `10MB` |
 | `--field-map MAPPING` | Maps a 1-based regex capture group to a field: `INDEX=FIELD[:FORMAT]`. With `--input-format json`, maps a [key](#other-json-keys): `KEY=FIELD[:FORMAT]`. Only `timestamp` and `structured_field` use a `FORMAT`. Standard names (case-insensitive): `timestamp` (`time`), `level` (`lvl`, `severity`), `message` (`msg`, `text`), `id` (`pid`), `source_file` (`source`, `sourceFile`, `file`, `filename`), `line_number` (`line`, `lineNumber`, `line_no`, `lineno`), `thread_id` (`thread`, `threadId`, `tid`, `thread-id`), `module`, `host`, `structured_field`. Unknown names become custom fields. Repeat for each group or key. | `1=timestamp:%Y-%m-%d %H:%M:%S`, `2=level`, `3=message` |
 | `--on-parse-error OPT` | `skip`/`ignore` drops unparseable lines silently. `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line. Both keep entries with field errors, which count toward the warning cap. `fail`/`throw` exits with an error status on the first unparseable line or field error and prints `Error: <file> line <n>: <reason>` to stderr. | `warn` |
@@ -96,7 +96,7 @@ The `message` value is a string. Host, `module` and `structuredData` values are 
 and a thread is a string or a whole number. An object or array under one of these optional keys,
 such as `"host":{"name":"web1"}`, and other non-null keys, including unused
 aliases, are [custom fields](#expression-filter-reference). Objects and arrays keep their
-compact JSON representation. An integer beyond 64 bits keeps its digits as text. See [Reading JSON Lines](usage-examples.md#reading-json-lines).
+compact JSON representation. An integer beyond 64 bits keeps its digits, up to 308, as text. See [Reading JSON Lines](usage-examples.md#reading-json-lines).
 
 ##### Other JSON keys
 
@@ -183,7 +183,7 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--regex PATTERN` | | Matches entries whose message matches the ECMAScript regular expression `PATTERN` (`disk.*full`, not `*full*`). Repeat to add multiple patterns; combined by `--logic`. | |
 | `--exclude-regex PATTERN` | | Excludes entries whose message matches `PATTERN`. Repeat to exclude multiple patterns. | |
 | `--logic [AND\|OR]` | | Combines `--keyword` and `--regex` inclusion filters. Case-insensitive. | `AND` |
-| `--case-sensitive` | | Makes `--keyword`, `--exclude-keyword`, `--regex`, and `--exclude-regex` case-sensitive. | `false` |
+| `--case-sensitive` | | Makes `--keyword`, `--exclude-keyword`, `--regex`, and `--exclude-regex` case-sensitive. Without it they ignore the case of ASCII letters only: `cafe` finds `CAFE`, but `café` does not find `CAFÉ`. | `false` |
 | `--level LEVEL` | | Includes entries of `LEVEL` (`TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, `CRITICAL`, `FATAL`, `UNKNOWN`). Repeat for multiple levels (e.g., `--level WARNING --level ERROR`). Case-insensitive. | |
 | `--min-level LEVEL` | | Includes entries at or above `LEVEL` (e.g., `--min-level WARNING` includes `WARNING`, `ERROR`, `CRITICAL`, `FATAL`). Case-insensitive. Leaves out entries with an unknown level such as `SEVERE`; give it a rank with `--map-level SEVERE=ERROR`. | |
 | `--max-level LEVEL` | | Includes entries at or below `LEVEL` (e.g., `--max-level WARNING` includes `TRACE`, `DEBUG`, `INFO`, `WARNING`). Case-insensitive. Leaves out unknown levels too. | |
@@ -212,8 +212,9 @@ An entry without a time matches no time range.
 For the last hour, use `--since 1h --duration 1h`. The start (one hour ago) is
 inclusive and the end (now) is exclusive. Both bounds stay fixed while streaming.
 The same date for both bounds, such as `--start 2026-01-01 --end 2026-01-01`, selects nothing.
-Use `--start 2026-01-01 --duration 1d` for one day. The program warns when no entry can match
-the time range, or the level range of `--min-level` and `--max-level`.
+Use `--start 2026-01-01 --end 2026-01-02` for one day. `--duration 1d` is always 24 hours, also on a day
+when the clocks change. The program warns when no entry can match the time range, or the level range of
+`--min-level` and `--max-level`.
 
 Use `ms` for milliseconds and `us` for microseconds. For example,
 `--start 2026-01-01T00:00:00.999999Z --duration 1us` selects the last microsecond
@@ -238,7 +239,10 @@ Use `2026-10-25T02:00:00+01:00` to select the occurrence one hour later.
 - `structured_field`
 
 Any other name looks up a custom field key (exact case). If nothing matches and standard error is a terminal,
-a warning names the fields that no entry has, and keys such as `pid` or `file` that a standard name hides.
+a warning names the fields that no entry has, and keys such as `pid` or `file` that a standard name hides
+in the first 1,000 entries.
+Every entry has a level and a message. A missing level is `UNKNOWN` and a missing message is empty, so both
+count as present in filters and for `--dedup-field`.
 In `--expression`, the first `custom.` is part of the syntax. A key or pair of the input with one of the names
 above needs it: `file` is the log itself, and `custom.file` the key `file`. Use `custom.custom.x` for the literal
 key `custom.x`. A key that is a word of the syntax needs the prefix too, such as `custom.not`.
@@ -310,12 +314,12 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 
 | Option | Shorthand | Description | Default |
 | :--- | :--- | :--- | :--- |
-| `--sort-by FIELD` | | Sorts by `custom.KEY` or a standard field. Standard fields include `time`/`timestamp`, `level`, `msg`/`message`, `source`/`source_file`, `thread`/`thread_id`, `module`, `host`, `id`, `line`/`line_number`/`linenumber`. Missing standard fields sort first in ascending order. Both `id` and `line_number` sort numerically. If the option is repeated, only the last field counts. | `timestamp` |
+| `--sort-by FIELD` | | Sorts by `custom.KEY` or a standard field. Standard fields include `time`/`timestamp`, `level`, `msg`/`message`, `source`/`source_file`, `thread`/`thread_id`, `module`, `host`, `id`, `line`/`line_number`/`linenumber`. Missing standard fields sort first in ascending order, but a missing level is `UNKNOWN` and sorts last. Both `id` and `line_number` sort numerically. If the option is repeated, only the last field counts. | `timestamp` |
 | `--order ORDER` | | Sort direction: `asc`/`ascending` or `desc`/`descending`. Ignored with a warning in `--stream` mode. | `ascending` |
 
 `logAnalyzer app.log --sort-by custom.ms --order desc --limit 2` shows the two slowest requests.
 Add `--dedup-field custom.host` to keep the slowest request per `host=` value before applying the limit.
-A warning tells when no entry has the field.
+A warning tells when no entry has the field, unless only a count is asked for.
 
 In either direction, custom fields sort in three groups. Finite decimal numbers, with or without
 a sign or blanks around them, come first, then text in byte order, then entries without the field.
@@ -389,7 +393,7 @@ A colon with no pattern is an error. Without `--config`, explicit mappings repla
 Map `message` separately if you also want it in text output.
 
 When you select `structured_field` with `--json-fields`, JSON and NDJSON expand valid JSON values.
-An integer beyond 64 bits becomes a string with all its digits.
+An integer beyond 64 bits becomes a string with all its digits, up to 308.
 A literal NUL byte makes the entire capture a string, including any text after
 the NUL. The JSON escape `\u0000` inside a quoted string remains valid.
 

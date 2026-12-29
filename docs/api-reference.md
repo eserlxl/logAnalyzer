@@ -139,7 +139,7 @@ text, null values are absent, and numbers, booleans, objects and arrays use
 compact JSON text. For example, `"request_id":"abc-123"` matches
 `request_id = 'abc-123'`. When the input omits `structuredData` and `STRUCTURED_FIELD`, the parser
 also keeps the extra fields there with their original JSON types, including null.
-In both places, an integer beyond 64 bits is text with all its digits.
+In both places, an integer beyond 64 bits is text with all its digits, up to 308.
 
 ### Loading Logs
 
