@@ -899,6 +899,10 @@ std::optional<std::size_t> runStreamMode(const RunContext& run, EntryFilter& fil
             return true;
         }
         if (!cliOptions.last) return writeEntry(entry);
+        if (cliOptions.countOnly && !statisticsEnabled) {
+            if (streamMatchCount < *cliOptions.last) ++streamMatchCount;
+            return true;
+        }
         if (lastEntries.size() == *cliOptions.last) lastEntries.pop_front();
         lastEntries.push_back(entry);
         return true;

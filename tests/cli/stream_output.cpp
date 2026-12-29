@@ -4,6 +4,7 @@
 #include "run_program.h"
 
 #include <chrono>
+#include <csignal>
 #include <fcntl.h>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -92,12 +93,40 @@ TEST(CliStreamOutputTest, LastKeepsTheFinalMatchesInInputOrder) {
     EXPECT_EQ(counted.err,
               R"({"counts":{"INFO":2},"name":"log_level_count","total_entries":2})" "\n\n--- Statistics ---\n"
               R"({"counts":{"INFO":3},"name":"log_level_count","total_entries":3})" "\n");
+    streamArgs.push_back("--count");
+    const auto page = runProgram(streamArgs, options);
+    ASSERT_EQ(page.exitCode, 0) << page.err;
+    EXPECT_EQ(page.out, "3\n");
+    EXPECT_EQ(page.err, counted.err);
+    expectBatchMatchesStream({ordered, "--count", "--last", "3", "--level", "ERROR", "--dedup-field", "user"}, options, "2\n");
 
     // After an error nobody knows which entries are the last ones.
     const auto broken = dir.write("broken.log", "2026-01-01 10:00:00 INFO: a\n!\n");
     const auto failed = runProgram({broken, "--stream", "--last", "2", "--on-parse-error", "fail"}, options);
     EXPECT_EQ(failed.exitCode, 1);
     EXPECT_EQ(failed.out, "");
+    const auto late = runProgram({broken, "--stream", "--count", "--last", "1", "--on-parse-error", "fail"}, options);
+    EXPECT_EQ(late.exitCode, 1);
+    EXPECT_EQ(late.out, "");
+    EXPECT_TRUE(late.err.contains("line 2")) << late.err;
+}
+
+TEST(CliStreamOutputTest, LastCountFitsInTwentyMiBAndWaitsForInterrupt) {
+#ifdef __has_feature
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    GTEST_SKIP() << "Sanitizer shadow memory exceeds the data limit";
+#endif
+#endif
+    ProgramOptions input{.keepStdinOpen = true, .dataLimit = 20 * 1024 * 1024};
+    for (int i = 0; i < 60000; ++i) input.input += "2026-01-01 10:00:00 INFO: ready\n";
+    input.input += "broken\n";
+    RunningProgram child({"-", "--stream", "--count", "--last", "55000"}, input);
+    ASSERT_TRUE(child.waitForError("Failed to parse line 60001")) << child.result().err;
+    EXPECT_TRUE(child.result().out.empty());
+    child.sendSignal(SIGINT);
+    const auto result = child.wait();
+    EXPECT_EQ(result.termSignal, SIGINT);
+    EXPECT_EQ(result.out, "55000\n");
 }
 
 TEST(CliStreamOutputTest, TextMatchesBatchByteForByte) {
