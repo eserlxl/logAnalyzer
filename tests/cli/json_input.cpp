@@ -375,6 +375,35 @@ TEST(CliJsonInputTest, FieldMapsWithKeysAreChecked) {
     EXPECT_TRUE(withMap("time=timestamp:%Y-%M-%d").contains("seems to mix up %m, the month, and %M, the minute."));
 }
 
+TEST(CliJsonInputTest, WarnsAboutTimeFormatsThatTheReaderCanUse) {
+    TempDir dir;
+    const auto keys = dir.write("keys.json", R"({"fieldMappings":[
+        {"groupIndex":3,"field":"message"},{"key":"when","field":"timestamp","formats":["%Y-%M-%d"]}]})");
+    const auto pattern = dir.write("pattern.json", R"json({"includes":["keys.json"],"lineParsePattern":"(.+) (.+) (.*)"})json");
+    const auto both = dir.write("both.json", R"({"fieldMappings":[
+        {"groupIndex":1,"field":"timestamp","formats":["%F %T","%d.%M.%Y"]},
+        {"groupIndex":3,"key":"when","field":"timestamp","formats":["%Y-%M-%d","%M/%d/%Y"]}]})");
+    const std::string json = R"({"when":"2026-12-29","level":"INFO","msg":"up"})" "\n"
+                             R"({"when":"2026-12-30","level":"INFO","msg":"down"})" "\n";
+    const std::string text = "2026-12-29 10:00:00 INFO: up\n";
+    const auto warnings = [&](const std::string& input, std::vector<std::string> args) {
+        args.insert(args.begin(), {"-", "--config"});
+        const auto result = runProgram(args, {.input = input, .env = {"HOME=" + dir.path().string()}});
+        EXPECT_EQ(result.exitCode, 0) << result.err;
+        return result.err;
+    };
+    const std::string warning = "Warning: The time format '%Y-%M-%d' seems to mix up %m, the month, and %M, the minute.\n";
+    EXPECT_EQ(warnings(json, {keys}), warning);
+    EXPECT_EQ(warnings(json, {keys, "--input-format", "json"}), warning);
+    const std::string second = "Warning: The time format '%M/%d/%Y' seems to mix up %m, the month, and %M, the minute.\n";
+    EXPECT_EQ(warnings(json, {both, "--input-format", "json"}), warning + second);
+    EXPECT_EQ(warnings(json + "2026-12-29 10:00:00 INFO: 2026-12-29\n", {both}),
+              "Warning: The time format '%d.%M.%Y' seems to mix up %m, the month, and %M, the minute.\n" + warning + second);
+    EXPECT_EQ(warnings(text, {keys, "--input-format", "text"}), "");
+    EXPECT_EQ(warnings(text, {keys, "--field-map", "2=level"}), "");
+    EXPECT_EQ(warnings(text, {pattern}), "");
+}
+
 TEST(CliJsonInputTest, TextRemainsTheDefaultEvenForJsonlFiles) {
     TempDir dir;
     const auto path = dir.write("app.jsonl", "2026-01-01 10:00:00 INFO: user=alice\n"

@@ -541,13 +541,14 @@ void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLI
             std::cerr << "Warning: The filter compares '" << *text << "' as text, letter by letter, not as a number.\n";
         }
     });
-    const bool json = options.inputFormat == "json";
-    if (!json) {
+    const bool readsGroups = options.inputFormat != "json";
+    const bool readsKeys = !readsGroups || (settings.recognizeFormats && settings.lineParsePattern == DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
+    if (readsGroups) {
         patterns.push_back(settings.lineParsePattern);
         patterns.push_back(settings.logEntryStartPattern.value_or(""));
     }
     for (const auto& mapping : settings.fieldMappings) {
-        if (json ? !mapping.key : !mapping.groupIndex) continue; // For the other kind of input
+        if (!(readsGroups && mapping.groupIndex) && !(readsKeys && mapping.key)) continue;
         const auto* field = std::get_if<LogEntryField>(&mapping.field);
         if (field && *field == LogEntryField::STRUCTURED_FIELD) {
             patterns.insert(patterns.end(), mapping.formats.begin(), mapping.formats.end());
