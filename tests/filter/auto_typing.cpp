@@ -97,14 +97,21 @@ TEST(AutoTyping, OrderingReadsVersionTagsAndEqualityTellsThemApart) {
     // Missing parts are 0
     for (const std::string query : {"major > v1.10.0", "major >= v2.0.0", "major <= v2", "major < v10", "minor > v1.2.9", "minor <= 'v1.3.0'",
                                     "minor < v1.10", "candidate > v9.9", "candidate < v10", "candidate > 9.0.0", "tag > v1.9", "plain > v1.9",
-                                    "two > v1.2.3", "two < v3.10", "two >= v3.1.0", "one > v1.2.3", "one < v10"}) {
+                                    "two > v1.2.3", "two < v3.10", "two >= v3.1.0", "one > v1.2.3", "one < v10",
+                                    "tag > 1.9", "tag >= 1.10", "tag < 1.11", "plain > 1.9", "plain <= 1.10", "major > 1", "major <= 2",
+                                    "minor < 1.10", "candidate > 9.9", "candidate < 10"}) {
         expectQuery(query, entry, true);
         expectQuery("not (" + query + ")", entry, false);
     }
     expectQuery("major = v2.0.0", entry, false);
+    expectQuery("plain = 1.10", entry, false);
+    expectQuery("plain != 1.10", entry, true);
+    expectQuery("two >= 3.10", entry, true); // Two numbers
     // What is no version is a text
     expectQuery("api > v1", entry, true);
     expectQuery("api < v1.2.3", entry, false);
+    expectQuery("api > 1", entry, false);
+    expectQuery("api < 1.9", entry, false);
     expectQuery("empty < v1.2.3", entry, true);
     expectQuery("two > 1.2.3", entry, false);
     expectQuery("word > v1.2.3", entry, true);

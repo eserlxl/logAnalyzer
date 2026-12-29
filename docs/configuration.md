@@ -258,7 +258,7 @@ the comparison. Omit `value_type` or use `AUTO` to keep type inference.
 
 - `INT` requires integer syntax without a leading `+`. Use `DOUBLE` for values such as `1.0`, `1.5` or `1e3`.
 - `BOOL` accepts `true`, `false`, `yes`, `no`, `t`, `f`, `1` and `0`, ignoring case. As a JSON `value`, write `1` and `0` as strings.
-- `VERSION` takes `1.10.0`. Only an inferred type also orders by a tag such as `v1.10.0`.
+- `VERSION` takes `1.10.0`. Only an inferred type also orders by a tag such as `v1.10.0`. Write a version as a string, as in `"1.10"`. A JSON number with a decimal point is compared only with numbers.
 - `LOG_LEVEL` accepts recognized level names, including `WARN` and the literal `UNKNOWN`, ignoring case. An unrecognized name is an error.
 
 An operator that does not fit the stated type prevents startup. `INT`, `DOUBLE`, `DATETIME`,

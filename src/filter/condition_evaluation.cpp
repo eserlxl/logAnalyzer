@@ -330,8 +330,12 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
         const auto value = typedValue();
         const auto field = parseNumber(value);
         if (!field) {
-            if (cond.valueType == FilterValueType::AUTO) return cond.op == FilterOperator::NOT_EQUALS;
-            return invalidField();
+            if (cond.valueType != FilterValueType::AUTO) return invalidField();
+            // The field can hold a version, as in release >= 1.9 for v1.10.0.
+            if (const auto version = parseVersion(value, cond.op, false)) {
+                if (const auto bound = parseVersion(std::string(constant), cond.op, true)) return compareValues(*version, *bound, cond.op);
+            }
+            return cond.op == FilterOperator::NOT_EQUALS;
         }
         const auto order = detail::compareNumbers(*field, number, value, constant);
         if (order == std::partial_ordering::unordered) return false;
