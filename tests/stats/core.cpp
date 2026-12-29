@@ -183,9 +183,9 @@ TEST_F(StatisticsTest, TopNFieldValuesCollectorSupportsThreadIdAlias) {
     for (const auto& entry : entries) {
         collector.collect(entry);
     }
-    json report = collector.generateReport();
-    ASSERT_EQ(report["target_field"], "threadId");
-    ASSERT_EQ(report["values"].size(), 2);
+    const json report = collector.generateReport();
+    ASSERT_EQ(report.at("target_field"), "threadId");
+    EXPECT_EQ(report.at("values"), (json{{{"value", "t1"}, {"count", 3}}, {{"value", "t2"}, {"count", 3}}}));
 }
 
 TEST_F(StatisticsTest, TopNFieldValuesCollectorForMessage) {
@@ -458,9 +458,9 @@ TEST_F(StatisticsTest, CreateCollectorFactoryTimeBucketHistogramDefault) {
     ASSERT_NE(collector, nullptr);
     ASSERT_EQ(collector->getName(), "time_bucket_histogram");
     const json report = collector->generateReport();
-    ASSERT_EQ(report["bucket_seconds"], 60);
-    ASSERT_TRUE(report["buckets"].is_array());
-    ASSERT_TRUE(report["buckets"].empty());
+    ASSERT_EQ(report.at("bucket_seconds"), 60);
+    ASSERT_TRUE(report.at("buckets").is_array());
+    ASSERT_TRUE(report.at("buckets").empty());
 }
 
 TEST_F(StatisticsTest, CreateCollectorFactoryTimeBucketHistogramBucketParam) {
@@ -627,8 +627,8 @@ TEST_F(StatisticsTest, PercentileStatsCollectorAcceptsUnitsAndRejectsInvalidNumb
         entry.customFields["value"] = text;
         collector.collect(entry);
         const json report = collector.generateReport();
-        EXPECT_EQ(report["count"], 0u);
-        EXPECT_TRUE(report["p50"].is_null());
+        EXPECT_EQ(report.at("count"), 0u);
+        EXPECT_TRUE(report.at("p50").is_null());
         collector.reset();
     }
 }
@@ -636,10 +636,10 @@ TEST_F(StatisticsTest, PercentileStatsCollectorAcceptsUnitsAndRejectsInvalidNumb
 TEST_F(StatisticsTest, PercentileStatsCollectorEmptyReturnsNullPercentiles) {
     PercentileStatsCollector collector("latency_ms");
     const json report = collector.generateReport();
-    ASSERT_EQ(report["count"], 0u);
-    ASSERT_TRUE(report["p50"].is_null());
-    ASSERT_TRUE(report["p95"].is_null());
-    ASSERT_TRUE(report["p99"].is_null());
+    ASSERT_EQ(report.at("count"), 0u);
+    ASSERT_TRUE(report.at("p50").is_null());
+    ASSERT_TRUE(report.at("p95").is_null());
+    ASSERT_TRUE(report.at("p99").is_null());
 }
 
 TEST_F(StatisticsTest, PercentileStatsRoundTrip) {
@@ -868,11 +868,11 @@ TEST_F(StatisticsTest, PercentileStatsCollectorReportsMinMaxMean) {
 TEST_F(StatisticsTest, PercentileStatsCollectorEmptyReportsNullMinMaxMean) {
     PercentileStatsCollector collector("latency_ms");
     const json report = collector.generateReport();
-    ASSERT_EQ(report["count"], 0u);
-    EXPECT_TRUE(report["min"].is_null());
-    EXPECT_TRUE(report["max"].is_null());
-    EXPECT_TRUE(report["mean"].is_null());
-    EXPECT_TRUE(report["stddev"].is_null());
+    ASSERT_EQ(report.at("count"), 0u);
+    EXPECT_TRUE(report.at("min").is_null());
+    EXPECT_TRUE(report.at("max").is_null());
+    EXPECT_TRUE(report.at("mean").is_null());
+    EXPECT_TRUE(report.at("stddev").is_null());
 }
 
 TEST_F(StatisticsTest, PercentileStatsCollectorReportsStdDev) {
@@ -1013,9 +1013,9 @@ TEST_F(StatisticsTest, MovingAverageRateCollectorSkipsNoTimestamp) {
     e.message = "no timestamp";
     collector.collect(e);
     const json report = collector.generateReport();
-    ASSERT_EQ(report["bucket_count"], 0);
-    ASSERT_EQ(report["total_entries"], 0);
-    ASSERT_TRUE(report["mean_per_bucket"].is_null());
+    ASSERT_EQ(report.at("bucket_count"), 0);
+    ASSERT_EQ(report.at("total_entries"), 0);
+    ASSERT_TRUE(report.at("mean_per_bucket").is_null());
     EXPECT_TRUE(report.at("min_per_bucket").is_null());
     EXPECT_TRUE(report.at("max_per_bucket").is_null());
 }
@@ -1208,8 +1208,9 @@ TEST_F(StatisticsTest, GapDetectorCollectorSkipsBelowThreshold) {
     collector.collect(e1);
     collector.collect(e2);
     const json report = collector.generateReport();
-    ASSERT_EQ(report["gap_count"], 0);
-    ASSERT_TRUE(report["gaps"].empty());
+    ASSERT_EQ(report.at("gap_count"), 0);
+    ASSERT_TRUE(report.at("gaps").is_array());
+    ASSERT_TRUE(report.at("gaps").empty());
 }
 
 TEST_F(StatisticsTest, GapDetectorCollectorSkipsNoTimestamp) {
@@ -1219,16 +1220,18 @@ TEST_F(StatisticsTest, GapDetectorCollectorSkipsNoTimestamp) {
     collector.collect(e);
     collector.collect(entries.front());
     const json report = collector.generateReport();
-    ASSERT_EQ(report["gap_count"], 0);
-    ASSERT_TRUE(report["gaps"].empty());
+    ASSERT_EQ(report.at("gap_count"), 0);
+    ASSERT_TRUE(report.at("gaps").is_array());
+    ASSERT_TRUE(report.at("gaps").empty());
 }
 
 TEST_F(StatisticsTest, GapDetectorCollectorEmpty) {
     GapDetectorCollector collector(100);
     const json report = collector.generateReport();
-    ASSERT_EQ(report["name"], "gap_detector");
-    ASSERT_EQ(report["gap_count"], 0);
-    ASSERT_TRUE(report["gaps"].empty());
+    ASSERT_EQ(report.at("name"), "gap_detector");
+    ASSERT_EQ(report.at("gap_count"), 0);
+    ASSERT_TRUE(report.at("gaps").is_array());
+    ASSERT_TRUE(report.at("gaps").empty());
 }
 
 TEST_F(StatisticsTest, TimeBucketHistogramCollectorReset) {
@@ -1399,8 +1402,8 @@ TEST_F(StatisticsTest, UniqueMessagesCollectorBasic) {
     collector.collect(makeMsg("gamma"));
     collector.collect(makeMsg("beta"));
     const json report = collector.generateReport();
-    ASSERT_EQ(report["total_unique_messages"], 3);
-    ASSERT_EQ(report["counts"].size(), 3u);
+    ASSERT_EQ(report.at("total_unique_messages"), 3);
+    EXPECT_EQ(report.at("counts"), (json{{"alpha", 2}, {"beta", 2}, {"gamma", 1}}));
 }
 
 TEST_F(StatisticsTest, UniqueMessagesCollectorReset) {
@@ -1424,8 +1427,7 @@ TEST_F(StatisticsTest, TopMessagesCollectorBasic) {
     for (int i = 0; i < 3; ++i) collector.collect(makeMsg("A"));
     for (int i = 0; i < 2; ++i) collector.collect(makeMsg("B"));
     const json report = collector.generateReport();
-    ASSERT_EQ(report["messages"][0]["message"], "A");
-    ASSERT_EQ(report["messages"][0]["count"], 3);
+    EXPECT_EQ(report.at("messages"), (json{{{"message", "A"}, {"count", 3}}, {{"message", "B"}, {"count", 2}}}));
 }
 
 TEST_F(StatisticsTest, TopMessagesBreakTiesByTextWithoutCopyingExcludedMessages) {
@@ -1672,9 +1674,9 @@ TEST_F(StatisticsTest, PercentileStatsCollectorStandardNonNumericSkipped) {
     for (const auto& entry : entries) {
         collector.collect(entry);
     }
-    json report = collector.generateReport();
-    EXPECT_EQ(report["count"], 0u);
-    EXPECT_TRUE(report["p50"].is_null());
+    const json report = collector.generateReport();
+    EXPECT_EQ(report.at("count"), 0u);
+    EXPECT_TRUE(report.at("p50").is_null());
 }
 
 TEST_F(StatisticsTest, PercentileStatsCollectorReadsNumericTextFields) {

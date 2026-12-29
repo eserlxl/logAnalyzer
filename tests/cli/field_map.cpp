@@ -232,8 +232,8 @@ TEST(CliFieldMapTest, SyslogLinesOfBothLayoutsPassTheStartFilter) {
     };
     const auto year = decemberYear();
     const auto logFile = tmp.write("syslog", "Dec  6 12:00:00 host sshd[42]: x: [1]\n"
-                                             "Dec  6 12:00:01 host kernel: [12.5] y\n"
-                                             "Dec  6 12:00:01 host sssd[be[home]]: up\n" +
+                                             "Dec  6 12:00:00 host kernel: [12.5] y\n"
+                                             "Dec  6 12:00:00 host sssd[be[home]]: up\n" +
                                              year + "-12-06T15:00:02.123456+03:00 host postfix/smtpd[43]: z\n");
 
     const auto res = runProgram({
@@ -248,8 +248,8 @@ TEST(CliFieldMapTest, SyslogLinesOfBothLayoutsPassTheStartFilter) {
     ASSERT_EQ(res.exitCode, 0) << res.err;
     EXPECT_TRUE(res.err.empty()) << res.err;
     EXPECT_EQ(res.out, year + "-12-06 12:00:00|host|sshd|42|x: [1]\n" +
-                       year + "-12-06 12:00:01|host|kernel||[12.5] y\n" +
-                       year + "-12-06 12:00:01|host|sssd[be[home]]||up\n" +
+                       year + "-12-06 12:00:00|host|kernel||[12.5] y\n" +
+                       year + "-12-06 12:00:00|host|sssd[be[home]]||up\n" +
                        year + "-12-06 12:00:02|host|postfix/smtpd|43|z\n");
 }
 

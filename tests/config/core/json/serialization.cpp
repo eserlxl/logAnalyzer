@@ -63,7 +63,7 @@ TEST_F(LogAnalyzerConfigTest, ToJsonComprehensive) {
     settings.logEntryStartPattern = std::nullopt;
     jsonString = settings.toJson();
     j = nlohmann::json::parse(jsonString);
-    ASSERT_TRUE(j["logEntryStartPattern"].is_null());
+    ASSERT_TRUE(j.at("logEntryStartPattern").is_null());
 }
 
 TEST_F(LogAnalyzerConfigTest, ToJsonSerialization) {

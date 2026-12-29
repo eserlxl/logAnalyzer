@@ -411,6 +411,7 @@ TEST(CliTimeOptionsTest, WholeSecondOutputMatchesBucketsAcrossTheEpoch) {
     const auto stats = tmp.path() / "stats.json";
     for (const char* format : {"text", "csv", "json", "ndjson", "xml"}) {
         SCOPED_TRACE(format);
+        std::filesystem::remove(stats);
         const auto result = runProgram({
             logFile, "--pattern", R"(^(\S+) (.+)$)", "--field-map", "1=timestamp",
             "--field-map", "2=message", "--format", format, "--on-parse-error", "fail",

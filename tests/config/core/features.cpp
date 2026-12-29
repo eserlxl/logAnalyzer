@@ -63,7 +63,7 @@ TEST_F(ConfigCoreTest, CreateDefault) {
     checkField(0, LogEntryField::TIMESTAMP);
     checkField(1, LogEntryField::LEVEL);
     checkField(2, LogEntryField::MESSAGE);
-    ASSERT_FALSE(settings.caseSensitiveParsing.value_or(false));
+    ASSERT_FALSE(settings.caseSensitiveParsing.has_value());
 }
 
 TEST_F(ConfigCoreTest, Merge) {

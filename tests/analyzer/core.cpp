@@ -431,9 +431,13 @@ TEST_F(LogAnalyzerTest, ConcurrentSnapshotAccessDuringLoad) {
     for (int i = 0; i < 100; ++i) ofs << "2023-01-01 10:00:00 INFO: message\n";
     ofs.close();
     std::atomic<int> snapshots = 0;
+    std::atomic<bool> waited = false;
+    std::atomic<bool> readerSeen = false;
     // The load waits for the first snapshot, else it can end before one is taken.
     const ProgressCallback waitForReader = [&](double, std::string_view) {
-        for (int i = 0; i < 5000 && snapshots == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (waited.exchange(true)) return;
+        for (int i = 0; i < 30000 && snapshots == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        readerSeen = snapshots > 0;
     };
     auto futureLoad = std::async(std::launch::async, [&]() {
         return analyzer.loadAndReplace(filePath, ParserErrorAction::Warn, std::nullopt, waitForReader);
@@ -445,6 +449,7 @@ TEST_F(LogAnalyzerTest, ConcurrentSnapshotAccessDuringLoad) {
     }
     EXPECT_TRUE(futureLoad.get());
     std::remove(filePath.c_str());
+    EXPECT_TRUE(readerSeen);
     EXPECT_GT(snapshots, 0);
     EXPECT_EQ(analyzer.getEntriesSnapshot().size(), 100);
 }

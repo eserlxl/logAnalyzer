@@ -41,9 +41,10 @@ TEST_F(LogAnalyzerExportTest, ExportAsJsonEdgeCases) {
     FilterExpression emptyFilter;
     std::stringstream ssEmptyNoSummary;
     (void)analyzer.exportAsJson(ssEmptyNoSummary, emptyFilter, false);
-    nlohmann::json jEmpty = nlohmann::json::parse(ssEmptyNoSummary.str());
+    const nlohmann::json jEmpty = nlohmann::json::parse(ssEmptyNoSummary.str());
     ASSERT_FALSE(jEmpty.contains("summary"));
-    ASSERT_TRUE(jEmpty["entries"].empty());
+    ASSERT_TRUE(jEmpty.at("entries").is_array());
+    ASSERT_TRUE(jEmpty.at("entries").empty());
 
     std::stringstream ssDefault;
     ASSERT_TRUE(analyzer.exportAsJson(ssDefault, emptyFilter));
@@ -77,9 +78,13 @@ TEST_F(LogAnalyzerExportTest, ConcurrentLoadAsyncWithFilterAndExport) {
     ofs.close();
 
     std::atomic<int> reads = 0;
+    std::atomic<bool> waited = false;
+    std::atomic<bool> readerSeen = false;
     // The load waits for the first reader, else it can end before one is there.
     const ProgressCallback waitForReader = [&](double, std::string_view) {
-        for (int i = 0; i < 5000 && reads == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (waited.exchange(true)) return;
+        for (int i = 0; i < 30000 && reads == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        readerSeen = reads > 0;
     };
     auto futureLoad = analyzer.loadAsync(filePath, ParserErrorAction::Warn, nullptr, waitForReader);
     auto cond = FilterCondition::createString(LogEntryField::LEVEL, FilterOperator::NOT_EQUALS, "NONE");
@@ -99,6 +104,7 @@ TEST_F(LogAnalyzerExportTest, ConcurrentLoadAsyncWithFilterAndExport) {
     auto result = futureLoad.get();
     std::remove(filePath.c_str());
     ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(readerSeen);
     EXPECT_GT(reads, 0);
     EXPECT_EQ(analyzer.getEntriesSnapshot().size(), 1000);
 }

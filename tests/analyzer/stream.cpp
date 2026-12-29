@@ -120,7 +120,10 @@ TEST_F(LogAnalyzerStreamTest, VisitFilesInInputOrderAndSortOnlyAnInterleavedBatc
     settings.logEntryStartPattern = R"(^\[)";
     ASSERT_TRUE(analyzer.setSettings(settings));
     analyzer.addStatisticCollector(std::make_shared<LogLevelCountCollector>());
-    std::istringstream seed("[2023-10-27 10:00:00] INFO: seed\n");
+    std::istringstream seed(
+        "[2023-10-27 10:00:00] INFO: seed 1\n"
+        "[2023-10-27 10:00:01] INFO: seed 2\n"
+        "[2023-10-27 10:00:02] INFO: seed 3\n");
     const auto action = ParserErrorAction::Throw;
     ASSERT_TRUE(analyzer.streamIn(seed, "seed", action));
     const auto original = analyzer.getEntriesSnapshot();
@@ -147,7 +150,7 @@ TEST_F(LogAnalyzerStreamTest, VisitFilesInInputOrderAndSortOnlyAnInterleavedBatc
     EXPECT_FALSE(LogAnalyzer::sortByTimestamp(batch));
     EXPECT_EQ(analyzer.getEntriesSnapshot(), original);
     EXPECT_EQ(analyzer.getAllStatisticReports(), stats);
-    EXPECT_EQ(analyzer.getLastReportSnapshot().linesProcessed, 1u);
+    EXPECT_EQ(analyzer.getLastReportSnapshot().linesProcessed, 3u);
 }
 
 TEST_F(LogAnalyzerStreamTest, VisitFileReportsParseAndOpenFailuresSeparately) {
@@ -359,9 +362,13 @@ TEST_F(LogAnalyzerStreamTest, ConcurrentAppendAndFilterIsStable) {
     std::atomic<bool> writerDone{false};
     std::atomic<bool> writerOk{true};
     std::atomic<int> reads = 0;
+    std::atomic<bool> waited = false;
+    std::atomic<bool> readerSeen = false;
     // The writer waits for the first reader, else it can end before one is there.
     const ProgressCallback waitForReader = [&](double, std::string_view) {
-        for (int i = 0; i < 5000 && reads == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (waited.exchange(true)) return;
+        for (int i = 0; i < 30000 && reads == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        readerSeen = reads > 0;
     };
 
     auto writer = std::async(std::launch::async, [&]() {
@@ -392,6 +399,7 @@ TEST_F(LogAnalyzerStreamTest, ConcurrentAppendAndFilterIsStable) {
     std::remove(filePath1.c_str());
     std::remove(filePath2.c_str());
     ASSERT_TRUE(writerOk.load());
+    EXPECT_TRUE(readerSeen);
     EXPECT_GT(reads, 0);
 
     auto finalEntries = analyzer.getEntriesSnapshot();
@@ -433,7 +441,16 @@ TEST_F(LogAnalyzerStreamTest, ConcurrentAppendFromTwoThreadsPreservesAllEntries)
     ASSERT_TRUE(r2.has_value()) << r2.error().toString();
 
     auto snapshot = analyzer.getEntriesSnapshot();
-    EXPECT_EQ(snapshot.size(), 250);
+    std::vector<std::string> actual;
+    actual.reserve(snapshot.size());
+    for (const auto& entry : snapshot) actual.push_back(entry.message);
+    std::ranges::sort(actual);
+    std::vector<std::string> expected;
+    expected.reserve(250);
+    for (int i = 0; i < 120; ++i) expected.push_back("thread-a-" + std::to_string(i));
+    for (int i = 0; i < 130; ++i) expected.push_back("thread-b-" + std::to_string(i));
+    std::ranges::sort(expected);
+    EXPECT_EQ(actual, expected);
 }
 
 TEST_F(LogAnalyzerStreamTest, ConcurrentAnalyzeStreamUsesIndependentParserState) {
@@ -467,22 +484,18 @@ TEST_F(LogAnalyzerStreamTest, ConcurrentAnalyzeStreamUsesIndependentParserState)
         }
     }
 
-    std::atomic<int> countA{0};
-    std::atomic<int> countB{0};
+    std::vector<std::string> messagesA;
+    std::vector<std::string> messagesB;
 
     auto f1 = std::async(std::launch::async, [&]() {
         return analyzer.analyzeStream({filePath1}, [&](const LogEntry& entry) {
-            if (entry.message.find("entry-a-") != std::string::npos) {
-                ++countA;
-            }
+            messagesA.push_back(entry.message);
             return true;
         }, ParserErrorAction::Warn);
     });
     auto f2 = std::async(std::launch::async, [&]() {
         return analyzer.analyzeStream({filePath2}, [&](const LogEntry& entry) {
-            if (entry.message.find("entry-b-") != std::string::npos) {
-                ++countB;
-            }
+            messagesB.push_back(entry.message);
             return true;
         }, ParserErrorAction::Warn);
     });
@@ -494,8 +507,16 @@ TEST_F(LogAnalyzerStreamTest, ConcurrentAnalyzeStreamUsesIndependentParserState)
 
     ASSERT_TRUE(r1.has_value()) << r1.error().toString();
     ASSERT_TRUE(r2.has_value()) << r2.error().toString();
-    EXPECT_EQ(countA.load(), 100);
-    EXPECT_EQ(countB.load(), 100);
+    std::vector<std::string> expectedA;
+    std::vector<std::string> expectedB;
+    expectedA.reserve(100);
+    expectedB.reserve(100);
+    for (int i = 0; i < 100; ++i) {
+        expectedA.push_back("entry-a-" + std::to_string(i) + "\n  continuation-a-" + std::to_string(i));
+        expectedB.push_back("entry-b-" + std::to_string(i) + "\n  continuation-b-" + std::to_string(i));
+    }
+    EXPECT_EQ(messagesA, expectedA);
+    EXPECT_EQ(messagesB, expectedB);
 }
 
 TEST_F(LogAnalyzerStreamTest, AppendDoesNotThrowWhenParserConfiguredToThrow) {

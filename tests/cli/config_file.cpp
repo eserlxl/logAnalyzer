@@ -586,12 +586,14 @@ TEST(CliConfigFileTest, StatisticShorthandsAndLegacyFlagsStillWork) {
     EXPECT_EQ(reports.at("time_bucket_histogram").at("bucket_seconds"), 30);
     EXPECT_EQ(reports.at("gap_detector").at("threshold_ms"), 500);
 
+    std::filesystem::remove(output);
     const auto legacy = runProgram({path, "--stats", "top_messages", "--top-n", "1",
         "--stats", "percentile_stats:n", "--stats-window", "30", "--find-gaps", "500",
         "--stats-output", output});
     ASSERT_EQ(legacy.exitCode, 0) << legacy.err;
     EXPECT_EQ(readReports(), reports);
 
+    std::filesystem::remove(output);
     const auto withoutThreshold = runProgram({path, "--stats", "find_gaps", "--stats-output", output});
     ASSERT_EQ(withoutThreshold.exitCode, 0) << withoutThreshold.err;
     EXPECT_EQ(readReports().at("gap_detector").at("threshold_ms"), 1000);
@@ -610,6 +612,7 @@ TEST(CliConfigFileTest, PercentilesIncludeRatesAndNumericMessagesInBothModes) {
         std::vector<std::string> args{"-", "--stats", "percentile_stats:rate", "--stats",
                                       "percentile_stats:message", "--stats-output", output};
         if (stream) args.emplace_back("--stream");
+        std::filesystem::remove(output);
         const auto result = runProgram(args, options);
         ASSERT_EQ(result.exitCode, 0) << result.err;
         json rate, message;
@@ -637,6 +640,7 @@ TEST(CliConfigFileTest, FractionalTimestampsDriveRatesAndGapsInBothModes) {
         for (const bool exact : {false, true}) {
             const std::string input = "2026-01-01T10:00:00.0000Z INFO: start\n2026-01-01T10:00:00.002"
                 + std::string(exact ? "0" : "5") + "Z INFO: end\n";
+            std::filesystem::remove(output);
             const auto result = runProgram(args, {.input = input, .env = {"TZ=UTC0"}});
             ASSERT_EQ(result.exitCode, 0) << result.err;
             json rate, gaps;
@@ -930,6 +934,7 @@ TEST(CliConfigFileTest, PaddedStatisticsFlagsAgreeWithInlineParameters) {
     EXPECT_EQ(histogram.at("buckets"), (json{
         {{"start_time", 0}, {"count", 2}}, {{"start_time", 10}, {"count", 1}}}));
 
+    std::filesystem::remove(output);
     const auto legacy = runProgram({path, "--stats-window", "010", "--find-gaps", "010",
         "--stats", "top_messages", "--top-n", "010", "--stats-output", output});
     ASSERT_EQ(legacy.exitCode, 0) << legacy.err;
@@ -949,20 +954,25 @@ TEST(CliConfigFileTest, InvalidNumbersFailBeforeReadingAnOpenPipe) {
 
 TEST(CliConfigFileTest, FilterRulesSupportTypedRelationalComparisons) {
     TempDir dir;
-    std::string logContent;
-    for (int i = 1; i <= 10; ++i) {
-        const char* level = (i == 1) ? "INFO" : (i <= 5 ? "WARNING" : "ERROR");
-        logContent += "2026-01-01 10:00:" + (i < 10 ? std::string("0") : std::string()) + std::to_string(i)
-            + " " + level + ": msg " + std::to_string(i) + "\n";
-    }
-    const auto logPath = dir.write("app.log", logContent);
+    // Every rule excludes at least one line that all other rules keep.
+    const auto logPath = dir.write("app.log",
+        "2026-01-01 10:00:09 ERROR: msg 1\n"
+        "2026-01-01 10:00:09 ERROR: msg 2\n"
+        "2026-01-01 10:00:09 TRACE: msg 3\n"
+        "2026-01-01 10:00:09 DEBUG: msg 4\n"
+        "2026-01-01 10:00:08 ERROR: msg 5\n"
+        "2026-01-01 10:00:08 WARNING: msg 6\n"
+        "2026-01-01 10:00:08 WARNING: msg 7\n"
+        "2026-01-01 10:00:08 WARNING: msg 8\n"
+        "2026-01-01 10:00:09 WARNING: msg 9\n"
+        "2026-01-01 10:00:10 ERROR: msg 10\n");
 
     const json orderingConfig = {
         {"filterRules", {
             {{"field", "line_number"}, {"op", "GREATER_THAN"}, {"value", "2"}},
-            {{"field", "level"}, {"op", "GREATER_THAN"}, {"value", "INFO"}},
+            {{"field", "level"}, {"op", "GREATER_THAN"}, {"value", "TRACE"}},
             {{"field", "level"}, {"op", "NOT_CONTAINS"}, {"value", "DEBUG"}},
-            {{"field", "timestamp"}, {"op", "GREATER_THAN_OR_EQUAL"}, {"value", "2026-01-01 10:00:09"}},
+            {{"field", "timestamp"}, {"op", "GREATER_THAN_OR_EQUAL"}, {"value", "2026-01-01T10:00:09Z"}},
         }},
         {"exportSettings", {{"textFormatString", "{lineNumber} {level} {message}"}}},
     };
@@ -971,7 +981,7 @@ TEST(CliConfigFileTest, FilterRulesSupportTypedRelationalComparisons) {
     ASSERT_FALSE(res.timedOut);
     ASSERT_EQ(res.exitCode, 0) << res.err;
     EXPECT_TRUE(res.err.empty()) << res.err;
-    EXPECT_EQ(res.out, "9 ERROR msg 9\n10 ERROR msg 10\n");
+    EXPECT_EQ(res.out, "9 WARNING msg 9\n10 ERROR msg 10\n");
 
     const json idAndAutoConfig = {
         {"lineParsePattern", R"(^(\d+) (\d+) (.*)$)"},

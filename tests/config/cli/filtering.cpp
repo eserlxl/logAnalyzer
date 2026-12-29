@@ -101,14 +101,14 @@ TEST_F(CLIConfigTest, FilterStartTimeISO) {
 
 TEST_F(CLIConfigTest, FilterEndTimeRelative) {
     std::string time_str = "1 hour ago";
+    const auto before = std::chrono::system_clock::now();
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--end", time_str});
+    const auto after = std::chrono::system_clock::now();
     ASSERT_TRUE(result.has_value());
     auto& options = result.value().second;
     ASSERT_TRUE(options.endTime.has_value());
-
-    auto now = std::chrono::system_clock::now();
-    ASSERT_LT(options.endTime.value(), now);
-    ASSERT_GT(options.endTime.value(), now - std::chrono::hours(2));
+    EXPECT_GE(*options.endTime, before - std::chrono::hours(1));
+    EXPECT_LE(*options.endTime, after - std::chrono::hours(1));
 }
 
 TEST_F(CLIConfigTest, FilterDurationWithStartTime) {
@@ -290,13 +290,20 @@ TEST_F(CLIConfigTest, OffsetLargeValueAccepted) {
 }
 
 TEST_F(CLIConfigTest, SinceOption) {
-    auto result = parse({"log_analyzer", "dummy_log_file.log", "--since", "1h"});
-    ASSERT_TRUE(result.has_value());
-    auto& options = result.value().second;
-    ASSERT_TRUE(options.startTime.has_value());
-    auto now = std::chrono::system_clock::now();
-    ASSERT_LT(options.startTime.value(), now);
-    ASSERT_GT(options.startTime.value(), now - std::chrono::hours(2));
+    using namespace std::chrono;
+    for (const auto& [text, delta] : {std::pair{"1h", duration_cast<microseconds>(1h)},
+                                      std::pair{"350ms", duration_cast<microseconds>(350ms)},
+                                      std::pair{"1us", 1us}}) {
+        SCOPED_TRACE(text);
+        const auto before = system_clock::now();
+        const auto result = parse({"log_analyzer", "dummy_log_file.log", "--since", text});
+        const auto after = system_clock::now();
+        ASSERT_TRUE(result.has_value()) << result.error().toString();
+        const auto& options = result.value().second;
+        ASSERT_TRUE(options.startTime.has_value());
+        EXPECT_GE(*options.startTime, before - delta);
+        EXPECT_LE(*options.startTime, after - delta);
+    }
 }
 
 TEST_F(CLIConfigTest, SinceConflictsWithStart) {
@@ -328,13 +335,14 @@ TEST_F(CLIConfigTest, SinceWithEndTime) {
     std::string end_time_str = "2023-01-01 12:00:00";
     auto expectedEndTime = Utils::parseTime(end_time_str).value();
 
+    const auto before = std::chrono::system_clock::now();
     auto result = parse({"log_analyzer", "dummy_log_file.log", "--since", "1h", "--end", end_time_str});
+    const auto after = std::chrono::system_clock::now();
     ASSERT_TRUE(result.has_value());
     auto& options = result.value().second;
     ASSERT_TRUE(options.startTime.has_value());
-    auto now = std::chrono::system_clock::now();
-    ASSERT_LT(options.startTime.value(), now);
-    ASSERT_GT(options.startTime.value(), now - std::chrono::hours(2));
+    EXPECT_GE(*options.startTime, before - std::chrono::hours(1));
+    EXPECT_LE(*options.startTime, after - std::chrono::hours(1));
     ASSERT_TRUE(options.endTime.has_value());
     ASSERT_EQ(options.endTime.value(), expectedEndTime);
 }

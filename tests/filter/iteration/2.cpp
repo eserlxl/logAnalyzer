@@ -31,26 +31,26 @@ protected:
 
 // 1. AUTO type inference tests
 TEST_F(FilterIteration2Test, AutoTypeInference) {
-    LogEntry entry = createEntry("test message", {{"version", "1.2.3"}, {"ip", "192.168.1.1"}, {"count", "42"}, {"price", "19.99"}, {"active", "true"}});
+    LogEntry entry = createEntry("test message", {{"version", "1.10.0"}, {"ip", "::1"}, {"count", "100"}, {"price", "9.99"}, {"active", "TRUE"}});
 
     // Version
-    auto condVer = FilterCondition::createCustomTyped("version", FilterOperator::GREATER_THAN, "1.0.0", FilterValueType::AUTO).value();
+    auto condVer = FilterCondition::createCustomTyped("version", FilterOperator::GREATER_THAN, "1.9.0", FilterValueType::AUTO).value();
     EXPECT_TRUE(FilterExpression(condVer).evaluate(entry).value());
 
     // IP Address
-    auto condIp = FilterCondition::createCustomTyped("ip", FilterOperator::EQUALS, "192.168.1.1", FilterValueType::AUTO).value();
+    auto condIp = FilterCondition::createCustomTyped("ip", FilterOperator::EQUALS, "0::1", FilterValueType::AUTO).value();
     EXPECT_TRUE(FilterExpression(condIp).evaluate(entry).value());
 
     // INT
-    auto condInt = FilterCondition::createCustomTyped("count", FilterOperator::GREATER_THAN, "40", FilterValueType::AUTO).value();
+    auto condInt = FilterCondition::createCustomTyped("count", FilterOperator::GREATER_THAN, "20", FilterValueType::AUTO).value();
     EXPECT_TRUE(FilterExpression(condInt).evaluate(entry).value());
 
     // DOUBLE
-    auto condDouble = FilterCondition::createCustomTyped("price", FilterOperator::LESS_THAN, "20.0", FilterValueType::AUTO).value();
+    auto condDouble = FilterCondition::createCustomTyped("price", FilterOperator::LESS_THAN, "10.0", FilterValueType::AUTO).value();
     EXPECT_TRUE(FilterExpression(condDouble).evaluate(entry).value());
 
     // BOOL
-    auto condBool = FilterCondition::createCustomTyped("active", FilterOperator::EQUALS, "true", FilterValueType::AUTO).value();
+    auto condBool = FilterCondition::createCustomTyped("active", FilterOperator::EQUALS, "true", FilterValueType::AUTO, true).value();
     EXPECT_TRUE(FilterExpression(condBool).evaluate(entry).value());
 }
 

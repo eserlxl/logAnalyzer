@@ -265,10 +265,10 @@ TEST(ExporterJsonTest, EmptySourceFileAndMessage) {
 TEST(ExporterJsonTest, BoundaryValuesForIdAndLineNumber) {
     Exporter exporter;
     std::vector<LogEntry> entries;
-    LogEntry entry1 = createLogEntry(0, LogLevel::INFO, "ID Zero", std::nullopt, std::map<std::string, std::string>{}, "", 0);
+    LogEntry entry1 = createLogEntry(0, LogLevel::INFO, "ID Zero", std::nullopt, std::map<std::string, std::string>{}, "", std::numeric_limits<size_t>::max());
     entries.push_back(entry1);
 
-    LogEntry entry2 = createLogEntry(std::numeric_limits<size_t>::max(), LogLevel::INFO, "Max ID", std::nullopt, std::map<std::string, std::string>{}, "", std::numeric_limits<size_t>::max());
+    LogEntry entry2 = createLogEntry(std::numeric_limits<size_t>::max(), LogLevel::INFO, "Max ID", std::nullopt, std::map<std::string, std::string>{}, "", 0);
     entries.push_back(entry2);
 
     std::stringstream ss;
@@ -289,14 +289,14 @@ TEST(ExporterJsonTest, BoundaryValuesForIdAndLineNumber) {
     
     ASSERT_NO_THROW(j["entries"][0].at("LINE_NUMBER"));
     ASSERT_TRUE(j["entries"][0].at("LINE_NUMBER").is_number_integer()); // Ensure it's an integer
-    ASSERT_EQ(j["entries"][0].at("LINE_NUMBER").get<size_t>(), 0);
+    ASSERT_EQ(j["entries"][0].at("LINE_NUMBER").get<size_t>(), std::numeric_limits<size_t>::max());
     // Entry 2
     ASSERT_TRUE(j["entries"][1].contains("ID"));
     ASSERT_EQ(j["entries"][1]["ID"], std::numeric_limits<size_t>::max());
     
     ASSERT_NO_THROW(j["entries"][1].at("LINE_NUMBER"));
     ASSERT_TRUE(j["entries"][1].at("LINE_NUMBER").is_number_integer()); // Ensure it's an integer
-    ASSERT_EQ(j["entries"][1].at("LINE_NUMBER").get<size_t>(), std::numeric_limits<size_t>::max());
+    ASSERT_EQ(j["entries"][1].at("LINE_NUMBER").get<size_t>(), 0);
 }
 
 // Structured-field values that are valid JSON expand into a nested JSON object;

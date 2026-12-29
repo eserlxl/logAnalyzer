@@ -369,10 +369,13 @@ TEST_F(GeneratorsTest, FieldWarningUsesPhysicalStartLineEvenWithMappedLineNumber
     ASSERT_TRUE(analyzer.setSettings(settings));
     std::istringstream input("789 BOGUS failed\n  detail\n");
     testing::internal::CaptureStderr();
+    size_t count = 0;
     for (const auto& entry : analyzer.streamAnalyze(input, "input", ParserErrorAction::Warn)) {
+        ++count;
         EXPECT_EQ(entry.sourceLineNumber, 789u);
     }
     const auto warning = testing::internal::GetCapturedStderr();
+    EXPECT_EQ(count, 1u);
     EXPECT_TRUE(warning.contains("line 1 in input")) << warning;
     EXPECT_FALSE(warning.contains("line 789"));
 }

@@ -582,7 +582,7 @@ TEST_F(FilterTestFixture, EvaluateStringOperatorsEdgeCases) {
     // STARTS_WITH
     EXPECT_TRUE(createExpr(LogEntryField::MESSAGE, FilterOperator::STARTS_WITH, "  leading", FilterValueType::STRING, true).evaluate(entry).value_or(false));
     EXPECT_FALSE(createExpr(LogEntryField::MESSAGE, FilterOperator::STARTS_WITH, "leading", FilterValueType::STRING, true).evaluate(entry).value_or(true)); // Doesn't start with "leading"
-    EXPECT_TRUE(createExpr(LogEntryField::MESSAGE, FilterOperator::STARTS_WITH, "  leading", FilterValueType::STRING, false).evaluate(entry).value_or(false)); // CI match
+    EXPECT_TRUE(createExpr(LogEntryField::MESSAGE, FilterOperator::STARTS_WITH, "  LEADING", FilterValueType::STRING, false).evaluate(entry).value_or(false)); // CI match
 
     // ENDS_WITH
     EXPECT_TRUE(createExpr(LogEntryField::MESSAGE, FilterOperator::ENDS_WITH, "spaces  ", FilterValueType::STRING, true).evaluate(entry).value_or(false));

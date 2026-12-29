@@ -126,6 +126,7 @@ TEST(CliEncodingTest, StatisticsReplaceMalformedUtf8InBothModes) {
 
         args.insert(args.end(), {"--stats-output", statsPath});
         if (stream) args.insert(args.end(), {"--stats-interval", "1"});
+        std::filesystem::remove(statsPath);
         const auto statsFile = runProgram(args, utcOptions);
         ASSERT_EQ(statsFile.exitCode, 0) << statsFile.err;
         std::ifstream file(statsPath);
@@ -135,6 +136,7 @@ TEST(CliEncodingTest, StatisticsReplaceMalformedUtf8InBothModes) {
     }
 
     const auto threePath = directory.write("three.log", logLine + logLine + logLine);
+    std::filesystem::remove(statsPath);
     const auto interval = runProgram(
         {threePath, "--stream", "--stats", "unique_messages",
          "--stats-output", statsPath, "--stats-interval", "2"},
@@ -161,6 +163,7 @@ TEST(CliEncodingTest, StatisticsCombineMalformedMessagesWithoutChangingText) {
         SCOPED_TRACE(stream);
         std::vector<std::string> args{path, "--stats", "unique_messages", "--stats-output", output};
         if (stream) args.insert(args.end(), {"--stream", "--stats-interval", "2"});
+        std::filesystem::remove(output);
         const auto result = runProgram(args, utcOptions);
         ASSERT_EQ(result.exitCode, 0) << result.err;
         EXPECT_EQ(result.out, input);
@@ -193,6 +196,7 @@ TEST(CliEncodingTest, TopReportsCombineRepairedLabelsWithoutChangingCsv) {
             "--stats", "top_messages:1", "--stats-output", output,
             "--stats", "type=top_n_field_values,target_field=custom,custom_field_key=user,top_n=1"};
         if (stream) args.insert(args.end(), {"--stream", "--stats-interval", "9"});
+        std::filesystem::remove(output);
         const auto result = runProgram(args, utcOptions);
         ASSERT_EQ(result.exitCode, 0) << result.err;
         EXPECT_EQ(result.out, csv);
