@@ -216,7 +216,6 @@ public:
     // Returns whether any entry has the field. Without it, the order stays.
     static bool sortByCustomField(std::span<LogEntry> entries, const std::string& key, filter::SortOrder order);
 
-    // Helper methods used by IO.cpp
     void setDefaultFieldMappings(LogAnalyzerSettings& settings);
     std::pair<std::vector<LogEntry>, AnalysisReport> parseAndReport(
         std::istream& is, 

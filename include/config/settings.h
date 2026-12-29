@@ -16,12 +16,10 @@
 #include <set>
 #include <string_view>
 #include <expected>
-#include "core/CaseInsensitiveLess.h" // Include for LogAnalyzer::CaseInsensitiveLess
+#include "core/CaseInsensitiveLess.h"
 #include <filesystem>
 
 
-// Define DEFAULT_LOG_REGEX_PATTERN directly in LogAnalyzerConfig.h or a common header
-// to avoid circular dependency with LogAnalyzer.h
 constexpr std::string_view DEFAULT_LOG_REGEX_PATTERN_INTERNAL = R"(^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$)";
 
 namespace config_keys {
@@ -83,8 +81,10 @@ struct LogAnalyzerSettings {
 
     /**
      * Merges settings from 'other' into this object.
-     * Scalar values (strings, bools, optionals) in 'other' will overwrite current values if set.
-     * Collections (vectors, maps) will be merged (upserted or appended) with the existing collections.
+     * Scalar values that are set in 'other' overwrite the current ones, but a pattern or a list of
+     * mappings equal to the built-in one leaves the current one, and the version is ignored.
+     * Mappings and custom levels are updated, filter rules and statistics are appended, and a list of
+     * export fields replaces the current one.
      */
     void merge(const LogAnalyzerSettings& other);
 
@@ -93,7 +93,7 @@ struct LogAnalyzerSettings {
      */
     static LogAnalyzerSettings createDefault();
 
-    // Fluent API helpers for tests
+    // Setters that can be chained
     LogAnalyzerSettings& setLineParsePattern(std::string p) { lineParsePattern = std::move(p); return *this; }
     LogAnalyzerSettings& setCaseSensitiveParsing(bool b) { caseSensitiveParsing = b; return *this; }
     LogAnalyzerSettings& setLogEntryStartPattern(std::optional<std::string> p) {

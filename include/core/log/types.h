@@ -65,7 +65,7 @@ enum class LogEntryField {
 struct FieldMapping {
   std::variant<LogEntryField, std::string> field;
   std::optional<size_t> groupIndex; // Use std::optional to represent unset index
-  std::vector<std::string> formats; // Replaces 'format' for TIMESTAMP, used for kv delimiter for STRUCTURED_FIELD
+  std::vector<std::string> formats; // Time formats for TIMESTAMP, regexes of the key-value pairs for STRUCTURED_FIELD
   std::optional<std::string> customFieldType; // For custom fields, explicitly state the type if known (e.g., "int", "string", "datetime")
   using KvPattern = std::shared_ptr<const std::regex>;
   KvPattern compiledKvPattern; // The first pattern remains available to single-pattern callers.
@@ -141,7 +141,7 @@ struct FieldMapping {
   }
 };
 
-// Forward declarations to break circular dependency with Utils.h
+// Forward declarations to break circular dependency with utils/core.h
 namespace Utils {
     std::string logEntryFieldToString(LogEntryField field);
     LogEntryField stringToLogEntryField(const std::string& fieldStr);

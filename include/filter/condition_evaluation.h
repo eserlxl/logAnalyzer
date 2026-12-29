@@ -20,7 +20,7 @@ std::partial_ordering compareNumbers(const FilterNumber& field, const FilterNumb
 } // namespace detail
 
 // Internal helper to evaluate a single condition
-// Exposed for splitting implementation from Expression.cpp
+// Exposed for splitting the implementation from src/filter/expression.cpp
 ErrorCode::Result<bool> evaluateCondition(const FilterCondition& cond, const LogEntry& entry);
 
 // Helper to get value from a log entry based on condition field

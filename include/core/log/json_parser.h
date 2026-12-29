@@ -27,7 +27,6 @@ public:
                        const std::function<void(ErrorCode::Result<LogEntry>)>& onEntry,
                        const std::string& sourceFile) override;
 
-    // These are not applicable for a pure JSON parser that doesn't use regex patterns
     std::string getPatternString() const override { return "json"; }
     const std::vector<FieldMapping>& getFieldMappings() const override { return fieldMappings_; }
     const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& getCustomLevelMappings() const override { return customLevelMappings_; }

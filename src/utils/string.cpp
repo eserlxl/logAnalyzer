@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Eser KUBALI
 
-#include "utils/string.h" // Explicitly include String.h
+#include "utils/string.h"
 #include "utils/core.h" // Includes all necessary declarations for Utils namespace
 #include "log_json.h"
 #include <algorithm>
@@ -286,7 +286,7 @@ std::string escapeJsonString(const std::string& input) {
                     int num_bytes = 0;
 
                     // Determine the number of bytes in the UTF-8 sequence
-                    if ((c & 0x80) == 0) { // 1-byte sequence (0xxxxxxx) - already handled above (c <= 0x7E)
+                    if ((c & 0x80) == 0) { // 1-byte sequence (0xxxxxxx), here only DEL
                         num_bytes = 1;
                         code_point = c;
                     } else if ((c & 0xE0) == 0xC0) { // 2-byte sequence (110xxxxx 10xxxxxx)

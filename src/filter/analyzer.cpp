@@ -114,7 +114,6 @@ ErrorCode::Result<std::vector<LogEntry>> LogAnalyzer::getFilteredEntries(const f
 ErrorCode::Result<std::vector<LogEntry>> LogAnalyzer::getFilteredEntries_NoLock(const filter::FilterExpression& expression) const {
     auto validationResult = expression.validate();
     if (!validationResult) {
-        // Use InvalidArgument as a proxy for Validation Error if not defined
         return std::unexpected(validationResult.error());
     }
 

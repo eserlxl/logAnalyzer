@@ -6,7 +6,7 @@
 #include "config/common_types.h"
 #include "core/log/parser_utils.h"
 #include "export/core.h"
-#include "filter/types.h" // Include FilterTypes.h for SortBy, SortOrder
+#include "filter/types.h" // For SortBy, SortOrder
 #include "stats/core.h"
 #include <charconv>
 #include <map>
@@ -19,7 +19,7 @@
 
 namespace Utils {
 
-// LogLevel functions (now correctly declared in LogTypes.h within Utils namespace)
+// LogLevel functions (declared in core/log/types.h)
 LogLevel stringToLogLevel(const std::string &levelStr) {
     const auto it = Config::LogLevelMap.find(levelStr);
     return it != Config::LogLevelMap.end() ? it->second : LogLevel::UNKNOWN;

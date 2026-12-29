@@ -166,7 +166,7 @@ public:
     void reset() override { _counts.clear(); }
 
 private:
-    std::string _targetFieldName; // "level", "message", "sourceFile", or "customFields"
+    std::string _targetFieldName; // As normalizeTargetFieldName() returns it
     std::string _customFieldKey;  // Only used if _targetFieldName is "customFields"
     std::map<std::string, size_t> _counts; // Stores string representation of field values and their counts
 };
@@ -190,7 +190,7 @@ public:
 
 private:
     int _topN;
-    std::string _targetFieldName; // "level", "message", "sourceFile", or "customFields"
+    std::string _targetFieldName; // As normalizeTargetFieldName() returns it
     std::string _customFieldKey;  // Only used if _targetFieldName is "customFields"
     std::map<std::string, size_t> _counts; // Stores string representation of field values and their counts
 };

@@ -49,12 +49,12 @@ namespace AnsiColor {
 // Constant for stdin file path representation
 inline constexpr std::string_view STDIN_FILE_PATH = "-"; // Made inline constexpr
 
-// --- General Utilities (from Utils.cpp) ---
+// --- General Utilities ---
 // File System Utilities
 bool fileExists(const std::string& filePath);
 
 // --- Time Utilities ---
-// Provided by utils/Time.h
+// Provided by utils/time.h
 
 std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view sizeStr);
 
@@ -65,7 +65,7 @@ size_t generateLogEntryId(const std::string& sourceFile, size_t lineNumber, std:
 std::string logEntryFieldToString(LogEntryField field);
 LogEntryField stringToLogEntryField(const std::string& fieldStr);
 
-// LogLevel functions are declared in LogTypes.h inside namespace Utils
+// LogLevel functions are declared in core/log/types.h inside namespace Utils
 
 std::string exportFormatToString(ExportFormat format);
 std::optional<ExportFormat> stringToExportFormat(const std::string& formatStr);

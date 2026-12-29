@@ -6,7 +6,7 @@
 
 #include "core/log/types.h" // Includes LogEntryField, FieldMapping, etc.
 #include "core/error.h" // For Error struct and Result alias
-#include "core/CaseInsensitiveLess.h" // For LogAnalyzer::LogAnalyzerInternal::CaseInsensitiveLess
+#include "core/CaseInsensitiveLess.h"
 #include <functional>
 #include <istream>
 #include <map>
