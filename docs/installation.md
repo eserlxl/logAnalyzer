@@ -99,8 +99,8 @@ tree. Keep the relative layout of `CMAKE_INSTALL_BINDIR` and `CMAKE_INSTALL_LIBD
 intact. Setting `CMAKE_INSTALL_RPATH` (even to an empty value), `CMAKE_SKIP_RPATH`
 or `CMAKE_SKIP_INSTALL_RPATH` lets packagers control library lookup.
 
-By default the library installs headers in `include` under the prefix.
-To use a sibling directory such as `headers`, configure the build with
+By default the library installs its headers in `include/logAnalyzer` under the prefix.
+To use `headers/logAnalyzer`, configure the build with
 `-DCMAKE_INSTALL_INCLUDEDIR=headers`. In either layout, consumers can use
 `find_package(logAnalyzer CONFIG REQUIRED)` and link `logAnalyzer::LogAnalyzerLib`
 to include `<analyzer/core.h>` without adding include paths. For the personal

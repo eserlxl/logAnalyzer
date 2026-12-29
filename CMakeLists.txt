@@ -281,9 +281,10 @@ install(TARGETS LogAnalyzerLib
     EXPORT logAnalyzerTargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/logAnalyzer
 )
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+# Names such as core/ and utils/ are too general for a shared include directory.
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/logAnalyzer)
 
 get_target_property(_library_type LogAnalyzerLib TYPE)
 get_target_property(_cli11_type CLI11::CLI11 TYPE)
