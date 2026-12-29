@@ -32,6 +32,56 @@ TEST_F(ConfigValidationTest, DefaultRegexPatternCompiles) {
     });
 }
 
+TEST_F(ConfigValidationTest, VersionAndLevelKeysRejectBlanksButAllowAnEmptyLevelKey) {
+    settings.customLogLevelMappings[""] = LogLevel::INFO;
+    EXPECT_TRUE(settings.validate().empty());
+    EXPECT_TRUE(LogAnalyzerSettings::fromJson(settings.toJson()));
+
+    for (const auto* version : {"", " \t\n"}) {
+        settings.version = version;
+        EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("version")));
+        EXPECT_FALSE(LogAnalyzerSettings::fromJson(settings.toJson()));
+    }
+    settings.version = "1.0";
+    settings.customLogLevelMappings[" \t"] = LogLevel::WARNING;
+    EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("customLogLevelMappings")));
+    EXPECT_FALSE(LogAnalyzerSettings::fromJson(settings.toJson()));
+}
+
+TEST_F(ConfigValidationTest, ExportValuesMustPassTheSameChecksAsJson) {
+    auto& output = settings.exportSettings;
+    output.format = ExportFormat::CSV;
+    const auto rejected = [&](const char* key) {
+        EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr(key)));
+        EXPECT_FALSE(LogAnalyzerSettings::fromJson(settings.toJson()));
+    };
+    for (const char separator : {'"', '\r', '\n', '\0'}) {
+        output.separator = separator;
+        rejected("separator");
+    }
+    output.separator = '\t';
+    output.outputPath = "";
+    rejected("outputPath");
+    output.outputPath = std::string("a\0b", 3);
+    rejected("outputPath");
+    output.outputPath.reset();
+    output.format = ExportFormat::UNKNOWN;
+    rejected("format");
+    output.format = ExportFormat::CSV;
+    output.jsonIndent = -1;
+    output.fieldsToExport = {{LogEntryField::TIMESTAMP, "time", "%Y"}};
+    EXPECT_TRUE(settings.validate().empty());
+    EXPECT_TRUE(LogAnalyzerSettings::fromJson(settings.toJson()));
+
+    for (const ExportFieldMapping& field : {ExportFieldMapping(LogEntryField::TIMESTAMP, "", " \t"),
+                                            ExportFieldMapping(LogEntryField::TIMESTAMP, "", ""),
+                                            ExportFieldMapping(LogEntryField::LEVEL, "", "%Y"),
+                                            ExportFieldMapping("ms", "", "%Y")}) {
+        output.fieldsToExport = {field};
+        rejected("datetimeFormat");
+    }
+}
+
 TEST_F(ConfigValidationTest, Validate_InvalidRegexPattern) {
     settings.lineParsePattern = "[invalid regex";
     settings.logEntryStartPattern = "*start";

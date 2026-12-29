@@ -301,9 +301,6 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
 
         if (const auto* version = find("version", Type::string, "string")) {
             settings.version = Utils::trim(version->get<std::string>());
-            if (settings.version.empty()) {
-                errors.push_back("Invalid value for 'version'. Expected non-empty string.");
-            }
         }
         if (const auto* pattern = find("lineParsePattern", Type::string, "string")) {
             settings.lineParsePattern = pattern->get<std::string>();
@@ -317,17 +314,14 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
         }
         if (const auto* levels = find("customLogLevelMappings", Type::object, "object")) {
             for (auto const& [levelStr, levelVal] : levels->items()) {
-                const std::string normalizedKey = Utils::trim(levelStr);
-                if (normalizedKey.empty() && !levelStr.empty()) {
-                    errors.push_back("Invalid customLogLevelMappings key: key cannot be blank.");
-                    continue;
-                }
                 if (levelVal.is_string()) {
                     const auto level = Config::logLevelMap().find(Utils::trim(levelVal.get<std::string>()));
                     if (level == Config::logLevelMap().end()) {
                         errors.push_back("Invalid custom log level string '" + levelVal.get<std::string>() + "' for key '" + levelStr + "'.");
                     } else {
-                        settings.customLogLevelMappings[normalizedKey] = level->second;
+                        // Preserve blanks until validation can distinguish them from the valid empty key.
+                        const auto normalizedKey = Utils::trim(levelStr);
+                        settings.customLogLevelMappings[normalizedKey.empty() ? levelStr : normalizedKey] = level->second;
                     }
                 } else {
                     errors.push_back("Invalid type for customLogLevelMapping value for key '" + levelStr + "'. Expected string.");

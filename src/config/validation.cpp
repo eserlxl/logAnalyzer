@@ -13,6 +13,10 @@
 
 using stats::detail::normalizeTargetFieldName;
 
+namespace LogAnalyzerInternal {
+std::vector<std::string> validateExportSettings(const ExportSettings& settings);
+}
+
 namespace {
 
 template <typename T>
@@ -33,7 +37,15 @@ void validateOptionalPositiveIntParam(const StatisticConfig& sc,
 } // namespace
 
 std::vector<std::string> LogAnalyzerSettings::validate() const {
-    std::vector<std::string> errors;
+    auto errors = LogAnalyzerInternal::validateExportSettings(exportSettings);
+    if (Utils::trim(version).empty()) {
+        errors.push_back("Invalid value for 'version'. Expected non-empty string.");
+    }
+    for (const auto& [key, level] : customLogLevelMappings) {
+        if (!key.empty() && Utils::trim(key).empty()) {
+            errors.push_back("Invalid customLogLevelMappings key: key cannot be blank.");
+        }
+    }
 
     // Validate regex patterns
     std::optional<size_t> groupCount;

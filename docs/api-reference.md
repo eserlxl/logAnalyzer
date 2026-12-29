@@ -54,7 +54,7 @@ only in C++ and has no JSON configuration key.
 - `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)` parses and validates a JSON string. It rejects a non-empty `includes` list because the string has no file path. Use `fromFile` to load includes.
 - `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones. A mapping with only a `key` leaves those with only a `groupIndex` alone, and the other way round.
 - `std::string toJson() const`: Serializes settings to JSON.
-- `std::vector<std::string> validate() const`: Returns validation error messages (empty when valid).
+- `std::vector<std::string> validate() const` returns an empty vector for valid settings or a list of errors. The version must contain a nonblank character. An empty level key maps entries without a level. A key containing only whitespace is invalid.
 - `setLineParsePattern(std::string p)`: Sets the regex for parsing lines. It must match the whole line.
 - `setCaseSensitiveParsing(bool b)`: Enables or disables case sensitivity for parsing.
 - `setLogEntryStartPattern(std::optional<std::string> p)`: Sets the regex for multi-line entry starts (`""` clears it).
@@ -294,6 +294,10 @@ To build a tree in C++, combine `filter::FilterExpression::makeCondition` leaves
 `makeAnd`, `makeOr` and `makeNot` of the same class. For existing `FilterCriteria`,
 use `createFilterExpressionFromCriteria()`.
 
+`FilterCondition::validate()` rejects `LogEntryField::UNKNOWN` and `FilterValueType::UNKNOWN`,
+including in presence tests and lists. Use `FilterCondition::createCustomString("UNKNOWN", ...)` for a custom
+field named `UNKNOWN`. The level `LogLevel::UNKNOWN` remains valid.
+
 The query generators own their filters and projections from the time of the call.
 You can pass temporaries or change the original arguments before iteration.
 Keep the analyzer alive during iteration. The filtered generators take a snapshot
@@ -358,6 +362,11 @@ entry by entry: call `write` for each entry and `end` once. For CSV, set `fields
 and call `exportCsvHeader` once with the same fields, separator and `logControls`. Without `fieldsToExport`
 there is no header, and each row holds the custom fields of its own entry.
 The CLI opens `outputPath` in either mode and applies `sortBy` and `sortOrder` before batch export.
+
+`LogAnalyzerSettings::validate()` rejects `ExportFormat::UNKNOWN` and empty or NUL-containing
+output paths. Leave `outputPath` unset for standard output. A tab is a valid CSV separator.
+Double quotes, CR, LF and NUL are invalid separators. Only a `TIMESTAMP` field accepts
+`datetimeFormat`, and a supplied format must contain a nonblank character.
 
 | Output | `ExportSettings` members |
 | :--- | :--- |

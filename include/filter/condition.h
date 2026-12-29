@@ -281,6 +281,12 @@ struct FilterCondition {
         if (field == LogEntryField::RAW) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "RAW is a field of exports only."));
         }
+        if (field == LogEntryField::UNKNOWN) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "FilterCondition has an unrecognized field."));
+        }
+        if (valueType == FilterValueType::UNKNOWN) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Unrecognized value_type: UNKNOWN"));
+        }
         const auto* text = std::get_if<std::string>(&value);
         if (op == FilterOperator::IN || op == FilterOperator::NOT_IN) {
             auto* values = std::get_if<std::vector<std::string>>(&value);

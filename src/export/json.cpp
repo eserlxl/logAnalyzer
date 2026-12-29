@@ -67,6 +67,23 @@ void to_json(nlohmann::json& j, const ExportFieldMapping& efm) {
     }
 }
 
+namespace {
+
+std::expected<void, std::string> validateDatetimeFormat(const ExportFieldMapping& mapping) {
+    if (!mapping.datetimeFormat) return {};
+    if (Utils::trim(*mapping.datetimeFormat).empty()) {
+        return std::unexpected("ExportFieldMapping 'datetimeFormat' cannot be empty.");
+    }
+    const auto* field = std::get_if<LogEntryField>(&mapping.field);
+    if (!field) return std::unexpected("ExportFieldMapping 'datetimeFormat' is not supported for custom fields.");
+    if (*field != LogEntryField::TIMESTAMP) {
+        return std::unexpected("ExportFieldMapping 'datetimeFormat' is only valid for TIMESTAMP field.");
+    }
+    return {};
+}
+
+} // namespace
+
 void from_json(const nlohmann::json& j, ExportFieldMapping& efm) {
     if (!j.is_object()) {
         throw ExportException("ExportFieldMapping must be a JSON object.");
@@ -96,14 +113,7 @@ void from_json(const nlohmann::json& j, ExportFieldMapping& efm) {
             throw ExportException("ExportFieldMapping has invalid 'datetimeFormat' type; expected string or null.");
         }
         efm.datetimeFormat = Utils::trim(it->get<std::string>());
-        if (efm.datetimeFormat->empty()) {
-            throw ExportException("ExportFieldMapping 'datetimeFormat' cannot be empty.");
-        }
-        const auto* field = std::get_if<LogEntryField>(&efm.field);
-        if (!field) throw ExportException("ExportFieldMapping 'datetimeFormat' is not supported for custom fields.");
-        if (*field != LogEntryField::TIMESTAMP) {
-            throw ExportException("ExportFieldMapping 'datetimeFormat' is only valid for TIMESTAMP field.");
-        }
+        if (auto result = validateDatetimeFormat(efm); !result) throw ExportException(result.error());
     }
 }
 
@@ -256,6 +266,26 @@ void to_json(nlohmann::json& j, const ExportSettings& es) {
     }
 }
 
+namespace LogAnalyzerInternal {
+
+std::vector<std::string> validateExportSettings(const ExportSettings& es) {
+    std::vector<std::string> errors;
+    if (es.outputPath) {
+        if (es.outputPath->empty()) errors.emplace_back("'outputPath' cannot be empty. Use null for standard output.");
+        if (es.outputPath->contains('\0')) errors.emplace_back("'outputPath' cannot contain a NUL byte.");
+    }
+    for (const auto& mapping : es.fieldsToExport) {
+        if (auto result = validateDatetimeFormat(mapping); !result) errors.push_back(std::move(result.error()));
+    }
+    if (es.format == ExportFormat::UNKNOWN) errors.emplace_back("Invalid format string provided.");
+    if (es.separator == '"' || es.separator == '\r' || es.separator == '\n' || es.separator == '\0') {
+        errors.emplace_back("'separator' cannot be a double quote, CR, LF or NUL.");
+    }
+    return errors;
+}
+
+} // namespace LogAnalyzerInternal
+
 void from_json(const nlohmann::json& j, ExportSettings& es) {
     if (!j.is_object()) {
         throw ExportException("ExportSettings must be a JSON object.");
@@ -264,8 +294,6 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
     if (const auto it = j.find("outputPath"); it != j.end() && !it->is_null()) {
         const auto* path = it->get_ptr<const std::string*>();
         if (!path) throw ExportException("'outputPath' must be a string or null.");
-        if (path->empty()) throw ExportException("'outputPath' cannot be empty. Use null for standard output.");
-        if (path->contains('\0')) throw ExportException("'outputPath' cannot contain a NUL byte.");
         es.outputPath = *path;
     }
     if (const auto it = j.find("fieldsToExport"); it != j.end() && !it->is_null()) {
@@ -274,8 +302,7 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
     }
     if (const auto it = j.find("format"); it != j.end() && !it->is_null()) {
         if (!it->is_string()) throw ExportException("'format' must be a string or null.");
-        es.format = Utils::stringToExportFormat(Utils::trim(it->get<std::string>()));
-        if (!es.format) throw ExportException("Invalid format string provided.");
+        es.format = Utils::stringToExportFormat(Utils::trim(it->get<std::string>())).value_or(ExportFormat::UNKNOWN);
     }
     if (const auto it = j.find("includeHeader"); it != j.end() && !it->is_null()) {
         if (!it->is_boolean()) throw ExportException("'includeHeader' must be a boolean or null.");
@@ -294,11 +321,7 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         if (!value || value->size() != 1) {
             throw ExportException("'separator' must be a single-character string or null.");
         }
-        const char sep = value->front();
-        if (sep == '"' || sep == '\r' || sep == '\n' || sep == '\0') {
-            throw ExportException("'separator' cannot be a double quote, CR, LF or NUL.");
-        }
-        es.separator = sep;
+        es.separator = value->front();
     }
     if (const auto it = j.find("textFormatString"); it != j.end() && !it->is_null()) {
         if (!it->is_string()) throw ExportException("'textFormatString' must be a string or null.");
@@ -334,5 +357,8 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
             throw ExportException("'includeSummary' must be a boolean or null.");
         }
         es.includeSummary = it->get<bool>();
+    }
+    if (auto errors = LogAnalyzerInternal::validateExportSettings(es); !errors.empty()) {
+        throw ExportException(errors.front());
     }
 }

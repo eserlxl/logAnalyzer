@@ -179,6 +179,32 @@ TEST_F(FilterTest, KeywordFilterSpecialCharacters) {
     EXPECT_FALSE(filter_regex_like.matches(entry4)); // Literal match fails (missing space? or exact content)
 }
 
+TEST_F(FilterTest, UnknownFieldEnumIsDistinctFromACustomKey) {
+    const auto field = Utils::stringToLogEntryField("no-such-field");
+    EXPECT_FALSE(FilterCondition::createString(field, FilterOperator::EQUALS, "ok"));
+    EXPECT_FALSE(FilterCondition::createString(field, FilterOperator::IS_ABSENT, ""));
+
+    auto entry = createLogEntry(1, "app.log", now, LogLevel::UNKNOWN, "ok", {{"UNKNOWN", "ok"}});
+    const auto custom = FilterCondition::createCustomString("UNKNOWN", FilterOperator::EQUALS, "ok");
+    ASSERT_TRUE(custom);
+    const FilterExpression original(*custom);
+    EXPECT_EQ(original.evaluate(entry), true);
+    FilterExpression loaded;
+    ASSERT_TRUE(from_json(nlohmann::json(original), loaded));
+    EXPECT_EQ(loaded.evaluate(entry), true);
+    const auto level = parseQuery("level = UNKNOWN");
+    ASSERT_TRUE(level);
+    EXPECT_EQ(level->evaluate(entry), true);
+}
+
+TEST_F(FilterTest, PresenceAndListsRejectUnknownValueTypes) {
+    const auto field = LogEntryField::MESSAGE;
+    EXPECT_FALSE(FilterCondition::createTyped(field, FilterOperator::IS_PRESENT, "", FilterValueType::UNKNOWN));
+    EXPECT_FALSE(FilterCondition::createTyped(field, FilterOperator::IN, R"(["ok"])", FilterValueType::UNKNOWN));
+    EXPECT_TRUE(FilterCondition::createTyped(field, FilterOperator::IS_PRESENT, "", FilterValueType::AUTO));
+    EXPECT_TRUE(FilterCondition::createSet(field, FilterOperator::IN, {"ok"}));
+}
+
 // --- Composite and Exclusion Filters ---
 
 TEST_F(FilterTest, SimplifyPreservesInvalidGroups) {
