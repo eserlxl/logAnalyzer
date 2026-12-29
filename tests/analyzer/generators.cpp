@@ -672,6 +672,25 @@ TEST_F(GeneratorsTest, EmptyEntryCallbacksAreNotCalled) {
     EXPECT_EQ(messages, "first second ");
 }
 
+TEST_F(GeneratorsTest, TransformAppliesFunctionToEachEntry) {
+    std::istringstream input(kLog);
+    std::vector<LogEntry> transformed;
+    for (LogEntry entry : analyzer.transform(
+             analyzer.streamAnalyze(input, "input", kIgnore),
+             [](LogEntry e) {
+                 e.message = "changed:" + e.message;
+                 e.level = LogLevel::ERROR;
+                 return e;
+             })) {
+        transformed.push_back(std::move(entry));
+    }
+    ASSERT_EQ(transformed.size(), 2u);
+    EXPECT_EQ(transformed[0].message, "changed:first");
+    EXPECT_EQ(transformed[0].level, LogLevel::ERROR);
+    EXPECT_EQ(transformed[1].message, "changed:second");
+    EXPECT_EQ(transformed[1].level, LogLevel::ERROR);
+}
+
 TEST_F(GeneratorsTest, EmptyProgressCallbackIsIgnored) {
     std::istringstream input("2026-01-01 10:00:00 INFO: a\n");
     const auto report = analyzer.streamIn(input, "a.log", ParserErrorAction::Warn, std::nullopt, ProgressCallback{});

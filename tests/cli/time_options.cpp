@@ -293,6 +293,22 @@ TEST(CliTimeOptionsTest, SubsecondSinceSetsTheLowerBoundWithAnExplicitEnd) {
     }
 }
 
+TEST(CliTimeOptionsTest, SinceAloneKeepsFutureEntriesAndDropsOldOnes) {
+    TempDir tmp;
+    const auto logFile = tmp.write("app.log",
+        "2020-01-01 00:00:00 INFO: old\n"
+        "2099-01-01 00:00:00 INFO: future\n");
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> args{logFile, "--since", "1h", "--text-format", "{message}"};
+        if (stream) args.emplace_back("--stream");
+        const auto res = runProgram(args, {.env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
+        ASSERT_EQ(res.exitCode, 0) << res.err;
+        EXPECT_TRUE(res.err.empty()) << res.err;
+        EXPECT_EQ(res.out, "future\n");
+    }
+}
+
 TEST(CliTimeOptionsTest, SubsecondOverflowAndCalendarUnitErrorsKeepTheirDiagnostics) {
     TempDir tmp;
     const ProgramOptions options{.env = {"TZ=UTC", "HOME=" + tmp.path().string()}};

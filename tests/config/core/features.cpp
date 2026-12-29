@@ -230,6 +230,53 @@ TEST_F(ConfigCoreTest, LaterFilesOverrideAndRemoveLevelNamesIgnoringCase) {
     EXPECT_EQ(settings.customLogLevelMappings.at("OK"), LogLevel::INFO);
 }
 
+TEST_F(ConfigCoreTest, IncludingFileReplacesNonEmptyArraysFromIncludedFile) {
+    createTestFile(testDir / "base.json", R"({
+        "lineParsePattern": "^(\\S+) (\\w+) (.*)$",
+        "fieldMappings": [
+            {"field": "timestamp", "groupIndex": 1},
+            {"field": "level", "groupIndex": 2},
+            {"field": "message", "groupIndex": 3}
+        ],
+        "filterRules": [{"field": "level", "op": "EQUALS", "value": "ERROR"}],
+        "statisticConfigs": [{"type": "COUNT_BY_LEVEL"}],
+        "exportSettings": {
+            "fieldsToExport": [{"field": "timestamp"}, {"field": "level"}]
+        }
+    })");
+    const auto root = testDir / "root.json";
+    createTestFile(root, R"({
+        "includes": ["base.json"],
+        "fieldMappings": [{"field": "message", "groupIndex": 3}],
+        "filterRules": [{"field": "message", "op": "CONTAINS", "value": "ok"}],
+        "statisticConfigs": [{"type": "UNIQUE_MESSAGES"}],
+        "exportSettings": {
+            "fieldsToExport": [{"field": "message"}]
+        }
+    })");
+
+    LogAnalyzerSettings settings;
+    loadAndVerify(root, settings);
+    EXPECT_EQ(settings.lineParsePattern, "^(\\S+) (\\w+) (.*)$");
+
+    ASSERT_EQ(settings.fieldMappings.size(), 1u);
+    ASSERT_TRUE(std::holds_alternative<LogEntryField>(settings.fieldMappings[0].field));
+    EXPECT_EQ(std::get<LogEntryField>(settings.fieldMappings[0].field), LogEntryField::MESSAGE);
+    EXPECT_EQ(settings.fieldMappings[0].groupIndex, 3u);
+
+    ASSERT_EQ(settings.filterRules.size(), 1u);
+    EXPECT_EQ(settings.filterRules[0].field, LogEntryField::MESSAGE);
+    EXPECT_EQ(settings.filterRules[0].op, FilterOperator::CONTAINS);
+    EXPECT_EQ(settings.filterRules[0].value, "ok");
+
+    ASSERT_EQ(settings.statisticConfigs.size(), 1u);
+    EXPECT_EQ(settings.statisticConfigs[0].type, StatisticType::UNIQUE_MESSAGES);
+
+    ASSERT_EQ(settings.exportSettings.fieldsToExport.size(), 1u);
+    ASSERT_TRUE(std::holds_alternative<LogEntryField>(settings.exportSettings.fieldsToExport[0].field));
+    EXPECT_EQ(std::get<LogEntryField>(settings.exportSettings.fieldsToExport[0].field), LogEntryField::MESSAGE);
+}
+
 TEST_F(ConfigCoreTest, RejectsUnknownKeysBeforeIncludesAreMerged) {
     const auto root = testDir / "root.json";
     const auto included = testDir / "base.json";

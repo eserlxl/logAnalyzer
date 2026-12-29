@@ -182,6 +182,27 @@ TEST_F(LogAnalyzerStreamTest, VisitFileReportsParseAndOpenFailuresSeparately) {
     EXPECT_EQ(analyzer.getLastReportSnapshot().linesProcessed, 0u);
 }
 
+TEST_F(LogAnalyzerStreamTest, VisitFilePropagatesVisitorExceptions) {
+    std::string path = (std::filesystem::temp_directory_path() / "loganalyzer_visit_throw_XXXXXX").string();
+    const int fd = ::mkstemp(path.data());
+    ASSERT_GE(fd, 0);
+    ::close(fd);
+    struct Cleanup { std::string p; ~Cleanup() { std::filesystem::remove(p); } } cleanup{path};
+    std::ofstream(path) << "2026-01-01 10:00:00 INFO: first\n2026-01-01 10:00:01 INFO: second\n";
+
+    size_t calls = 0;
+    try {
+        (void)analyzer.visitFile(path, ParserErrorAction::Throw, [&](LogEntry&&) {
+            ++calls;
+            throw std::runtime_error("visitor failed");
+        });
+        FAIL() << "Expected std::runtime_error";
+    } catch (const std::runtime_error& err) {
+        EXPECT_STREQ(err.what(), "visitor failed");
+    }
+    EXPECT_EQ(calls, 1u);
+}
+
 TEST_F(LogAnalyzerStreamTest, AppendUpdatesLastReportSnapshot) {
     const std::string filePath = "test_append_last_report.log";
     {

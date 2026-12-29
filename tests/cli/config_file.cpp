@@ -941,6 +941,69 @@ TEST(CliConfigFileTest, PaddedStatisticsFlagsAgreeWithInlineParameters) {
     EXPECT_EQ(readOutput(output), reports);
 }
 
+TEST(CliConfigFileTest, StatsOutputWritesReportWhenNoEntriesMatchInBothModes) {
+    TempDir dir;
+    const auto log = dir.write("app.log", "2026-01-01 10:00:00 INFO: hello\n");
+    const auto output = (dir.path() / "stats.json").string();
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::filesystem::remove(output);
+        std::vector<std::string> args{log, "--level", "ERROR", "--stats", "count_by_level", "--stats-output", output};
+        if (stream) args.emplace_back("--stream");
+        const auto result = runProgram(args);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_TRUE(result.out.empty());
+        EXPECT_TRUE(result.err.empty()) << result.err;
+        const auto report = json::parse(readOutput(output));
+        EXPECT_EQ(report.at("name"), "log_level_count");
+        EXPECT_EQ(report.at("total_entries"), 0);
+        EXPECT_TRUE(report.at("counts").is_object());
+        EXPECT_TRUE(report.at("counts").empty());
+    }
+}
+
+TEST(CliConfigFileTest, StatsIntervalWarnsInBatchAndEmitsCumulativeReportsInStream) {
+    TempDir dir;
+    const std::string entries =
+        "2026-01-01 10:00:00 INFO: one\n"
+        "2026-01-01 10:00:01 INFO: two\n"
+        "2026-01-01 10:00:02 INFO: three\n"
+        "2026-01-01 10:00:03 INFO: four\n"
+        "2026-01-01 10:00:04 INFO: five\n";
+    const auto log = dir.write("app.log", entries + "2026-01-01 10:00:05 DEBUG: skipped\n");
+    const auto output = (dir.path() / "stats.json").string();
+
+    std::filesystem::remove(output);
+    const auto batch = runProgram({log, "--level", "INFO", "--stats", "count_by_level",
+        "--stats-interval", "2", "--stats-output", output});
+    ASSERT_EQ(batch.exitCode, 0) << batch.err;
+    EXPECT_EQ(batch.out, entries);
+    EXPECT_EQ(batch.err, "Warning: --stats-interval has no effect without --stream mode.\n");
+    const auto batchReport = json::parse(readOutput(output));
+    EXPECT_EQ(batchReport.at("total_entries"), 5);
+    EXPECT_EQ(batchReport.at("counts"), (json{{"INFO", 5}}));
+
+    std::filesystem::remove(output);
+    const auto streamed = runProgram({log, "--stream", "--level", "INFO", "--stats", "count_by_level",
+        "--stats-interval", "2", "--stats-output", output});
+    ASSERT_EQ(streamed.exitCode, 0) << streamed.err;
+    EXPECT_EQ(streamed.out, entries);
+    std::vector<json> periodic;
+    std::istringstream errLines(streamed.err);
+    for (std::string line; std::getline(errLines, line);) {
+        if (!line.empty()) periodic.push_back(json::parse(line));
+    }
+    ASSERT_EQ(periodic.size(), 2u) << streamed.err;
+    EXPECT_EQ(periodic[0].at("total_entries"), 2);
+    EXPECT_EQ(periodic[0].at("counts"), (json{{"INFO", 2}}));
+    EXPECT_EQ(periodic[1].at("total_entries"), 4);
+    EXPECT_EQ(periodic[1].at("counts"), (json{{"INFO", 4}}));
+
+    const auto finalReport = json::parse(readOutput(output));
+    EXPECT_EQ(finalReport.at("total_entries"), 5);
+    EXPECT_EQ(finalReport.at("counts"), (json{{"INFO", 5}}));
+}
+
 TEST(CliConfigFileTest, InvalidNumbersFailBeforeReadingAnOpenPipe) {
     for (const auto& args : {std::vector<std::string>{"-", "--stream", "--limit", " -1"},
                              {"-", "--stream", "--stats-interval", "18446744073709551616"}}) {

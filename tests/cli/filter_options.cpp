@@ -460,6 +460,35 @@ TEST(CliFilterOptionsTest, KeywordsAndRegexShareTheSelectedOperator) {
     EXPECT_EQ(both.out, warningBoth);
 }
 
+TEST(CliFilterOptionsTest, DefaultLogicIsAndInBothModes) {
+    TempDir dir;
+    const std::string onlyAlpha = "2026-01-01 10:00:00 INFO: alpha\n";
+    const std::string onlyBeta = "2026-01-01 10:00:01 INFO: beta\n";
+    const std::string bothKeywords = "2026-01-01 10:00:02 INFO: alpha beta\n";
+    const std::string onlyRegex = "2026-01-01 10:00:03 INFO: retry 3\n";
+    const std::string keywordAndRegex = "2026-01-01 10:00:04 INFO: alpha retry 4\n";
+    const auto path = dir.write("access.log", onlyAlpha + onlyBeta + bothKeywords + onlyRegex + keywordAndRegex);
+
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> keywords{path, "--keyword", "alpha", "--keyword", "beta"};
+        std::vector<std::string> mixed{path, "--keyword", "alpha", "--regex", R"(retry \d$)"};
+        if (stream) {
+            keywords.emplace_back("--stream");
+            mixed.emplace_back("--stream");
+        }
+        const auto kwResult = runProgram(keywords);
+        ASSERT_EQ(kwResult.exitCode, 0) << kwResult.err;
+        EXPECT_TRUE(kwResult.err.empty()) << kwResult.err;
+        EXPECT_EQ(kwResult.out, bothKeywords);
+
+        const auto mixedResult = runProgram(mixed);
+        ASSERT_EQ(mixedResult.exitCode, 0) << mixedResult.err;
+        EXPECT_TRUE(mixedResult.err.empty()) << mixedResult.err;
+        EXPECT_EQ(mixedResult.out, keywordAndRegex);
+    }
+}
+
 TEST(CliFilterOptionsTest, BracketedPatternsAndKeywordsStayIntact) {
     const std::string digit = "2026-01-01 10:00:00 INFO: 7\n";
     const std::string tag = "2026-01-01 10:00:01 INFO: [a,b]\n";

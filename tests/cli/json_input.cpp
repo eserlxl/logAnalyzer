@@ -277,6 +277,59 @@ TEST(CliJsonInputTest, FieldMapsReadTheKeysOfOtherPrograms) {
               "2026-01-01 10:00:00 INFO: Hello, {User}\n2026-01-01 10:00:01 ERROR: Failed\n");
 }
 
+TEST(CliJsonInputTest, DocumentedJsonLogRecipesParseTimeLevelAndMessage) {
+    TempDir dir;
+    const auto journalConfig = dir.write("journal.json", R"({
+        "fieldMappings": [
+            {"key": "__REALTIME_TIMESTAMP", "field": "timestamp"},
+            {"key": "PRIORITY", "field": "level"},
+            {"key": "MESSAGE", "field": "message"},
+            {"key": "_HOSTNAME", "field": "host"},
+            {"key": "SYSLOG_IDENTIFIER", "field": "module"}
+        ],
+        "customLogLevelMappings": {
+            "0": "FATAL", "1": "FATAL", "2": "CRITICAL", "3": "ERROR",
+            "4": "WARNING", "5": "INFO", "6": "INFO", "7": "DEBUG"
+        }
+    })");
+
+    const auto check = [&](std::vector<std::string> args, const std::string& input, const std::string& expected) {
+        args.insert(args.begin(), {"-", "--input-format", "json"});
+        const ProgramOptions opts{.input = input, .env = {"TZ=UTC", "HOME=" + dir.path().string()}};
+        for (const bool stream : {false, true}) {
+            auto runArgs = args;
+            if (stream) runArgs.emplace_back("--stream");
+            SCOPED_TRACE(::testing::PrintToString(runArgs));
+            const auto result = runProgram(runArgs, opts);
+            ASSERT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_TRUE(result.err.empty()) << result.err;
+            EXPECT_EQ(result.out, expected);
+        }
+    };
+
+    check({"--config", journalConfig, "--min-level", "ERROR",
+           "--text-format", "{timestamp} {level} {host} {module} {message}"},
+          R"({"__REALTIME_TIMESTAMP":"1767261600000000","PRIORITY":"6","MESSAGE":"ignored","_HOSTNAME":"web1","SYSLOG_IDENTIFIER":"sshd"})" "\n"
+          R"({"__REALTIME_TIMESTAMP":"1767261600123456","PRIORITY":"3","MESSAGE":"disk full","_HOSTNAME":"web1","SYSLOG_IDENTIFIER":"kernel"})" "\n"
+          R"({"__REALTIME_TIMESTAMP":"1767261601000000","PRIORITY":"2","MESSAGE":[65,10,66],"_HOSTNAME":"web1","SYSLOG_IDENTIFIER":"app"})" "\n",
+          "2026-01-01 10:00:00 ERROR web1 kernel disk full\n"
+          "2026-01-01 10:00:01 CRITICAL web1 app [65,10,66]\n");
+
+    check({"--field-map", "instant.epochSecond=timestamp", "--field-map", "loggerName=module",
+           "--text-format", "{timestamp} {level} {module} {message}"},
+          R"({"instant":{"epochSecond":1767261600,"nanoOfSecond":0},"level":"ERROR","loggerName":"com.example.App","message":"db down"})" "\n",
+          "2026-01-01 10:00:00 ERROR com.example.App db down\n");
+
+    check({"--field-map", "event=message"},
+          R"({"timestamp":"2026-01-01T10:00:00Z","level":"warning","event":"retrying","attempt":2})" "\n",
+          "2026-01-01 10:00:00 WARNING: retrying\n");
+
+    check({"--field-map", "asctime=timestamp", "--field-map", "levelname=level",
+           "--text-format", "{timestamp:%F %T.%3N} {level} {message}"},
+          R"({"asctime":"2026-01-01 10:00:00,250","levelname":"ERROR","message":"request failed"})" "\n",
+          "2026-01-01 10:00:00.250 ERROR request failed\n");
+}
+
 TEST(CliJsonInputTest, AConfigurationFileCanNameKeysAndGroups) {
     TempDir dir;
     const auto json = dir.write("app.jsonl", R"({"time":0,"log":"own","msg":"standard","level":"INFO","at":1})" "\n");

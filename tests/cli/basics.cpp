@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <sstream>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -289,6 +290,28 @@ TEST(CliBasicsTest, ExitCodeTellsErrorsFromAnEmptyResult) {
     }
     EXPECT_EQ(runProgram({"--help", "--exit-code"}).exitCode, 0);
     EXPECT_EQ(runProgram({"--no-such-option", "--", "--exit-code.log"}).exitCode, 1);
+}
+
+TEST(CliBasicsTest, ExitCodeReturnsTwoOnOutputAndStatsWriteFailures) {
+    if (::access("/dev/full", W_OK) != 0) GTEST_SKIP() << "Requires /dev/full";
+    TempDir dir;
+    const std::string log = dir.write("app.log", "2026-01-01 10:00:01 INFO: Hello\n");
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        std::vector<std::string> outputFail{log, "--output", "/dev/full", "--exit-code"};
+        std::vector<std::string> statsFail{log, "--stats", "count_by_level", "--stats-output", "/dev/full", "--exit-code"};
+        if (stream) {
+            outputFail.emplace_back("--stream");
+            statsFail.emplace_back("--stream");
+        }
+        const auto outRes = runProgram(outputFail);
+        EXPECT_EQ(outRes.exitCode, 2);
+        EXPECT_FALSE(outRes.err.empty());
+
+        const auto statsRes = runProgram(statsFail);
+        EXPECT_EQ(statsRes.exitCode, 2);
+        EXPECT_FALSE(statsRes.err.empty());
+    }
 }
 
 TEST(CliBasicsTest, MissingFileExitsNonZeroWithStderr) {

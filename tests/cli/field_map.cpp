@@ -197,6 +197,28 @@ TEST(CliFieldMapTest, OneGroupAcceptsSeveralTimeFormatsInAnyOrder) {
     } while (std::ranges::next_permutation(formats).found);
 }
 
+TEST(CliFieldMapTest, LastTimeFormatWinsForAnAmbiguousDate) {
+    const ProgramOptions options{.input = "01/02/2026 INFO: hi\n", .env = {"TZ=UTC"}};
+    const auto run = [&](const char* first, const char* second) {
+        return runProgram({
+            "-", "--on-parse-error", "fail", "--pattern", R"(^(\S+) ([A-Z]+): (.*)$)",
+            "--field-map", std::string("1=timestamp:") + first,
+            "--field-map", std::string("1=timestamp:") + second,
+            "--field-map", "2=level", "--field-map", "3=message",
+            "--text-format", "{timestamp:%Y-%m-%d}"
+        }, options);
+    };
+    const auto monthFirst = run("%d/%m/%Y", "%m/%d/%Y");
+    ASSERT_EQ(monthFirst.exitCode, 0) << monthFirst.err;
+    EXPECT_TRUE(monthFirst.err.empty()) << monthFirst.err;
+    EXPECT_EQ(monthFirst.out, "2026-01-02\n");
+
+    const auto dayFirst = run("%m/%d/%Y", "%d/%m/%Y");
+    ASSERT_EQ(dayFirst.exitCode, 0) << dayFirst.err;
+    EXPECT_TRUE(dayFirst.err.empty()) << dayFirst.err;
+    EXPECT_EQ(dayFirst.out, "2026-02-01\n");
+}
+
 TEST(CliFieldMapTest, ConfiguredYearFormatsWorkInEitherOrder) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());

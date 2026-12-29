@@ -565,6 +565,7 @@ TEST_F(LogAnalyzerTest, TakeEntriesMovesEntriesOutAndResetsStatistics) {
     auto res = analyzer.streamIn(ss, "take_entries.log", ParserErrorAction::Throw);
     ASSERT_TRUE(res.has_value()) << res.error().toString();
     ASSERT_EQ(analyzer.getAllStatisticReports().at("log_level_count")["total_entries"], 2);
+    ASSERT_EQ(analyzer.getLastReportSnapshot().linesProcessed, 2u);
 
     auto taken = analyzer.takeEntries();
     ASSERT_EQ(taken.size(), 2u);
@@ -572,6 +573,29 @@ TEST_F(LogAnalyzerTest, TakeEntriesMovesEntriesOutAndResetsStatistics) {
     EXPECT_EQ(taken[1].message, "second");
     EXPECT_TRUE(analyzer.getEntriesSnapshot().empty());
     EXPECT_EQ(analyzer.getAllStatisticReports().at("log_level_count")["total_entries"], 0);
+    const auto report = analyzer.getLastReportSnapshot();
+    EXPECT_EQ(report.linesProcessed, 0u);
+    EXPECT_EQ(report.successfulParses, 0u);
+}
+
+TEST_F(LogAnalyzerTest, SetSettingsKeepsLoadedEntriesAndStartsNewCollectorsEmpty) {
+    std::istringstream input(
+        "2023-10-27 10:00:00 INFO: first\n"
+        "2023-10-27 10:00:01 ERROR: second\n");
+    ASSERT_TRUE(analyzer.streamIn(input, "seed.log", ParserErrorAction::Throw));
+    ASSERT_EQ(analyzer.getEntriesSnapshot().size(), 2u);
+
+    auto settings = analyzer.getSettings();
+    settings.statisticConfigs = {{StatisticType::LOG_LEVEL_COUNT, {}}};
+    ASSERT_TRUE(analyzer.setSettings(settings));
+
+    const auto entries = analyzer.getEntriesSnapshot();
+    ASSERT_EQ(entries.size(), 2u);
+    EXPECT_EQ(entries[0].message, "first");
+    EXPECT_EQ(entries[1].message, "second");
+    const auto reports = analyzer.getAllStatisticReports();
+    ASSERT_TRUE(reports.contains("log_level_count"));
+    EXPECT_EQ(reports.at("log_level_count").at("total_entries"), 0);
 }
 
 TEST_F(LogAnalyzerTest, TakeEntriesKeepsEntriesWhenACollectorThrows) {

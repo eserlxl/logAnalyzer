@@ -572,3 +572,40 @@ TEST(ExporterJsonTest, CustomFieldCollisionDisambiguationAndAliases) {
     EXPECT_EQ(aliased.at("key"), "val");
     EXPECT_FALSE(aliased.contains("k"));
 }
+
+TEST(ExporterJsonTest, JsonDocumentMatchesExportLogEntries) {
+    Exporter exporter;
+    const auto base = std::chrono::sys_days{std::chrono::year{2026} / 1 / 2} + std::chrono::hours{10};
+    const std::vector<LogEntry> populated{
+        createLogEntry(1, LogLevel::INFO, "first", base, {{"user", "alice"}}),
+        createLogEntry(2, LogLevel::ERROR, "second", base + std::chrono::seconds{5}, {{"code", "500"}}),
+    };
+    const std::vector<LogEntry> empty;
+    for (const auto* entries : {&empty, &populated}) {
+        for (const int indent : {-1, 2}) {
+            for (const bool summary : {true, false}) {
+                SCOPED_TRACE(::testing::Message() << "size=" << entries->size() << " indent=" << indent << " summary=" << summary);
+                ExportSettings settings;
+                settings.format = ExportFormat::JSON;
+                settings.jsonIndent = indent;
+                settings.includeSummary = summary;
+
+                std::ostringstream bulk;
+                exporter.exportLogEntries(bulk, *entries, settings);
+
+                std::ostringstream direct;
+                Exporter::JsonDocument document(direct, settings);
+                for (const auto& entry : *entries) document.write(entry);
+                EXPECT_FALSE(json::accept(direct.str()));
+                document.end();
+
+                EXPECT_EQ(direct.str(), bulk.str());
+                const auto parsed = json::parse(direct.str());
+                EXPECT_EQ(direct.str(), parsed.dump(indent) + '\n');
+                EXPECT_EQ(parsed.at("entries").size(), entries->size());
+                EXPECT_EQ(parsed.contains("summary"), summary);
+                if (summary) EXPECT_EQ(parsed.at("summary").at("count"), entries->size());
+            }
+        }
+    }
+}
