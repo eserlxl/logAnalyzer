@@ -230,7 +230,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseObject(nlohmann::json j, std::st
                 {"10", LogLevel::TRACE}, {"20", LogLevel::DEBUG}, {"30", LogLevel::INFO},
                 {"40", LogLevel::WARNING}, {"50", LogLevel::ERROR}, {"60", LogLevel::FATAL}};
             const auto name = numeric ? decimalText(found->value) : textOf(found->value);
-            if (const auto level = Utils::findLogLevel(name, customLevelMappings_, numeric ? pinoLevels : Config::LogLevelMap)) {
+            if (const auto level = Utils::findLogLevel(name, customLevelMappings_, numeric ? pinoLevels : Config::logLevelMap())) {
                 entry.level = *level;
             } else {
                 entry.parsingErrors.emplace_back(Code::MalformedLogEntry,

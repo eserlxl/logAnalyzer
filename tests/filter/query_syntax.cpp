@@ -12,6 +12,8 @@ using namespace filter;
 
 namespace {
 
+const auto startupQuery = parseQuery("level = eRrOr");
+
 void expectQuery(const std::string& query, const LogEntry& entry, bool expected) {
     SCOPED_TRACE(query);
     auto expression = parseQuery(query);
@@ -32,6 +34,13 @@ void expectRoundTrip(const std::string& query, const std::string& syntax, const 
 }
 
 } // namespace
+
+TEST(QuerySyntax, LevelQueryBeforeMain) {
+    ASSERT_TRUE(startupQuery) << startupQuery.error().message;
+    EXPECT_EQ(startupQuery->evaluate(LogEntry{.level = LogLevel::ERROR}), true);
+    EXPECT_EQ(startupQuery->evaluate(LogEntry{.level = LogLevel::INFO}), false);
+    EXPECT_FALSE(parseQuery("level = ERR"));
+}
 
 TEST(QuerySyntax, LogicalSymbolsWithoutSpaces) {
     LogEntry entry;

@@ -20,8 +20,8 @@ namespace Utils {
 
 // LogLevel functions (declared in core/log/types.h)
 LogLevel stringToLogLevel(const std::string &levelStr) {
-    const auto it = Config::LogLevelMap.find(levelStr);
-    return it != Config::LogLevelMap.end() ? it->second : LogLevel::UNKNOWN;
+    const auto it = Config::logLevelMap().find(levelStr);
+    return it != Config::logLevelMap().end() ? it->second : LogLevel::UNKNOWN;
 }
 
 std::optional<LogLevel> findLogLevel(const std::string& name, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& custom,
@@ -169,8 +169,8 @@ std::string sortByToString(filter::SortBy sort) {
 }
 
 std::optional<filter::SortBy> stringToSortBy(const std::string& sortStr) {
-    const auto it = Config::SortByMap.find(sortStr);
-    if (it == Config::SortByMap.end()) return std::nullopt;
+    const auto it = Config::sortByMap().find(sortStr);
+    if (it == Config::sortByMap().end()) return std::nullopt;
     return it->second;
 }
 

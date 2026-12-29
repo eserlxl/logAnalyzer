@@ -323,8 +323,8 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
                     continue;
                 }
                 if (levelVal.is_string()) {
-                    const auto level = Config::LogLevelMap.find(Utils::trim(levelVal.get<std::string>()));
-                    if (level == Config::LogLevelMap.end()) {
+                    const auto level = Config::logLevelMap().find(Utils::trim(levelVal.get<std::string>()));
+                    if (level == Config::logLevelMap().end()) {
                         errors.push_back("Invalid custom log level string '" + levelVal.get<std::string>() + "' for key '" + levelStr + "'.");
                     } else {
                         settings.customLogLevelMappings[normalizedKey] = level->second;
@@ -359,7 +359,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
         }
         if (const auto* action = find("parserErrorAction", Type::string, "string")) {
             const auto name = Utils::trim(action->get<std::string>());
-            if (const auto it = Config::ParserErrorActionMap.find(name); it != Config::ParserErrorActionMap.end()) {
+            if (const auto it = Config::parserErrorActionMap().find(name); it != Config::parserErrorActionMap().end()) {
                 settings.parserErrorAction = it->second;
             } else {
                 errors.push_back("Invalid value for 'parserErrorAction': " + name);

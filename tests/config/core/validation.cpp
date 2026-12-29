@@ -170,6 +170,25 @@ TEST_F(ConfigValidationTest, Validate_MultipleErrors) {
     EXPECT_THAT(errors, testing::Contains(testing::HasSubstr("StatisticConfig has an unrecognized type.")));
 }
 
+namespace {
+const auto startupSettings = LogAnalyzerSettings::fromJson(R"({
+    "statisticConfigs":[{"type":"TOP_MESSAGES","params":{"top_n":2}}],
+    "customLogLevelMappings":{"failure":"ERROR"},
+    "parserErrorAction":"fail",
+    "exportSettings":{"sortBy":"msg","sortOrder":"desc"}
+})");
+}
+
+TEST_F(ConfigValidationTest, SettingsBeforeMain) {
+    ASSERT_TRUE(startupSettings) << startupSettings.error().front();
+    ASSERT_EQ(startupSettings->statisticConfigs.size(), 1u);
+    EXPECT_EQ(startupSettings->statisticConfigs.front().params.at("top_n"), "2");
+    EXPECT_EQ(startupSettings->customLogLevelMappings.at("failure"), LogLevel::ERROR);
+    EXPECT_EQ(startupSettings->parserErrorAction, ParserErrorAction::Throw);
+    EXPECT_EQ(startupSettings->exportSettings.sortBy, SortBy::MESSAGE);
+    EXPECT_EQ(startupSettings->exportSettings.sortOrder, SortOrder::DESCENDING);
+}
+
 TEST_F(ConfigValidationTest, RejectsParameterValidOnlyForADifferentStatistic) {
     settings.statisticConfigs = {
         {StatisticType::TOP_MESSAGES, {{"bucket", "5"}}},

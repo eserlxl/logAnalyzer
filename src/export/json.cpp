@@ -323,8 +323,8 @@ void from_json(const nlohmann::json& j, ExportSettings& es) {
         if (!it->is_string()) {
             throw ExportException("'sortOrder' must be a string or null.");
         }
-        const auto order = Config::SortOrderMap.find(Utils::trim(it->get<std::string>()));
-        if (order == Config::SortOrderMap.end()) {
+        const auto order = Config::sortOrderMap().find(Utils::trim(it->get<std::string>()));
+        if (order == Config::sortOrderMap().end()) {
             throw ExportException("Invalid 'sortOrder' value.");
         }
         es.sortOrder = order->second;

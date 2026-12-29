@@ -821,6 +821,25 @@ TEST_F(StatisticsTest, PercentileListAndReportKeysIgnoreDecimalCommaLocale) {
     EXPECT_TRUE(report.contains("p99.9"));
 }
 
+namespace {
+const PercentileStatsCollector startupDefault("id"), startupEmpty("id", {}), startupCustom("id", {75});
+}
+
+TEST_F(StatisticsTest, PercentilesBeforeMain) {
+    LogEntry entry;
+    entry.id = 48;
+    for (auto collector : {startupDefault, startupEmpty}) {
+        collector.collect(entry);
+        const auto report = collector.generateReport();
+        for (const auto* key : {"p50", "p95", "p99"}) EXPECT_EQ(report.at(key), 48);
+    }
+    auto custom = startupCustom;
+    custom.collect(entry);
+    const auto report = custom.generateReport();
+    EXPECT_EQ(report.at("p75"), 48);
+    EXPECT_FALSE(report.contains("p50"));
+}
+
 TEST_F(StatisticsTest, PercentileStatsCollectorEmptyCustomFallsBackToDefault) {
     PercentileStatsCollector collector("latency_ms", {});
     LogEntry e;

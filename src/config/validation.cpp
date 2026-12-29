@@ -30,17 +30,6 @@ void validateOptionalPositiveIntParam(const StatisticConfig& sc,
     }
 }
 
-// The parameters that each statistic reads. Types that are not listed read none.
-const std::map<StatisticType, std::set<std::string_view>> statisticParameters{
-    {StatisticType::TOP_MESSAGES, {config_keys::TOP_N}},
-    {StatisticType::FIELD_VALUE_COUNT, {config_keys::TARGET_FIELD, config_keys::CUSTOM_FIELD_KEY}},
-    {StatisticType::TOP_N_FIELD_VALUES, {config_keys::TOP_N, config_keys::TARGET_FIELD, config_keys::CUSTOM_FIELD_KEY}},
-    {StatisticType::TIME_BUCKET_HISTOGRAM, {"bucket"}},
-    {StatisticType::MOVING_AVERAGE_RATE, {"bucket"}},
-    {StatisticType::PERCENTILE_STATS, {"field", "percentiles"}},
-    {StatisticType::FIND_GAPS, {"threshold_ms"}},
-};
-
 } // namespace
 
 std::vector<std::string> LogAnalyzerSettings::validate() const {
@@ -94,7 +83,16 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
         }
     }
 
-    // Validate statistic configurations
+    // Unlisted statistics accept no parameters.
+    static const std::map<StatisticType, std::set<std::string_view>> statisticParameters{
+        {StatisticType::TOP_MESSAGES, {config_keys::TOP_N}},
+        {StatisticType::FIELD_VALUE_COUNT, {config_keys::TARGET_FIELD, config_keys::CUSTOM_FIELD_KEY}},
+        {StatisticType::TOP_N_FIELD_VALUES, {config_keys::TOP_N, config_keys::TARGET_FIELD, config_keys::CUSTOM_FIELD_KEY}},
+        {StatisticType::TIME_BUCKET_HISTOGRAM, {"bucket"}},
+        {StatisticType::MOVING_AVERAGE_RATE, {"bucket"}},
+        {StatisticType::PERCENTILE_STATS, {"field", "percentiles"}},
+        {StatisticType::FIND_GAPS, {"threshold_ms"}},
+    };
     for (const auto& sc : statisticConfigs) {
         if (sc.type == StatisticType::UNKNOWN) {
             errors.push_back("StatisticConfig has an unrecognized type.");

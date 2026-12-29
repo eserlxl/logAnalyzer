@@ -17,14 +17,21 @@ namespace Config {
         ALWAYS, AUTO, NEVER
     };
 
+    // The library calls the functions below, because a filter or settings at file scope can need a table before
+    // the references of the same name are ready.
+
     // Case-insensitive map for LogLevel strings
-    inline const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> LogLevelMap = {
-        {"TRACE", LogLevel::TRACE}, {"DEBUG", LogLevel::DEBUG}, {"INFO", LogLevel::INFO},
-        {"WARN", LogLevel::WARNING}, {"WARNING", LogLevel::WARNING}, {"ERROR", LogLevel::ERROR},
-        {"FATAL", LogLevel::FATAL},
-        {"CRITICAL", LogLevel::CRITICAL}, // Added CRITICAL to match Utils
-        {"UNKNOWN", LogLevel::UNKNOWN}
-    };
+    inline const auto& logLevelMap() {
+        static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> values = {
+            {"TRACE", LogLevel::TRACE}, {"DEBUG", LogLevel::DEBUG}, {"INFO", LogLevel::INFO},
+            {"WARN", LogLevel::WARNING}, {"WARNING", LogLevel::WARNING}, {"ERROR", LogLevel::ERROR},
+            {"FATAL", LogLevel::FATAL},
+            {"CRITICAL", LogLevel::CRITICAL}, // Added CRITICAL to match Utils
+            {"UNKNOWN", LogLevel::UNKNOWN}
+        };
+        return values;
+    }
+    inline const auto& LogLevelMap = logLevelMap();
 
     // Case-insensitive map for filter expression logic strings
     inline const std::map<std::string, filter::FilterLogicalOperator, LogAnalyzerInternal::CaseInsensitiveLess> FilterLogicMap = {
@@ -32,22 +39,30 @@ namespace Config {
     };
 
     // Case-insensitive map for SortBy strings
-    inline const std::map<std::string, filter::SortBy, LogAnalyzerInternal::CaseInsensitiveLess> SortByMap = {
-        {"time", filter::SortBy::TIMESTAMP}, {"timestamp", filter::SortBy::TIMESTAMP}, 
-        {"level", filter::SortBy::LEVEL}, {"msg", filter::SortBy::MESSAGE}, {"message", filter::SortBy::MESSAGE},
-        {"source", filter::SortBy::SOURCE}, {"source_file", filter::SortBy::SOURCE},
-        {"thread", filter::SortBy::THREAD_ID}, {"thread_id", filter::SortBy::THREAD_ID},
-        {"module", filter::SortBy::MODULE},
-        {"host", filter::SortBy::HOST},
-        {"id", filter::SortBy::ID},
-        {"line", filter::SortBy::LINE_NUMBER}, {"line_number", filter::SortBy::LINE_NUMBER}, {"linenumber", filter::SortBy::LINE_NUMBER}
-    };
+    inline const auto& sortByMap() {
+        static const std::map<std::string, filter::SortBy, LogAnalyzerInternal::CaseInsensitiveLess> values = {
+            {"time", filter::SortBy::TIMESTAMP}, {"timestamp", filter::SortBy::TIMESTAMP}, 
+            {"level", filter::SortBy::LEVEL}, {"msg", filter::SortBy::MESSAGE}, {"message", filter::SortBy::MESSAGE},
+            {"source", filter::SortBy::SOURCE}, {"source_file", filter::SortBy::SOURCE},
+            {"thread", filter::SortBy::THREAD_ID}, {"thread_id", filter::SortBy::THREAD_ID},
+            {"module", filter::SortBy::MODULE},
+            {"host", filter::SortBy::HOST},
+            {"id", filter::SortBy::ID},
+            {"line", filter::SortBy::LINE_NUMBER}, {"line_number", filter::SortBy::LINE_NUMBER}, {"linenumber", filter::SortBy::LINE_NUMBER}
+        };
+        return values;
+    }
+    inline const auto& SortByMap = sortByMap();
 
     // Case-insensitive map for SortOrder strings
-    inline const std::map<std::string, filter::SortOrder, LogAnalyzerInternal::CaseInsensitiveLess> SortOrderMap = {
-        {"asc", filter::SortOrder::ASCENDING}, {"ascending", filter::SortOrder::ASCENDING},
-        {"desc", filter::SortOrder::DESCENDING}, {"descending", filter::SortOrder::DESCENDING}
-    };
+    inline const auto& sortOrderMap() {
+        static const std::map<std::string, filter::SortOrder, LogAnalyzerInternal::CaseInsensitiveLess> values = {
+            {"asc", filter::SortOrder::ASCENDING}, {"ascending", filter::SortOrder::ASCENDING},
+            {"desc", filter::SortOrder::DESCENDING}, {"descending", filter::SortOrder::DESCENDING}
+        };
+        return values;
+    }
+    inline const auto& SortOrderMap = sortOrderMap();
 
     // Case-insensitive map for ColorOption strings
     inline const std::map<std::string, ColorOption, LogAnalyzerInternal::CaseInsensitiveLess> ColorOptionMap = {
@@ -55,11 +70,15 @@ namespace Config {
     };
 
     // Case-insensitive map for ParserErrorAction strings
-    inline const std::map<std::string, ParserErrorAction, LogAnalyzerInternal::CaseInsensitiveLess> ParserErrorActionMap = {
-        {"ignore", ParserErrorAction::Ignore}, {"skip", ParserErrorAction::Ignore}, // Alias 'skip' to 'ignore' as per CLI help text
-        {"warn", ParserErrorAction::Warn}, {"log", ParserErrorAction::Warn}, // Alias 'log' to 'warn'
-        {"throw", ParserErrorAction::Throw}, {"fail", ParserErrorAction::Throw} // Alias 'fail' to 'throw'
-    };
+    inline const auto& parserErrorActionMap() {
+        static const std::map<std::string, ParserErrorAction, LogAnalyzerInternal::CaseInsensitiveLess> values = {
+            {"ignore", ParserErrorAction::Ignore}, {"skip", ParserErrorAction::Ignore}, // Alias 'skip' to 'ignore' as per CLI help text
+            {"warn", ParserErrorAction::Warn}, {"log", ParserErrorAction::Warn}, // Alias 'log' to 'warn'
+            {"throw", ParserErrorAction::Throw}, {"fail", ParserErrorAction::Throw} // Alias 'fail' to 'throw'
+        };
+        return values;
+    }
+    inline const auto& ParserErrorActionMap = parserErrorActionMap();
 
 } // namespace Config
 

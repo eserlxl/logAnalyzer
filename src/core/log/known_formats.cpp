@@ -496,7 +496,7 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
     }
     const auto label = Utils::trim(std::string(name));
     if (label.empty()) return std::nullopt;
-    auto value = Utils::findLogLevel(label, levels, Config::LogLevelMap);
+    auto value = Utils::findLogLevel(label, levels, Config::logLevelMap());
     // MySQL and PostgreSQL use these names for information. Elsewhere they are ordinary words.
     if (!value && afterTime && (bracket == 0 ? label == "Note" || label == "System" : label == "LOG" && text.starts_with(':'))) {
         value = LogLevel::INFO;

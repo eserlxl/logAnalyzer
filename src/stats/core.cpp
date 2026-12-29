@@ -223,20 +223,15 @@ json TimeBucketHistogramCollector::generateReport() const {
 }
 
 // PercentileStatsCollector
-namespace {
-// The historical default percentile set, used when no custom percentiles are given.
-const std::vector<double> kDefaultPercentiles{50.0, 95.0, 99.0};
-} // namespace
-
 PercentileStatsCollector::PercentileStatsCollector(std::string fieldName)
-    : PercentileStatsCollector(std::move(fieldName), kDefaultPercentiles) {}
+    : PercentileStatsCollector(std::move(fieldName), {}) {}
 
 PercentileStatsCollector::PercentileStatsCollector(std::string fieldName, std::vector<double> percentiles)
     : _fieldName(std::move(fieldName)), _standardField(normalizeTargetFieldName(_fieldName)),
       _percentiles(std::move(percentiles)) {
     std::erase_if(_percentiles, [](double p) { return !(p > 0.0 && p <= 100.0); });
     if (_percentiles.empty()) {
-        _percentiles = kDefaultPercentiles;
+        _percentiles = {50.0, 95.0, 99.0};
     }
 }
 
