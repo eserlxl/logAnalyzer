@@ -111,7 +111,8 @@ between them, as in `812 app.db ERROR offline`. The ID supplies `threadId` and t
 `module`. With a plain date, `[main] [app.db] ERROR offline` supplies the same fields.
 An uppercase level can stand alone. Brackets, a colon before a blank or the end of the line,
 or a spaced dash, pipe or tab on either side also identify lowercase levels.
-After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`.
+After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`, except
+in an ISO line without a host such as `2026-12-29T13:07:05 worker[82]: INFO ready`.
 Without a time, use a marked level such as `[warn]`, `<warn>`, `(warn)`, `warn:` or `warn|`.
 An ordinary sentence such as `Error opening file` stays unrecognized.
 
@@ -130,7 +131,9 @@ if yours differs. Fractions after the seconds take
 one to nine digits after a dot or comma. Month and weekday names use English abbreviations.
 Syslog uses the [year inference rule](configuration.md#fieldmappings) for dates without a year.
 An ISO timestamp with `T` can start a syslog header when it has a numeric offset or the program has a PID.
-The header is the host and the program with a colon, as in `web01 kernel: text`. A level name such as
+The header usually gives the host and the program with a colon, as in `web01 kernel: text`.
+A program with a PID can omit the host and the space after the colon, as in `sshd[82]:Accepted key`.
+A marked level can touch the tag, as in `web01 kernel:WARNING: retry`. A level name such as
 `ERROR:` is not a program.
 
 Default text output keeps access logs and other lines that start with a time or a level as they are,

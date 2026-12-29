@@ -547,44 +547,43 @@ bool endsTag(string_view text) { return text.size() > 1 && text.ends_with(':') &
 bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry, bool customFields) {
     const bool yearless = kind == TimeKind::Yearless;
     if (text.empty() || (!yearless && kind != TimeKind::Iso && kind != TimeKind::IsoWithOffset)) return false;
-    const auto original = text;
-    auto host = word(text);
-    if (!yearless && (host.starts_with('[') || endsTag(host))) return false; // The thread or module of an application
-    if (endsTag(host)) { // Dec 29 13:07:05 sshd[812]: hello
-        host = {};
-        text = original;
-    }
-
-    auto rest = text;
-    auto program = word(rest);
-    // Some programs write no blank after the tag: sshd[812]:hello
-    if (const auto end = program.find("]:");
-        end != string_view::npos && digits(program.substr(0, end).substr(program.rfind('[', end) + 1))) {
-        program = program.substr(0, end + 2);
-        rest = text.substr(end + 2);
-        skipBlanks(rest);
-    }
-    string_view pid;
-    bool tag = endsTag(program) && !program.starts_with('[');
-    if (tag) {
-        program.remove_suffix(1);
-        const auto bracket = program.rfind('[');
-        if (bracket != string_view::npos && program.ends_with(']') &&
-            digits(program.substr(bracket + 1, program.size() - bracket - 2))) {
-            pid = program.substr(bracket + 1, program.size() - bracket - 2);
-            program = program.substr(0, bracket);
+    const auto takeTag = [&](bool first) {
+        auto tag = text.substr(0, text.find_first_of(blanks));
+        if (tag.starts_with('[')) return false;
+        // A PID ends the tag even in nginx:1.27[9]:ready.
+        const auto end = tag.find("]:");
+        const auto open = tag.rfind('[', end);
+        if (end != string_view::npos && open != string_view::npos && digits(tag.substr(open + 1, end - open - 1))) {
+            entry.module = tag.substr(0, open);
+            if (customFields) entry.customFields.emplace("pid", tag.substr(open + 1, end - open - 1));
+            text.remove_prefix(end + 2);
         } else {
-            tag = kind != TimeKind::Iso && !readLevel(text, levels, kind); // app.db ERROR: boom
+            const auto colon = tag.find(':');
+            if (colon == string_view::npos || !colon || kind == TimeKind::Iso || (first && !yearless) ||
+                readLevel(text, levels, kind)) return false;
+            if (colon + 1 < tag.size()) {
+                const auto level = readLevel(text.substr(colon + 1), levels, kind);
+                if (level && level->explicitLevel) tag = tag.substr(0, colon + 1);
+            }
+            if (!endsTag(tag)) return false;
+            entry.module = tag.substr(0, tag.size() - 1);
+            text.remove_prefix(tag.size());
+        }
+        skipBlanks(text);
+        return true;
+    };
+    const bool alone = takeTag(true);
+    if (!alone) {
+        auto rest = text;
+        const auto host = word(rest);
+        const bool tag = endsTag(host); // [sshd]: is no host
+        if (!yearless && (tag || host.starts_with('['))) return false;
+        if (!tag) {
+            text = rest;
+            if (!takeTag(false) && !yearless) return false;
+            if (host != "-") entry.host = host;
         }
     }
-    if (tag) {
-        entry.module = program;
-        if (customFields && !pid.empty()) entry.customFields.emplace("pid", pid);
-        text = rest;
-    } else if (!yearless) {
-        return false;
-    }
-    if (!host.empty()) entry.host = host;
     auto body = text;
     if (entry.module == "kernel" && body.starts_with('[')) {
         const auto end = body.find(']');
@@ -599,7 +598,9 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
         // The first parentheses of a CMD record hold the account.
         if (const auto end = body.find(')'); end != string_view::npos && body.substr(end).starts_with(") CMD (")) body = {};
     }
-    if (const auto level = readLevel(body, levels, kind); level && level->explicitLevel) applyLevel(*level, entry);
+    // Without a host, an application may have written the line: 2026-12-29T13:07:05 worker[82]: INFO ready
+    const auto level = readLevel(body, levels, kind);
+    if (level && (level->explicitLevel || (alone && !yearless))) applyLevel(*level, entry);
     else entry.message = text;
     return true;
 }
