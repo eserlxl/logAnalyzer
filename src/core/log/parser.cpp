@@ -12,7 +12,9 @@
 #include "utils/time.h"
 #include "utils/string.h"
 #include <array>
+#include <cstdlib>
 #include <iostream>
+#include <mutex>
 #include <utility>
 
 namespace {
@@ -64,6 +66,13 @@ bool matchDefaultLayout(std::string_view line, bool caseSensitive, DefaultCaptur
 }
 
 } // namespace
+
+struct DefaultLogParser::TimeCache {
+    std::mutex mutex;
+    std::optional<std::string> zone;
+    std::string text;
+    std::chrono::system_clock::time_point instant;
+};
 
 ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(const LogAnalyzerSettings& settings) {
     auto parser = create(settings.lineParsePattern, settings.fieldMappings, settings.customLogLevelMappings,
@@ -134,6 +143,7 @@ ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
     );
     // A caller of the public constructor can supply a different compiled regex.
     parser->useDefaultLayout = parser->patternString == defaultLayoutPattern;
+    if (parser->useDefaultLayout) parser->lastTime = std::make_shared<TimeCache>();
     return parser;
 }
 
@@ -178,7 +188,9 @@ DefaultLogParser::DefaultLogParser(
 
 // Clone method implementation
 std::unique_ptr<ILogParser> DefaultLogParser::clone() const {
-    return std::make_unique<DefaultLogParser>(*this);
+    auto copy = std::make_unique<DefaultLogParser>(*this);
+    if (lastTime) copy->lastTime = std::make_shared<TimeCache>();
+    return copy;
 }
 
 
@@ -269,6 +281,22 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
             if (standardField && *standardField == LogEntryField::LEVEL) skippedLevel = true;
             continue;
         }
+        // Other formats can infer the year or interpret the same capture differently.
+        std::unique_lock<std::mutex> timeLock;
+        if (lastTime && groupIndex == 1 && standardField && *standardField == LogEntryField::TIMESTAMP &&
+            mapping.formats.size() == 1 && mapping.formats.front() == "%Y-%m-%d %H:%M:%S") {
+            std::optional<std::string_view> zone;
+            if (const char* tz = std::getenv("TZ")) zone = tz;
+            timeLock = std::unique_lock(lastTime->mutex);
+            if (lastTime->zone != zone) {
+                lastTime->text.clear();
+                lastTime->zone = zone;
+            } else if (lastTime->text == captures[0]) {
+                matchedTimestamp = true;
+                entry.timestamp = lastTime->instant;
+                continue;
+            }
+        }
         std::string extractedValue = useDefaultLayout ? std::string(captures[groupIndex - 1]) : matches[groupIndex].str();
 
         if (standardField) {
@@ -282,6 +310,10 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     auto result = Utils::parseMappedTime(extractedValue, mapping.formats);
                     if (result.has_value()) {
                         entry.timestamp = result.value();
+                        if (timeLock) {
+                            lastTime->text = std::move(extractedValue);
+                            lastTime->instant = *result;
+                        }
                     } else {
                         entry.parsingErrors.emplace_back(result.error());
                     }
@@ -474,6 +506,10 @@ std::vector<ErrorCode::Result<LogEntry>> DefaultLogParser::flushRemaining() {
     currentLogEntryStartLineNumber = 0;
     currentLogEntrySourceFile.clear();
     currentLogEntryTruncated = false;
+    if (lastTime) {
+        std::lock_guard lock(lastTime->mutex);
+        lastTime->text.clear();
+    }
     return flushedEntries;
 }
 
