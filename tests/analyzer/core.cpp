@@ -7,6 +7,7 @@
 #include "filter/concrete_filters.h"
 #include "filter/condition.h"
 #include "filter/condition_evaluation.h"
+#include "filter/parser.h"
 #include "filter/types.h"
 #include "stats/core.h"
 #include "utils/time.h"
@@ -70,6 +71,14 @@ TEST(LogAnalyzerCoreTest, ResultsDoNotDependOnTheGlobalLocale) {
     const sys_time<nanoseconds> noon = sys_days(2026y / April / 12) + 12h;
     EXPECT_EQ(Utils::parse_utc("12/Apr/2026 12:00", "%d/%b/%Y %H:%M"), noon);
     EXPECT_EQ(Utils::format_utc(noon, "%d/%b/%Y"), "12/Apr/2026");
+
+    const auto withDigit = filter::parseQuery("message regex '[[:DIGIT:]]'");
+    ASSERT_TRUE(withDigit);
+    EXPECT_TRUE(withDigit->validate());
+    LogAnalyzerSettings byClass("^([[:DIGIT:]]+)$");
+    byClass.addFieldMapping("number", 1);
+    byClass.logEntryStartPattern = "^[[:DIGIT:]]";
+    EXPECT_TRUE(byClass.validate().empty());
     EXPECT_EQ(Utils::parse_zone("2026-04-12 12:00:00.5", locate_zone("UTC"), "%Y-%m-%d %H:%M:%S"), noon + 500ms);
     EXPECT_EQ(Utils::parseTimeWithFormats("12/Apr/2026:12:00:00.5 +0000", {"%d/%b/%Y:%H:%M:%S %z"}), noon + 500ms);
     EXPECT_TRUE(Utils::parseTime("IN 10s"));

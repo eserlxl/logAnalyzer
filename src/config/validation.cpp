@@ -3,6 +3,7 @@
 
 #include "config/settings.h"
 #include "config/utils.h"
+#include "core/log/parser_utils.h"
 #include "stats/helpers.h"
 #include <map>
 #include <regex>
@@ -48,14 +49,14 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
     // Validate regex patterns
     std::optional<size_t> groupCount;
     try {
-        groupCount = std::regex(lineParsePattern).mark_count();
+        groupCount = Utils::compileRegex(lineParsePattern).mark_count();
     } catch (const std::regex_error& e) {
         errors.push_back("Invalid regex pattern for 'lineParsePattern' (--pattern): '" + lineParsePattern + "': " + e.what());
     }
 
     if (logEntryStartPattern) {
         try {
-            std::regex re(*logEntryStartPattern);
+            Utils::compileRegex(*logEntryStartPattern);
         } catch (const std::regex_error& e) {
             errors.push_back("Invalid regex pattern for 'logEntryStartPattern' (--multiline-start-pattern): '" + *logEntryStartPattern + "': " + e.what());
         }

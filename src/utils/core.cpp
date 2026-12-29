@@ -4,6 +4,7 @@
 #include "utils/core.h" // Includes all necessary declarations for Utils namespace
 #include "utils/string.h"
 #include "config/common_types.h"
+#include "core/log/parser_utils.h"
 #include "export/core.h"
 #include "filter/types.h" // Include FilterTypes.h for SortBy, SortOrder
 #include "stats/core.h"
@@ -245,7 +246,7 @@ std::expected<size_t, ErrorCode::Error> parseHumanReadableSize(std::string_view 
         return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Empty size string"));
     }
 
-    static const std::regex sizeRegex(R"(^([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?$)");
+    static const std::regex sizeRegex = compileRegex(R"(^([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?$)");
     std::smatch match;
     if (!std::regex_match(s, match, sizeRegex)) {
         return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, "Invalid size number format: " + s));

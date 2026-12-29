@@ -4,6 +4,7 @@
 #include "config/cli_helpers.h"
 #include "config/cli.h"
 #include "config/utils.h"
+#include "core/log/parser_utils.h"
 #include <regex>
 #include <sstream>
 
@@ -76,8 +77,8 @@ std::optional<StatisticConfig> parseStatisticConfig(const std::string& statStr) 
 
 std::pair<std::string, std::string> parseFieldAlias(const std::string& fieldStr) {
     // A field can itself be named "as", so the keyword needs a name in front of it.
-    static const std::regex aliasPattern(R"(\s+[aA][sS](\s+|$))");
-    static const std::regex missingField(R"(^[aA][sS]\s)");
+    static const std::regex aliasPattern = Utils::compileRegex(R"(\s+[aA][sS](\s+|$))");
+    static const std::regex missingField = Utils::compileRegex(R"(^[aA][sS]\s)");
     std::string field = fieldStr;
     trimInPlace(field);
     std::smatch match;

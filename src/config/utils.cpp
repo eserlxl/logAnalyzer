@@ -32,7 +32,7 @@ namespace ConfigUtils {
                                                                                           jsonInput ? "KEY" : "INDEX", fieldMapStr)));
         }
 
-        static const std::regex nextMapping(R"(,\s*\d+\s*=)");
+        static const std::regex nextMapping = Utils::compileRegex(R"(,\s*\d+\s*=)");
         if (!jsonInput && std::regex_search(fieldMapStr.begin(), fieldMapStr.end(), nextMapping)) {
              return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, std::format("Invalid field map '{}'. Repeat --field-map for each group.", fieldMapStr)));
         }

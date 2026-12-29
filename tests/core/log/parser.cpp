@@ -3,11 +3,15 @@
 
 #include <gtest/gtest.h>
 #include "count_allocations.h"
+#include "config/cli_helpers.h"
 #include "config/settings.h"
+#include "config/utils.h"
 #include "core/log/json_parser.h"
 #include "core/log/parser.h"
+#include "core/log/parser_utils.h"
 #include "core/log/types.h"
 #include "core/error.h"
+#include "utils/core.h"
 #include "utils/time.h"
 #include <algorithm>
 #include <array>
@@ -216,6 +220,7 @@ TEST(LogParserTest, DigitClassDoesNotDependOnTheGlobalLocale) {
     std::array<CType::mask, CType::table_size> table;
     std::copy_n(CType::classic_table(), table.size(), table.begin());
     table['0'] &= ~CType::digit;
+    table[' '] &= ~CType::space;
     const std::string layout(DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
     const FieldMapping pairs{LogEntryField::STRUCTURED_FIELD, 3, std::vector<std::string>{R"((\w+)=(\d+))"}};
     const auto previous = std::locale::global(std::locale(std::locale::classic(), new CType(table.data())));
@@ -225,6 +230,15 @@ TEST(LogParserTest, DigitClassDoesNotDependOnTheGlobalLocale) {
     };
     // The second pattern has the same meaning, but the regex engine reads it.
     const std::array parsers{create(layout), create(layout + "()")};
+    // These keep the pattern of their first call.
+    EXPECT_TRUE(Utils::parseDuration("10 s"));
+    EXPECT_EQ(Utils::parseHumanReadableSize("10 KB"), 10240u);
+    EXPECT_EQ(CLIConfigHelpers::parseFieldAlias("level as Severity"), std::pair(std::string("level"), std::string("Severity")));
+    EXPECT_EQ(CLIConfigHelpers::parseFieldAlias("as Severity"), std::pair(std::string(), std::string()));
+    EXPECT_FALSE(ConfigUtils::parseFieldMappingString("1=level, 20=message", false));
+    std::map<std::string, std::string> entity;
+    Utils::parseLegacyStructuredData("sign=&#60;", entity);
+    EXPECT_EQ(entity["sign"], "&#60;");
     std::locale::global(previous);
     for (const auto& parser : parsers) {
         ASSERT_TRUE(parser);

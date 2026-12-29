@@ -113,7 +113,7 @@ ErrorCode::Result<void> FilterExpression::validate() const {
                         return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Value for REGEX operator must be a string."));
                     }
                     try {
-                        std::regex(std::get<std::string>(condition_->value), condition_->regexFlags());
+                        Utils::compileRegex(std::get<std::string>(condition_->value), condition_->regexFlags());
                     } catch (const std::regex_error& e) {
                         return std::unexpected(ErrorCode::Error(Code::InvalidRegex, std::string("Invalid regex pattern: ") + e.what()));
                     }

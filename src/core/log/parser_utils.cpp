@@ -151,8 +151,8 @@ struct OpenBrackets {
 
 // Whether the semicolon at the end belongs to an entity such as &gt;, &#62; or &uuml;.
 bool endsInEntity(std::string_view text) {
-    static const std::regex entity("(#\\w{1,8}|amp|lt|gt|quot|apos|nbsp|copy|reg|euro|hellip|szlig|[lr][sd]quo|[mn]dash|"
-                                   "[A-Za-z](acute|grave|circ|uml|tilde|cedil|ring|slash));");
+    static const std::regex entity = compileRegex("(#\\w{1,8}|amp|lt|gt|quot|apos|nbsp|copy|reg|euro|hellip|szlig|[lr][sd]quo|[mn]dash|"
+                                                  "[A-Za-z](acute|grave|circ|uml|tilde|cedil|ring|slash));");
     const auto from = text.rfind('&');
     return from != std::string_view::npos && std::regex_match(text.begin() + from + 1, text.end(), entity);
 }

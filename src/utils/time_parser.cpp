@@ -398,7 +398,7 @@ std::expected<std::chrono::microseconds, ErrorCode::Error> parseDuration(const s
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Empty duration string."));
     }
 
-    static const std::regex duration_regex(R"(^(\d+)\s*(ms|us|s|second|seconds|m|minute|minutes|h|hour|hours|d|day|days|w|week|weeks|M|month|months|y|year|years)$)");
+    static const std::regex duration_regex = compileRegex(R"(^(\d+)\s*(ms|us|s|second|seconds|m|minute|minutes|h|hour|hours|d|day|days|w|week|weeks|M|month|months|y|year|years)$)");
     std::smatch matches;
 
     if (!std::regex_match(durationStr, matches, duration_regex)) {
