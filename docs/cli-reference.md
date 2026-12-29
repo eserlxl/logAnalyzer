@@ -100,11 +100,20 @@ Header fields and top-level logfmt keys take precedence over [pairs in the messa
 In an application header the reader looks for a level in the first three parts after the timestamp.
 Two ordinary names need brackets or a separator between them, as in `[main] app.db INFO ready`
 or `main | app.db | INFO ready`. Plain `main app.db INFO ready` stays in the message.
+A decimal process ID and a dotted logger name can appear in either order with just a space
+between them, as in `812 app.db ERROR offline`. The ID supplies `threadId` and the logger supplies
+`module`. With a plain date, `[main] [app.db] ERROR offline` supplies the same fields.
 An uppercase level can stand alone. Brackets, a colon before a blank or the end of the line,
 or a spaced dash, pipe or tab on either side also identify lowercase levels.
 After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`.
 Without a time, use a marked level such as `[warn]`, `<warn>`, `(warn)`, `warn:` or `warn|`.
 An ordinary sentence such as `Error opening file` stays unrecognized.
+
+A dash or pipe after a level's colon stays in the message unless it introduces a timestamp. A second
+dash after a level stays in the message too, as in `ERROR - - item`. After a slash date such as
+`2026/12/29 13:07:05` a dash or pipe stays in the message unless a level follows in the header.
+After a bracketed date, a single group such as `[ALPM]` can supply the module even without a level.
+If the date has a weekday, a group without a level, such as `[UFW BLOCK]`, stays in the message.
 
 A timestamp without a zone uses local time. Numeric dates accept `Z`, offsets such as `+03`,
 `+0300` or `+03:00`, and a space followed by `UTC` or `GMT`. After a space, an offset needs its

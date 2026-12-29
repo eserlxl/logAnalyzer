@@ -187,12 +187,13 @@ std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
 
 namespace {
 
-enum class TimeKind { None, Plain, Bracketed, DayFirst, Yearless, Iso, IsoWithOffset };
+enum class TimeKind { None, Plain, Bracketed, BracketedWeekday, DayFirst, Yearless, Iso, IsoWithOffset };
 
 struct Time {
     std::chrono::system_clock::time_point value;
     TimeKind kind = TimeKind::Plain;
     bool marked = false;
+    string_view message;
 };
 
 bool takeFraction(string_view& text, string_view& fraction) {
@@ -343,43 +344,51 @@ bool namedTime(string_view& text, Time& time) {
     return true;
 }
 
-// A tab, a pipe or a spaced dash can introduce a level or follow a logger name.
-bool skipSeparators(string_view& text) {
-    bool separated = false;
+// A tab, a pipe or a spaced dash can introduce a level or follow a logger name. After a level, a second dash belongs to the message.
+bool skipSeparators(string_view& text, bool afterLevel = false) {
+    bool separated = false, taken = false;
     while (!text.empty()) {
         const auto before = text;
         const bool spaced = skipBlanks(text);
         if (before.substr(0, before.size() - text.size()).contains('\t')) separated = true;
         const bool dash = spaced && text.size() > 1 && text.front() == '-' && blanks.contains(text[1]);
-        if (!dash && !text.starts_with('|')) break;
+        if ((!dash && !text.starts_with('|')) || (dash && afterLevel && taken)) break;
         text.remove_prefix(1);
-        separated = true;
+        separated = taken = true;
     }
     return separated;
 }
 
 // After a blank, the colon of "::1" or ":8080" belongs to the message.
-bool skipHeaderSeparator(string_view& text) {
+bool takeHeaderColon(string_view& text) {
     auto after = text;
     const bool spaced = skipBlanks(after);
-    const bool colon = take(after, ':') && (!spaced || after.empty() || blanks.contains(after.front()));
-    if (colon) text = after;
-    return skipSeparators(text) || colon;
+    if (!take(after, ':') || (spaced && !after.empty() && !blanks.contains(after.front()))) return false;
+    text = after;
+    return true;
 }
 
 std::optional<Time> takeTime(string_view& line) {
     auto text = line;
     const bool bracketed = take(text, '[');
     Time time;
-    if (text.size() < 3 || !(text[2] == '-' ? dayFirstTime(text, time, bracketed)
-                             : digit(text.front()) ? numericTime(text, time) : namedTime(text, time))) return std::nullopt;
+    if (text.size() < 3) return std::nullopt;
+    const bool numeric = digit(text.front()) && text[2] != '-';
+    if (!(numeric ? numericTime(text, time) : text[2] == '-' ? dayFirstTime(text, time, bracketed)
+                                                            : namedTime(text, time))) return std::nullopt;
     if (bracketed) {
         if (!take(text, ']')) return std::nullopt;
-        time.kind = TimeKind::Bracketed;
+        // Only a date with a weekday, such as the kernel's, has left the kind at its default.
+        time.kind = !numeric && time.kind == TimeKind::Plain ? TimeKind::BracketedWeekday : TimeKind::Bracketed;
     }
     // Elasticsearch writes [time][level][module] without blanks.
     if (!(timeBoundary(text) || (bracketed && text.starts_with('['))) || text.starts_with(']')) return std::nullopt;
-    time.marked = skipHeaderSeparator(text);
+    const bool colon = takeHeaderColon(text);
+    if (numeric && line[4] == '/') { // Go's standard logger puts the message directly after the clock.
+        time.message = text;
+        skipBlanks(time.message);
+    }
+    time.marked = skipSeparators(text) || colon;
     line = text;
     return time;
 }
@@ -445,7 +454,7 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
             }
         } else {
             auto after = text;
-            explicitLevel = marked || skipHeaderSeparator(after);
+            explicitLevel = marked || takeHeaderColon(after) || skipSeparators(after);
             if (!explicitLevel && !capitals(name)) return std::nullopt;
         }
     }
@@ -478,7 +487,9 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
     }
     // PostgreSQL writes [unknown] for a missing name.
     if (!value || (bracket == 0 && value == LogLevel::UNKNOWN && !levels.contains(label))) return std::nullopt;
-    skipHeaderSeparator(text);
+    if (takeHeaderColon(text)) {
+        if (afterTime) skipBlanks(text);
+    } else skipSeparators(text, true);
     return Level{*value, module, text, explicitLevel, adjacentColon};
 }
 
@@ -563,9 +574,19 @@ bool postgresHeader(string_view pid, string_view account, string_view text, cons
     return true;
 }
 
-void applicationHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry) {
+bool qualifiedLogger(string_view name) {
+    if (!name.contains('.')) return false;
+    bool start = true;
+    for (const char c : name) {
+        if (!keyStart(c) && (start || !(digit(c) || c == '.' || c == '-'))) return false;
+        start = c == '.';
+    }
+    return !start;
+}
+
+void applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry) {
     // Only commit the candidate fields once a level confirms the header.
-    const auto original = text;
+    const auto original = time.message.empty() ? text : time.message;
     // PostgreSQL names the zone before the process: CET [812]. Some names have several offsets, so the time counts as local.
     constexpr string_view zones[]{
         "ACDT", "ACST", "ADT", "AEDT", "AEST", "AKDT", "AKST", "AST", "AWST", "BST", "CAT", "CDT", "CEST",
@@ -584,17 +605,23 @@ void applicationHeader(string_view text, TimeKind kind, const LevelMappings& lev
             text.remove_prefix(end + 1);
             take(text, ':');
             if (part == 1) firstGroup = group;
-            auto& field = kind != TimeKind::Bracketed || digits(group) ? thread : module;
+            const bool afterBracket = time.kind == TimeKind::Bracketed || time.kind == TimeKind::BracketedWeekday;
+            auto& field = (!afterBracket && thread.empty()) || digits(group) ? thread : module;
             if (field.empty()) field = group;
         } else {
-            if (bare) break;
-            bare = true;
             auto name = text.substr(0, text.find_first_of(" \t|"));
             if (name.empty() || name.size() == text.size()) break;
             text.remove_prefix(name.size());
             if (name.size() > 1 && name.ends_with(':')) name.remove_suffix(1);
-            auto& field = digits(name) ? thread : module;
-            if (field.empty()) field = name;
+            const bool id = digits(name);
+            if (bare && !(id ? qualifiedLogger(module) : !thread.empty() && qualifiedLogger(name))) break;
+            bare = true;
+            if (!firstGroup.empty() && module == firstGroup && keyStart(name.front())) {
+                thread = std::exchange(module, name);
+            } else {
+                auto& field = id ? thread : module;
+                if (field.empty()) field = name;
+            }
         }
         const bool marked = skipSeparators(text);
         if (marked) bare = false;
@@ -606,7 +633,7 @@ void applicationHeader(string_view text, TimeKind kind, const LevelMappings& lev
         }
     }
     text = original;
-    if (kind == TimeKind::Bracketed && !firstGroup.empty()) {
+    if (time.kind == TimeKind::Bracketed && !firstGroup.empty()) {
         entry.module = firstGroup;
         text.remove_prefix(firstGroup.size() + 2);
         take(text, ':');
@@ -646,7 +673,7 @@ bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEn
             }
             applyLevel(*level, entry);
         } else if (!phpMessage(line, levels, entry) && !syslogHeader(line, time->kind, levels, entry, customFields)) {
-            applicationHeader(line, time->kind, levels, entry);
+            applicationHeader(line, *time, levels, entry);
         }
         return true;
     }
@@ -654,8 +681,12 @@ bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEn
     const auto level = readLevel(line, levels, TimeKind::None);
     if (!level) return false;
     auto message = level->message;
-    if (const auto time = takeTime(message)) {
+    auto after = message;
+    skipSeparators(after);
+    skipBlanks(message);
+    if (const auto time = takeTime(after)) {
         entry.timestamp = time->value;
+        message = after;
     } else if (!level->explicitLevel) {
         return false;
     } else if (level->adjacentColon) {

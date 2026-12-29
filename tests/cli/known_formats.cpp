@@ -119,6 +119,20 @@ TEST(CliKnownFormatsTest, LevelFiltersUseTheDiagnosticInMixedLayouts) {
     EXPECT_EQ(count.out, "6\n");
 }
 
+TEST(CliKnownFormatsTest, DedupUsesTheLoggerAndSearchKeepsKernelTags) {
+    const auto distinct = runProgram({"-", "--dedup-field", "module", "--text-format", "{threadId} {module} {message}"},
+        {.input = "[2026-12-29 13:07:05] [main] app.db ERROR offline\n"
+                  "[2026-12-29 13:07:06] [main] app.web ERROR refused\n"
+                  "2026-12-29 13:07:07 812 app.db ERROR down\n"});
+    ASSERT_EQ(distinct.exitCode, 0) << distinct.err;
+    EXPECT_EQ(distinct.err, "");
+    EXPECT_EQ(distinct.out, "main app.db offline\nmain app.web refused\n");
+    const auto firewall = runProgram({"-", "--keyword", "UFW BLOCK", "--count"},
+        {.input = "[Tue Dec 29 13:07:05 2026] [UFW BLOCK] IN=eth0\n"});
+    ASSERT_EQ(firewall.exitCode, 0) << firewall.err;
+    EXPECT_EQ(firewall.out, "1\n");
+}
+
 TEST(CliKnownFormatsTest, ConfiguredTemplateAndKeysApplyWithTheBuiltInPattern) {
     TempDir dir;
     const auto config = dir.write("layout.json", R"({
