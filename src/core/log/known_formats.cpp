@@ -1,0 +1,616 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Eser KUBALI
+
+#include "core/log/known_formats.h"
+#include "config/common_types.h"
+#include "utils/time.h"
+#include <algorithm>
+#include <chrono>
+#include <string_view>
+#include <utility>
+
+namespace KnownFormats {
+namespace {
+
+using std::string_view;
+constexpr string_view blanks = " \t";
+
+bool digit(char c) { return c >= '0' && c <= '9'; }
+
+bool digits(string_view text) {
+    return !text.empty() && std::ranges::all_of(text, digit);
+}
+
+bool take(string_view& text, char c) {
+    if (!text.starts_with(c)) return false;
+    text.remove_prefix(1);
+    return true;
+}
+
+bool skipBlanks(string_view& text) {
+    const auto size = text.size();
+    while (!text.empty() && blanks.contains(text.front())) text.remove_prefix(1);
+    return text.size() != size;
+}
+
+string_view word(string_view& text) {
+    const auto part = text.substr(0, text.find_first_of(blanks));
+    text.remove_prefix(part.size());
+    skipBlanks(text);
+    return part;
+}
+
+std::optional<string_view> quoted(string_view& text, bool logfmt = false) {
+    if (!take(text, '"')) return std::nullopt;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '"') {
+            const auto value = text.substr(0, i);
+            text.remove_prefix(i + 1);
+            return value;
+        }
+        // Skipping a pair also handles an even run of backslashes before a closing quote.
+        if (text[i] == '\\') {
+            if (++i == text.size() || (logfmt && !string_view("\"\\ntru").contains(text[i]))) break;
+        }
+    }
+    return std::nullopt;
+}
+
+bool keyStart(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '@';
+}
+
+int monthNumber(string_view name) {
+    constexpr string_view names[]{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const auto it = std::ranges::find(names, name);
+    return it == std::end(names) ? 0 : static_cast<int>(it - names) + 1;
+}
+
+std::string isoTime(string_view year, int month, string_view day, string_view clock) {
+    std::string iso(year);
+    iso += '-';
+    iso += static_cast<char>('0' + month / 10);
+    iso += static_cast<char>('0' + month % 10);
+    iso += '-';
+    iso += day.front() == ' ' ? '0' : day.front();
+    iso += day.back();
+    iso += 'T';
+    iso += clock;
+    return iso;
+}
+
+} // namespace
+
+bool startsJsonObject(std::string_view line) {
+    skipBlanks(line);
+    if (!take(line, '{')) return false;
+    skipBlanks(line);
+    return line.starts_with('"') || line.starts_with('}');
+}
+
+bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields) {
+    auto host = word(line);
+    const auto ident = word(line);
+    if (host.empty() || ident.empty()) return false;
+    // Apache's vhost_combined puts the name of the server before the client. IDENT is "-" almost everywhere.
+    string_view vhost = "-";
+    if (auto rest = line; word(rest) == "-" && !rest.starts_with('[')) {
+        // docker logs -t and kubectl logs --timestamps write a time there.
+        if (!Utils::parseISO8601(std::string(host))) vhost = host;
+        host = ident;
+        line = rest;
+    }
+    const auto bracket = line.find(" [");
+    if (bracket == string_view::npos || bracket == 0) return false;
+    const auto user = line.substr(0, line.find_last_not_of(' ', bracket) + 1);
+    // Another "-" belongs to a line behind a header: Dec 29 13:07:05 web01 nginx: 192.0.2.1 - - [...]
+    if (user.contains(" - ") || user.ends_with(" -")) return false;
+    line.remove_prefix(bracket + 2);
+
+    // 29/Dec/2026:13:07:06 +0300]
+    if (line.size() < 27 || line[2] != '/' || line[6] != '/' || line[11] != ':' || line[17] != ':' || line[20] != ' ' ||
+        (line[21] != '+' && line[21] != '-') || line[26] != ']') return false;
+    const auto month = monthNumber(line.substr(3, 3));
+    if (!month) return false;
+    auto iso = isoTime(line.substr(7, 4), month, line.substr(0, 2), line.substr(12, 8));
+    iso.append(line.substr(21, 5));
+    const auto timestamp = Utils::parseISO8601(iso);
+    if (!timestamp) return false;
+    line.remove_prefix(27);
+    if (!skipBlanks(line)) return false;
+    const auto request = quoted(line);
+    if (!request || !skipBlanks(line)) return false;
+    const auto status = word(line);
+    const auto bytes = word(line);
+    if (status.size() != 3 || !digits(status) || (bytes != "-" && !digits(bytes))) return false;
+    std::optional<string_view> referer, agent;
+    if (line.starts_with('"')) {
+        referer = quoted(line);
+        if (!referer || !skipBlanks(line) || !(agent = quoted(line))) return false;
+    }
+
+    entry.timestamp = *timestamp;
+    if (host != "-") entry.host = host;
+    if (*request != "-") entry.message = *request;
+    const auto field = [&](const char* key, string_view value) {
+        if (customFields && value != "-") entry.customFields.emplace(key, value);
+    };
+    field("vhost", vhost);
+    field("status", status);
+    field("bytes", bytes);
+    field("user", user);
+    if (referer) field("referer", *referer);
+    if (agent) field("user_agent", *agent);
+
+    auto parts = *request;
+    const auto method = word(parts);
+    const auto path = word(parts);
+    if (!method.empty() && !path.empty() && parts.starts_with("HTTP/") && parts.size() > 5 &&
+        parts.find_first_of(blanks) == string_view::npos) {
+        field("method", method);
+        field("path", path);
+    }
+    return true;
+}
+
+std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
+    auto rest = line;
+    nlohmann::json pairs;
+    while (!rest.empty()) {
+        if (!keyStart(rest.front())) return std::nullopt;
+        size_t n = 1;
+        while (n < rest.size() && (keyStart(rest[n]) || digit(rest[n]) || string_view("./-").contains(rest[n]))) ++n;
+        const auto key = rest.substr(0, n);
+        rest.remove_prefix(n);
+        if (!take(rest, '=')) {
+            if (pairs.empty()) return std::nullopt;
+            pairs[key] = "true";
+        } else if (rest.starts_with('"')) {
+            const auto start = rest;
+            const auto text = quoted(rest, true);
+            if (!text) return std::nullopt;
+            // The JSON decoder handles Unicode escapes, including surrogate pairs.
+            auto value = nlohmann::json::parse(start.substr(0, text->size() + 2), nullptr, false);
+            if (!value.is_string()) return std::nullopt;
+            pairs[key] = std::move(value);
+        } else {
+            const auto value = rest.substr(0, rest.find_first_of(blanks));
+            if (value.contains('"')) return std::nullopt;
+            pairs[key] = value;
+            rest.remove_prefix(value.size());
+        }
+        if (!rest.empty() && !skipBlanks(rest)) return std::nullopt;
+    }
+    if (!Utils::isValidUtf8(line)) return std::nullopt;
+    return pairs;
+}
+
+namespace {
+
+enum class TimeKind { Plain, Bracketed, Yearless, Iso, IsoWithOffset };
+
+struct Time {
+    std::chrono::system_clock::time_point value;
+    TimeKind kind = TimeKind::Plain;
+};
+
+bool takeFraction(string_view& text, string_view& fraction) {
+    if (!text.starts_with('.') && !text.starts_with(',')) return true;
+    size_t end = 1;
+    while (end < text.size() && digit(text[end])) ++end;
+    if (end == 1 || end > 10) return false;
+    fraction = text.substr(0, end);
+    text.remove_prefix(end);
+    return true;
+}
+
+bool timeBoundary(string_view text) {
+    return text.empty() || string_view(" \t:|]").contains(text.front());
+}
+
+bool takeUtc(string_view& text) {
+    if (!(text.starts_with(" UTC") || text.starts_with(" GMT")) || !timeBoundary(text.substr(4))) return false;
+    text.remove_prefix(4);
+    return true;
+}
+
+// The length of +03, +0300 or +03:00
+size_t offsetLength(string_view zone) {
+    if (zone.size() < 3 || (zone[0] != '+' && zone[0] != '-') || !digits(zone.substr(1, 2))) return 0;
+    if (zone.size() > 4 && digits(zone.substr(3, 2))) return 5;
+    if (zone.size() > 5 && zone[3] == ':' && digits(zone.substr(4, 2))) return 6;
+    return 3;
+}
+
+// PostgreSQL writes the process after the zone: +03 [812]
+bool processFollows(string_view text) {
+    if (!text.starts_with(" [")) return false;
+    const auto end = text.find(']');
+    return end != string_view::npos && digits(text.substr(2, end - 2));
+}
+
+// After a blank, a signed number can also start the message: "-12 degrees".
+bool spacedOffset(string_view zone, size_t length) {
+    if (zone.substr(1, 2) > "14") return false;
+    if (length == 3) return processFollows(zone.substr(3));
+    const auto minutes = zone.substr(length - 2, 2);
+    return timeBoundary(zone.substr(length)) && (minutes == "00" || minutes == "15" || minutes == "30" || minutes == "45");
+}
+
+// Moves a zone from the text to the time. Returns true for an offset such as +03:00.
+bool takeZone(string_view& text, std::string& iso) {
+    auto zone = text;
+    const bool spaced = take(zone, ' ');
+    if (takeUtc(text)) {
+        iso += 'Z';
+    } else if (!spaced && zone.starts_with('Z') && timeBoundary(zone.substr(1))) {
+        iso += 'Z';
+        text = zone.substr(1);
+    } else if (const auto length = offsetLength(zone); length != 0 && (!spaced || spacedOffset(zone, length))) {
+        iso += zone.substr(0, length);
+        text = zone.substr(length);
+        return true;
+    }
+    return false;
+}
+
+bool numericTime(string_view& text, Time& time) {
+    if (text.size() < 19 || text[16] != ':' || text[4] != text[7] || (text[4] != '-' && text[4] != '/')) return false;
+    if (text[10] == 'T' && text[4] == '-') time.kind = TimeKind::Iso;
+    else if (text[10] != ' ') return false;
+    std::string iso(text.substr(0, 19));
+    iso[4] = iso[7] = '-';
+    iso[10] = 'T';
+    // MariaDB pads the hour with a blank.
+    if (iso[11] == ' ') iso[11] = '0';
+    text.remove_prefix(19);
+    string_view fraction;
+    if (!takeFraction(text, fraction)) return false;
+    iso += fraction;
+    if (takeZone(text, iso) && time.kind == TimeKind::Iso) time.kind = TimeKind::IsoWithOffset;
+    const auto parsed = Utils::parseISO8601(iso);
+    if (!parsed) return false;
+    time.value = *parsed;
+    return true;
+}
+
+// 29-Dec-2026 13:07:05, as Tomcat and PHP write it
+bool dayFirstTime(string_view& text, Time& time, bool bracketed) {
+    if (text.size() < 20 || text[2] != '-' || text[6] != '-' || text[11] != ' ' || !digit(text[0])) return false;
+    const int month = monthNumber(text.substr(3, 3));
+    if (!month) return false;
+    auto iso = isoTime(text.substr(7, 4), month, text.substr(0, 2), text.substr(12, 8));
+    text.remove_prefix(20);
+    string_view fraction;
+    if (!takeFraction(text, fraction)) return false;
+    iso += fraction;
+    takeZone(text, iso);
+    const auto parsed = Utils::parseISO8601(iso);
+    if (!parsed) return false;
+    time.value = *parsed;
+    // PHP names the zone inside the brackets. Without a table of zones the time counts as local.
+    if (const auto end = text.find_first_of(" \t]", 1);
+        bracketed && text.starts_with(' ') && end != string_view::npos && text[end] == ']') text.remove_prefix(end);
+    return true;
+}
+
+bool namedTime(string_view& text, Time& time) {
+    constexpr string_view days[]{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    const bool withYear = std::ranges::contains(days, text.substr(0, 3));
+    if (withYear) {
+        if (text.size() < 4 || text[3] != ' ') return false;
+        text.remove_prefix(4);
+    }
+
+    // Dec 29 13:07:05, Dec  9 13:07:05 or Dec 9 13:07:05
+    if (text.size() < 14 || text[3] != ' ') return false;
+    const int month = monthNumber(text.substr(0, 3));
+    text.remove_prefix(text[5] == ' ' ? 3 : 4);
+    if (text.size() < 11 || text[2] != ' ' || text[5] != ':' || text[8] != ':') return false;
+    const auto day = text.substr(0, 2);
+    const auto clock = text.substr(3, 8);
+    if (!month || !(digit(day[0]) || day[0] == ' ') || !digit(day[1])) return false;
+    text.remove_prefix(11);
+    string_view fraction;
+    if (!takeFraction(text, fraction)) return false;
+    if (withYear) {
+        if (!take(text, ' ') || text.size() < 4) return false;
+        auto iso = isoTime(text.substr(0, 4), month, day, clock);
+        iso += fraction;
+        const auto parsed = Utils::parseISO8601(iso);
+        if (!parsed) return false;
+        time.value = *parsed;
+        text.remove_prefix(4);
+        return true;
+    }
+
+    if (!digits(clock.substr(0, 2)) || !digits(clock.substr(3, 2)) || !digits(clock.substr(6, 2))) return false;
+    const auto number = [](string_view s) { return (s[0] == ' ' ? 0 : (s[0] - '0') * 10) + (s[1] - '0'); };
+    std::tm tm{};
+    tm.tm_mon = month - 1;
+    tm.tm_mday = number(day);
+    tm.tm_hour = number(clock);
+    tm.tm_min = number(clock.substr(3));
+    tm.tm_sec = number(clock.substr(6));
+    const auto whole = Utils::detail::resolveYearlessTime(tm, std::chrono::system_clock::now());
+    if (!whole) return false;
+    int nanos = 0;
+    for (size_t i = 1; i <= 9; ++i) nanos = nanos * 10 + (i < fraction.size() ? fraction[i] - '0' : 0);
+    time.kind = TimeKind::Yearless;
+    time.value = *whole + std::chrono::duration_cast<std::chrono::system_clock::duration>(std::chrono::nanoseconds(nanos));
+    return true;
+}
+
+// A tab, a pipe or a spaced dash can introduce a level or follow a logger name.
+bool skipSeparators(string_view& text) {
+    bool separated = text.starts_with('\t');
+    while (!text.empty()) {
+        const bool spaced = skipBlanks(text);
+        const bool dash = spaced && text.size() > 1 && text.front() == '-' && blanks.contains(text[1]);
+        if (!dash && !text.starts_with('|')) break;
+        text.remove_prefix(1);
+        separated = true;
+    }
+    return separated;
+}
+
+// After a blank, the colon of "::1" or ":8080" belongs to the message.
+void skipHeaderSeparator(string_view& text) {
+    auto after = text;
+    const bool spaced = skipBlanks(after);
+    if (take(after, ':') && (!spaced || after.empty() || blanks.contains(after.front()))) text = after;
+    skipSeparators(text);
+}
+
+std::optional<Time> takeTime(string_view& line) {
+    auto text = line;
+    const bool bracketed = take(text, '[');
+    Time time;
+    if (text.size() < 3 || !(text[2] == '-' ? dayFirstTime(text, time, bracketed)
+                             : digit(text.front()) ? numericTime(text, time) : namedTime(text, time))) return std::nullopt;
+    if (bracketed) {
+        if (!take(text, ']')) return std::nullopt;
+        time.kind = TimeKind::Bracketed;
+    }
+    // Elasticsearch writes [time][level][module] without blanks.
+    if (!(timeBoundary(text) || (bracketed && text.starts_with('['))) || text.starts_with(']')) return std::nullopt;
+    skipHeaderSeparator(text);
+    line = text;
+    return time;
+}
+
+bool capitals(string_view name) {
+    bool upper = false;
+    for (const char c : name) {
+        if (c >= 'a' && c <= 'z') return false;
+        if (c >= 'A' && c <= 'Z') upper = true;
+    }
+    return upper;
+}
+
+struct Level {
+    LogLevel value;
+    string_view module;
+    string_view message;
+    bool explicitLevel; // Brackets or a separator also identify a level without a timestamp.
+    bool adjacentColon;
+};
+
+std::optional<Level> readLevel(string_view text, const LevelMappings& levels, bool afterTime) {
+    if (text.empty()) return std::nullopt;
+    string_view name, module;
+    bool explicitLevel = true;
+    bool adjacentColon = false;
+    const auto bracket = string_view("[<(").find(text.front());
+    if (bracket != string_view::npos) {
+        const auto end = text.find(string_view("]>)")[bracket]);
+        if (end == string_view::npos) return std::nullopt;
+        name = text.substr(1, end - 1);
+        // Apache: [core:error], or [:error] without a module. The namespace [app::info] is no level.
+        if (const auto colon = name.rfind(':');
+            bracket == 0 && colon != string_view::npos && !name.substr(0, colon).ends_with(':')) {
+            module = name.substr(0, colon);
+            skipBlanks(module);
+            module = module.substr(0, module.find_last_not_of(blanks) + 1);
+            name.remove_prefix(colon + 1);
+        }
+        text.remove_prefix(end + 1);
+        if (bracket != 0 && !timeBoundary(text) && !text.starts_with('[')) return std::nullopt; // <error>text</error>
+        // Elasticsearch: [INFO ][o.e.n.Node    ] [node-1] started
+        if (module.empty() && text.size() > 1 && text.front() == '[' && keyStart(text[1])) {
+            const auto group = text.substr(1, text.find_first_of(" \t]") - 1);
+            const auto close = text.find_first_not_of(blanks, group.size() + 1);
+            if (close != string_view::npos && text[close] == ']') {
+                module = group;
+                text.remove_prefix(close + 1);
+            }
+        }
+    } else {
+        name = text.substr(0, text.find_first_of(" \t:|"));
+        text.remove_prefix(name.size());
+        if (text.starts_with(':')) {
+            if (const auto dot = name.rfind('.'); dot != string_view::npos && dot != 0 && capitals(name.substr(dot + 1))) {
+                module = name.substr(0, dot);
+                name.remove_prefix(dot + 1);
+                explicitLevel = afterTime;
+            } else {
+                adjacentColon = text.size() > 1 && !blanks.contains(text[1]);
+                if (adjacentColon && !capitals(name)) return std::nullopt; // The package info:amd64
+            }
+        } else {
+            auto after = text;
+            explicitLevel = skipSeparators(after);
+            if (!explicitLevel && !capitals(name)) return std::nullopt;
+        }
+    }
+    const auto label = Utils::trim(std::string(name));
+    if (label.empty()) return std::nullopt;
+    auto value = Utils::findLogLevel(label, levels, Config::LogLevelMap);
+    // MySQL and PostgreSQL use these names for information. Elsewhere they are ordinary words.
+    if (!value && afterTime && (bracket == 0 ? label == "Note" || label == "System" : label == "LOG" && text.starts_with(':'))) {
+        value = LogLevel::INFO;
+    }
+    // PostgreSQL writes [unknown] for a missing name.
+    if (!value || (value == LogLevel::UNKNOWN && !levels.contains(label))) return std::nullopt;
+    skipHeaderSeparator(text);
+    return Level{*value, module, text, explicitLevel, adjacentColon};
+}
+
+void applyLevel(const Level& level, LogEntry& entry) {
+    entry.level = level.value;
+    if (!level.module.empty() && !entry.module) entry.module = level.module;
+    entry.message = level.message;
+}
+
+// sshd[812]: or kernel:, but not the address 2001:db8::
+bool endsTag(string_view text) { return text.size() > 1 && text.ends_with(':') && !text.ends_with("::"); }
+
+bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry, bool customFields) {
+    const bool yearless = kind == TimeKind::Yearless;
+    if (text.empty() || (!yearless && kind != TimeKind::Iso && kind != TimeKind::IsoWithOffset)) return false;
+    const auto original = text;
+    auto host = word(text);
+    if (!yearless && (host.starts_with('[') || endsTag(host))) return false; // The thread or module of an application
+    if (endsTag(host)) { // Dec 29 13:07:05 sshd[812]: hello
+        host = {};
+        text = original;
+    }
+
+    auto rest = text;
+    auto program = word(rest);
+    // Some programs write no blank after the tag: sshd[812]:hello
+    if (const auto end = program.find("]:");
+        end != string_view::npos && digits(program.substr(0, end).substr(program.rfind('[', end) + 1))) {
+        program = program.substr(0, end + 2);
+        rest = text.substr(end + 2);
+        skipBlanks(rest);
+    }
+    string_view pid;
+    bool tag = endsTag(program) && !program.starts_with('[');
+    if (tag) {
+        program.remove_suffix(1);
+        const auto bracket = program.rfind('[');
+        if (bracket != string_view::npos && program.ends_with(']') &&
+            digits(program.substr(bracket + 1, program.size() - bracket - 2))) {
+            pid = program.substr(bracket + 1, program.size() - bracket - 2);
+            program = program.substr(0, bracket);
+        } else {
+            tag = kind != TimeKind::Iso && !readLevel(text, levels, true); // app.db ERROR: boom
+        }
+    }
+    if (tag) {
+        entry.module = program;
+        if (customFields && !pid.empty()) entry.customFields.emplace("pid", pid);
+        text = rest;
+    } else if (!yearless) {
+        return false;
+    }
+    if (!host.empty()) entry.host = host;
+    if (const auto level = readLevel(text, levels, true); level && level->explicitLevel) applyLevel(*level, entry);
+    else entry.message = text;
+    return true;
+}
+
+void applicationHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry) {
+    // Only commit the candidate fields once a level confirms the header.
+    const auto original = text;
+    // PostgreSQL names the zone before the process: CET [812]. Some names have several offsets, so the time counts as local.
+    constexpr string_view zones[]{
+        "ACDT", "ACST", "ADT", "AEDT", "AEST", "AKDT", "AKST", "AST", "AWST", "BST", "CAT", "CDT", "CEST",
+        "CET", "CST", "ChST", "EAT", "EDT", "EEST", "EET", "EST", "HDT", "HKT", "HST", "IDT", "IST", "JST",
+        "KST", "MDT", "MSK", "MST", "NDT", "NST", "NZDT", "NZST", "PDT", "PKT", "PST", "SAST", "SST", "WAT",
+        "WEST", "WET", "WIB", "WIT", "WITA"};
+    if (const auto zone = text.substr(0, text.find(' '));
+        std::ranges::contains(zones, zone) && processFollows(text.substr(zone.size()))) word(text);
+    string_view module, thread, firstGroup;
+    bool bare = false;
+    for (int part = 1; part < 3 && !text.empty(); ++part) {
+        const auto end = text.front() == '[' ? text.find(']') : 0;
+        if (end == string_view::npos || end == 1) break;
+        if (end != 0 && !text.substr(end + 1).starts_with('@')) { // PostgreSQL: [unknown]@[unknown]
+            const auto group = text.substr(1, end - 1);
+            text.remove_prefix(end + 1);
+            take(text, ':');
+            if (part == 1) firstGroup = group;
+            auto& field = kind != TimeKind::Bracketed || digits(group) ? thread : module;
+            if (field.empty()) field = group;
+        } else {
+            if (bare) break;
+            bare = true;
+            auto name = text.substr(0, text.find_first_of(" \t|"));
+            if (name.empty() || name.size() == text.size()) break;
+            text.remove_prefix(name.size());
+            if (name.size() > 1 && name.ends_with(':')) name.remove_suffix(1);
+            auto& field = digits(name) ? thread : module;
+            if (field.empty()) field = name;
+        }
+        if (skipSeparators(text)) bare = false;
+        if (const auto level = readLevel(text, levels, true)) {
+            if (!module.empty()) entry.module = module;
+            if (!thread.empty()) entry.threadId = thread;
+            applyLevel(*level, entry);
+            return;
+        }
+    }
+    text = original;
+    if (kind == TimeKind::Bracketed && !firstGroup.empty()) {
+        entry.module = firstGroup;
+        text.remove_prefix(firstGroup.size() + 2);
+        take(text, ':');
+        skipBlanks(text);
+    }
+    entry.message = text;
+}
+
+// PHP Fatal error:  Uncaught Error: boom
+bool phpMessage(string_view text, LogEntry& entry) {
+    constexpr std::pair<string_view, LogLevel> kinds[]{
+        {"PHP Fatal error: ", LogLevel::FATAL}, {"PHP Recoverable fatal error: ", LogLevel::ERROR},
+        {"PHP Parse error: ", LogLevel::ERROR}, {"PHP Warning: ", LogLevel::WARNING},
+        {"PHP Notice: ", LogLevel::INFO}, {"PHP Deprecated: ", LogLevel::INFO}};
+    const auto kind = std::ranges::find_if(kinds, [&](const auto& known) { return text.starts_with(known.first); });
+    if (kind == std::end(kinds)) return false;
+    text.remove_prefix(kind->first.size());
+    skipBlanks(text);
+    entry.level = kind->second;
+    entry.module = "PHP";
+    entry.message = text;
+    return true;
+}
+
+} // namespace
+
+bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEntry& entry, bool customFields) {
+    if (const auto time = takeTime(line)) {
+        entry.timestamp = time->value;
+        if (const auto level = readLevel(line, levels, true)) {
+            applyLevel(*level, entry);
+        } else if (!phpMessage(line, entry) && !syslogHeader(line, time->kind, levels, entry, customFields)) {
+            applicationHeader(line, time->kind, levels, entry);
+        }
+        return true;
+    }
+
+    const auto level = readLevel(line, levels, false);
+    if (!level) return false;
+    auto message = level->message;
+    if (const auto time = takeTime(message)) {
+        entry.timestamp = time->value;
+    } else if (!level->explicitLevel) {
+        return false;
+    } else if (level->adjacentColon) {
+        // Python logging writes LEVEL:logger:message without spaces.
+        const auto end = message.find_first_of(" \t:");
+        if (end != string_view::npos && end != 0 && message[end] == ':' && !message.substr(end).starts_with("://")) {
+            entry.module = message.substr(0, end);
+            message.remove_prefix(end + 1);
+            skipBlanks(message);
+        }
+    }
+    entry.level = level->value;
+    if (!level->module.empty()) entry.module = level->module;
+    entry.message = message;
+    return true;
+}
+
+} // namespace KnownFormats

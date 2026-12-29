@@ -34,6 +34,7 @@ public:
 
 private:
     friend class LogAnalyzer;
+    friend class DefaultLogParser;
 
     const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> customLevelMappings_;
     ParserErrorAction parserErrorAction_;
@@ -42,6 +43,8 @@ private:
     std::vector<FieldMapping> fieldMappings_;
 
     ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const;
+    bool holdsEntry(const nlohmann::json& object) const;
+    ErrorCode::Result<LogEntry> parseObject(nlohmann::json j, std::string_view line, size_t lineNumber, const std::string& sourceFile) const;
     void warnParseError(std::string_view line, size_t lineNumber, const std::string& sourceFile,
                         const std::string& message) const;
 };

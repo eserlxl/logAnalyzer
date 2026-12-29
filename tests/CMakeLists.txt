@@ -58,6 +58,7 @@ set(TEST_SOURCES
     "core/error.cpp"
     "core/case_insensitive_less.cpp"
     "core/log/parser.cpp"
+    "core/log/known_formats.cpp"
     "core/log/json_parser.cpp"
     "core/log/json_actions.cpp"
     "core/log/parser_utils.cpp"
@@ -125,6 +126,7 @@ set(TEST_SOURCES
     "cli/stream_interrupt.cpp"
     "cli/input.cpp"
     "cli/json_input.cpp"
+    "cli/known_formats.cpp"
     "cli/order_and_limit.cpp"
 )
 

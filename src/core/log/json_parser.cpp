@@ -21,6 +21,9 @@
 
 namespace {
 
+constexpr std::initializer_list<const char*> timeKeys{"TIMESTAMP", "timestamp", "time", "ts", "@timestamp"};
+constexpr std::initializer_list<const char*> levelKeys{"LEVEL", "level", "log.level", "lvl", "severity"};
+
 std::string decimalText(const nlohmann::json& value) {
     if (value.is_number_integer()) return value.dump();
 
@@ -126,6 +129,23 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
             std::to_string(lineNumber)));
     }
 
+    return parseObject(std::move(j), line, lineNumber, sourceFile);
+}
+
+bool JsonLogParser::holdsEntry(const nlohmann::json& object) const {
+    const auto holds = [&](LogEntryField field, std::initializer_list<const char*> names) {
+        return std::ranges::any_of(names, [&](const char* name) { return object.contains(name); }) ||
+               std::ranges::any_of(fieldMappings_, [&](const auto& mapping) {
+                   const auto* standard = std::get_if<LogEntryField>(&mapping.field);
+                   return standard && *standard == field && object.contains(*mapping.key);
+               });
+    };
+    return holds(LogEntryField::MESSAGE, {"MESSAGE", "message", "msg"}) &&
+           (holds(LogEntryField::TIMESTAMP, timeKeys) || holds(LogEntryField::LEVEL, levelKeys));
+}
+
+ErrorCode::Result<LogEntry> JsonLogParser::parseObject(nlohmann::json j, std::string_view line, size_t lineNumber,
+                                                      const std::string& sourceFile) const {
     LogEntry entry;
     if (retainRaw_) entry.raw = line;
     entry.sourceFile = sourceFile;
@@ -188,7 +208,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + key + "' field type");
     };
 
-    if (auto time = takeField(LogEntryField::TIMESTAMP, {"TIMESTAMP", "timestamp", "time", "ts", "@timestamp"})) {
+    if (auto time = takeField(LogEntryField::TIMESTAMP, timeKeys)) {
         if (time->value.is_string() || time->value.is_number()) {
             const auto result = parseJsonTime(time->value, time->mapping ? time->mapping->formats : std::vector<std::string>{});
             if (result) entry.timestamp = *result;
@@ -200,7 +220,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'timestamp' field");
     }
 
-    if (auto found = takeField(LogEntryField::LEVEL, {"LEVEL", "level", "log.level", "lvl", "severity"})) {
+    if (auto found = takeField(LogEntryField::LEVEL, levelKeys)) {
         const bool numeric = found->value.is_number();
         if (numeric || found->value.is_string()) {
             static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> pinoLevels{

@@ -334,7 +334,7 @@ TEST(CliStreamInterruptTest, ErrorAfterInterruptKeepsItsOwnExitStatus) {
         SCOPED_TRACE(exitCodeMode);
         ProgramOptions opts{
             .input = "2026-01-01 10:00:00 INFO: ok\n"
-                     "2026-01-01 10:00:01 malformed\n",
+                     "2026-01-01 malformed\n",
             .env = {"TZ=UTC0"},
             .keepStdinOpen = true};
         std::vector<std::string> args{

@@ -1,0 +1,581 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Eser KUBALI
+
+#include "analyzer/core.h"
+#include "core/log/json_parser.h"
+#include "core/log/regex_parser_factory.h"
+#include "utils/time.h"
+#include <gtest/gtest.h>
+#include <array>
+#include <chrono>
+#include <clocale>
+#include <cstdlib>
+#include <random>
+#include <sstream>
+
+namespace {
+
+using namespace std::chrono;
+using namespace std::string_view_literals;
+using enum LogLevel;
+
+constexpr auto base = sys_days{2026y/December/29} + 13h + 7min + 5s;
+constexpr auto unknownLevel = "2026-12-29 13:07:05 FOO: boom"sv;
+constexpr std::string_view unknown[]{
+    "hello world", "Got ERROR from server", "    at com.foo.Bar(Foo.java:12)", "Traceback (most recent call last):",
+    "2026-13-45 13:07:05 x", "Error opening file", "12:34:56 message", "{not json}", "foo=bar baz", "a=b msg=c",
+    "Note: read this", "[System] tray", "LOG: rotated", "[unknown] boom", "<error>text</error>", "(warn)ing: text", "warn:low",
+    "2026-02-30 13:07:0529-Dec-2026 13:07:05 x", "web-1  | 10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
+    "h - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" ok 12"};
+
+struct Example {
+    std::string_view line;
+    std::optional<system_clock::time_point> timestamp;
+    LogLevel level;
+    std::string_view message;
+    std::string_view module = {}, host = {}, thread = {};
+    std::map<std::string, std::string> fields = {};
+    bool original = true;
+};
+
+std::vector<Example> examples() {
+    // The year changes near New Year. Compare with the configured syslog format.
+    const auto dec29 = Utils::parseTimeWithFormats("Dec 29 13:07:05", {"%b %d %H:%M:%S"}).value();
+    const auto dec9 = Utils::parseTimeWithFormats("Dec  9 03:04:05", {"%b %d %H:%M:%S"}).value();
+    return {
+        {"{\"time\":\"2026-12-29T13:07:05Z\",\"level\":\"error\",\"msg\":\"boom\",\"code\":7}",
+         base, ERROR, "boom", "", "", "", {{"code", "7"}}, false},
+        {"192.168.1.6 - - [29/Dec/2026:13:07:06 +0300] \"GET /x?a=b HTTP/1.1\" 500 12 \"-\" \"curl/8.0\"",
+         base - 3h + 1s, UNKNOWN, "GET /x?a=b HTTP/1.1", "", "192.168.1.6", "",
+         {{"method", "GET"}, {"path", "/x?a=b"}, {"status", "500"}, {"bytes", "12"}, {"user_agent", "curl/8.0"}}},
+        {"::1 - frank miller [10/Oct/2026:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 -",
+         sys_days{2026y/October/10} + 20h + 55min + 36s, UNKNOWN, "GET /a.gif HTTP/1.0", "", "::1", "",
+         {{"method", "GET"}, {"path", "/a.gif"}, {"status", "200"}, {"user", "frank miller"}}},
+        {"www.example.org:443 10.0.0.1 - joe [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7 \"-\" \"curl\"",
+         base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}, {"user", "joe"}, {"user_agent", "curl"}, {"vhost", "www.example.org:443"}}},
+        {"10.0.0.1 joe - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
+        {"10.0.0.1 - -  [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
+        // docker logs -t
+        {"2026-12-29T13:07:06.123456789Z 10.0.0.1 - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 200 7",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "", {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
+        {"10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"SSH-2.0-Go x y\" 400 0", base - 3h + 1s, UNKNOWN, "SSH-2.0-Go x y", "", "10.0.0.1", "",
+         {{"status", "400"}, {"bytes", "0"}}},
+        {"time=2026-12-29T13:07:05Z level=error msg=\"boom \\\"now\\\"\" code=7",
+         base, ERROR, "boom \"now\"", "", "", "", {{"code", "7"}}, false},
+        {"Dec 29 13:07:05 host sshd[812]: error: kex failed port=22",
+         dec29, ERROR, "kex failed port=22", "sshd", "host", "", {{"pid", "812"}, {"port", "22"}}},
+        {"Dec  9 03:04:05 host kernel: [12.3] x", dec9, UNKNOWN, "[12.3] x", "kernel", "host"},
+        {"Dec 9 03:04:05 host kernel: [12.3] x", dec9, UNKNOWN, "[12.3] x", "kernel", "host"},
+        {"Dec 29 13:07:05 web nginx: 10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
+         dec29, UNKNOWN, "10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12", "nginx", "web"},
+        {"Dec 29 13:07:05 web lighttpd: 10.0.0.1 example.org - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
+         dec29, UNKNOWN, "10.0.0.1 example.org - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12", "lighttpd", "web"},
+        {"2026-12-29T13:07:05Z web nginx[8]: 10.0.0.1 - joe [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
+         base, UNKNOWN, "10.0.0.1 - joe [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12", "nginx", "web", "", {{"pid", "8"}}},
+        {"Dec 29 13:07:05 host nginx:1.27[1234]: up", dec29, UNKNOWN, "up", "nginx:1.27", "host", "", {{"pid", "1234"}}},
+        {"Dec 29 13:07:05 host su[root]: up", dec29, UNKNOWN, "up", "su[root]", "host"},
+        {"Dec 29 13:07:05 host [812]: up", dec29, UNKNOWN, "[812]: up", "", "host"},
+        {"Dec 29 13:07:05 host : up", dec29, UNKNOWN, ": up", "", "host"},
+        {"Dec 29 13:07:05 host 10.0.0.1:80 is up", dec29, UNKNOWN, "10.0.0.1:80 is up", "", "host"},
+        {"Dec 29 13:07:05 - sshd[812]: hello", dec29, UNKNOWN, "hello", "sshd", "", "", {{"pid", "812"}}},
+        {"Dec 29 13:07:05 app ERROR: boom", dec29, ERROR, "boom", "", "app"},
+        {"Dec 29 13:07:05 host sshd[812]:error: kex failed", dec29, ERROR, "kex failed", "sshd", "host", "", {{"pid", "812"}}},
+        {"Dec 29 13:07:05 host http://[::1]:8080/x is up", dec29, UNKNOWN, "http://[::1]:8080/x is up", "", "host"},
+        {"Dec 29 13:07:05 2001:db8:: sshd[812]: hello", dec29, UNKNOWN, "hello", "sshd", "2001:db8::", "", {{"pid", "812"}}},
+        {"Dec 29 13:07:05 host app[812]: app.ERROR: boom", dec29, ERROR, "boom", "app", "host", "", {{"pid", "812"}}},
+        {"2026-12-29T13:07:05+00:00 [main] ERROR: boom", base, ERROR, "boom", "", "", "main"},
+        {"2026-12-29T13:07:05+00:00 [812] LOG:  ready", base, INFO, "ready", "", "", "812"},
+        {"2026-12-29T13:07:05+00:00 [main] started: ok", base, UNKNOWN, "[main] started: ok"},
+        {"2026-12-29T13:07:05+00:00 app.db ERROR: boom", base, ERROR, "boom", "app.db"},
+        {"2026-12-29T13:07:05+00:00 note: value: x", base, UNKNOWN, "note: value: x"},
+        {"2026-12-29T13:07:05+00:00 GET https://example.com/ 200", base, UNKNOWN, "GET https://example.com/ 200"},
+        {"2026-12-29T13:07:05+0000 DDEBUG Command: dnf upgrade", base, DEBUG, "Command: dnf upgrade"},
+        {"2026-12-29T13:07:06+0300 host systemd[1]: Started Foo.",
+         base - 3h + 1s, UNKNOWN, "Started Foo.", "systemd", "host", "", {{"pid", "1"}}},
+        {"2026-12-29T13:07:06.123456+03:00 Arch-1 sudo: pam_unix(sudo:session): session opened",
+         base - 3h + 1s + 123456us, UNKNOWN, "pam_unix(sudo:session): session opened", "sudo", "Arch-1"},
+        {"[2026-12-29T13:07:05+0300] [ALPM] upgraded foo (1.0-1 -> 1.1-1)",
+         base - 3h, UNKNOWN, "upgraded foo (1.0-1 -> 1.1-1)", "ALPM"},
+        {"[2026-12-29T13:07:06+0300] [ALPM] warning: /etc/foo.conf installed as /etc/foo.conf.pacnew",
+         base - 3h + 1s, WARNING, "/etc/foo.conf installed as /etc/foo.conf.pacnew", "ALPM"},
+        {"[2026-12-29T13:07:05+0300] [ALPM-SCRIPTLET] ==> WARNING: missing firmware",
+         base - 3h, WARNING, "missing firmware", "ALPM-SCRIPTLET"},
+        {"2026/12/29 13:07:05 [error] 1234#1234: *5 open() \"/srv/x\" failed (2: No such file or directory), client: 10.0.0.1",
+         base, ERROR, "1234#1234: *5 open() \"/srv/x\" failed (2: No such file or directory), client: 10.0.0.1"},
+        {"[Tue Dec 29 13:07:05.123456 2026] [core:error] [pid 123:tid 456] [client 10.0.0.1:5000] AH00128: File does not exist",
+         base + 123456us, ERROR, "[pid 123:tid 456] [client 10.0.0.1:5000] AH00128: File does not exist", "core"},
+        {"[Tue Dec 29 13:07:05 2026] [:error] [pid 123] boom", base, ERROR, "[pid 123] boom"},
+        {"[2026-12-29 13:07:05] [a:b:warn] x", base, WARNING, "x", "a:b"},
+        {"2026-12-29 13:07:05,123 - app.db - ERROR - boom", base + 123ms, ERROR, "boom", "app.db"},
+        {"2026-12-29 13:07:05,123 app.db ERROR boom", base + 123ms, ERROR, "boom", "app.db"},
+        {"2026-12-29 13:07:05,123 [main] INFO  com.foo.Bar - started",
+         base + 123ms, INFO, "com.foo.Bar - started", "", "", "main"},
+        {"2026-12-29T13:07:05.123Z INFO server started port=8080",
+         base + 123ms, INFO, "server started port=8080", "", "", "", {{"port", "8080"}}},
+        {"2026-12-29 13:07:05.123 +03:00 [INF] up", base - 3h + 123ms, INFO, "up"},
+        {"[2026-12-29 13:07:05 +0300] [1234] [INFO] Booting worker with pid: 1234",
+         base - 3h, INFO, "Booting worker with pid: 1234", "", "", "1234"},
+        {"[2026-12-29T13:07:05.123456+03:00] app.ERROR: boom {\"a\":1} []",
+         base - 3h + 123456us, ERROR, "boom {\"a\":1} []", "app"},
+        {"2026-12-29 13:07:05.123 UTC [1234] ERROR:  relation \"x\" does not exist",
+         base + 123ms, ERROR, "relation \"x\" does not exist", "", "", "1234"},
+        {"2026-12-29 13:07:05.123 CET [812] joe@shop ERROR:  no such table",
+         base + 123ms, ERROR, "no such table", "joe@shop", "", "812"},
+        {"2026-12-29 13:07:05.123 UTC [812] [unknown]@[unknown] FATAL:  no password",
+         base + 123ms, FATAL, "no password", "[unknown]@[unknown]", "", "812"},
+        {"2026-12-29 13:07:05 CET [812] STATEMENT:  SELECT 1", base, UNKNOWN, "CET [812] STATEMENT:  SELECT 1"},
+        {"2026-12-29 13:07:05 CET [main] ERROR: boom", base, ERROR, "boom", "CET", "", "main"},
+        {"2026-12-29 13:07:05 CET [812] WARNING boom", base, WARNING, "boom", "", "", "812"},
+        {"2026-12-29 13:07:05 AUTH [812] ERROR: boom", base, ERROR, "boom", "AUTH", "", "812"},
+        {"2026-12-29 13:07:05 INFO ::1 connected", base, INFO, "::1 connected"},
+        {"2026-12-29 13:07:05 | INFO | :8080 listening", base, INFO, ":8080 listening"},
+        {"2026-12-29 13:07:05 [app::info] ERROR: boom", base, ERROR, "boom", "", "", "app::info"},
+        {"2026-12-29 13:07:05 [app::db:error] boom", base, ERROR, "boom", "app::db"},
+        {"2026-12-29 13:07:05 <ERROR>[main] boom", base, ERROR, "boom", "main"},
+        {"2026-12-29 13:07:05 LOG|boom", base, UNKNOWN, "LOG|boom"},
+        {"TIMESTAMP=2026-12-29T13:07:05Z LEVEL=error MESSAGE=boom", base, ERROR, "boom", "", "", "", {}, false},
+        {"2026-12-29 13:07:05 app [812] ERROR: boom", base, ERROR, "boom", "app", "", "812"},
+        {"2026-12-29 13:07:05 ERROR [812] boom", base, ERROR, "[812] boom"},
+        {"2026-12-29 13:07:05 [unknown] ERROR: boom", base, ERROR, "boom", "", "", "unknown"},
+        {"2026-12-29 13:07:05 [812] 999 ERROR: boom", base, ERROR, "boom", "", "", "812"},
+        {"2026/12/29 13:07:05 listening on :8080", base, UNKNOWN, "listening on :8080"},
+        {"2026/12/29 13:07:05 :8080 listening", base, UNKNOWN, ":8080 listening"},
+        {"2026/12/29 13:07:05 main.go:42: ERROR refused", base, ERROR, "refused", "main.go:42"},
+        {"2026-12-29 13:07:05.123|INFO|App.Program|started", base + 123ms, INFO, "App.Program|started"},
+        {"2026-12-29 13:07:05 | 1234 | app.db | error | lost", base, ERROR, "lost", "app.db", "", "1234"},
+        {"2026-12-29T13:07:05Z\terror\tqueue.go:128\tdropped", base, ERROR, "queue.go:128\tdropped"},
+        {"2026-12-29 13:07:05,123:ERROR:root:boom", base + 123ms, ERROR, "root:boom"},
+        {"2026-12-29 13:07:05 upgrade info:amd64 7.1-3", base, UNKNOWN, "upgrade info:amd64 7.1-3"},
+        {"2026-12-29 13:07:05 Note: read this", base, UNKNOWN, "Note: read this"},
+        {"2026-12-29 13:07:05.5 [LOG] read this", base + 500ms, UNKNOWN, "[LOG] read this"},
+        {"[2026-12-29 13:07:05] [worker]: done", base, UNKNOWN, "done", "worker"},
+        {"29-Dec-2026 13:07:05.123 queries: info: client 10.0.0.1#53", base + 123ms, INFO, "client 10.0.0.1#53", "queries"},
+        {"29-Dec-2026 13:07:05 [main] INFO started", base, INFO, "started", "", "", "main"},
+        {"2026-12-29 13:07:05.123 | INFO     | __main__:main:12 - hello",
+         base + 123ms, INFO, "__main__:main:12 - hello"},
+        {"2026-12-29 13:07:05.123 +03 [812] LOG:  database system is ready",
+         base - 3h + 123ms, INFO, "database system is ready", "", "", "812"},
+        {"2026-12-29T13:07:05.123456Z 0 [System] [MY-010116] [Server] mysqld starting as process 812",
+         base + 123456us, INFO, "[MY-010116] [Server] mysqld starting as process 812", "", "", "0"},
+        {"2026-12-29 13:07:05 0 [Note] InnoDB: Buffer pool(s) load completed",
+         base, INFO, "InnoDB: Buffer pool(s) load completed", "", "", "0"},
+        {"2026-12-29  3:07:05 0 [ERROR] InnoDB: boom", base - 10h, ERROR, "InnoDB: boom", "", "", "0"},
+        {"[29-Dec-2026 13:07:05 UTC] PHP Warning:  Undefined variable $x in /srv/a.php on line 3",
+         base, WARNING, "Undefined variable $x in /srv/a.php on line 3", "PHP"},
+        {"[29-Dec-2026 13:07:05 Europe/Istanbul] PHP Fatal error:  Uncaught Error: boom in /srv/a.php:3",
+         base, FATAL, "Uncaught Error: boom in /srv/a.php:3", "PHP"},
+        {"[29-Dec-2026 13:07:05 +0300] PHP Notice:  x", base - 3h, INFO, "x", "PHP"},
+        {"[29-Dec-2026 13:07:05 UTC] PHP 8.5.1 Development Server started", base, UNKNOWN, "PHP 8.5.1 Development Server started"},
+        {"2026-12-29 13:07:05 PHP ERROR x", base, ERROR, "x", "PHP"},
+        {"[29-Dec-2026 13:07:05] NOTICE: fpm is running, pid 812", base, INFO, "fpm is running, pid 812"},
+        {"29-Dec-2026 13:07:05.123 SEVERE [main] org.apache.catalina.core.StandardService Failed to start",
+         base + 123ms, ERROR, "[main] org.apache.catalina.core.StandardService Failed to start"},
+        {"2026-12-29 13:07:05,123 fail2ban.actions        [812]: NOTICE  [sshd] Ban 203.0.113.7",
+         base + 123ms, INFO, "[sshd] Ban 203.0.113.7", "fail2ban.actions", "", "812"},
+        {"[2026-12-29T13:07:05,123][WARN ][o.e.n.Node               ] [node-1] high disk watermark",
+         base + 123ms, WARNING, "[node-1] high disk watermark", "o.e.n.Node"},
+        {"2026-12-29 13:07:05 -12 degrees", base, UNKNOWN, "-12 degrees"},
+        {"2026-12-29 13:07:05 -1234 files", base, UNKNOWN, "-1234 files"},
+        {"2026-12-29 13:07:05 +1500 points", base, UNKNOWN, "+1500 points"},
+        {"2026-12-29 13:07:05 +15 [812] points", base, UNKNOWN, "+15 [812] points"},
+        {"2026-12-29 13:07:05 -05 [retry] failed", base, UNKNOWN, "-05 [retry] failed"},
+        {"2026-12-29 13:07:05 Z axis moved", base, UNKNOWN, "Z axis moved"},
+        {"2026-12-29 13:07:05 Error opening file", base, UNKNOWN, "Error opening file"},
+        {"2026-12-29 13:07:05 LOG rotated", base, UNKNOWN, "LOG rotated"},
+        {"Wed Dec  9 13:07:05 2026 started", base - days{20}, UNKNOWN, "started"},
+        {"[INFO] 2026-12-29 13:07:05 started", base, INFO, "started"},
+        {"INFO  [2026-12-29 13:07:05,123] org.eclipse.jetty: Started",
+         base + 123ms, INFO, "org.eclipse.jetty: Started"},
+        {"[WARN] low disk", std::nullopt, WARNING, "low disk"},
+        {"ERROR: disk full", std::nullopt, ERROR, "disk full"},
+        {"ERROR:root:boom", std::nullopt, ERROR, "boom", "root"},
+        {"INFO:https://example.com ok", std::nullopt, INFO, "https://example.com ok"},
+        {"[INFO] ::1 connected", std::nullopt, INFO, "::1 connected"},
+        {"[INFO]started", std::nullopt, INFO, "started"},
+        {"warn|low disk", std::nullopt, WARNING, "low disk"},
+        {"2026-12-29 13:07:05 ERROR: boom", base, ERROR, "boom", "", "", "", {}, false},
+        {"2026-12-29 13:07:05 Got an ERROR from server", base, UNKNOWN, "Got an ERROR from server"},
+    };
+}
+
+class KnownFormatsTest : public testing::Test {
+protected:
+    LogAnalyzerSettings settings;
+
+    void SetUp() override {
+        ::setenv("TZ", "UTC", 1);
+        ::tzset();
+        settings.recognizeFormats = true;
+        settings.exportSettings.keepRecognizedText = true;
+        settings.parserErrorAction = ParserErrorAction::Throw;
+    }
+};
+
+TEST_F(KnownFormatsTest, ReadsEachLayoutIndependently) {
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    ASSERT_TRUE(parser);
+    for (const auto& example : examples()) {
+        SCOPED_TRACE(example.line);
+        const auto entry = parser->parseLine(example.line, 42, "mixed.log");
+        ASSERT_TRUE(entry) << entry.error().message;
+        EXPECT_TRUE(entry->parsingErrors.empty());
+        EXPECT_EQ(entry->sourceFile, "mixed.log");
+        EXPECT_EQ(entry->sourceLineNumber, 42u);
+        EXPECT_EQ(entry->timestamp, example.timestamp);
+        EXPECT_EQ(entry->level, example.level);
+        EXPECT_EQ(entry->message, example.message);
+        EXPECT_EQ(entry->module.value_or(""), example.module);
+        EXPECT_EQ(entry->host.value_or(""), example.host);
+        EXPECT_EQ(entry->threadId.value_or(""), example.thread);
+        EXPECT_EQ(entry->customFields, example.fields);
+        if (example.original) EXPECT_EQ(entry->raw, example.line);
+        else EXPECT_FALSE(entry->raw);
+    }
+
+    const auto bad = parser->parseLine(unknownLevel, 6, "mixed.log");
+    ASSERT_FALSE(bad);
+    EXPECT_EQ(bad.error().message, "Unknown log level: FOO (Line: 6)");
+    for (const auto line : unknown) {
+        SCOPED_TRACE(line);
+        const auto rejected = parser->parseLine(line, 7, "mixed.log");
+        ASSERT_FALSE(rejected);
+        EXPECT_EQ(rejected.error().message, "Line does not match log pattern: " + std::string(line));
+    }
+}
+
+TEST_F(KnownFormatsTest, LibraryRequiresOptInAndTheBuiltInPattern) {
+    LogAnalyzerSettings strict;
+    EXPECT_FALSE(strict.recognizeFormats);
+    strict.parserErrorAction = ParserErrorAction::Throw;
+    LogAnalyzer analyzer(strict);
+    for (const auto& example : examples()) {
+        SCOPED_TRACE(example.line);
+        const auto result = analyzer.getCurrentParser()->parseLine(example.line, 1, "input");
+        EXPECT_EQ(result.has_value(), example.line == "2026-12-29 13:07:05 ERROR: boom");
+    }
+
+    // An entry that keeps its line is written as it is only on request.
+    const auto kept = LogAnalyzer(settings).getCurrentParser()->parseLine("[INFO] hello", 1, "input").value();
+    ASSERT_TRUE(kept.raw);
+    std::ostringstream library, program;
+    Exporter{}.exportLogEntry(library, kept, {});
+    EXPECT_EQ(library.str(), " [INFO] hello\n");
+    Exporter{}.exportLogEntry(program, kept, settings.exportSettings);
+    EXPECT_EQ(program.str(), "[INFO] hello\n");
+    settings.exportSettings.keepRecognizedText = false;
+    EXPECT_FALSE(LogAnalyzer(settings).getCurrentParser()->parseLine("[INFO] hello", 1, "input").value().raw);
+
+    settings.lineParsePattern = "^only (.*)$";
+    settings.clearFieldMappings().addFieldMapping(LogEntryField::MESSAGE, 1);
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    ASSERT_TRUE(parser);
+    EXPECT_FALSE(parser->parseLine("[INFO] hello", 1, "input"));
+    EXPECT_EQ(parser->parseLine("only hello", 1, "input").value().message, "hello");
+}
+
+TEST_F(KnownFormatsTest, JsonAndLogfmtShareFieldMappingsAndFieldErrors) {
+    settings.parserErrorAction = ParserErrorAction::Ignore;
+    settings.customLogLevelMappings["notice"] = WARNING;
+    for (auto& mapping : settings.fieldMappings) {
+        mapping.key = std::array{"when", "priority", "body"}[*mapping.groupIndex - 1];
+    }
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    JsonLogParser json(settings.customLogLevelMappings, ParserErrorAction::Ignore, {}, false, settings.fieldMappings);
+    for (const auto line : {R"({"time":"2026-12-29T13:07:05Z","level":"error","msg":"boom","code":7})",
+                            R"(  {  "when":1,"priority":"notice","body":"x=y","msg":"custom"})",
+                            R"({"ts":0,"level":"bad","msg":"message"})", "{ }", R"({"bad":)", R"({"time":null})"}) {
+        SCOPED_TRACE(line);
+        EXPECT_EQ(parser->processLine(line, 17, "f"), json.processLine(line, 17, "f"));
+    }
+    const auto entry = parser->parseLine("when=1 priority=notice body=ok msg=custom", 1, "f");
+    ASSERT_TRUE(entry);
+    EXPECT_FALSE(entry->hasParsingErrors()) << entry->getParsingErrorsAsString();
+    EXPECT_EQ(entry->timestamp, system_clock::time_point{1s});
+    EXPECT_EQ(entry->level, WARNING);
+    EXPECT_EQ(entry->message, "ok");
+    EXPECT_EQ(entry->customFields.at("msg"), "custom");
+    const auto partial = parser->parseLine("level=error msg=failed", 2, "f");
+    ASSERT_TRUE(partial);
+    EXPECT_EQ(partial->getParsingErrorsAsString(), "Missing 'timestamp' field");
+    EXPECT_EQ(parser->parseLine("when=1 body=ok", 3, "f").value().message, "ok");
+    EXPECT_EQ(parser->parseLine("when=1 text=ok", 4, "f").value().getParsingErrorsAsString(), "Line does not match log pattern: when=1 text=ok");
+}
+
+TEST_F(KnownFormatsTest, LogfmtReadsCompleteUtf8LinesAndDecodesQuotedValues) {
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    const auto entry = parser->parseLine(
+        R"(ts=1 lvl=info host=web msg=unused msg="a\"b\\c\n\t\r\u03A9\uD83D\uDE80" _flag @a.b/c-d=д empty= y=yes y=no)", 1, "f");
+    ASSERT_TRUE(entry) << entry.error().message;
+    EXPECT_EQ(entry->timestamp, system_clock::time_point{1s});
+    EXPECT_EQ(entry->level, INFO);
+    EXPECT_EQ(entry->host, "web");
+    EXPECT_EQ(entry->message, "a\"b\\c\n\t\rΩ🚀");
+    EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{
+        {"_flag", "true"}, {"@a.b/c-d", "д"}, {"empty", ""}, {"y", "no"}}));
+    const auto nested = parser->parseLine(R"(time=1 level=info message="port=9 id=2" port=22)", 2, "f");
+    ASSERT_TRUE(nested);
+    EXPECT_EQ(nested->customFields.at("port"), "22");
+    EXPECT_EQ(nested->customFields.at("id"), "2");
+    for (const auto line : {"first ts=0 lvl=info msg=a", "foo =a ts=0 lvl=info msg=a", "a=1 ts=0 lvl=info", "ts=0 lvl=info msg=\xff",
+                            "ts=0 lvl=info msg=ok 1key=no", R"(ts=0 lvl=info msg="oops)", R"(ts=0 lvl=info msg="ok"bad)",
+                            R"(ts=0 lvl=info msg="bad\q")", R"(ts=0 lvl=info msg="bad\uDE80")"}) {
+        SCOPED_TRACE(line);
+        const auto rejected = parser->parseLine(line, 1, "f");
+        ASSERT_FALSE(rejected);
+        EXPECT_TRUE(rejected.error().message.starts_with("Line does not match log pattern:"));
+    }
+}
+
+TEST_F(KnownFormatsTest, WebQuotesStayLiteralAndMissingValuesStayAbsent) {
+    settings.customLogLevelMappings[""] = INFO;
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    const auto entry = parser->parseLine(
+        R"(host ident a b [29/Dec/2026:13:07:05 +0000] "GET /x?y=\"z\" HTTP/2" 304 - "a\\" "ua\"b" ignored)", 1, "f");
+    ASSERT_TRUE(entry) << entry.error().message;
+    EXPECT_EQ(entry->message, R"(GET /x?y=\"z\" HTTP/2)");
+    EXPECT_EQ(entry->level, INFO);
+    EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{
+        {"user", "a b"}, {"status", "304"}, {"method", "GET"}, {"path", R"(/x?y=\"z\")"},
+        {"referer", R"(a\\)"}, {"user_agent", R"(ua\"b)"}}));
+    const auto missing = parser->parseLine(R"(- - - [29/Dec/2026:13:07:05 +0000] "-" 400 -)", 2, "f");
+    ASSERT_TRUE(missing);
+    EXPECT_FALSE(missing->host);
+    EXPECT_TRUE(missing->message.empty());
+    EXPECT_EQ(missing->customFields, (std::map<std::string, std::string>{{"status", "400"}}));
+}
+
+TEST_F(KnownFormatsTest, TimeAndHeaderBoundaries) {
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    for (const auto& [line, when] : std::vector<std::pair<std::string, system_clock::time_point>>{
+        {"2026-12-29T13:07:05.123456789+03: INFO x", base - 3h + 123456789ns},
+        {"2026/12/29 13:07:05,9 +03:00|info | x", base - 3h + 900ms},
+        {"2026-12-29 13:07:05 GMT\t(info) x", base},
+        {"2026-12-29 13:07:05Z < INFO > x", base},
+        {"2026-12-29 13:07:05 [ info ] : x", base},
+        {"Tue Dec 29 13:07:05 2026 [ info ] x", base},
+        {"[Tue Dec 29 13:07:05,123456 2026]: info - x", base + 123456us},
+        {"[2026-12-29T13:07:05-02:30] - INFO\tx", base + 150min}}) {
+        SCOPED_TRACE(line);
+        const auto entry = parser->parseLine(line, 1, "f");
+        ASSERT_TRUE(entry) << entry.error().message;
+        EXPECT_EQ(entry->timestamp, when);
+        EXPECT_EQ(entry->level, INFO);
+        EXPECT_EQ(entry->message, "x");
+    }
+    for (const auto line : {"2026-02-29T13:07:05Z INFO x", "2026-12-29T13:07:60 x", "[2026-12-29T13:07:05Z INFO x",
+                            "2026-12-29 13:07:05. x", "2026-12-29 13:07:05.1234567890 x", "2026/12/29 13:07:05suffix",
+                            "2026-12-29T13:07:05+03:60 x", "Dec 32 13:07:05 x", "Tue dec 29 13:07:05 2026 x",
+                            "XYZ Dec 29 13:07:05 2026 x", "INFO plain text", "app.ERROR: boom", "[app::error] boom",
+                            "Dec 29 13:07:05.1234567890 host app: x"}) {
+        EXPECT_FALSE(parser->parseLine(line, 2, "f")) << line;
+    }
+}
+
+TEST_F(KnownFormatsTest, AZoneInTheLineReplacesTheLocalZone) {
+    ::setenv("TZ", "<+05>-5", 1);
+    ::tzset();
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    for (const auto& [line, when] : std::vector<std::pair<std::string_view, system_clock::time_point>>{
+        {"2026-12-29 13:07:05Z INFO x", base}, {"2026-12-29 13:07:05 UTC INFO x", base}, {"2026-12-29 13:07:05 GMT [1] INFO x", base},
+        {"2026-12-29 13:07:05+03 INFO x", base - 3h}, {"2026-12-29 13:07:05 +03 [1] INFO x", base - 3h},
+        {"2026-12-29 13:07:05 +0300 INFO x", base - 3h}, {"[29-Dec-2026 13:07:05 UTC] PHP Notice:  x", base},
+        // Names of other zones are not converted.
+        {"[29-Dec-2026 13:07:05 Europe/Istanbul] PHP Notice:  x", base - 5h},
+        {"29-Dec-2026 13:07:05 INFO x", base - 5h}, {"Tue Dec 29 13:07:05 2026 INFO x", base - 5h}, {"2026/12/29 13:07:05 INFO x", base - 5h}}) {
+        SCOPED_TRACE(line);
+        const auto entry = parser->parseLine(line, 1, "f");
+        ASSERT_TRUE(entry) << entry.error().message;
+        EXPECT_EQ(entry->timestamp, when);
+        EXPECT_EQ(entry->level, INFO);
+        EXPECT_EQ(entry->message, "x");
+    }
+}
+
+TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
+    settings.customLogLevelMappings = {{"", INFO}, {"err", DEBUG}};
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    const auto log = [&](std::string_view line) { return parser->parseLine(line, 5, "f").value(); };
+    const auto repeated = log("Dec 29 13:07:05 host last message repeated 2 times");
+    EXPECT_EQ(repeated.host, "host");
+    EXPECT_FALSE(repeated.module);
+    EXPECT_EQ(repeated.message, "last message repeated 2 times");
+    EXPECT_EQ(repeated.level, INFO);
+    EXPECT_EQ(log("Dec 29 13:07:05 host [error] failed").level, ERROR);
+    const auto syslog = log("2026-12-29T13:07:05Z host db[5]: [ERR] pid=4 bytes=7");
+    EXPECT_EQ(syslog.module, "db");
+    EXPECT_EQ(syslog.customFields.at("pid"), "5");
+    EXPECT_EQ(syslog.customFields.at("bytes"), "7");
+    EXPECT_EQ(syslog.level, DEBUG);
+    EXPECT_EQ(log("Dec 29 13:07:05 host db: ERROR on disk").message, "ERROR on disk");
+    EXPECT_EQ(log("2026-12-29T13:07:05Z host db: hello").message, "host db: hello");
+    EXPECT_EQ(log("[2026-12-29T13:07:05+03] host db[1]: hello").message, "host db[1]: hello");
+    EXPECT_EQ(log("Dec 29 13:07:05 ERROR hello").message, "hello");
+    EXPECT_EQ(log("[2026-12-29 13:07:05] [ core : error ] x").module, "core");
+    EXPECT_EQ(log("[ERROR][2026-12-29T13:07:05] x").timestamp, base);
+    EXPECT_EQ(log("[2026-12-29 13:07:05][ERROR][step four] x").message, "[step four] x");
+    EXPECT_EQ(log("2026-12-29 13:07:05 [first] [second] ERROR hello").threadId, "first");
+    EXPECT_EQ(log("[2026-12-29 13:07:05] [first] [second] ERROR hello").module, "first");
+    EXPECT_EQ(log("2026-12-29 13:07:05 [a] [b] [c] ERROR hello").message, "[a] [b] [c] ERROR hello");
+    const auto application = log("2026-12-29 13:07:05 [main] app.db [ERR] hello");
+    EXPECT_EQ(application.threadId, "main");
+    EXPECT_EQ(application.module, "app.db");
+    EXPECT_EQ(application.level, DEBUG);
+    EXPECT_EQ(application.message, "hello");
+    const auto pipes = log("2026-12-29 13:07:05 | app.db | [main] | info | up");
+    EXPECT_EQ(pipes.module, "app.db");
+    EXPECT_EQ(pipes.threadId, "main");
+    EXPECT_EQ(pipes.level, INFO);
+    EXPECT_EQ(pipes.message, "up");
+    EXPECT_FALSE(parser->parseLine("[\v] hello", 5, "f"));
+    settings.customLogLevelMappings = {{"unknown", WARNING}, {"trivial", UNKNOWN}};
+    parser = RegexLogParserFactory{}.createParser(settings);
+    EXPECT_EQ(log("[unknown] hello").level, WARNING);
+    EXPECT_EQ(log("[trivial] hello").message, "hello");
+}
+
+TEST_F(KnownFormatsTest, InputNamesAreIndependentOfFilterNames) {
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    for (const auto& [name, level] : std::map<std::string, LogLevel>{
+        {"EMERG", FATAL}, {"emergency", FATAL}, {"PANIC", FATAL}, {"FTL", FATAL}, {"alert", CRITICAL}, {"crit", CRITICAL},
+        {"ERR", ERROR}, {"Severe", ERROR}, {"WRN", WARNING}, {"Notice", INFO}, {"INF", INFO}, {"information", INFO},
+        {"DBG", DEBUG}, {"debug3", DEBUG}, {"Verbose", DEBUG}, {"VRB", DEBUG}, {"trc", TRACE}, {"TRACE1", TRACE}, {"trace2", TRACE},
+        {"TRACE3", TRACE}, {"TRACE4", TRACE}, {"TRACE5", TRACE}, {"TRACE6", TRACE}, {"TRACE7", TRACE}, {"TRACE8", TRACE}}) {
+        SCOPED_TRACE(name);
+        const auto entry = parser->parseLine("[" + name + "] text", 1, "f");
+        ASSERT_TRUE(entry);
+        EXPECT_EQ(entry->level, level);
+        EXPECT_EQ(Utils::stringToLogLevel(name), UNKNOWN);
+    }
+    EXPECT_FALSE(parser->parseLine("[TRACE9] text", 1, "f"));
+    EXPECT_EQ(Utils::findLogLevel("INF", {}, {{"inf", ERROR}}), ERROR);
+    EXPECT_EQ(Utils::findLogLevel("INF", {{"inf", DEBUG}}, {{"inf", ERROR}}), DEBUG);
+}
+
+TEST_F(KnownFormatsTest, ClonesKeepTheMessagePairSwitchAndOnlyRetainRequestedText) {
+    settings.exportSettings.keepRecognizedText = false;
+    for (const auto format : {ExportFormat::CSV, ExportFormat::NDJSON, ExportFormat::JSON, ExportFormat::XML, ExportFormat::PLAINTEXT}) {
+        settings.exportSettings.format = format;
+        settings.exportSettings.textFormatString = "{message}";
+        auto parser = DefaultLogParser::create(settings).value();
+        parser->setMessageKvParsing(false);
+        auto clone = parser->clone();
+        const auto entry = clone->parseLine("Dec 29 13:07:05 host ssh[7]: msg port=22", 4, "f");
+        ASSERT_TRUE(entry);
+        EXPECT_FALSE(entry->raw);
+        EXPECT_EQ(entry->module, "ssh");
+        EXPECT_TRUE(entry->customFields.empty());
+        const auto web = clone->parseLine("h - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 500 12", 5, "f");
+        ASSERT_TRUE(web);
+        EXPECT_EQ(web->message, "GET / HTTP/1.1");
+        EXPECT_TRUE(web->customFields.empty());
+    }
+}
+
+TEST_F(KnownFormatsTest, MultilineUsesTheFirstLineAndReportsTruncationOnce) {
+    settings.logEntryStartPattern = R"(^(\[|\{|ts=))";
+    settings.exportSettings.textFormatString = "{raw}";
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    std::istringstream input("\n[WARN] note=\"one\ntwo\"\n\n"
+                             "{\"ts\":0,\"level\":\"INFO\",\"msg\":\"json\"}\nstack\n"
+                             "ts=1 lvl=info msg=logfmt\nmore\n");
+    std::vector<LogEntry> entries;
+    parser->processStream(input, [&](auto result) {
+        ASSERT_TRUE(result) << result.error().message;
+        entries.push_back(std::move(*result));
+    }, "f");
+    ASSERT_EQ(entries.size(), 3u);
+    EXPECT_EQ(entries[0].sourceLineNumber, 2u);
+    EXPECT_EQ(entries[0].customFields.at("note"), "one\ntwo");
+    EXPECT_EQ(entries[0].raw, "[WARN] note=\"one\ntwo\"\n");
+    EXPECT_EQ(entries[1].message, "json\nstack");
+    EXPECT_EQ(entries[2].message, "logfmt\nmore");
+
+    settings.parserErrorAction = ParserErrorAction::Ignore;
+    settings.maxMultilineBufferSize = 12;
+    auto limited = RegexLogParserFactory{}.createParser(settings);
+    EXPECT_FALSE(limited->processLine("[INFO] x", 1, "f"));
+    EXPECT_FALSE(limited->processLine("12345", 2, "f"));
+    auto flushed = limited->flushRemaining();
+    ASSERT_EQ(flushed.size(), 1u);
+    ASSERT_TRUE(flushed[0]);
+    EXPECT_EQ(flushed[0]->message, "x\n123");
+    EXPECT_EQ(flushed[0]->raw, "[INFO] x\n123");
+    ASSERT_EQ(flushed[0]->parsingErrors.size(), 1u);
+    EXPECT_EQ(flushed[0]->parsingErrors.front().code, Code::BufferLimitExceeded);
+}
+
+TEST_F(KnownFormatsTest, LocaleDoesNotChangeRecognition) {
+    const std::string previous = std::setlocale(LC_ALL, nullptr);
+    const auto read = [&] {
+        auto parser = RegexLogParserFactory{}.createParser(settings);
+        std::vector<LogEntry> result;
+        for (const auto line : {"[INFO] x", "<info> x", "Dec 29 13:07:05 host app: info: x",
+                                "[Tue Dec 29 13:07:05 2026] [info] x", "ts=0 lvl=INFO msg=x"}) {
+            auto entry = parser->parseLine(line, 1, "f");
+            EXPECT_TRUE(entry) << line;
+            if (entry) {
+                EXPECT_EQ(entry->level, INFO);
+                result.push_back(std::move(*entry));
+            }
+        }
+        return result;
+    };
+    std::setlocale(LC_ALL, "C");
+    const auto classic = read();
+    if (!std::setlocale(LC_ALL, "tr_TR.UTF-8")) {
+        std::setlocale(LC_ALL, previous.c_str());
+        GTEST_SKIP() << "tr_TR.UTF-8 is unavailable";
+    }
+    const auto turkish = read();
+    std::setlocale(LC_ALL, previous.c_str());
+    EXPECT_EQ(classic, turkish);
+}
+
+TEST_F(KnownFormatsTest, EveryPrefixAndRandomByteEdits) {
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    std::vector<std::string_view> lines{unknownLevel};
+    for (const auto& example : examples()) lines.push_back(example.line);
+    lines.append_range(unknown);
+    const auto tryLine = [&](std::string_view line) {
+        const auto result = parser->processLine(line, 42, "mixed");
+        if (result && *result) EXPECT_FALSE((*result)->hasParsingErrors());
+        EXPECT_EQ(parser->getCurrentBufferedLineCount(), 0u);
+    };
+    for (const auto line : lines) {
+        for (size_t end = 0; end <= line.size(); ++end) tryLine(line.substr(0, end));
+    }
+    std::mt19937 random(419);
+    for (int i = 0; i < 1000; ++i) {
+        std::string line(lines[random() % lines.size()]);
+        for (int change = 0; change < 3; ++change) {
+            const auto pos = random() % (line.size() + 1);
+            line.replace(pos, random() % 3, 1, static_cast<char>(random()));
+        }
+        tryLine(line);
+    }
+}
+
+TEST_F(KnownFormatsTest, FiveMiBMessages) {
+    settings.exportSettings.keepRecognizedText = false;
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    const std::string message(5 * 1024 * 1024, 'x');
+    const auto check = [&](const std::string& line) {
+        const auto entry = parser->parseLine(line, 1, "f");
+        ASSERT_TRUE(entry) << entry.error().message;
+        EXPECT_EQ(entry->message, message);
+        EXPECT_FALSE(entry->raw);
+    };
+    check("2026-12-29 13:07:05 ERROR: " + message);
+    check(R"({"ts":0,"level":"info","msg":")" + message + R"("})");
+    check(R"(web - - [29/Dec/2026:13:07:06 +0300] ")" + message + R"(" 500 12 "-" "curl")");
+    check("ts=0 lvl=info msg=\"" + message + '"');
+    check("Dec 29 13:07:05 host sshd[812]: " + message);
+    check("2026/12/29 13:07:05 " + message);
+    check("[INFO] " + message);
+    EXPECT_FALSE(parser->parseLine(message, 1, "f"));
+}
+
+} // namespace

@@ -281,6 +281,7 @@ void prepareExportSettings(ExportSettings& exportSettings, const CLIConfig::CLIO
     const auto outputFormat = exportSettings.format.value_or(ExportFormat::PLAINTEXT);
     if (!exportSettings.textFormatString) {
         exportSettings.textFormatString = cliOptions.textOutputFormat;
+        exportSettings.keepRecognizedText = outputFormat == ExportFormat::PLAINTEXT;
     }
 
     const auto& cliFields = outputFormat == ExportFormat::CSV ? cliOptions.csvFields : cliOptions.jsonFields;

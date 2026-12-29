@@ -209,6 +209,7 @@ Result<void> resolveInputSources(const CLI::App& app, CLIConfig::CLIOptions& app
 Result<void> syncOptionsToSettings(const CLI::App& app, CLIConfig::CLIOptions& appOptions, LogAnalyzerSettings& settings) {
     // Sync appOptions to settings
     appOptions.parsePatternSpecified = app.count("--pattern") != 0;
+    settings.recognizeFormats = appOptions.inputFormat == "auto" && !appOptions.parsePatternSpecified && appOptions.fieldMaps.empty();
     if (appOptions.parsePatternSpecified) {
         settings.lineParsePattern = appOptions.lineParsePattern;
     }
@@ -348,8 +349,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
        ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast);
 
     // Input format
-    app.add_option("--input-format", appOptions.inputFormat, "Input format (text by default, or json for one object per line)")
-       ->transform(CLI::IsMember({"text", "json"}, CLI::ignore_case));
+    app.add_option("--input-format", appOptions.inputFormat, "Input format (auto by default, text for one pattern, json for one object per line)")
+       ->transform(CLI::IsMember({"auto", "text", "json"}, CLI::ignore_case));
     app.add_option("--pattern", appOptions.lineParsePattern, "Custom regex that matches the whole log line");
     app.add_option("--multiline-start-pattern", appOptions.multilineStartPattern, "Regex to identify the start of a multi-line log entry");
     

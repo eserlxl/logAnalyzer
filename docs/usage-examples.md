@@ -231,7 +231,7 @@ Filter on the custom field `status` and export the matching error. Add `--stream
 process entries as they arrive.
 
 ```bash
-TZ=UTC logAnalyzer app.jsonl --input-format json --level ERROR --expression 'status >= 500' \
+TZ=UTC logAnalyzer app.jsonl --level ERROR --expression 'status >= 500' \
   --format csv --csv-fields timestamp,level,message,host
 ```
 
@@ -286,46 +286,55 @@ Other programs need these options with `--input-format json`:
 
 ### Parsing syslog and nginx logs
 
-For a syslog line such as `Dec 26 12:00:00 host sshd[42]: x`, capture the time, host, program, process ID and message. The first group also takes an ISO 8601 time, which rsyslog writes by default and `journalctl -o short-iso` prints. A time without a year uses the [year inference rule](configuration.md#fieldmappings).
+Run `logAnalyzer syslog` or `logAnalyzer access.log` to read the original lines.
+The [recognized layouts](cli-reference.md#recognized-log-layouts) also supply fields for filters and exports.
+
+For `Dec 26 12:00:00 host sshd[42]: error: denied`, the program is `sshd` and the custom
+field `pid` is `42`. A time without a year uses the [year inference rule](configuration.md#fieldmappings).
 
 ```bash
-logAnalyzer syslog \
-  --pattern '^(\w{3}\s+\d+ \d\d:\S+|[\d-]+T\S+) (\S+) ([^:]+?)(?:\[(\d+)\])?: (.*)$' \
-  --field-map '1=timestamp:%b %d %H:%M:%S' \
-  --field-map 2=host --field-map 3=module --field-map 4=id --field-map 5=message \
-  --format json --json-fields timestamp,host,module,id,message
+logAnalyzer syslog --level ERROR --text-format '{host} {module}[{custom.pid}] {message}'
 ```
 
-For an nginx combined log line such as `192.0.2.1 - - [26/Dec/2026:12:00:00 +0300] "GET / HTTP/1.1" 200 123 "-" "client"`, map the client address to `host`, the request to `message`, and the response code to a custom `status` field. With `TZ=UTC`, the timestamp appears as `2026-12-26 09:00:00`.
+To find server errors in nginx combined or Apache common and combined access logs, filter
+on `status`. For the request `GET /x?a=b HTTP/1.1`, the `path` column contains `/x?a=b`.
 
 ```bash
-TZ=UTC logAnalyzer access.log \
-  --pattern '^(\S+) \S+ \S+ \[([^\]]+)\] "([^"]*)" (\d{3}) \S+ ".*" ".*"$' \
-  --field-map 1=host --field-map '2=timestamp:%d/%b/%Y:%H:%M:%S %z' \
-  --field-map 3=message --field-map 4=status --format json --json-fields timestamp,host,message,status
+TZ=UTC logAnalyzer access.log --expression 'status >= 500' \
+  --format csv --csv-fields timestamp,host,method,path,status,bytes
 ```
 
 ### Filtering an Apache error log by microsecond
 
-Suppose Apache writes UTC timestamps without a zone in `error.log` and the file contains this line.
+Run `logAnalyzer error.log` to see the whole entry, including Apache's module and level.
 
 ```text
 [Sun Dec 06 10:03:00.123456 2026] [core:error] access denied
 ```
 
-Set `TZ=UTC` so the timestamp matches the UTC bounds. Capture the entire first bracketed field,
-including the year. The `%S` directive accepts the optional fraction.
+If Apache writes UTC without a zone, set `TZ=UTC` so its time matches the UTC bounds.
 
 ```bash
 TZ=UTC logAnalyzer error.log \
-  --pattern '^\[([^\]]+)\] \[([^:]+):(\w+)\] (.*)$' \
-  --field-map '1=timestamp:%a %b %d %H:%M:%S %Y' \
-  --field-map 2=module --field-map 3=level --field-map 4=message \
   --start 2026-12-06T10:03:00.123456Z --end 2026-12-06T10:03:00.123457Z --count
 ```
 
 This prints `1` in batch mode and with `--stream`. The start is inclusive and the end is exclusive,
 so the preceding and following microseconds each give `0`.
+
+### Reading a layout of your own
+
+Suppose your application writes `29.12.2026 13:07:05 ERROR payments > declined`.
+Capture the date and time together and map the next three groups to level, module and message.
+
+```bash
+logAnalyzer payments.log \
+  --pattern '^(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2}) (\w+) (\S+) > (.*)$' \
+  --field-map '1=timestamp:%d.%m.%Y %H:%M:%S' --field-map 2=level \
+  --field-map 3=module --field-map 4=message --text-format '{module} {level}: {message}'
+```
+
+The result is `payments ERROR: declined`. With `--pattern`, every line must match your pattern.
 
 ### Advanced Expression Examples
 

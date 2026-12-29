@@ -90,7 +90,8 @@ void Exporter::exportLogEntry(
         case ExportFormat::PLAINTEXT:
             os << formatEntryForText(
                 entry,
-                settings.textFormatString.value_or("{timestamp} [{level}] {message}"),
+                settings.keepRecognizedText && entry.raw ? std::string(PLACEHOLDER_RAW)
+                                                         : settings.textFormatString.value_or("{timestamp} [{level}] {message}"),
                 settings.useAnsiColors.value_or(false), settings.logControls) << '\n';
             break;
         case ExportFormat::CSV: {

@@ -90,8 +90,10 @@ This configuration parses a custom log format with a custom `session` field, map
 | `exportSettings` | object | `{}` | Output destination, format, sorting, and field selection. |
 | `statisticConfigs` | array of objects or `null` | `[]` | Statistics collectors to run on matched entries. |
 
-For JSON Lines, pass [`--input-format json`](cli-reference.md#json-input) on the command line.
-The input format has no configuration key. The pattern applies to text input.
+The CLI defaults to [`--input-format auto`](cli-reference.md#recognized-log-layouts).
+A different `lineParsePattern` limits it to that pattern. The input format has no configuration key.
+For a mapping list with keys only, pass [`--input-format json`](cli-reference.md#json-input).
+With `auto`, keep at least one capture group mapping. Keys then apply to recognized JSON and logfmt lines.
 
 ### Configuration Sections
 
@@ -104,7 +106,7 @@ Text input uses the mappings with a `groupIndex` and JSON input those with a `ke
 | :--- | :--- | :--- | :--- |
 | `field` | string | yes | Target field name (non-empty after trimming). Standard names are case-insensitive; any other name creates a custom field in `customFields`. `"CUSTOM"` is reserved and rejected. |
 | `groupIndex` | positive integer | unless `key` is set | 1-based capture group index (`>= 1`). Group `0` fails validation, and so does `null` without a `key`. |
-| `key` | string or `null` | no | The key that supplies the field with `--input-format json`, as in [`--field-map KEY=FIELD`](cli-reference.md#other-json-keys): `{"key": "log", "field": "message"}`. |
+| `key` | string or `null` | no | The key that supplies the field in JSON or logfmt, as in [`--field-map KEY=FIELD`](cli-reference.md#other-json-keys): `{"key": "log", "field": "message"}`. |
 | `formats` | array of strings or `null` | no | Timestamp formats for `TIMESTAMP` or key-value regex patterns for `STRUCTURED_FIELD`. |
 | `customFieldType` | string or `null` | no | Optional type hint (non-empty after trimming) for programs that use the library. The CLI does not read it. Allowed only on custom fields; rejected on standard fields. |
 
@@ -341,7 +343,7 @@ CSV header before reading input. Streaming entries requires `text`, `csv`, `json
 | `includeHeader` | boolean or `null` | `true` | Writes a header row in `CSV` output. |
 | `jsonIndent` | integer from `0` to `1024` or `null` | `null` (compact) | Spaces per indentation level for JSON exports and statistics. Even `0` inserts line breaks. NDJSON entries stay on one line. |
 | `separator` | 1-byte string or `null` | `,` | Field delimiter for `CSV` output. Double quote (`"`), carriage return (`\r`), line feed (`\n`), and NUL (`\u0000`) are forbidden. |
-| `textFormatString` | string or `null` | `{timestamp} {level}: {message}` (CLI) | Format template for `PLAINTEXT` output. |
+| `textFormatString` | string or `null` | [Depends on the layout](cli-reference.md#recognized-log-layouts) | Format template for `PLAINTEXT` output. |
 | `useAnsiColors` | boolean or `null` | auto (terminal and `NO_COLOR`) | Controls ANSI colors on `{level}` in `PLAINTEXT` output. Like `--color always`, `true` also displays colors from the log in text and CSV on a terminal. With `false`, `null` or an explicit `--color auto`, you see the codes as text, such as `^[[31m`. |
 | `sortBy` | string or `null` | `TIMESTAMP` | Use `custom.KEY` for a case-sensitive custom key. Standard keys ignore case and include `timestamp` (`time`), `level`, `message` (`msg`), `source` (`source_file`), `thread` (`thread_id`), `module`, `host`, `id`, `line` (`line_number`, `linenumber`). |
 | `sortOrder` | string or `null` | `ASCENDING` | Batch sort order: `asc` / `ascending` or `desc` / `descending` (case-insensitive). |
@@ -391,9 +393,10 @@ Use `%%N` for a literal `%N`. Default timestamps keep whole-second precision.
 - `{customFields}`: all custom fields formatted as `key1:value1;key2:value2`
 - `{custom.KEY}`: value of custom field `KEY` (empty if absent)
 
-The parser retains the input text only when the active `PLAINTEXT` template contains `{raw}` or, with
-another format, `fieldsToExport` names `raw`.
-It removes a leading UTF-8 BOM from each input and joins lines with LF, preserving indentation.
+Without a template, `PLAINTEXT` preserves recognized access logs and time-first or level-first entries.
+Built-in text, JSON and logfmt use `{timestamp} {level}: {message}`. Set a template containing `{raw}`
+to preserve every entry, or include `raw` in `fieldsToExport` for another format.
+The reader removes a leading UTF-8 BOM from each input and joins lines with LF, preserving indentation.
 The exporter adds the final LF. If `maxMultilineBufferSize` truncates an entry, `{raw}` contains
 the whole first line and only the continuation text that fit. With `--input-format json` it is
 the JSON text of the line. A custom field named `raw`

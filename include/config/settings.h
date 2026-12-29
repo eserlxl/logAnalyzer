@@ -31,6 +31,8 @@ namespace config_keys {
 struct LogAnalyzerSettings {
     // The regex pattern used to parse individual log lines.
     std::string lineParsePattern;
+    // Library opt-in for other layouts when the built-in pattern misses.
+    bool recognizeFormats = false;
     // Mappings from regex capture groups to LogEntry fields.
     // Constructors initialize these with default mappings (timestamp, level, message).
     // For custom patterns, users are expected to provide explicit mappings or modify these defaults for correct parsing.

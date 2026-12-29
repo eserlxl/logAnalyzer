@@ -185,6 +185,7 @@ set(LIB_SOURCES
     src/config/cli.cpp
     src/config/cli_helpers.cpp
     src/core/log/parser.cpp
+    src/core/log/known_formats.cpp
     src/core/log/parser_utils.cpp
     src/core/log/json_parser.cpp
     src/core/log/types.cpp

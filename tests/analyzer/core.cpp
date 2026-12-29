@@ -245,6 +245,7 @@ TEST_F(LogAnalyzerTest, DeprecatedLoadAndReplacePatternUsesProvidedPattern) {
         {LogEntryField::LEVEL, std::optional<size_t>(1)},
         {LogEntryField::MESSAGE, std::optional<size_t>(2)}
     };
+    settings.recognizeFormats = true;
     ASSERT_TRUE(analyzer.setSettings(settings));
     const std::string filePath = "test_deprecated_load_replace_pattern.log";
     {
@@ -274,9 +275,9 @@ TEST_F(LogAnalyzerTest, DeprecatedLoadAndReplacePatternUsesProvidedPattern) {
 
     {
         std::ofstream ofs(filePath);
-        ofs << "2026-01-01 10:00:00 ERROR: built-in format\n";
+        ofs << "2026-01-01 10:00:00 ERROR: built-in format\n[ERROR] another layout\n";
     }
-    // The built-in pattern brings its own field mappings.
+    // The built-in pattern brings its own field mappings. A pattern in the call always runs alone.
     result = loadWith(std::string(DEFAULT_LOG_REGEX_PATTERN_SV));
     std::remove(filePath.c_str());
     ASSERT_TRUE(result.has_value()) << result.error().toString();

@@ -22,7 +22,7 @@ Only `--offset` accepts zero, including `+0`.
 | `--version` | | Prints the version and exits. | |
 | `--config FILE` | | Loads settings from a JSON configuration file or a pipe, as in `--config <(command)`. Command-line options override file settings. | |
 | `--output FILE` | | Writes matching entries (or `--count`) to `FILE` instead of standard output. `-` means standard output. | `(stdout)` |
-| `--color OPT` | | `auto` colors the level in text output to a terminal when `NO_COLOR` is unset or empty. `never` disables level colors. `always` colors the level and lets the terminal display ANSI colors from the log in text and CSV output. | `auto` |
+| `--color OPT` | | `auto` colors the level in text output to a terminal when `NO_COLOR` is unset or empty. Lines of [recognized text layouts](#recognized-log-layouts) are printed as they are, without added colors. `never` disables level colors. `always` colors the level and lets the terminal display ANSI colors from the log in text and CSV output. | `auto` |
 | `--stream` | | Reads one entry at a time. Writes entries in `text`, `csv`, `json`, or `ndjson` format. Ignores `--sort-by`, `--order`, and `--dedup-keep-last` with a warning. See [what stays in memory](why-loganalyzer.md#what-stays-in-memory). | `false` |
 | `--stdin` | | Reads log entries from standard input. Also enabled by passing `-` as a file path, or by piping input with no file paths. Cannot be combined with file paths. | `false` |
 | `--exit-code` | | Exits with status `0` for a nonempty page and `1` for an empty page in both modes. An error gives `2` instead of `1`, as with `grep`. | `false` |
@@ -49,12 +49,93 @@ succeeds before opening the file.
 
 | Option | Description | Default |
 | :--- | :--- | :--- |
-| `--input-format [text\|json]` | Read text logs or one JSON object per line from files or standard input. Works in batch and `--stream` mode. | `text` |
+| `--input-format [auto\|text\|json]` | Choose a [layout per line](#recognized-log-layouts) with `auto`, apply one pattern with `text`, or require one JSON object per line with `json`. | `auto` |
 | `--pattern REGEX` | ECMAScript regex used to parse each log line (write `[^\]]`, not `[^]]`). It must match the whole line, or the first line of a multi-line entry. End it with `.*` to ignore the rest. Capture groups are assigned by `--field-map`. The built-in pattern matches `YYYY-MM-DD HH:MM:SS LEVEL: message`, and `key=value` pairs inside `message` are extracted as custom fields. | `^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]+): (.*)$` |
 | `--multiline-start-pattern REGEX` | Regex matching the start of a new multi-line entry (e.g., `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [A-Z]+:`). Continuation lines are appended to the current entry until the next match or EOF. A warning names an input of several lines in which none matches. | `(disabled)` |
 | `--max-multiline-buffer SIZE` | Limits a multi-line entry in bytes. The first line stays whole. Accepts raw bytes or a [size suffix](configuration.md#top-level-keys). `1MB` means 1,048,576 bytes. | `10MB` |
 | `--field-map MAPPING` | Maps a 1-based regex capture group to a field: `INDEX=FIELD[:FORMAT]`. With `--input-format json`, maps a [key](#other-json-keys): `KEY=FIELD[:FORMAT]`. Only `timestamp` and `structured_field` use a `FORMAT`. Standard names (case-insensitive): `timestamp` (`time`), `level` (`lvl`, `severity`), `message` (`msg`, `text`), `id` (`pid`), `source_file` (`source`, `sourceFile`, `file`, `filename`), `line_number` (`line`, `lineNumber`, `line_no`, `lineno`), `thread_id` (`thread`, `threadId`, `tid`, `thread-id`), `module`, `host`, `structured_field`. Unknown names become custom fields. Repeat for each group or key. | `1=timestamp:%Y-%m-%d %H:%M:%S`, `2=level`, `3=message` |
 | `--on-parse-error OPT` | `skip`/`ignore` drops unparseable lines silently. `warn`/`log` drops them and prints up to 10 warnings per input to stderr plus a summary line. Both keep entries with field errors, which count toward the warning cap. `fail`/`throw` exits with an error status on the first unparseable line or field error and prints `Error: <file> line <n>: <reason>` to stderr. | `warn` |
+
+#### Recognized log layouts
+
+With `auto`, a file can mix layouts. Each line gets the first match in the order below.
+The same checks run on standard input and pipes, including with `--stream`. For a
+[multi-line entry](#parsing), the first line selects the layout and the rest joins its message.
+
+| Layout | Example line | Fields |
+| :--- | :--- | :--- |
+| Built-in text | `2026-12-29 13:07:05 ERROR: boom` | `timestamp`, `level`, `message` |
+| JSON object | `{"time":1,"lvl":"info","msg":"up","code":7}` | [JSON fields](#json-input) and custom `code` |
+| Apache common, combined or `vhost_combined`, nginx combined | `web - joe [29/Dec/2026:13:07:06 +0300] "GET / HTTP/1.1" 500 12 "-" "curl"` | `timestamp`, `host`, request as `message`, custom `method`, `path`, `status`, `bytes`, `user`, `referer`, `user_agent` and `vhost` when present |
+| logfmt | `ts=1 lvl=info msg="server up" ready` | JSON fields with string values, custom `ready=true` |
+| Syslog | `Dec 29 13:07:05 host sshd[812]: error: failed port=22` | `timestamp`, `host`, program as `module`, `level`, `message`, custom `pid` and `port` |
+| pacman | `[2026-12-29T13:07:05+0300] [ALPM] upgraded foo` | `timestamp`, `module`, `message` |
+| nginx error | `2026/12/29 13:07:05 [error] open() failed` | `timestamp`, `level`, `message` |
+| Apache error | `[Tue Dec 29 13:07:05.123456 2026] [core:error] missing` | `timestamp`, `module`, `level`, `message` |
+| PHP | `[29-Dec-2026 13:07:05 UTC] PHP Warning:  Undefined variable $x` | `timestamp`, `module`, `level`, `message` |
+| PostgreSQL | `2026-12-29 13:07:05.123 UTC [812] joe@shop ERROR:  no such table` | `timestamp`, `threadId`, `module`, `level`, `message` |
+| MySQL, MariaDB | `2026-12-29T13:07:05.123456Z 8 [Warning] [Server] slow reply` | `timestamp`, `threadId`, `level`, `message` |
+| Elasticsearch | `[2026-12-29T13:07:05,123][WARN ][o.e.n.Node ] [node-1] disk almost full` | `timestamp`, `level`, `module`, `message` |
+| Tomcat | `29-Dec-2026 13:07:05.123 SEVERE [main] startup failed` | `timestamp`, `level`, `message` |
+| fail2ban | `2026-12-29 13:07:05,123 fail2ban.actions [812]: NOTICE [sshd] Ban 203.0.113.7` | `timestamp`, `module`, `threadId`, `level`, `message` |
+| Application log | `2026-12-29 13:07:05,123 [main] app.db ERROR boom` | `timestamp`, `threadId`, `module`, `level`, `message` |
+| Level first | `[INFO] 2026-12-29 13:07:05 started`, `[WARN] low disk`, `ERROR:root:boom` | `level`, `message`, optional `timestamp` or `module` |
+
+Use `--input-format text` to accept only the built-in pattern. Supplying `--pattern`, `--field-map`
+or a different `lineParsePattern` in the configuration also limits `auto` to one text pattern.
+A built-in match keeps its field errors, including an unknown level.
+
+An opening `{` followed by `"` or `}` (ignoring blanks) selects the JSON reader, even for malformed JSON.
+Logfmt requires UTF-8, an initial `key=`, a message key and a time or level key. These are the keys
+of the [JSON field rules](#json-input) and those that you map to these fields.
+Separate pairs with spaces or tabs. Double-quoted values decode `\"`, `\\`, `\n`, `\t`, `\r` and `\uXXXX`.
+A bare key means `true`. The last value for a repeated key wins. JSON and logfmt share the
+[JSON field rules](#json-input), including errors for missing fields and configured key mappings.
+
+For access logs, `-` means absent. The path includes the query string. The request keeps its
+escapes and contributes no message pairs. In other text headers, a timestamp or a level can
+stand alone. A missing level becomes `UNKNOWN` unless you supply a default such as `--map-level =INFO`.
+Header fields and top-level logfmt keys take precedence over [pairs in the message](#text-input).
+
+After a timestamp the reader looks for a level in the next three parts. An uppercase level such
+as `INFO` can stand beside a logger name or thread, as in `[main] app.db INFO ready`.
+Brackets, a colon before a space, a spaced dash, a pipe or a tab also identify levels in lower case.
+Without a time, use a marked level such as `[warn]`, `<warn>`, `(warn)`, `warn:` or `warn|`.
+An ordinary sentence such as `Error opening file` stays unrecognized.
+
+A timestamp without a zone uses local time. Numeric dates accept `Z`, offsets such as `+03`,
+`+0300` or `+03:00`, and a space followed by `UTC` or `GMT`. After a space, an offset needs its
+minutes, as in ` +0300`, because a message can start with a number such as `-12`. PostgreSQL's
+` +03 [812]` is the exception. PostgreSQL and PHP can name another zone, as in ` CET [812]` and
+`[29-Dec-2026 13:07:05 Europe/Istanbul]`. These times count as local, so set `TZ` to that zone
+if yours differs. Fractions after the seconds take
+one to nine digits after a dot or comma. Month and weekday names use English abbreviations.
+Syslog uses the [year inference rule](configuration.md#fieldmappings) for dates without a year.
+An ISO timestamp with `T` can start a syslog header when it has a numeric offset or the program has a PID.
+The header is the host and the program with a colon, as in `web01 kernel: text`. A level name such as
+`ERROR:` is not a program.
+
+Default text output keeps access logs and other lines that start with a time or a level as they are,
+including continuations. Built-in text, JSON and logfmt use `{timestamp} {level}: {message}`.
+An explicit `--text-format` or configured `textFormatString` applies to every entry.
+
+##### Level names in logs
+
+All input formats accept these additional names in any letter case. Only the built-in text pattern
+is limited to capital letters without digits. Custom mappings take precedence. Use the level in the
+left column in [filters](#filtering), including `--level` and `--min-level`.
+
+| Level | Additional input names |
+| :--- | :--- |
+| `FATAL` | `EMERG`, `EMERGENCY`, `PANIC`, `FTL` |
+| `CRITICAL` | `ALERT`, `CRIT` |
+| `ERROR` | `ERR`, `SEVERE` |
+| `WARNING` | `WRN` |
+| `INFO` | `NOTICE`, `INF`, `INFORMATION` |
+| `DEBUG` | `DBG`, `VERBOSE`, `VRB`, `DDEBUG`, `SUBDEBUG`, `DEBUG1` through `DEBUG5` |
+| `TRACE` | `TRC`, `TRACE1` through `TRACE8` |
+
+After a time, `[Note]` and `[System]` from MySQL and `LOG:` from PostgreSQL also mean `INFO`.
 
 #### JSON input
 
@@ -89,7 +170,7 @@ the time as a string if you need nanoseconds. Numeric levels use decimal keys fo
 An unrecognized level name or number produces an `Unknown log level` warning by default.
 Both `warn` and `skip` keep the entry with level `UNKNOWN`. Only `warn` prints the warning.
 `--on-parse-error fail` exits with an error status. The name `UNKNOWN` and values explicitly mapped
-to it are valid. For example, use `--map-level NOTICE=INFO` or `--map-level 75=UNKNOWN`.
+to it are valid. For example, use `--map-level AUDIT=INFO` or `--map-level 75=UNKNOWN`.
 A missing level produces a separate `Missing 'level' field` error.
 
 The `message` value is a string. Host, `module` and `structuredData` values are optional strings,
@@ -186,9 +267,9 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--logic [AND\|OR]` | | Combines `--keyword` and `--regex` inclusion filters. Case-insensitive. | `AND` |
 | `--case-sensitive` | | Makes `--keyword`, `--exclude-keyword`, `--regex`, and `--exclude-regex` case-sensitive. Without it they ignore the case of ASCII letters only: `cafe` finds `CAFE`, but `café` does not find `CAFÉ`. | `false` |
 | `--level LEVEL` | | Includes entries of `LEVEL` (`TRACE`, `DEBUG`, `INFO`, `WARN`/`WARNING`, `ERROR`, `CRITICAL`, `FATAL`, `UNKNOWN`). Repeat for multiple levels (e.g., `--level WARNING --level ERROR`). Case-insensitive. | |
-| `--min-level LEVEL` | | Includes entries at or above `LEVEL` (e.g., `--min-level WARNING` includes `WARNING`, `ERROR`, `CRITICAL`, `FATAL`). Case-insensitive. Leaves out entries with an unknown level such as `SEVERE`; give it a rank with `--map-level SEVERE=ERROR`. | |
+| `--min-level LEVEL` | | Includes entries at or above `LEVEL` (e.g., `--min-level WARNING` includes `WARNING`, `ERROR`, `CRITICAL`, `FATAL`). Case-insensitive. Leaves out unknown levels. Give a name such as `FAILURE` a rank with `--map-level FAILURE=ERROR`. | |
 | `--max-level LEVEL` | | Includes entries at or below `LEVEL` (e.g., `--max-level WARNING` includes `TRACE`, `DEBUG`, `INFO`, `WARNING`). Case-insensitive. Leaves out unknown levels too. | |
-| `--map-level KEY=LEVEL` | | Maps a custom level string (`KEY`) in log lines to a built-in `LEVEL` (e.g., `WRN=WARNING`). Repeat as needed. Surrounding whitespace is trimmed; `LEVEL` is case-insensitive. `=INFO` sets the level of entries that have none. | |
+| `--map-level KEY=LEVEL` | | Maps a custom level string (`KEY`) in log lines to a built-in `LEVEL` (e.g., `CAUTION=WARNING`). Repeat as needed. Surrounding whitespace is trimmed; `LEVEL` is case-insensitive. `=INFO` sets the level of entries that have none. | |
 | `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYYMMDD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, optionally followed by `Z` or an offset), Unix timestamps (seconds, or milliseconds, microseconds or nanoseconds with 13, 16 or 19 digits), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
 | `--end TIME` | | Includes entries before `TIME`; an entry at exactly `TIME` is not included. Accepts the same formats as `--start`. | |
 | `--since DURATION` | | Shorthand for `--start "DURATION ago"`. Accepts `us`, `ms`, `s`, `m`, `h` or `d` (e.g., `350ms`, `30m`, `1h`). Cannot be combined with `--start`. | |
@@ -332,7 +413,7 @@ and `2e0` keep timestamp order. Empty strings, `NaN`, `inf` and `12ms` count as 
 | Option | Shorthand | Description | Default |
 | :--- | :--- | :--- | :--- |
 | `--format [text\|json\|ndjson\|csv\|xml]` | | Output format. `ndjson` writes one JSON object per line. With `--stream`, `xml` requires `--count`. | `text` |
-| `--text-format FORMAT_STRING` | | The `text` template accepts `{timestamp}`, `{timestamp:FORMAT}`, `{level}`, `{message}`, `{raw}`, `{id}`, `{sourceFile}`, `{lineNumber}`, `{threadId}`, `{module}`, `{host}`, `{customFields}`, and `{custom.KEY}` (empty when `KEY` is absent). | `{timestamp} {level}: {message}` |
+| `--text-format FORMAT_STRING` | | The `text` template accepts `{timestamp}`, `{timestamp:FORMAT}`, `{level}`, `{message}`, `{raw}`, `{id}`, `{sourceFile}`, `{lineNumber}`, `{threadId}`, `{module}`, `{host}`, `{customFields}`, and `{custom.KEY}` (empty when `KEY` is absent). | [Depends on the layout](#recognized-log-layouts) |
 | `--csv-sep CHAR` | | One single-byte character for `csv` output. Double quotes, carriage returns, line feeds and NUL are invalid. | `,` |
 | `--csv-fields "FIELDS"` | | Comma-separated list of fields for `csv` output, with optional `as Alias` headers (e.g., `timestamp as Time, level, message`). | Batch: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `--stream`: `Timestamp, Level, Message, File` |
 | `--json-fields "FIELDS"` | | Comma-separated list of fields for `json` and `ndjson` output, with optional `as Alias` keys (e.g., `timestamp as time, level as severity, message`). The keys are written sorted by name. If two fields share a key, the last one wins. A custom field that shares its key with a standard field gets the prefix `custom.` instead. | `json`: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `ndjson`: `ID, TIMESTAMP, LEVEL, MESSAGE, SOURCE_FILE, LINE_NUMBER, THREAD_ID, MODULE, HOST` + custom fields |
@@ -411,7 +492,7 @@ so `custom.custom.x` can also reach `custom.x`. Unprefixed names select standard
 
 | Format | Batch mode (default fields) | `--stream` mode (default fields) |
 | :--- | :--- | :--- |
-| `text` | `{timestamp} {level}: {message}` | `{timestamp} {level}: {message}` |
+| `text` | [Depends on the layout](#recognized-log-layouts) | Same as batch |
 | `json` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus each entry's custom fields (wrapped in `{"entries":[...],"summary":{"count":N}}`) | Same as batch |
 | `ndjson` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, `SOURCE_FILE`, `LINE_NUMBER`, `THREAD_ID`, `MODULE`, `HOST`, plus each entry's custom fields | Same as batch |
 | `csv` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus all custom field names found across exported entries | `Timestamp`, `Level`, `Message`, `File` |

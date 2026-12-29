@@ -38,6 +38,15 @@ LogAnalyzerSettings makeSettings() {
 }
 ```
 
+### Recognizing common layouts
+
+`LogAnalyzerSettings::recognizeFormats` is a `bool` that defaults to `false` in the library.
+Set `settings.recognizeFormats = true` before constructing `LogAnalyzer` or passing the settings to
+`RegexLogParserFactory` or `DefaultLogParser::create(settings)`. With the built-in pattern, a line
+that misses it is then tried against the [recognized log layouts](cli-reference.md#recognized-log-layouts).
+A custom pattern always runs alone. The CLI enables recognition by default. The flag is available
+only in C++ and has no JSON configuration key.
+
 ### Key Methods
 
 - `static LogAnalyzerSettings createDefault()` returns the same defaults as `LogAnalyzerSettings{}`. When you construct settings with a different pattern, supply the field mappings too.
@@ -490,6 +499,8 @@ struct LogEntry {
 
 To retain `raw`, set a [text template containing `{raw}`](configuration.md#exportsettings)
 or add `LogEntryField::RAW` to `fieldsToExport` for another format before loading. Direct parser users can pass `retainRaw = true`.
+With recognition enabled, `exportSettings.keepRecognizedText = true` retains it only for text lines of another layout than the
+built-in one, and text output then writes these lines as they are. The CLI does this by default.
 
 ### `AnalysisReport`
 

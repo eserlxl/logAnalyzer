@@ -45,6 +45,7 @@ void LogAnalyzerSettings::merge(const LogAnalyzerSettings& other) {
     if (!other.lineParsePattern.empty() && other.lineParsePattern != DEFAULT_LOG_REGEX_PATTERN_INTERNAL) {
         lineParsePattern = other.lineParsePattern;
     }
+    if (other.recognizeFormats) recognizeFormats = true;
     
     // For optionals, overwrite if 'other' has a value.
     if (other.logEntryStartPattern) {

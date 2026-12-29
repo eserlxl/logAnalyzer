@@ -74,6 +74,7 @@ struct ExportSettings {
     std::optional<filter::SortOrder> sortOrder;
     std::optional<bool> includeSummary;
     LogControls logControls = LogControls::Keep;
+    bool keepRecognizedText = false; // Write the lines of recognized text layouts as they are.
 
     // Constructor to provide sane defaults for common use cases.
     ExportSettings() = default; 
@@ -86,7 +87,7 @@ struct ExportSettings {
         return name.starts_with(prefix) ? name.substr(prefix.size()) : std::string_view{};
     }
 
-    // Only a text template with {raw} and a field list with raw need the original line of an entry.
+    // Only a text template with {raw} and a field list with raw need the original line of every entry.
     bool usesRawText() const {
         if (format.value_or(ExportFormat::PLAINTEXT) == ExportFormat::PLAINTEXT) return textFormatString && textFormatString->contains("{raw}");
         return std::ranges::contains(fieldsToExport, decltype(ExportFieldMapping::field)(LogEntryField::RAW), &ExportFieldMapping::field);

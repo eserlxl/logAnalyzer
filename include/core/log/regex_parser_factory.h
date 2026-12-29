@@ -10,18 +10,7 @@
 class RegexLogParserFactory : public ILogParserFactory {
 public:
     std::unique_ptr<ILogParser> createParser(const LogAnalyzerSettings& settings) override {
-        auto result = DefaultLogParser::create(
-            settings.lineParsePattern,
-            settings.fieldMappings,
-            settings.customLogLevelMappings,
-            settings.logEntryStartPattern,
-            settings.caseSensitiveParsing,
-            settings.parserErrorAction.value_or(ParserErrorAction::Warn),
-            settings.maxMultilineBufferSize.value_or(DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE),
-            true,
-            std::nullopt,
-            settings.exportSettings.usesRawText()
-        );
+        auto result = DefaultLogParser::create(settings);
 
         return result ? std::move(*result) : nullptr;
     }

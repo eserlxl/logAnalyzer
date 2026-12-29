@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Eser KUBALI
+
+#include "run_program.h"
+#include "config/settings.h"
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <sys/stat.h>
+
+namespace {
+
+const std::string access = R"(192.168.1.6 - - [29/Dec/2026:13:07:06 +0300] "GET /x?a=b HTTP/1.1" 500 12 "-" "curl/8.0")" "\n";
+const std::string syslog = "Dec 29 13:07:05 host sshd[812]: error: kex failed port=22\n";
+const std::string pacman = "[2026-12-29T13:07:05+0300] [ALPM] upgraded foo (1.0-1 -> 1.1-1)\n";
+const std::string python = "2026-12-29 13:07:05,123 - app.db - ERROR - boom\n";
+const std::string json = R"({"time":"2026-12-29T13:07:05Z","level":"error","msg":"boom","code":7})" "\n";
+const std::string logfmt = R"(time=2026-12-29T13:07:05Z level=error msg="boom \"now\"" code=7)" "\n";
+const std::string builtin = "2026-12-29 13:07:06 WARN: legacy\n";
+
+TEST(CliKnownFormatsTest, DefaultTextKeepsHeadersInMixedFilesAndStreamingStdin) {
+    TempDir dir;
+    const auto input = pacman + access + json + logfmt + python + builtin;
+    const auto output = pacman + access + "2026-12-29 13:07:05 ERROR: boom\n2026-12-29 13:07:05 ERROR: boom \"now\"\n" +
+                        python + "2026-12-29 13:07:06 WARNING: legacy\n";
+    const auto path = dir.write("mixed.log", input);
+    const auto file = runProgram({path}, {.env = {"TZ=UTC"}});
+    ASSERT_EQ(file.exitCode, 0) << file.err;
+    EXPECT_EQ(file.err, "");
+    EXPECT_EQ(file.out, output);
+    const auto stream = runProgram({"-", "--stream", "--input-format=AUTO"}, {.input = syslog + input, .env = {"TZ=UTC"}});
+    ASSERT_EQ(stream.exitCode, 0) << stream.err;
+    EXPECT_EQ(stream.err, "");
+    EXPECT_EQ(stream.out, syslog + output);
+    const auto raw = runProgram({"-", "--stream", "--text-format", "{raw}"}, {.input = input});
+    EXPECT_EQ(raw.out, input);
+    EXPECT_EQ(raw.err, "");
+}
+
+TEST(CliKnownFormatsTest, ExplicitPatternsFieldMapsAndTextInputKeepOneLayout) {
+    TempDir dir;
+    const auto config = dir.write("custom.json", R"json({"lineParsePattern":"^own (.*)$","fieldMappings":[{"groupIndex":1,"field":"message"}]})json");
+    const ProgramOptions input{.input = json + access + syslog + pacman + python + logfmt + "[WARN] disk full\nERROR:root:boom\n"};
+    for (const auto& args : std::vector<std::vector<std::string>>{
+            {"-", "--input-format", "text"}, {"-", "--pattern", std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL)},
+            {"-", "--field-map", "3=message"}, {"-", "--config", config, "--input-format", "auto"}}) {
+        SCOPED_TRACE(args.back());
+        const auto result = runProgram(args, input);
+        ASSERT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "");
+        EXPECT_EQ(countLines(result.err), countLines(input.input));
+        EXPECT_TRUE(result.err.contains("Line does not match log pattern:")) << result.err;
+    }
+}
+
+TEST(CliKnownFormatsTest, StreamNeedsNoNextLineOrEndOfInput) {
+    const auto check = [&](const std::string& path, const std::string& input) {
+        const auto result = runProgram({path, "--stream", "--limit", "1", "--text-format", "{module} {custom.pid}"},
+                                       {.input = input, .limit = std::chrono::seconds(3), .keepStdinOpen = true});
+        ASSERT_FALSE(result.timedOut);
+        EXPECT_EQ(result.exitCode, 0) << result.err;
+        EXPECT_EQ(result.out, "sshd 812\n");
+    };
+    check("-", syslog);
+    TempDir dir;
+    const auto path = (dir.path() / "live.fifo").string();
+    ASSERT_EQ(::mkfifo(path.c_str(), 0600), 0);
+    run_program_detail::ScopedFd fifo(::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC));
+    ASSERT_TRUE(fifo.valid());
+    ASSERT_EQ(::write(fifo.get(), syslog.data(), syslog.size()), static_cast<ssize_t>(syslog.size()));
+    check(path, "");
+}
+
+TEST(CliKnownFormatsTest, FiltersAndExportsUseTheParsedFields) {
+    for (const bool stream : {false, true}) {
+        SCOPED_TRACE(stream);
+        const auto run = [&](std::vector<std::string> args, std::string input) {
+            args.emplace_back("-");
+            if (stream) args.emplace_back("--stream");
+            const auto result = runProgram(args, {.input = std::move(input)});
+            EXPECT_EQ(result.exitCode, 0) << result.err;
+            EXPECT_EQ(result.err, "");
+            return result.out;
+        };
+        EXPECT_EQ(run({"--level", "ERROR"}, pacman + syslog + access), syslog);
+        EXPECT_EQ(run({"--expression", "status >= 500"}, access + syslog + pacman), access);
+        EXPECT_EQ(run({"--map-level", "=INFO", "--level", "INFO", "--count"}, access + syslog + pacman), "2\n");
+        EXPECT_EQ(run({"--text-format", "{lineNumber}|{host}|{module}|{custom.pid}|{level}|{message}|{custom.port}"}, syslog),
+                  "1|host|sshd|812|ERROR|kex failed port=22|22\n");
+        EXPECT_EQ(run({"--format", "csv", "--csv-fields", "timestamp,host,method,path,status,bytes,user_agent"}, access),
+                  "TIMESTAMP,HOST,method,path,status,bytes,user_agent\n2026-12-29 10:07:06,192.168.1.6,GET,/x?a=b,500,12,curl/8.0\n");
+        const auto data = nlohmann::json::parse(run({"--format", "json"}, access));
+        ASSERT_EQ(data.at("entries").size(), 1u);
+        const auto& entry = data.at("entries").at(0);
+        EXPECT_EQ(entry.at("status"), "500");
+        EXPECT_EQ(entry.at("MESSAGE"), "GET /x?a=b HTTP/1.1");
+        EXPECT_FALSE(entry.contains("RAW"));
+        EXPECT_FALSE(entry.contains("raw"));
+        EXPECT_FALSE(entry.contains("a"));
+    }
+}
+
+TEST(CliKnownFormatsTest, ConfiguredTemplateAndKeysApplyWithTheBuiltInPattern) {
+    TempDir dir;
+    const auto config = dir.write("layout.json", R"({
+        "fieldMappings":[{"groupIndex":1,"field":"timestamp","key":"when"},
+                         {"groupIndex":2,"field":"level","key":"priority"},
+                         {"groupIndex":3,"field":"message","key":"body"}],
+        "exportSettings":{"textFormatString":"{level} {module} {message}"}
+    })");
+    const auto result = runProgram({"-", "--stream", "--config", config, "--map-level", "notice=DEBUG"},
+        {.input = R"({"when":1,"priority":"notice","body":"mapped"})" "\n"
+                  "when=1 priority=notice msg=test\n" + python + builtin});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.err, "");
+    EXPECT_EQ(result.out, "DEBUG  mapped\nDEBUG  test\nERROR app.db boom\nWARNING  legacy\n");
+}
+
+TEST(CliKnownFormatsTest, OnlyTheOuterParserReportsJsonErrors) {
+    for (const auto line : {json, std::string(" { \"bad\":\n"), std::string("{}\n"),
+                            std::string("{\"time\":1,\"level\":\"bogus\",\"msg\":\"x\"}\n")}) {
+        SCOPED_TRACE(line);
+        for (const auto* action : {"warn", "skip", "fail"}) {
+            std::vector<std::string> args{"-", "--on-parse-error", action};
+            const ProgramOptions input{.input = "\n" + line};
+            const auto automatic = runProgram(args, input);
+            args.insert(args.end(), {"--input-format", "json"});
+            const auto explicitJson = runProgram(args, input);
+            EXPECT_EQ(automatic.exitCode, explicitJson.exitCode);
+            EXPECT_EQ(automatic.out, explicitJson.out);
+            EXPECT_EQ(automatic.err, explicitJson.err);
+        }
+    }
+}
+
+TEST(CliKnownFormatsTest, ContinuationLinesBelongToTheFirstHeader) {
+    const ProgramOptions input{.input = python + "  traceback\n    at file:3\n[WARN] retry\n  next=2\n"};
+    const std::vector<std::string> start{"-", "--stream", "--multiline-start-pattern", R"(^(2026-|\[WARN\]))"};
+    auto result = runProgram(start, input);
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.err, "");
+    EXPECT_EQ(result.out, input.input);
+    auto args = start;
+    args.insert(args.end(), {"--text-format", "{lineNumber} {level} {message} ({custom.next})"});
+    result = runProgram(args, input);
+    EXPECT_EQ(result.out, "1 ERROR boom\n  traceback\n    at file:3 ()\n4 WARNING retry\n  next=2 (2)\n");
+    EXPECT_EQ(result.err, "");
+}
+
+TEST(CliKnownFormatsTest, OriginalTextHasTheUsualTerminalControlHandling) {
+    const ProgramOptions input{.input = "[INFO] a\033[2Jb\n", .terminalOutput = true};
+    const auto result = runProgram({"-", "--color", "never"}, input);
+    EXPECT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, "[INFO] a^[[2Jb\r\n");
+}
+
+TEST(CliKnownFormatsTest, InputAliasesAreNotLevelOptions) {
+    for (const auto option : {"--level", "--min-level"}) {
+        const auto result = runProgram({"-", option, "NOTICE"}, {.input = "[NOTICE] hello\n"});
+        EXPECT_NE(result.exitCode, 0);
+    }
+    const auto result = runProgram({"-", "--level", "INFO", "--text-format", "{message}", "--stream"},
+        {.input = "2026-12-29 13:07:05 NOTICE: one\n"
+                  "{\"time\":1,\"level\":\"information\",\"msg\":\"two\"}\n"
+                  "ts=1 lvl=INF msg=three\n[info] four\n"});
+    EXPECT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.err, "");
+    EXPECT_EQ(result.out, "one\ntwo\nthree\nfour\n");
+}
+
+} // namespace

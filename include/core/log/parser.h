@@ -17,6 +17,9 @@
 #include <string_view>
 #include <vector>
 
+class JsonLogParser;
+struct LogAnalyzerSettings;
+
 // Interface for pluggable log parsers
 class ILogParser {
 public:
@@ -78,6 +81,8 @@ class DefaultLogParser : public ILogParser {
 public:
     static constexpr size_t DEFAULT_MAX_BUFFER_SIZE = 10 * 1024 * 1024; // 10 MiB
 
+    static ErrorCode::Result<std::unique_ptr<DefaultLogParser>> create(const LogAnalyzerSettings& settings);
+
     // Factory function to handle constructor errors
     static ErrorCode::Result<std::unique_ptr<DefaultLogParser>> create( // Changed to Result
         std::string pattern,
@@ -108,6 +113,7 @@ public:
         bool retainRaw = false
         );
 
+    // Off: pairs in messages and the custom fields of web access logs and syslog headers are left out, which saves time and memory.
     void setMessageKvParsing(bool enabled) { _enableMessageKvParsing = enabled; }
 
     // Multi-line log processing
@@ -138,6 +144,8 @@ private:
     std::optional<std::string> logEntryStartPatternString;
     std::optional<bool> caseSensitive;
     bool useDefaultLayout = false;
+    std::shared_ptr<const JsonLogParser> jsonParser;
+    bool retainRecognizedText = false;
 
     std::string currentLogEntryBuffer;
     std::string currentLogEntrySourceFile; // To store the source file of the first line of a multi-line entry
@@ -164,6 +172,7 @@ public:
 private:
 
     bool isSkipped(std::string_view text) const;
+    ErrorCode::Result<LogEntry> finishEntry(LogEntry entry, size_t lineNumber, const std::string& sourceFile, bool truncated) const;
     ErrorCode::Result<LogEntry> parseBufferedEntry() const;
 };
 #endif // LOG_PARSER_H

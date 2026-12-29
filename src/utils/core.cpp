@@ -26,7 +26,19 @@ LogLevel stringToLogLevel(const std::string &levelStr) {
 
 std::optional<LogLevel> findLogLevel(const std::string& name, const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& custom,
                                      const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess>& known) {
-    for (const auto* names : {&custom, &known}) {
+    // Input spellings do not extend the vocabulary of filters and options.
+    static const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> aliases{
+        {"EMERG", LogLevel::FATAL}, {"EMERGENCY", LogLevel::FATAL}, {"PANIC", LogLevel::FATAL}, {"FTL", LogLevel::FATAL},
+        {"ALERT", LogLevel::CRITICAL}, {"CRIT", LogLevel::CRITICAL},
+        {"ERR", LogLevel::ERROR}, {"SEVERE", LogLevel::ERROR}, {"WRN", LogLevel::WARNING},
+        {"NOTICE", LogLevel::INFO}, {"INF", LogLevel::INFO}, {"INFORMATION", LogLevel::INFO},
+        {"DBG", LogLevel::DEBUG}, {"VERBOSE", LogLevel::DEBUG}, {"VRB", LogLevel::DEBUG},
+        {"DDEBUG", LogLevel::DEBUG}, {"SUBDEBUG", LogLevel::DEBUG},
+        {"DEBUG1", LogLevel::DEBUG}, {"DEBUG2", LogLevel::DEBUG}, {"DEBUG3", LogLevel::DEBUG}, {"DEBUG4", LogLevel::DEBUG}, {"DEBUG5", LogLevel::DEBUG},
+        {"TRC", LogLevel::TRACE}, {"TRACE1", LogLevel::TRACE}, {"TRACE2", LogLevel::TRACE}, {"TRACE3", LogLevel::TRACE},
+        {"TRACE4", LogLevel::TRACE}, {"TRACE5", LogLevel::TRACE}, {"TRACE6", LogLevel::TRACE}, {"TRACE7", LogLevel::TRACE},
+        {"TRACE8", LogLevel::TRACE}};
+    for (const auto* names : {&custom, &known, &aliases}) {
         if (const auto found = names->find(name); found != names->end()) return found->second;
     }
     const auto trimmed = trim(name);

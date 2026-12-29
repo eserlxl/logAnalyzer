@@ -55,21 +55,6 @@ CustomSortValue customSortValue(const std::string& text) {
     return std::visit([](auto value) { return CustomSortValue(static_cast<long double>(value)); }, *number);
 }
 
-ErrorCode::Result<std::unique_ptr<ILogParser>> makePatternParserFromSettings(const LogAnalyzerSettings& settings) {
-    return DefaultLogParser::create(
-        settings.lineParsePattern,
-        settings.fieldMappings,
-        settings.customLogLevelMappings,
-        settings.logEntryStartPattern,
-        settings.caseSensitiveParsing,
-        settings.parserErrorAction.value_or(ParserErrorAction::Warn),
-        settings.maxMultilineBufferSize.value_or(DefaultLogParser::DEFAULT_MAX_BUFFER_SIZE),
-        true, // Preserve key-value extraction from messages with the built-in parser.
-        std::nullopt,
-        settings.exportSettings.usesRawText()
-    );
-}
-
 ErrorCode::Result<void> writeExport(std::ostream& out, const char* failure, auto write) {
     try {
         write();
@@ -90,7 +75,7 @@ LogAnalyzer::LogAnalyzer() : LogAnalyzer(LogAnalyzerSettings{}) {}
 LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
     : currentSettings_(settings)
 {
-    auto parser_or_error = makePatternParserFromSettings(currentSettings_);
+    auto parser_or_error = DefaultLogParser::create(currentSettings_);
 
     if (parser_or_error) {
         currentParser_ = std::move(*parser_or_error);
@@ -98,7 +83,7 @@ LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
         std::cerr << "Warning: Failed to initialize parser in constructor: "
                   << parser_or_error.error().message << ". Falling back to built-in defaults." << '\n';
         currentSettings_ = LogAnalyzerSettings{};
-        auto fallback_or_error = makePatternParserFromSettings(currentSettings_);
+        auto fallback_or_error = DefaultLogParser::create(currentSettings_);
         if (!fallback_or_error) {
             std::cerr << "Fatal Error: Failed to initialize fallback parser in constructor: "
                       << fallback_or_error.error().message << '\n';
@@ -259,7 +244,7 @@ std::string LogAnalyzer::getSelectedParserIdentifier() const {
 ErrorCode::Result<std::unique_ptr<ILogParser>> LogAnalyzer::makeConfiguredParser(
     const LogAnalyzerSettings& settings, const std::optional<std::string>& identifier) {
     if (!identifier) {
-        return makePatternParserFromSettings(settings);
+        return DefaultLogParser::create(settings);
     }
 
     std::shared_ptr<ILogParserFactory> factory;
@@ -356,11 +341,12 @@ std::unique_ptr<ILogParser> LogAnalyzer::cloneParser() const {
 ErrorCode::Result<std::unique_ptr<ILogParser>> LogAnalyzer::makePatternParser(const std::string& pattern) {
     auto settings = getSettings();
     settings.lineParsePattern = pattern;
+    settings.recognizeFormats = false;
     settings.parserErrorAction = ParserErrorAction::Ignore;
     if (pattern == DEFAULT_LOG_REGEX_PATTERN_SV) {
         setDefaultFieldMappings(settings);
     }
-    return makePatternParserFromSettings(settings);
+    return DefaultLogParser::create(settings);
 }
 
 std::streampos LogAnalyzer::startParseProgress(

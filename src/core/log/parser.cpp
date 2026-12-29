@@ -3,6 +3,9 @@
 
 // Default implementation of ILogParser using regex
 #include "config/common_types.h"
+#include "config/settings.h"
+#include "core/log/json_parser.h"
+#include "core/log/known_formats.h"
 #include "core/log/parser.h"
 #include "core/log/parser_utils.h"
 
@@ -61,6 +64,21 @@ bool matchDefaultLayout(std::string_view line, bool caseSensitive, DefaultCaptur
 }
 
 } // namespace
+
+ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(const LogAnalyzerSettings& settings) {
+    auto parser = create(settings.lineParsePattern, settings.fieldMappings, settings.customLogLevelMappings,
+                         settings.logEntryStartPattern, settings.caseSensitiveParsing,
+                         settings.parserErrorAction.value_or(ParserErrorAction::Warn),
+                         settings.maxMultilineBufferSize.value_or(DEFAULT_MAX_BUFFER_SIZE), true, std::nullopt,
+                         settings.exportSettings.usesRawText());
+    if (parser && (*parser)->useDefaultLayout && settings.recognizeFormats) {
+        // Clones share only the object reader. The outer parser handles raw text, errors and warnings.
+        (*parser)->jsonParser = std::make_shared<const JsonLogParser>(
+            settings.customLogLevelMappings, ParserErrorAction::Ignore, std::nullopt, false, settings.fieldMappings);
+        (*parser)->retainRecognizedText = settings.exportSettings.keepRecognizedText;
+    }
+    return parser;
+}
 
 // Factory function to handle constructor errors
 ErrorCode::Result<std::unique_ptr<DefaultLogParser>> DefaultLogParser::create(
@@ -178,13 +196,42 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         const bool matched = useDefaultLayout
             ? matchDefaultLayout(firstLine, caseSensitive.value_or(true), captures)
             : newline != std::string_view::npos && std::regex_match(firstLine.begin(), firstLine.end(), matches, logPattern);
+        if (newline != std::string_view::npos) continuation = line.substr(newline);
+        if (!matched && jsonParser) {
+            const auto finishKnown = [&](LogEntry& entry, bool messagePairs) {
+                entry.message.append(continuation);
+                if (_enableMessageKvParsing && messagePairs) {
+                    std::map<std::string, std::string> pairs;
+                    Utils::parseLegacyStructuredData(entry.message, pairs);
+                    entry.customFields.merge(pairs); // The header or logfmt key wins.
+                }
+                return finishEntry(std::move(entry), lineNumber, sourceFile, truncated);
+            };
+            LogEntry entry;
+            const bool json = KnownFormats::startsJsonObject(firstLine);
+            const bool access = !json && KnownFormats::parseAccessLog(firstLine, entry, _enableMessageKvParsing);
+            auto pairs = json || access ? std::nullopt : KnownFormats::parseLogfmt(firstLine);
+            if (json || (pairs && jsonParser->holdsEntry(*pairs))) {
+                auto result = json ? jsonParser->parseLineInternal(firstLine, lineNumber, sourceFile)
+                                   : jsonParser->parseObject(std::move(*pairs), firstLine, lineNumber, sourceFile);
+                if (!result) return result;
+                if (_retainRaw) result->raw = line;
+                return finishKnown(*result, !json);
+            }
+            if (const auto it = customLevelMappings.find(""); it != customLevelMappings.end()) entry.level = it->second;
+            if (access || KnownFormats::parseLevelAndTime(firstLine, customLevelMappings, entry, _enableMessageKvParsing)) {
+                if (_retainRaw || retainRecognizedText) entry.raw = line;
+                entry.sourceFile = sourceFile;
+                entry.sourceLineNumber = lineNumber;
+                return finishKnown(entry, !access);
+            }
+        }
         if (!matched) {
             return std::unexpected(ErrorCode::Error(
                 Code::MalformedLogEntry,
                 "Line does not match log pattern: " + Utils::formatErrorPreview(line),
                 std::to_string(lineNumber)));
         }
-        if (newline != std::string_view::npos) continuation = line.substr(newline);
     }
 
     LogEntry entry;
@@ -316,6 +363,11 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
         entry.customFields.insert_or_assign(name, std::move(value));
     }
 
+    return finishEntry(std::move(entry), lineNumber, sourceFile, truncated);
+}
+
+ErrorCode::Result<LogEntry> DefaultLogParser::finishEntry(LogEntry entry, size_t lineNumber, const std::string& sourceFile,
+                                                         bool truncated) const {
     if (truncated) {
         entry.parsingErrors.emplace_back(Code::BufferLimitExceeded, "Multi-line log entry truncated due to buffer limit");
     }
