@@ -6,24 +6,8 @@ if(NOT DEFINED LOGANALYZER_TEST_CXX_STANDARD)
     set(LOGANALYZER_TEST_CXX_STANDARD 23) # Default to C++23
 endif()
 
-# Default test data directory if not explicitly set
 set(_default_test_data_dir "${PROJECT_SOURCE_DIR}/tests/data")
-if(NOT DEFINED LOGANALYZER_TEST_DATA_DIR)
-    set(_legacy_test_data_dir "${PROJECT_SOURCE_DIR}/test_data")
-
-    if(EXISTS "${_default_test_data_dir}")
-        set(LOGANALYZER_TEST_DATA_DIR "${_default_test_data_dir}" CACHE PATH "Directory for shared test data")
-    elseif(EXISTS "${_legacy_test_data_dir}")
-        # Keep compatibility with historical layout in case fixtures are moved.
-        set(LOGANALYZER_TEST_DATA_DIR "${_legacy_test_data_dir}" CACHE PATH "Directory for shared test data")
-        message(WARNING "Using legacy test data directory '${_legacy_test_data_dir}'. Prefer '${_default_test_data_dir}'.")
-    else()
-        message(FATAL_ERROR
-            "No test data directory found. Expected '${_default_test_data_dir}'"
-            " (or legacy '${_legacy_test_data_dir}')."
-            " Set LOGANALYZER_TEST_DATA_DIR explicitly.")
-    endif()
-endif()
+set(LOGANALYZER_TEST_DATA_DIR "${_default_test_data_dir}" CACHE PATH "Directory for shared test data")
 
 if(NOT EXISTS "${LOGANALYZER_TEST_DATA_DIR}")
     if(EXISTS "${_default_test_data_dir}")

@@ -227,7 +227,7 @@ TEST(DocumentedConfigurationTest, CompleteExampleLoadsExactValuesAndFiltersLogs)
         "2026-01-15 10:00:03 [warn] (tid:43) database connection failed on replica session=def-456\n"
         "2026-01-15 10:00:04 [db_trace] (tid:44) query ok session=cafe-789\n");
 
-    const auto report = analyzer.streamIn(input, "sample.log", ParserErrorAction::Throw);
+    const auto report = analyzer.streamIn(input, "guide.log", ParserErrorAction::Throw);
     ASSERT_TRUE(report.has_value()) << (report ? "" : report.error().message);
     EXPECT_EQ(report->successfulParses, 4u);
     EXPECT_TRUE(report->parseErrors.empty());

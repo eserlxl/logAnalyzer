@@ -19,9 +19,6 @@
 #include "core/CaseInsensitiveLess.h" // Include the new header for CaseInsensitiveLess comparator
 #include "utils/string.h"
 
-// Enum for different pattern matching types
-enum class PatternType { Literal, Regex, Wildcard };
-
 enum class LogLevel {
     TRACE,
     DEBUG,

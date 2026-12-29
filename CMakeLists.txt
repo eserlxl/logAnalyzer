@@ -155,8 +155,6 @@ if(BUILD_TESTING)
             message(FATAL_ERROR "GTest was not found. Install it locally or enable LOGANALYZER_FETCH_DEPS.")
         endif()
     endif()
-    include(GoogleTest)
-
     if(NOT MSVC)
         foreach(_target IN ITEMS gtest gtest_main)
             if(TARGET ${_target})

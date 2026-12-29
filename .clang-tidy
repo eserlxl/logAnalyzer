@@ -34,7 +34,7 @@ Checks: |
   -cppcoreguidelines-virtual-class-destructor
 
 WarningsAsErrors: ''
-HeaderFilterRegex: '^(src|include|examples|test)/.*'
+HeaderFilterRegex: '(^|/)(src|include|tests)/'
 FormatStyle: none
 
 CheckOptions:

@@ -11,7 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/error.h" // For ErrorCode::Result
-#include "core/log/types.h" // For LogLevel, PatternType etc.
+#include "core/log/types.h"
 #include "utils/core.h"    // For CaseInsensitiveLess
 #include "filter/condition.h"
 #include "filter/enum_string_conversions.h" // For enum to string conversions
