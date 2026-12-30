@@ -672,6 +672,15 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
     }
     entry.message = text;
     auto inner = body;
+    // PostgreSQL numbers the lines that it sends to syslog: [4-1] 2026-12-29 13:07:04 UTC [82] ERROR:  denied
+    if (const auto end = inner.starts_with('[') ? inner.find(']') : string_view::npos; end != string_view::npos) {
+        auto number = inner.substr(1, end - 1);
+        if (number.ends_with("-1")) number.remove_suffix(2); // The other parts of a long line have no header.
+        if (digits(number)) {
+            inner.remove_prefix(end + 1);
+            skipBlanks(inner);
+        }
+    }
     if (const auto time = takeTime(inner)) {
         // A second header gives the level only, because the fields belong to the tag.
         LogEntry nested;

@@ -133,6 +133,8 @@ After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERR
 supplies `module`, so a second header behind it gives only its level and stays in the message. This
 holds for a header with its own timestamp, where a plain uppercase level is enough, for a PHP
 diagnostic, for one that names a logger, and on a line with a host also for `[main] ERROR: offline`.
+The number of a PostgreSQL line can stand in front of its timestamp, as in
+`[4-1] 2026-12-29 13:07:05 UTC [812] ERROR:  denied`.
 There a word without brackets or a separator is a name only if it is dotted or ends with a colon,
 as in `imap-login: Error: refused`. Only the short form `app.ERROR: failed` gives the message
 `failed`. An ISO line without a host is read further:
