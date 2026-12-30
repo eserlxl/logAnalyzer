@@ -364,7 +364,7 @@ TEST(CliJsonInputTest, FieldMapsWithKeysAreChecked) {
         args.insert(args.begin(), "-");
         return runProgram(args, {.input = R"({"time":0,"level":"INFO","log":"m"})" "\n"}).err;
     };
-    EXPECT_EQ(errors({"--field-map", "log=message"}), "Invalid group index in field map: log=message (a key needs --input-format json, or a configuration file for logfmt)\n");
+    EXPECT_EQ(errors({"--field-map", "log=message"}), "Invalid group index in field map: log=message (a key needs --input-format json, or a configuration file if not every line is JSON)\n");
     const std::vector<std::string> json{"--input-format", "json", "--field-map"};
     const auto withMap = [&](const std::string& map) {
         auto args = json;
