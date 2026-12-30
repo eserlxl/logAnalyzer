@@ -103,6 +103,7 @@ replace the parser and statistic collectors. A successful update leaves loaded
 entries in place. The new collectors start empty.
 The analyzer does not apply `filterRules`, `rootFilterExpression` and `exportSettings` itself.
 [Filter](#filtering) the entries and pass the settings to the [`Exporter`](#exporting) in your own code.
+`filter::createFilterRuleCondition(rule)` from `include/filter/legacy.h` makes a condition from one of the `filterRules`.
 Use `setDefaultFieldMappings(settings)` to restore the three built-in capture mappings on the copy.
 
 Register a factory with `registerParserFactory()` and activate it with
@@ -356,7 +357,8 @@ ErrorCode::Result<std::vector<LogEntry>> filterErrors(const LogAnalyzer& analyze
 
 Export filtered logs directly from `LogAnalyzer` as JSON or CSV. For `PLAINTEXT`, `NDJSON`, `XML`, custom delimiters, or field selection, use `Exporter` from `include/export/core.h`.
 
-The analyzer's JSON uses `LogEntry::toJson()`. Its CSV columns are `id,timestamp,level,message,source_file`.
+The analyzer's JSON uses `LogEntry::toJson()`. Its CSV columns are `id,timestamp,level,message,source_file`,
+with `0` for a missing ID and `N/A` for a missing time.
 `Exporter::exportLogEntries(out, entries, settings)` writes entries to the supplied stream in their original order.
 For text, CSV or NDJSON, use `exportLogEntry` for a single entry. `Exporter::JsonDocument` writes a JSON document
 entry by entry: call `write` for each entry and `end` once. For single CSV rows, set `fieldsToExport`
@@ -372,7 +374,7 @@ Double quotes, CR, LF and NUL are invalid separators. Only a `TIMESTAMP` field a
 | Output | `ExportSettings` members |
 | :--- | :--- |
 | Format and field selection | `format` selects the output format. Use `fieldsToExport` for CSV, JSON, NDJSON and XML. Each `ExportFieldMapping` can supply a `customHeader` and a timestamp format. |
-| Text | `textFormatString` sets the template and `useAnsiColors` controls level colors. |
+| Text | `textFormatString` sets the template (`{timestamp} [{level}] {message}` if unset) and `useAnsiColors` controls level colors. |
 | CSV | `separator` sets the delimiter and `includeHeader` controls the header row. |
 | JSON | `jsonIndent` sets the indentation width. Leave it unset or use `-1` in C++ for compact output. `includeSummary` controls the entry count summary. |
 | Terminal output | `logControls` defaults to `LogControls::Keep`. `LogControls::Show` makes controls visible, using escapes in JSON and NDJSON. `LogControls::ShowExceptColors` also lets ANSI colors through in text and CSV. |
