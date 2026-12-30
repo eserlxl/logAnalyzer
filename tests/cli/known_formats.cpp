@@ -195,10 +195,22 @@ TEST(CliKnownFormatsTest, LevelFilterReadsHeadersAfterSyslogTags) {
         {.input = "2026-12-29T13:07:05+0000 billing[321]: [main] ERROR io.acme.Cache - offline\n"
                   "2026-12-29T13:07:06Z worker[82]: | ERROR | timeout\n"
                   "Dec 29 13:07:07 node backup[9]:\terr lost\n"
-                  "Dec 29 13:07:08 node backup[9]: ERROR in the text\n", .env = {"TZ=UTC"}});
+                  "Dec 29 13:07:08 node backup[9]: ERROR in the text\n"
+                  "2026-12-29T13:07:09Z worker[82]: 0 ERROR entries, 7 WARN entries\n"
+                  "2026-12-29T13:07:10+00:00 web httpd[9]: - [core:error] offline\n"
+                  "2026-12-29T13:07:11Z worker[82]: [main] [ERROR][shop.db] unavailable\n"
+                  "2026-12-29T13:07:12Z gunicorn[39]: [2026-12-29 13:07:11 +0000] [39] [ERROR] boot failed\n"
+                  "Dec 29 13:07:13 api[12]:[main] ERROR: unavailable\n"
+                  "2026-12-29T13:07:14Z kernel[0]: [  73.128201][   T41] [drm] ERROR: link down\n", .env = {"TZ=UTC"}});
     ASSERT_EQ(result.exitCode, 0) << result.err;
     EXPECT_EQ(result.err, "");
-    EXPECT_EQ(result.out, "billing|321|main|io.acme.Cache - offline\nworker|82||timeout\nbackup|9||lost\n");
+    EXPECT_EQ(result.out, "billing|321|main|io.acme.Cache - offline\n"
+                          "worker|82||timeout\n"
+                          "backup|9||err lost\n"
+                          "httpd|9||- [core:error] offline\n"
+                          "worker|82||[main] [ERROR][shop.db] unavailable\n"
+                          "gunicorn|39||[2026-12-29 13:07:11 +0000] [39] [ERROR] boot failed\n"
+                          "api|12||[main] ERROR: unavailable\n");
 }
 
 TEST(CliKnownFormatsTest, PostgresLogAndJoinedPrefixesSurviveFailMode) {

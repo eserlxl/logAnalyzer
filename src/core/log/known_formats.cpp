@@ -544,7 +544,7 @@ void applyLevel(const Level& level, LogEntry& entry) {
 // sshd[812]: or kernel:, but not the address 2001:db8::
 bool endsTag(string_view text) { return text.size() > 1 && text.ends_with(':') && !text.ends_with("::"); }
 
-void applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry);
+std::optional<Level> applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry);
 
 bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry, bool customFields) {
     const bool yearless = kind == TimeKind::Yearless;
@@ -585,12 +585,12 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
             if (host != "-") entry.host = host;
         }
     }
+    const bool kernel = entry.module == "kernel";
     auto body = text;
     const bool marked = skipSeparators(body);
-    if (marked) skipBlanks(text);
-    else text = body;
+    skipBlanks(text);
     string_view kernelPrefix;
-    if (entry.module == "kernel") {
+    if (kernel) {
         // The uptime and the caller ID have no field, so they stay in the message.
         for (int part = 1; part <= 2 && body.starts_with('['); ++part) {
             const auto end = body.find(']');
@@ -605,22 +605,50 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
             skipBlanks(body);
             kernelPrefix = text.substr(0, text.size() - body.size());
         }
-    } else if ((entry.module == "CRON" || entry.module == "CROND") && body.starts_with('(')) {
-        // The first parentheses of a cron event hold the account.
-        constexpr string_view events[]{"CMD", "CMDOUT", "CMDEND", "RELOAD", "MAIL"};
-        if (const auto end = body.find(')'); end != string_view::npos) {
-            auto event = body.substr(end + 1);
-            if (skipBlanks(event) && std::ranges::contains(events, word(event)) && event.starts_with('(')) body = {};
+    } else if (entry.module && text.starts_with('(') &&
+               (Utils::caseInsensitiveEquals(*entry.module, "cron") || Utils::caseInsensitiveEquals(*entry.module, "crond"))) {
+        // The first parentheses of a cron event hold the account: (root) BAD FILE MODE (/etc/crontab)
+        if (const auto end = text.find(')'); end != string_view::npos) {
+            const auto event = text.substr(end + 1);
+            if (const auto open = event.find('('); open != string_view::npos && capitals(event.substr(0, open))) {
+                entry.message = text;
+                return true;
+            }
         }
     }
     // Without a host, an application may have written the line: 2026-12-29T13:07:05 worker[82]: INFO ready
     const bool application = alone && !yearless;
     if (const auto level = readLevel(body, levels, kind, marked); level && (level->explicitLevel || application)) {
-        applyLevel(*level, entry);
-        if (!kernelPrefix.empty()) entry.message.insert(0, kernelPrefix);
-    } else if (application) {
-        applicationHeader(body, Time{.value = {}, .kind = TimeKind::None, .message = text}, levels, entry);
-    } else entry.message = text;
+        // The tag is the module, so the logger of [core:error] has no field.
+        const bool logger = entry.module && !level->module.empty() && (marked || body.starts_with('['));
+        if (!logger && (application || !marked)) {
+            applyLevel(*level, entry);
+            entry.message.insert(0, kernelPrefix);
+            return true;
+        }
+        entry.level = level->value;
+    } else if (!kernel) {
+        // A second header gives the level only, because the fields belong to the tag.
+        auto inner = body;
+        const auto time = takeTime(inner);
+        const bool grouped = body.starts_with('[');
+        auto after = body.substr(std::min(body.size(), body.find_first_of(" \t|")));
+        if (time || grouped || skipSeparators(after)) {
+            auto group = body.substr(grouped);
+            const bool timed = time || (grouped && takeTime(group)); // also [2026-12-29 13:07:04 checkout]
+            LogEntry nested;
+            auto found = time ? readLevel(inner, levels, time->kind, time->marked) : std::nullopt;
+            if (!found) found = applicationHeader(inner, time.value_or(Time{.value = {}, .kind = TimeKind::None, .message = body}), levels, nested);
+            if (found && application && !timed && !nested.module) {
+                entry.level = found->value;
+                entry.threadId = nested.threadId;
+                entry.message = nested.message;
+                return true;
+            }
+            if (found && (timed || found->explicitLevel)) entry.level = found->value;
+        }
+    }
+    entry.message = text;
     return true;
 }
 
@@ -673,7 +701,7 @@ bool qualifiedLogger(string_view name) {
     return !start;
 }
 
-void applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry) {
+std::optional<Level> applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry) {
     // PostgreSQL names the zone before the process: CET [812]. Some names have several offsets, so the time counts as local.
     constexpr string_view zones[]{
         "ACDT", "ACST", "ADT", "AEDT", "AEST", "AKDT", "AKST", "AST", "AWST", "BST", "CAT", "CDT", "CEST",
@@ -722,17 +750,15 @@ void applicationHeader(string_view text, const Time& time, const LevelMappings& 
         }
         const auto before = text;
         const bool marked = skipSeparators(text);
-        // A name that has no field left stays in the message: worker[82]: connection error: timeout
-        if (!module.empty() && entry.module) break;
+        bare = !grouped && !marked;
+        if (bare && time.kind == TimeKind::None) break; // Behind a tag: [db] last error: none
         if (const auto level = readLevel(text, levels, TimeKind::Plain, marked)) {
             if (!module.empty()) entry.module = module;
-            // A service can include its own bracketed timestamp after the syslog tag.
-            if (!thread.empty() && (time.kind != TimeKind::None || !takeTime(thread))) entry.threadId = thread;
+            if (!thread.empty()) entry.threadId = thread;
             applyLevel(*level, entry);
             if (!rest.empty()) entry.message = rest;
-            return;
+            return level;
         }
-        bare = !grouped && !marked;
         loggerFirst = !grouped && time.marked && before.substr(0, before.size() - text.size()).contains('-');
     }
     text = time.message;
@@ -743,6 +769,7 @@ void applicationHeader(string_view text, const Time& time, const LevelMappings& 
         skipBlanks(text);
     }
     entry.message = text;
+    return std::nullopt;
 }
 
 // PHP Fatal error:  Uncaught Error: boom

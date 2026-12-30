@@ -119,10 +119,12 @@ Of two decimal IDs the header keeps the first. A name without a field starts the
 does in `[2026-12-29 13:07:05] [app] db: error: refused`.
 An uppercase level can stand alone. Brackets, a colon before a blank or the end of the line,
 or a spaced dash, pipe or tab on either side also identify lowercase levels.
-After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`.
-An ISO line without a host can have an application header after the tag, as in
-`2026-12-29T13:07:05 worker[82]: [main] INFO ready`. The program supplies `module`, so a header
-that names a logger too stays in the message.
+After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`. The tag
+supplies `module`, so a second header behind it gives only its level and stays in the message. This
+holds for a header with its own timestamp, where a plain uppercase level is enough, for one that
+names a logger, and on a line with a host also for `[main] ERROR: offline`. An ISO line without a
+host is read further: `2026-12-29T13:07:05 worker[82]: [main] INFO ready` gives `threadId` `main` and
+the message `ready`.
 Without a time, use a marked level such as `[warn]`, `<warn>`, `(warn)`, `warn:` or `warn|`.
 Leading blanks are allowed before a level only when a valid timestamp follows it.
 An ordinary sentence such as `Error opening file` stays unrecognized.

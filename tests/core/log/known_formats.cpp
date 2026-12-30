@@ -96,15 +96,25 @@ std::vector<Example> examples() {
         {"Dec 29 13:07:05 host kernel: [  12.3456][   T42] WARNING: CPU: 4", dec29, WARNING, "[  12.3456][   T42] CPU: 4", "kernel", "host"},
         {"Dec 29 13:07:05 host kernel: [12.3][  C1] ERROR: retry", dec29, ERROR, "[12.3][  C1] retry", "kernel", "host"},
         {"Dec 29 13:07:05 host kernel: [12.3][TASK] WARNING: x", dec29, UNKNOWN, "[12.3][TASK] WARNING: x", "kernel", "host"},
+        {"Dec 29 13:07:05 host kernel: - ERROR: lost", dec29, ERROR, "- ERROR: lost", "kernel", "host"},
         {"Dec 29 13:07:05 host kernel: [12.3] WARNING on disk", dec29, UNKNOWN, "[12.3] WARNING on disk", "kernel", "host"},
         {"Dec 29 13:07:05 host kernel: [UFW BLOCK] WARNING: x", dec29, UNKNOWN, "[UFW BLOCK] WARNING: x", "kernel", "host"},
-        {"Dec 29 13:07:05 host app: [12.3] WARNING: x", dec29, UNKNOWN, "[12.3] WARNING: x", "app", "host"},
+        {"2026-12-29T13:07:05Z kernel[0]: [  73.128201][   T41] [drm] ERROR: link down",
+         base, UNKNOWN, "[  73.128201][   T41] [drm] ERROR: link down", "kernel", "", "", {{"pid", "0"}}},
+        {"Dec 29 13:07:05 host app: [12.3] WARNING: x", dec29, WARNING, "[12.3] WARNING: x", "app", "host"},
         {"Dec 29 13:07:05 host CRON[9]: (alert) CMD (notify)", dec29, UNKNOWN, "(alert) CMD (notify)", "CRON", "host", "", {{"pid", "9"}}},
         {"Dec 29 13:07:05 host CROND[9]: (alert) CMDEND (notify)", dec29, UNKNOWN, "(alert) CMDEND (notify)", "CROND", "host", "", {{"pid", "9"}}},
         {"Dec 29 13:07:05 host CROND: (alert) CMDOUT (ok)", dec29, UNKNOWN, "(alert) CMDOUT (ok)", "CROND", "host"},
         {"Dec 29 13:07:05 host CRON: (warn) RELOAD (crontabs/warn)", dec29, UNKNOWN, "(warn) RELOAD (crontabs/warn)", "CRON", "host"},
+        {"Dec 29 13:07:05 host cron[17]: (alert) RELOAD (crontabs/alert)",
+         dec29, UNKNOWN, "(alert) RELOAD (crontabs/alert)", "cron", "host", "", {{"pid", "17"}}},
+        {"Dec 29 13:07:05 host CROND[31]: (alert) BAD FILE MODE (/var/spool/cron/alert)",
+         dec29, UNKNOWN, "(alert) BAD FILE MODE (/var/spool/cron/alert)", "CROND", "host", "", {{"pid", "31"}}},
+        {"Dec 29 13:07:05 host CRON[31]: (alert) END (check)", dec29, UNKNOWN, "(alert) END (check)", "CRON", "host", "", {{"pid", "31"}}},
         {"Dec 29 13:07:05 host CRON: (info) MAIL (sent)", dec29, UNKNOWN, "(info) MAIL (sent)", "CRON", "host"},
         {"Dec 29 13:07:05 host CROND: (warn) no spool", dec29, WARNING, "no spool", "CROND", "host"},
+        {"Dec 29 13:07:05 host CROND: (warn) no spool (yet)", dec29, WARNING, "no spool (yet)", "CROND", "host"},
+        {"Dec 29 13:07:05 host CROND: (warn) DISK FULL", dec29, WARNING, "DISK FULL", "CROND", "host"},
         {"Dec 29 13:07:05 host job: (alert) CMD (notify)", dec29, CRITICAL, "CMD (notify)", "job", "host"},
         {"Dec 29 13:07:05 web nginx: 10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
          dec29, UNKNOWN, "10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12", "nginx", "web"},
@@ -142,12 +152,38 @@ std::vector<Example> examples() {
         {"2026-12-29T13:07:05+0000 worker[82]: [main] ERROR: offline", base, ERROR, "offline", "worker", "", "main", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: [pool-1] [WARN] late", base, WARNING, "late", "worker", "", "pool-1", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: [main] app.db ERROR lost", base, UNKNOWN, "[main] app.db ERROR lost", "worker", "", "", {{"pid", "82"}}},
+        {"2026-12-29T13:07:05Z worker[82]: [main] [ERROR][shop.db] unavailable",
+         base, ERROR, "[main] [ERROR][shop.db] unavailable", "worker", "", "", {{"pid", "82"}}},
+        {"2026-12-29T13:07:05Z worker[82]: [core:error] offline", base, ERROR, "[core:error] offline", "worker", "", "", {{"pid", "82"}}},
+        {"2026-12-29T13:07:05+00:00 web httpd[9]: - [core:error] offline",
+         base, ERROR, "- [core:error] offline", "httpd", "web", "", {{"pid", "9"}}},
+        {"Dec 29 13:07:05 host app[74]: | ERROR | lost", dec29, ERROR, "| ERROR | lost", "app", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host app[74]: [main] ERROR: x", dec29, ERROR, "[main] ERROR: x", "app", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host app[74]: db - ERROR - lost", dec29, ERROR, "db - ERROR - lost", "app", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host app[74]: 2026-12-29 13:07:04 [main] ERROR lost",
+         dec29, ERROR, "2026-12-29 13:07:04 [main] ERROR lost", "app", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host app[74]: [db] last error: none", dec29, UNKNOWN, "[db] last error: none", "app", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host app[74]: [main] ERROR in the text", dec29, UNKNOWN, "[main] ERROR in the text", "app", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 api[12]:[main] ERROR: unavailable", dec29, ERROR, "[main] ERROR: unavailable", "api", "", "", {{"pid", "12"}}},
+        {"2026-12-29T13:07:05Z worker[82]: 0 ERROR entries, 7 WARN entries",
+         base, UNKNOWN, "0 ERROR entries, 7 WARN entries", "worker", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: connection error: timeout", base, UNKNOWN, "connection error: timeout", "worker", "", "", {{"pid", "82"}}},
-        {"2026-12-29T13:07:05Z worker[82]: [2026-12-29 13:07:04] [error] lost", base, ERROR, "lost", "worker", "", "", {{"pid", "82"}}},
+        {"2026-12-29T13:07:05Z worker[82]: [2026-12-29 13:07:04] [error] lost",
+         base, ERROR, "[2026-12-29 13:07:04] [error] lost", "worker", "", "", {{"pid", "82"}}},
+        {"2026-12-29T13:07:05Z worker[82]: [2026-12-29 13:07:04 checkout] ERROR: timeout",
+         base, ERROR, "[2026-12-29 13:07:04 checkout] ERROR: timeout", "worker", "", "", {{"pid", "82"}}},
+        {"2026-12-29T13:07:05Z gunicorn[39]: [2026-12-29 13:07:04 +0000] [39] [ERROR] Worker failed to boot.",
+         base, ERROR, "[2026-12-29 13:07:04 +0000] [39] [ERROR] Worker failed to boot.", "gunicorn", "", "", {{"pid", "39"}}},
+        {"Dec 29 13:07:05 host gunicorn[39]: [2026-12-29 13:07:04 +0000] [39] [ERROR] Worker failed to boot.",
+         dec29, ERROR, "[2026-12-29 13:07:04 +0000] [39] [ERROR] Worker failed to boot.", "gunicorn", "host", "", {{"pid", "39"}}},
+        {"2026-12-29T13:07:05Z nginx[81]: 2026/12/29 13:07:04 [error] 81#81: open failed",
+         base, ERROR, "2026/12/29 13:07:04 [error] 81#81: open failed", "nginx", "", "", {{"pid", "81"}}},
+        {"Dec 29 13:07:05 host app[74]: 2026-12-29 13:07:04 ERROR down",
+         dec29, ERROR, "2026-12-29 13:07:04 ERROR down", "app", "host", "", {{"pid", "74"}}},
         {"2026-12-29T13:07:05Z worker[82]: |error|lost", base, ERROR, "lost", "worker", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: - ERROR - full", base, ERROR, "full", "worker", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: - item", base, UNKNOWN, "- item", "worker", "", "", {{"pid", "82"}}},
-        {"Dec 29 13:07:05 host backup[9]:\terr lost", dec29, ERROR, "lost", "backup", "host", "", {{"pid", "9"}}},
+        {"Dec 29 13:07:05 host backup[9]:\terr lost", dec29, ERROR, "err lost", "backup", "host", "", {{"pid", "9"}}},
         {"Dec 29 13:07:05 host backup: ERROR in the text", dec29, UNKNOWN, "ERROR in the text", "backup", "host"},
         {"2026-12-29T13:07:05Z sshd[82]: Accepted key", base, UNKNOWN, "Accepted key", "sshd", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z nginx:1.27[9]:ready", base, UNKNOWN, "ready", "nginx:1.27", "", "", {{"pid", "9"}}},
@@ -811,6 +847,17 @@ TEST_F(KnownFormatsTest, EveryPrefixAndRandomByteEdits) {
         }
         tryLine(line);
     }
+}
+
+TEST_F(KnownFormatsTest, ManyTimesInOneLineDoNotNest) {
+    std::string message;
+    for (int i = 0; i < 20'000; ++i) message += "2026-12-29T13:07:05Z worker[82]: ";
+    message += "[ERROR] offline";
+    const auto entry = RegexLogParserFactory{}.createParser(settings)->parseLine("2026-12-29T13:07:05Z app[74]: " + message, 1, "f");
+    ASSERT_TRUE(entry);
+    EXPECT_EQ(entry->module, "app");
+    EXPECT_EQ(entry->level, UNKNOWN);
+    EXPECT_EQ(entry->message, message);
 }
 
 TEST_F(KnownFormatsTest, FiveMiBMessages) {
