@@ -30,7 +30,10 @@ constexpr std::string_view unknown[]{
     "  ERROR: detail", "  WARN details", "  [WARN] detail", " WARN 2026-02-29 13:07:05,123 low", "  2026-12-29 13:07:05 INFO up",
     "PHP Request:  open", "PHP Warning about keys", "  PHP Fatal error:  indented",
     "2026-02-30 13:07:0529-Dec-2026 13:07:05 x", "web-1  | 10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 12",
-    "h - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" ok 12"};
+    "h - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" ok 12",
+    "13:07:05.123 [main] ERROR com.example.Proxy - failed: 192.0.2.8 - bob [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+    "ERRO[0042] upstream 192.0.2.8 - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+    "192.0.2.1 nginx: 192.0.2.8 - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48"};
 
 struct Example {
     std::string_view line;
@@ -86,6 +89,8 @@ std::vector<Example> examples() {
         {R"(site.test - - - [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
          base, UNKNOWN, "GET /old", "", "", "",
          {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"vhost", "site.test"}}},
+        {R"(2026-12-29T13:07:05Z app - failed 192.0.2.8 - - [29/Dec/2026:13:07:06 +0000] "GET / HTTP/1.1" 502 48)",
+         base, UNKNOWN, R"(app - failed 192.0.2.8 - - [29/Dec/2026:13:07:06 +0000] "GET / HTTP/1.1" 502 48)"},
         {R"(192.0.2.8 - Ann - Ops [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
          base, UNKNOWN, "GET /old", "", "192.0.2.8", "",
          {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "Ann - Ops"}}},

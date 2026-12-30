@@ -172,7 +172,7 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     // docker logs -t puts a timestamp in front.
     const bool docker = host.size() >= 19 && host[10] == 'T' && Utils::parseISO8601(std::string(host));
     if (docker) host = column();
-    const auto ident = column();
+    auto ident = column();
     if (docker && (endsTag(host) || endsTag(ident))) return false; // The line of a program, not of a container: nginx: 192.0.2.8 - -
     if (host.empty() || ident.empty() || ident == "|" || names.empty()) return false;
     // The user may contain " [" or " - ", and Apache writes "" for an empty one.
@@ -192,11 +192,13 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     }
     string_view vhost = "-";
     if (!names.empty() && (vhostPort || third == "-")) {
-        vhost = std::exchange(host, ident);
+        vhost = std::exchange(host, std::exchange(ident, third));
         user = names;
     } else if (docker && ident != "-" && !address(host)) {
         return false;
     }
+    // Only a user name behind "192.0.2.8 - " can hold another "-". A program quotes a request: ERRO[0042] upstream 192.0.2.8 - - [...]
+    if ((user.contains(" - ") || user.ends_with(" -")) && (ident != "-" || !address(host))) return false;
     // A date after an open quote belongs to a request or an agent, unless the quote is in the user name.
     if (open && open < user.data()) return false;
 
