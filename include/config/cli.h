@@ -22,7 +22,7 @@ public:
     
     struct CLIOptions {
         std::vector<std::string> filePaths;
-        std::string lineParsePattern = std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL); // Added to match tests
+        std::string lineParsePattern = std::string(DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
         bool parsePatternSpecified = false;
         std::vector<LogLevel> filterLevels;
         std::optional<LogLevel> minLogLevel;
@@ -60,7 +60,7 @@ public:
         size_t maxMultilineBufferSize = 10 * 1024 * 1024; // Default 10 MiB, avoiding include
         std::vector<std::string> fieldMaps;
 
-        // Stats options (part of IStatisticCollector refactor)
+        // Stats options
         std::vector<std::string> enabledStatistics; // For IStatisticCollector
         bool readFromStdin = false; // Input from stdin
         bool exitAfterParse = false; // To handle --help, --version
@@ -80,7 +80,6 @@ public:
         void applyTopMessagesCount(LogAnalyzerSettings& settings) const;
     };
 
-    // CLI parsing function - now returns a pair of LogAnalyzerSettings and CLIOptions
     static ErrorCode::Result<std::pair<LogAnalyzerSettings, CLIOptions>> parseCLI(int argc, const char *const *argv);
 };
 

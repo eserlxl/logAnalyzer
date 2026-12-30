@@ -40,7 +40,7 @@ namespace Utils {
     // Replacing an existing key also counts as a successful extraction.
     bool parseStructuredData(const std::string& data, std::map<std::string, std::string>& targetMap, const std::regex& kvPattern);
 
-    // Legacy wrapper
+    // Reads the key=value pairs of a message.
     void parseLegacyStructuredData(const std::string& message, std::map<std::string, std::string>& targetMap);
 }
 

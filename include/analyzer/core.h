@@ -199,7 +199,7 @@ public:
     // Apply a projection (select specific fields), returning a new view of a simplified structure
     std::generator<nlohmann::json> project(std::generator<const LogEntry&> input, FieldProjection projection) const;
 
-    // Statistics Refactoring
+    // Statistics
     void addStatisticCollector(std::shared_ptr<IStatisticCollector> collector);
     void processEntryForStatistics(const LogEntry& entry);
     // Remove a specific statistic collector

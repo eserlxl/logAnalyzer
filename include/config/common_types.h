@@ -25,7 +25,7 @@ namespace Config {
             {"TRACE", LogLevel::TRACE}, {"DEBUG", LogLevel::DEBUG}, {"INFO", LogLevel::INFO},
             {"WARN", LogLevel::WARNING}, {"WARNING", LogLevel::WARNING}, {"ERROR", LogLevel::ERROR},
             {"FATAL", LogLevel::FATAL},
-            {"CRITICAL", LogLevel::CRITICAL}, // Added CRITICAL to match Utils
+            {"CRITICAL", LogLevel::CRITICAL},
             {"UNKNOWN", LogLevel::UNKNOWN}
         };
         return values;

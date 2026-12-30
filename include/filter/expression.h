@@ -162,7 +162,7 @@ private:
     ExpressionType type_;
     std::optional<FilterCondition> condition_;
     std::shared_ptr<const detail::PreparedCondition> prepared_;
-    std::optional<FilterLogicalOperator> logicalOperator_; // This will now only hold AND/OR
+    std::optional<FilterLogicalOperator> logicalOperator_; // AND or OR
     std::vector<FilterExpression> expressions_;
     bool negated_ = false;
 };

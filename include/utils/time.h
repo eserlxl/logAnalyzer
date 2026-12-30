@@ -58,7 +58,7 @@ std::string format_utc(const std::chrono::system_clock::time_point& tp, const st
  */
 std::chrono::system_clock::time_point parse_utc(const std::string& time_str, const std::string& format_str = "%Y-%m-%d %H:%M:%S UTC");
 
-// Enhanced Parsing and Formatting
+// Parsing and formatting
 std::string format_iso8601(const std::chrono::system_clock::time_point& tp);
 
 

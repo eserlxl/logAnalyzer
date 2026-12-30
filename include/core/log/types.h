@@ -16,7 +16,7 @@
 #include <nlohmann/json.hpp> // Required for JSON serialization
 #include "core/error.h" // For Error struct and Result alias
 #include "core/log/parser_utils.h"
-#include "core/CaseInsensitiveLess.h" // Include the new header for CaseInsensitiveLess comparator
+#include "core/CaseInsensitiveLess.h"
 #include "utils/string.h"
 
 enum class LogLevel {
@@ -30,7 +30,6 @@ enum class LogLevel {
     UNKNOWN
 };
 
-// Moved into Utils namespace
 namespace Utils {
     LogLevel stringToLogLevel(const std::string &levelStr);
     // The level of a name in a log, first as written, then without the blanks around it: log4j and logback write "[INFO ]".
@@ -71,7 +70,7 @@ struct FieldMapping {
   // Default constructor
   FieldMapping() : field(LogEntryField::UNKNOWN) {}
 
-  // Constructor for enum fields (existing behavior, adapted for variant)
+  // Constructor for enum fields
   FieldMapping(LogEntryField f, std::optional<size_t> groupIdx = std::nullopt, const std::vector<std::string>& fmts = {})
       : field(f), groupIndex(groupIdx), formats(fmts) {}
 
@@ -240,8 +239,6 @@ inline void from_json(const nlohmann::json& j, FieldMapping& fm) {
     fm.compiledKvPattern = std::move(*pattern);
 }
 
-// LogEntry structure enhancement
-
 enum class ParseError {
     SUCCESS,
     PARTIAL_FAILURE,
@@ -304,7 +301,7 @@ struct LogEntry {
   std::optional<std::string> host;     // Direct member for host
   std::map<std::string, std::string> customFields;
   std::optional<std::string> structuredData; // Raw structured data string
-  std::vector<ErrorCode::Error> parsingErrors; // Added to store parsing errors
+  std::vector<ErrorCode::Error> parsingErrors;
   std::optional<std::string> raw;
 
   // Helper to check if any parsing errors occurred
@@ -327,9 +324,6 @@ struct LogEntry {
       return ss.str();
   }
 
-  // Auto-generate C++20 default comparison
-  // This is the simplest and most robust way to ensure all members are compared.
-  // The compiler will do the right thing.
   bool operator==(const LogEntry &other) const = default;
 
   // Convert LogEntry to nlohmann::json

@@ -7,7 +7,6 @@
 #include <expected> // For std::expected
 #include <stdexcept> // For std::runtime_error
 
-// Moved outside namespace to be globally accessible
 enum class Code {
     Unknown,
     InvalidArgument,
@@ -24,9 +23,8 @@ enum class Code {
     MissingField, // For when a required field is missing in input data
     FieldNotFound, // When a log entry field is not found
     UnknownJsonError, // For generic JSON errors not covered by others
-    ValidationError, // Added ValidationError
-    Unexpected, // Added Unexpected error code
-    // Add more error codes as needed
+    ValidationError,
+    Unexpected,
 };
 
 namespace ErrorCode {
@@ -35,7 +33,7 @@ namespace ErrorCode {
 struct Error : public std::runtime_error {
     Code code;
     std::string message;
-    std::string jsonPath; // Added jsonPath for enhanced error reporting
+    std::string jsonPath;
 
     // Constructor with message and jsonPath
     Error(Code c, std::string msg, std::string path) : std::runtime_error(msg), code(c), message(std::move(msg)), jsonPath(std::move(path)) {}
@@ -51,7 +49,7 @@ struct Error : public std::runtime_error {
         return message.c_str();
     }
 
-    // Static factory for common errors, updated to include jsonPath
+    // Static factory for common errors
     static Error invalidArgument(const std::string& argName, const std::string& path = "") {
         return Error(Code::InvalidArgument, "Invalid argument: " + argName, path);
     }

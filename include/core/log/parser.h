@@ -28,16 +28,16 @@ public:
     virtual ~ILogParser() = default;
     virtual ErrorCode::Result<LogEntry> parseLine(std::string_view line,
                                   size_t lineNumber,
-                                  const std::string& sourceFile) const = 0; // Added sourceFile and ErrorCode::Result<LogEntry>
+                                  const std::string& sourceFile) const = 0;
     virtual std::unique_ptr<ILogParser> clone() const = 0;
 
     // Multi-line log processing
     // Returns an optional ErrorCode::Result<LogEntry> if a full log entry is formed.
     // Otherwise, it accumulates the line internally.
-    virtual std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) = 0; // Added sourceFile and ErrorCode::Result<LogEntry>
+    virtual std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) = 0;
 
     // Call this at the end of input to get any remaining buffered log entries.
-    virtual std::vector<ErrorCode::Result<LogEntry>> flushRemaining() = 0; // Changed from ParseResult to ErrorCode::Result<LogEntry>
+    virtual std::vector<ErrorCode::Result<LogEntry>> flushRemaining() = 0;
 
     /**
      * @brief Processes a whole stream of log data.
@@ -86,15 +86,15 @@ public:
     static ErrorCode::Result<std::unique_ptr<DefaultLogParser>> create(const LogAnalyzerSettings& settings);
 
     // Factory function to handle constructor errors
-    static ErrorCode::Result<std::unique_ptr<DefaultLogParser>> create( // Changed to Result
+    static ErrorCode::Result<std::unique_ptr<DefaultLogParser>> create(
         std::string pattern,
         std::vector<FieldMapping> fieldMappings,
         const std::map<std::string, LogLevel, LogAnalyzerInternal::CaseInsensitiveLess> &levelMappings,
-        std::optional<std::string> logEntryStartPattern, // Reverted to string
+        std::optional<std::string> logEntryStartPattern,
         std::optional<bool> caseSensitive, // Case sensitivity for regex
         ParserErrorAction errorAction,
         size_t maxMultiLineBufferSize,
-        bool enableMessageKvParsing, // Explicitly enable legacy KV parsing in MESSAGE field
+        bool enableMessageKvParsing, // Read key=value pairs in the message
         std::optional<std::function<void(const std::string&)>> warningLogger = std::nullopt,
         bool retainRaw = false
         );
@@ -126,8 +126,8 @@ public:
     }
 
     // Multi-line log processing
-    std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) override; // Changed to ErrorCode::Result<LogEntry>
-    std::vector<ErrorCode::Result<LogEntry>> flushRemaining() override; // Changed to ErrorCode::Result<LogEntry>
+    std::optional<ErrorCode::Result<LogEntry>> processLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) override;
+    std::vector<ErrorCode::Result<LogEntry>> flushRemaining() override;
 
     // processStream is not const because it calls processLine which modifies internal state.
     void processStream(
@@ -172,7 +172,7 @@ private:
 public:
     // Public override for ILogParser::parseLine
     // Concurrent calls share only immutable settings and the locked time cache.
-    ErrorCode::Result<LogEntry> parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const override; // Changed to ErrorCode::Result<LogEntry>
+    ErrorCode::Result<LogEntry> parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const override;
 
     // Internal parsing logic helper
     ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile,
