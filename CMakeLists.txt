@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Eser KUBALI
 
 cmake_minimum_required(VERSION 3.21)
-project(logAnalyzer VERSION 1.0.0 LANGUAGES CXX)
+project(logAnalyzer VERSION 1.1.0 LANGUAGES CXX)
 
 # Prevent in-source builds
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
