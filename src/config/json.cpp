@@ -13,7 +13,6 @@
 #include <nlohmann/json.hpp>
 #include <cstdlib> // for getenv
 #include <set>
-#include <span>
 #include <filesystem>
 
 namespace {
@@ -416,11 +415,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         errors.push_back("Exception during JSON processing: " + std::string(e.what()));
     }
 
-    // Keep repeated validation errors across distinct elements while avoiding duplicates of decoding errors.
-    const auto decodedErrors = errors.size();
-    for (auto& error : settings.validateValues(checkGroupCount, ruleIndices)) {
-        if (!std::ranges::contains(std::span(errors).first(decodedErrors), error)) errors.push_back(std::move(error));
-    }
+    errors.append_range(settings.validateValues(checkGroupCount, ruleIndices));
     if (!errors.empty()) return std::unexpected(errors);
     return settings;
 }

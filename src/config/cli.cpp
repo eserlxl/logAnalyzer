@@ -368,14 +368,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     app.add_option("--field-map", appOptions.fieldMaps, "Map a regex capture group, or a key of JSON input, to a field (e.g., '1=timestamp:%Y-%m-%d %H:%M:%S' or 'log=message')");
 
-    std::vector<const char*> formats{"text", "json", "ndjson", "csv", "xml"};
-    std::string formatNames;
-    for (const auto* format : formats) {
-        if (!formatNames.empty()) formatNames += ", ";
-        formatNames += format;
-    }
-    app.add_option("--format", appOptions.outputFormat, "Output format (" + formatNames + ")")
-       ->transform(CLI::IsMember(std::move(formats), CLI::ignore_case));
+    app.add_option("--format", appOptions.outputFormat, "Output format (text, json, ndjson, csv, xml)")
+       ->transform(CLI::IsMember({"text", "json", "ndjson", "csv", "xml"}, CLI::ignore_case));
     app.add_option("--output", appOptions.outputPath, "Redirect output to a file");
     app.add_option("--text-format", appOptions.textOutputFormat, "Custom format string for text output. Available: {timestamp}, {timestamp:FORMAT}, {level}, {message}, {raw}, {id}, {sourceFile}, {lineNumber}, {threadId}, {module}, {host}, {customFields}, {custom.KEY}.")
        ->check([](const std::string &str) -> std::string {
