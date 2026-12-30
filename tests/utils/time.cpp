@@ -285,7 +285,7 @@ TEST(UtilsTime, FormatTimestamp) {
     EXPECT_EQ(Utils::formatTimestamp(base, format), "2023-10-27 10:30:00");
 
     constexpr int numThreads = 10;
-    std::vector<bool> ok(numThreads, true);
+    std::vector<char> ok(numThreads, true); // Threads must not share the word of a vector<bool>.
     std::latch ready(numThreads);
     {
         std::vector<std::jthread> threads;
