@@ -424,7 +424,7 @@ std::expected<std::chrono::microseconds, ErrorCode::Error> parseDuration(const s
     constexpr long long day = 24LL * 60LL * 60LL * second;
     static constexpr Unit units[] = { // every unit of the pattern above
         {"us", "us", 1}, {"ms", "ms", 1000}, {"s", "second", second}, {"m", "minute", 60 * second},
-        {"h", "hour", 60 * 60 * second}, {"d", "day", day}, {"w", "week", 7 * day, true},
+        {"h", "hour", 60 * 60 * second}, {"d", "day", day}, {"w", "week", 7 * day},
         {"M", "month", 30 * day, true}, {"y", "year", 365 * day, true},
     };
     const std::string unit = matches[2].str();

@@ -114,14 +114,16 @@ TEST(UtilsTime, ParseDuration) {
     std::string too_large_str = max_ll_str + "0";
     EXPECT_FALSE(parseDuration(too_large_str + "s", false).has_value()); // Should fail due to out_of_range
 
-    // Test overflow during unit conversion for extended units.
+    // Test overflow during unit conversion.
     const long long maxMicros = std::chrono::microseconds::max().count();
     const long long microsPerWeek = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::weeks(1)).count();
     const long long overflowingWeeks = (maxMicros / microsPerWeek) + 1;
     EXPECT_FALSE(parseDuration(std::to_string(overflowingWeeks) + "w", true).has_value());
     
-    // Test extended units disabled
-    EXPECT_FALSE(parseDuration("1w", false).has_value());
+    // Months and years need the extended units: 30M could mean minutes.
+    EXPECT_EQ(parseDuration("1w", false), std::chrono::weeks(1));
+    EXPECT_FALSE(parseDuration("1M", false).has_value());
+    EXPECT_FALSE(parseDuration("1y", false).has_value());
 }
 
 void expectOffset(const std::string& text, std::chrono::milliseconds offset) {

@@ -390,7 +390,7 @@ See the [accepted times for `--start` and `--end`](cli-reference.md#filtering).
 
 #### Using `--since`
 
-`--since DURATION` is shorthand for `--start "DURATION ago"`. Accepted units are `us`, `ms`, `s`, `m`, `h`, and `d`.
+`--since DURATION` is shorthand for `--start "DURATION ago"`. Accepted units are `us`, `ms`, `s`, `m`, `h`, `d`, and `w`.
 Either option alone includes future entries. For a window ending now, give
 `--duration` the same value as `--since`. The start is inclusive and the end is exclusive.
 
@@ -404,7 +404,7 @@ logAnalyzer app.log --since 30m --duration 30m --level ERROR
 
 #### Using `--duration`
 
-`--duration DURATION` defines a time window (`us`, `ms`, `s`, `m`, `h`, `d`) combined with `--start`, `--since`, or `--end`.
+`--duration DURATION` defines a time window (`us`, `ms`, `s`, `m`, `h`, `d`, `w`) combined with `--start`, `--since`, or `--end`.
 
 ```bash
 # The 30 minutes before noon

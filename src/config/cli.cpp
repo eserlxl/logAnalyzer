@@ -327,9 +327,9 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     addTimeBound(app, "--end", appOptions.endTime, "End");
 
     std::string durationStr;
-    app.add_option("--duration", durationStr, "Window length (us, ms, s, m, h, d) from --start or --since, or back from --end");
+    app.add_option("--duration", durationStr, "Window length (us, ms, s, m, h, d, w) from --start or --since, or back from --end");
     std::string sinceStr;
-    app.add_option("--since", sinceStr, "Set the start time to DURATION ago (us, ms, s, m, h, d)");
+    app.add_option("--since", sinceStr, "Set the start time to DURATION ago (us, ms, s, m, h, d, w)");
 
     // Sorting
     static const CLI::Validator standardSort = oneOf(Config::sortByMap());

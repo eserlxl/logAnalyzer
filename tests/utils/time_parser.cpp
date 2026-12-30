@@ -699,7 +699,7 @@ TEST(ParseDurationErrors, InvalidAndUnsupportedDurationsShowAcceptedForms) {
     EXPECT_NE(invalid.error().message.find("2h"), std::string::npos) << invalid.error().message;
     EXPECT_NE(invalid.error().message.find("1d"), std::string::npos) << invalid.error().message;
 
-    const auto unsupported = Utils::parseDuration("1w", false);
+    const auto unsupported = Utils::parseDuration("1y", false);
     ASSERT_FALSE(unsupported.has_value());
     EXPECT_EQ(unsupported.error().code, Code::TimestampParsingFailed);
     EXPECT_NE(unsupported.error().message.find("30m"), std::string::npos) << unsupported.error().message;

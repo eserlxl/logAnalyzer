@@ -292,6 +292,7 @@ TEST_F(CLIConfigTest, SinceOption) {
     using namespace std::chrono;
     for (const auto& [text, delta] : {std::pair{"1h", duration_cast<microseconds>(1h)},
                                       std::pair{"350ms", duration_cast<microseconds>(350ms)},
+                                      std::pair{"1w", duration_cast<microseconds>(weeks(1))},
                                       std::pair{"1us", 1us}}) {
         SCOPED_TRACE(text);
         const auto before = system_clock::now();
