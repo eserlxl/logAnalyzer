@@ -582,6 +582,8 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
     }
     // PostgreSQL writes [unknown] for a missing name.
     if (!value || (value == LogLevel::UNKNOWN && !levels.contains(label))) return std::nullopt;
+    // sudo names the account first, and it can be called info: info : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=list
+    if (text.starts_with(" : ") && text.contains(" ; USER=")) return std::nullopt;
     if (takeHeaderColon(text)) {
         if (afterTime) skipBlanks(text);
     } else skipSeparators(text, true);
@@ -689,15 +691,12 @@ bool syslogHeader(string_view text, const Time& time, const LevelMappings& level
             skipBlanks(body);
             kernelPrefix = text.substr(0, text.size() - body.size());
         }
-    } else if (entry.module && text.starts_with('(') &&
-               (Utils::caseInsensitiveEquals(*entry.module, "cron") || Utils::caseInsensitiveEquals(*entry.module, "crond"))) {
+    } else if (entry.module && text.starts_with('(') && text.find('(', 1) != string_view::npos) {
         // The first parentheses of a cron event hold the account: (root) BAD FILE MODE (/etc/crontab)
-        if (const auto end = text.find(')'); end != string_view::npos) {
-            const auto event = text.substr(end + 1);
-            if (const auto open = event.find('('); open != string_view::npos && capitals(event.substr(0, open))) {
-                entry.message = text;
-                return true;
-            }
+        const auto program = string_view(*entry.module).substr(entry.module->rfind('/') + 1);
+        if (Utils::caseInsensitiveEquals(program, "cron") || Utils::caseInsensitiveEquals(program, "crond")) {
+            entry.message = text;
+            return true;
         }
     }
     entry.message = text;
