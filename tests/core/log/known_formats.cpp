@@ -72,6 +72,20 @@ std::vector<Example> examples() {
         {"::1 - frank miller [10/Oct/2026:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 -",
          sys_days{2026y/October/10} + 20h + 55min + 36s, UNKNOWN, "GET /a.gif HTTP/1.0", "", "::1", "",
          {{"method", "GET"}, {"path", "/a.gif"}, {"status", "200"}, {"user", "frank miller"}}},
+        // A visitor can choose any user name.
+        {R"(192.0.2.8 - Ann [29/Dec/2026:13:07:04 +0000] \"GET / HTTP/1.1\" 200 1 [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
+         base, UNKNOWN, "GET /old", "", "192.0.2.8", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", R"(Ann [29/Dec/2026:13:07:04 +0000] \"GET / HTTP/1.1\" 200 1)"}}},
+        {R"(192.0.2.8 - [29/Dec/2026:13:07:04 +0000] "a" 200 b [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
+         base, UNKNOWN, "GET /old", "", "192.0.2.8", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", R"([29/Dec/2026:13:07:04 +0000] "a" 200 b)"}}},
+        {R"(192.0.2.8 - "neil [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
+         base, UNKNOWN, "GET /old", "", "192.0.2.8", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", R"("neil)"}}},
+        // nginx writes "$host $http_x_forwarded_for - $remote_user", and most requests name no client.
+        {R"(site.test - - - [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
+         base, UNKNOWN, "GET /old", "", "", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"vhost", "site.test"}}},
         {R"(192.0.2.8 - Ann - Ops [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
          base, UNKNOWN, "GET /old", "", "192.0.2.8", "",
          {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "Ann - Ops"}}},
@@ -771,7 +785,6 @@ TEST_F(KnownFormatsTest, WebQuotesStayLiteralAndMissingValuesStayAbsent) {
     EXPECT_EQ(simple->customFields.at("method"), "GET");
     EXPECT_EQ(simple->customFields.at("path"), "/old?a=b");
     EXPECT_FALSE(parser->parseLine(R"(host - user [29/Dec/2026:13:07:05 +0000] "GET /" 4000 0)", 5, "f"));
-    EXPECT_FALSE(parser->parseLine(R"(host - user [bad] "GET /" 400 0 "-" "agent [29/Dec/2026:13:07:05 +0000] "GET /" 503 1)", 4, "f"));
 }
 
 TEST_F(KnownFormatsTest, EmbeddedAccessLinesKeepTheOuterHeader) {

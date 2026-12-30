@@ -126,22 +126,29 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields) {
 
 bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, const LevelMappings& levels) {
     const auto original = line;
-    string_view names;
+    string_view names, date, request, status, bytes;
     for (auto pos = line.find('['); pos != string_view::npos; pos = line.find('[', pos + 1)) {
-        const auto date = line.substr(pos + 1);
+        date = line.substr(pos + 1);
         if (pos == 0 || !blanks.contains(line[pos - 1]) || date.size() < 27 || date[2] != '/' || date[6] != '/' ||
             date[11] != ':' || date[17] != ':' || date[20] != ' ' || (date[21] != '+' && date[21] != '-') || date[26] != ']') continue;
+        // The visitor chooses the user name, which can hold a date too. The request, its status and its size follow the real one.
+        auto rest = date.substr(27);
+        const auto text = skipBlanks(rest) ? quoted(rest) : std::nullopt;
+        if (!text || !skipBlanks(rest)) continue;
+        request = *text;
+        status = word(rest);
+        bytes = word(rest);
+        if ((status != "-" && (status.size() != 3 || !digits(status))) || (bytes != "-" && !digits(bytes))) continue;
         names = line.substr(0, line.find_last_not_of(blanks, pos - 1) + 1);
-        line = date;
+        line = rest;
         break;
     }
-    // A date after an open quote belongs to a request or an agent. A quote within a word, as in the user o"neil, opens nothing.
-    bool quote = false;
+    // A quote within a word, as in the user o"neil, opens nothing.
+    const char* open = nullptr;
     for (size_t i = 0; i < names.size(); ++i) {
         if (names[i] == '\\') ++i;
-        else if (names[i] == '"' && (quote || i == 0 || !(keyStart(names[i - 1]) || digit(names[i - 1])))) quote = !quote;
+        else if (names[i] == '"' && (open || i == 0 || !(keyStart(names[i - 1]) || digit(names[i - 1])))) open = open ? nullptr : &names[i];
     }
-    if (quote) return false;
     const auto address = [](string_view list) {
         if (list.ends_with(',')) list.remove_suffix(1);
         list.remove_prefix(list.find_last_of(", \t") + 1);
@@ -190,21 +197,16 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     } else if (docker && ident != "-" && !address(host)) {
         return false;
     }
+    // A date after an open quote belongs to a request or an agent, unless the quote is in the user name.
+    if (open && open < user.data()) return false;
 
     // 29/Dec/2026:13:07:06 +0300]
-    const auto month = monthNumber(line.substr(3, 3));
+    const auto month = monthNumber(date.substr(3, 3));
     if (!month) return false;
-    auto iso = isoTime(line.substr(7, 4), month, line.substr(0, 2), line.substr(12, 8));
-    iso.append(line.substr(21, 5));
+    auto iso = isoTime(date.substr(7, 4), month, date.substr(0, 2), date.substr(12, 8));
+    iso.append(date.substr(21, 5));
     const auto timestamp = Utils::parseISO8601(iso);
     if (!timestamp) return false;
-    line.remove_prefix(27);
-    if (!skipBlanks(line)) return false;
-    const auto request = quoted(line);
-    if (!request || !skipBlanks(line)) return false;
-    const auto status = word(line);
-    const auto bytes = word(line);
-    if ((status != "-" && (status.size() != 3 || !digits(status))) || (bytes != "-" && !digits(bytes))) return false;
     std::optional<string_view> referer, agent;
     if (line.starts_with('"')) {
         referer = quoted(line);
@@ -213,7 +215,7 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
 
     entry.timestamp = *timestamp;
     if (host != "-") entry.host = host;
-    if (*request != "-") entry.message = *request;
+    if (request != "-") entry.message = request;
     const auto field = [&](const char* key, string_view value) {
         if (customFields && value != "-") entry.customFields.emplace(key, value);
     };
@@ -224,7 +226,7 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     if (referer) field("referer", *referer);
     if (agent) field("user_agent", *agent);
 
-    auto parts = *request;
+    auto parts = request;
     const auto method = word(parts);
     const auto path = word(parts);
     const bool simple = method == "GET" && path.starts_with('/') && parts.empty();
