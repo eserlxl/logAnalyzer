@@ -84,10 +84,9 @@ bool isIpAddress(string_view s) {
     return s.size() < 46 && (s.contains('.') || s.contains(':')) && Utils::parseIpAddress(std::string(s));
 }
 
-int monthNumber(string_view name) {
-    constexpr string_view names[]{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-    const auto it = std::ranges::find(names, name);
-    return it == std::end(names) ? 0 : static_cast<int>(it - names) + 1;
+int monthNumber(string_view name) { // Three letters
+    const auto place = string_view("JanFebMarAprMayJunJulAugSepOctNovDec").find(name);
+    return place == string_view::npos || place % 3 != 0 ? 0 : static_cast<int>(place / 3) + 1;
 }
 
 std::string isoTime(string_view year, int month, string_view day, string_view clock) {
@@ -230,7 +229,8 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
 
 std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
     // Most lines leave here, before any JSON value is made.
-    if (!line.starts_with('"') && !line.substr(0, line.find_first_of(blanks)).contains('=')) return std::nullopt;
+    const auto equals = line.find('=');
+    if (equals == string_view::npos || (!line.starts_with('"') && line.substr(0, equals).find_first_of(blanks) != string_view::npos)) return std::nullopt;
     auto rest = line;
     const auto decode = [&](bool key) -> nlohmann::json {
         const auto start = rest;
@@ -390,15 +390,14 @@ bool dayFirstTime(string_view& text, Time& time, bool bracketed) {
 }
 
 bool namedTime(string_view& text, Time& time) {
-    constexpr string_view days[]{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    const auto fits = [&] { return text.size() >= 14 && text[3] == ' '; };
+    if (!fits()) return false; // Most texts leave here.
+    static constexpr string_view days[]{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     const bool withYear = std::ranges::contains(days, text.substr(0, 3));
-    if (withYear) {
-        if (text.size() < 4 || text[3] != ' ') return false;
-        text.remove_prefix(4);
-    }
+    if (withYear) text.remove_prefix(4);
 
     // Dec 29 13:07:05, Dec  9 13:07:05 or Dec 9 13:07:05
-    if (text.size() < 14 || text[3] != ' ') return false;
+    if (!fits()) return false;
     const int month = monthNumber(text.substr(0, 3));
     text.remove_prefix(text[5] == ' ' ? 3 : 4);
     if (text.size() < 11 || text[2] != ' ' || text[5] != ':' || text[8] != ':') return false;
@@ -526,7 +525,8 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
             }
         }
     } else {
-        name = text.substr(0, text.find_first_of(" \t:|"));
+        name = text.substr(0, text.find_first_of(" \t:"));
+        name = name.substr(0, name.find('|'));
         text.remove_prefix(name.size());
         if (text.starts_with(':')) {
             if (const auto dot = name.rfind('.'); dot != string_view::npos && dot != 0 && capitals(name.substr(dot + 1))) {
@@ -756,7 +756,7 @@ bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& ent
 // Up to two names in front of a level
 std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMappings& levels) {
     // PostgreSQL names the zone before the process: CET [812]. Some names have several offsets, so the time counts as local.
-    constexpr string_view zones[]{
+    static constexpr string_view zones[]{
         "ACDT", "ACST", "ADT", "AEDT", "AEST", "AKDT", "AKST", "AST", "AWST", "BST", "CAT", "CDT", "CEST",
         "CET", "CST", "ChST", "EAT", "EDT", "EEST", "EET", "EST", "HDT", "HKT", "HST", "IDT", "IST", "JST",
         "KST", "MDT", "MSK", "MST", "NDT", "NST", "NZDT", "NZST", "PDT", "PKT", "PST", "SAST", "SST", "WAT",
@@ -779,7 +779,8 @@ std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMapp
             text.remove_prefix(end + 1);
             take(text, ':');
         } else {
-            name = text.substr(0, text.find_first_of(" \t|"));
+            name = text.substr(0, text.find_first_of(blanks));
+            name = name.substr(0, name.find('|'));
             if (name.empty() || name.size() == text.size()) break;
             text.remove_prefix(name.size());
             tag = name.size() > 1 && name.ends_with(':');

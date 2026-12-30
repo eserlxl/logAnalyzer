@@ -864,7 +864,18 @@ TEST_F(KnownFormatsTest, TimeAndHeaderBoundaries) {
         EXPECT_EQ(entry->level, INFO);
         EXPECT_EQ(entry->message, "x");
     }
+    EXPECT_EQ(parser->parseLine("Dec 9 13:07:05", 1, "f").value().message, "");
+    const auto packed = parser->parseLine("2026-12-29 13:07:05 app|ERROR|down", 1, "f").value();
+    EXPECT_EQ(packed.module, "app");
+    EXPECT_EQ(packed.level, ERROR);
+    EXPECT_EQ(packed.message, "down");
+    for (const std::string month : {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}) {
+        const auto entry = parser->parseLine("28-" + month + "-2026 13:07:05 INFO x", 1, "f");
+        ASSERT_TRUE(entry) << month;
+        EXPECT_EQ(Utils::formatTimestamp(entry->timestamp.value(), "%d-%b-%Y"), "28-" + month + "-2026");
+    }
     for (const auto line : {"2026-02-29T13:07:05Z INFO x", "2026-12-29T13:07:60 x", "[2026-12-29T13:07:05Z INFO x",
+                            "28-anF-2026 13:07:05 INFO x", "anF 28 13:07:05 host app: x", "Tue DecX29 13:07:05 2026 x",
                             "2026-12-29 13:07:05. x", "2026-12-29 13:07:05.1234567890 x", "2026/12/29 13:07:05suffix",
                             "2026-12-29T13:07:05+03:60 x", "Dec 32 13:07:05 x", "Tue dec 29 13:07:05 2026 x",
                             "XYZ Dec 29 13:07:05 2026 x", "INFO plain text", "app.ERROR: boom", "[app::error] boom",
