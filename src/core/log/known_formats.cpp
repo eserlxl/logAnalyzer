@@ -567,7 +567,7 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
         }
     }
     // PostgreSQL writes [unknown] for a missing name.
-    if (!value || (bracket == 0 && value == LogLevel::UNKNOWN && !levels.contains(label))) return std::nullopt;
+    if (!value || (value == LogLevel::UNKNOWN && !levels.contains(label))) return std::nullopt;
     if (takeHeaderColon(text)) {
         if (afterTime) skipBlanks(text);
     } else skipSeparators(text, true);

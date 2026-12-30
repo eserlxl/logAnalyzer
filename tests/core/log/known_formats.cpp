@@ -25,7 +25,7 @@ constexpr auto unknownLevel = "2026-12-29 13:07:05 FOO: boom"sv;
 constexpr std::string_view unknown[]{
     "hello world", "Got ERROR from server", "    at com.foo.Bar(Foo.java:12)", "Traceback (most recent call last):",
     "2026-13-45 13:07:05 x", "Error opening file", "12:34:56 message", "{not json}", "foo=bar baz", "a=b msg=c",
-    "Note: read this", "[System] tray", "LOG: rotated", "[unknown] boom", "<error>text</error>", "(warn)ing: text", "warn:low",
+    "Note: read this", "[System] tray", "LOG: rotated", "[unknown] boom", "unknown: no file", "<error>text</error>", "(warn)ing: text", "warn:low",
     "fail: no route", "fail: Hosting[bad]", "dbug: [1]", "trce: Web[0", "DPANIC: text",
     "  ERROR: detail", "  WARN details", "  [WARN] detail", " WARN 2026-02-29 13:07:05,123 low", "  2026-12-29 13:07:05 INFO up",
     "PHP Request:  open", "PHP Warning about keys", "  PHP Fatal error:  indented",
@@ -110,6 +110,10 @@ std::vector<Example> examples() {
         {"192.0.2.4, unknown - tom [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48", base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "192.0.2.4, unknown", "",
          {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
         {"2026-12-29 13:07:05 812 root: ERROR denied", base, ERROR, "denied", "root", "", "812"},
+        {"2026-12-29 13:07:05 unknown - ERROR - denied", base, ERROR, "denied", "unknown"},
+        {"2026-12-29 13:07:05 [app] unknown: ERROR denied", base, ERROR, "denied", "unknown", "", "app"},
+        {"2026-12-29 13:07:05.0 UNKNOWN error in driver", base, UNKNOWN, "UNKNOWN error in driver"},
+        {"Dec 29 13:07:05 host mail[42]: <unknown> is gone", dec29, UNKNOWN, "<unknown> is gone", "mail", "host", "", {{"pid", "42"}}},
         {"2026-12-29 13:07:05 server reply: ERROR 1045 denied", base, UNKNOWN, "server reply: ERROR 1045 denied"},
         {"unknown, 192.0.2.4 - tom [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48", base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "unknown, 192.0.2.4", "",
          {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
@@ -864,7 +868,6 @@ TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
     EXPECT_EQ(repeated.level, INFO);
     EXPECT_EQ(log("Dec 29 13:07:05 host [error] failed").level, ERROR);
     EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: 2026-12-29T13:07:04Z started").level, INFO);
-    EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: 2026-12-29T13:07:04Z UNKNOWN: started").level, UNKNOWN);
     const auto syslog = log("2026-12-29T13:07:05Z host db[5]: [ERR] pid=4 bytes=7");
     EXPECT_EQ(syslog.module, "db");
     EXPECT_EQ(syslog.customFields.at("pid"), "5");
@@ -874,8 +877,6 @@ TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
     const auto cron = log("Dec 29 13:07:05 host CROND[7]: (alert) CMD (notify)");
     EXPECT_EQ(cron.message, "(alert) CMD (notify)");
     EXPECT_EQ(cron.level, INFO);
-    EXPECT_EQ(log("2026-12-29 13:07:05.1 UNKNOWN: link").level, UNKNOWN);
-    EXPECT_EQ(log("2026-12-29 13:07:05 app UNKNOWN: link").message, "link");
     EXPECT_EQ(log("2026-12-29 13:07:05 unknown host").level, INFO);
     EXPECT_EQ(log("2026-12-29 13:07:05 [unknown] ERROR: lost").threadId, "unknown");
     EXPECT_EQ(log("2026-12-29T13:07:05Z host db: hello").message, "host db: hello");
