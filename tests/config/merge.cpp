@@ -31,6 +31,7 @@ TEST(MergeTest, PartialMergeDoesNotOverwriteDefaults) {
 
 TEST(MergeTest, AnEmptyOverlayKeepsEverySettingAndAFullOneSetsEach) {
     const auto full = LogAnalyzerSettings::fromJson(R"({
+        "version": "2.1",
         "lineParsePattern": "^(.+) (.+): (.*)$", "logEntryStartPattern": "^INFO", "caseSensitiveParsing": false,
         "maxMultilineBufferSize": 4096, "parserErrorAction": "Throw", "customLogLevelMappings": {"NOTICE": "INFO"},
         "fieldMappings": [{"field": "timestamp", "groupIndex": 1, "formats": ["%F"]},
@@ -43,10 +44,15 @@ TEST(MergeTest, AnEmptyOverlayKeepsEverySettingAndAFullOneSetsEach) {
                            "useAnsiColors": true, "sortBy": "level", "sortOrder": "desc", "includeSummary": false}
     })").value();
     auto kept = full;
-    kept.merge(LogAnalyzerSettings{});
+    LogAnalyzerSettings empty;
+    empty.version = "3.0";
+    kept.merge(empty);
+    EXPECT_EQ(kept.version, "2.1");
     EXPECT_EQ(kept.toJson(), full.toJson());
     LogAnalyzerSettings filled;
     filled.merge(full);
+    EXPECT_EQ(filled.version, "1.0");
+    filled.version = full.version;
     EXPECT_EQ(filled.toJson(), full.toJson());
 }
 

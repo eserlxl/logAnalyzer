@@ -351,6 +351,14 @@ TEST_F(FilterJsonTest, FromJsonFailureOutOfRangeValueTypeInt) {
         EXPECT_EQ(result.error().code, Code::InvalidArgument);
         EXPECT_EQ(result.error().jsonPath, "/value_type");
     }
+    FilterCondition levelCondition;
+    ASSERT_TRUE(from_json({{"field", "state"}, {"op", "EQUALS"}, {"value", "WARN"}, {"value_type", 11}}, levelCondition));
+    EXPECT_EQ(levelCondition.valueType, FilterValueType::LOG_LEVEL);
+    LogEntry entry;
+    entry.customFields["state"] = "WARNING";
+    EXPECT_EQ(FilterExpression(levelCondition).evaluate(entry), true);
+    entry.customFields["state"] = "ERROR";
+    EXPECT_EQ(FilterExpression(levelCondition).evaluate(entry), false);
 }
 
 TEST_F(FilterJsonTest, FromJsonFailureRejectedDoubleTexts) {

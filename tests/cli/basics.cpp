@@ -515,6 +515,7 @@ TEST(CliBasicsTest, MultilineDiagnosticsEscapeAndLimitThePreview) {
                 path, "--multiline-start-pattern", "^bad", "--on-parse-error", action};
             if (stream) args.push_back("--stream");
             const auto res = runProgram(args);
+            EXPECT_EQ(res.exitCode, action == "fail" ? 1 : 0);
             EXPECT_TRUE(res.err.ends_with(preview)) << res.err;
             EXPECT_EQ(splitLines(res.err).size(), 1u);
             EXPECT_EQ(res.err.find_first_of("\t\x1b"), std::string::npos);

@@ -155,8 +155,8 @@ TEST_F(ConfigCoreTest, EnvVarExpansionHandlesLongBackslashRuns) {
 }
 
 TEST_F(ConfigCoreTest, FileIncludes) {
-    std::string baseJson = R"({ "lineParsePattern": "^base (.+) ([A-Z]+): (.*)$" })";
-    std::string rootJson = R"({ "version": "1.0", "includes": ["base.json"], "caseSensitiveParsing": true })";
+    std::string baseJson = R"({ "version": "3.0", "lineParsePattern": "^base (.+) ([A-Z]+): (.*)$" })";
+    std::string rootJson = R"({ "version": "2.1", "includes": ["base.json"], "caseSensitiveParsing": true })";
 
     auto rootPath = testDir / "root.json";
     createTestFile(testDir / "base.json", baseJson);
@@ -166,7 +166,7 @@ TEST_F(ConfigCoreTest, FileIncludes) {
     loadAndVerify(rootPath, settings);
     ASSERT_EQ(settings.lineParsePattern, "^base (.+) ([A-Z]+): (.*)$");
     ASSERT_EQ(settings.caseSensitiveParsing, true);
-    ASSERT_EQ(settings.version, "1.0");
+    ASSERT_EQ(settings.version, "2.1");
 }
 
 TEST_F(ConfigCoreTest, RejectsNulInIncludeBeforeLoadingTheShorterPath) {
@@ -360,13 +360,19 @@ TEST_F(ConfigCoreTest, DeepNestingIsRefusedBeforeItUsesUpTheStack) {
 }
 
 TEST_F(ConfigCoreTest, IntegersBeyond64BitsKeepTheirDigits) {
-    const std::string text = R"({"rootFilterExpression":{"condition":{"field":"user","op":"IN","value":[109876543210987654321]}}})";
-    createTestFile(testDir / "main.json", text);
-    LogEntry entry;
-    entry.customFields["user"] = "109876543210987654321";
-    for (const auto& settings : {LogAnalyzerSettings::fromJson(text), LogAnalyzerSettings::fromFile(testDir / "main.json")}) {
-        ASSERT_TRUE(settings) << settings.error().front();
-        EXPECT_EQ(settings->rootFilterExpression->evaluate(entry), true);
+    for (const std::string text : {
+             R"({"rootFilterExpression":{"condition":{"field":"user","op":"IN","value":[109876543210987654321]}}})",
+             R"({"rootFilterExpression":{"condition":{"field":"user","op":"EQUALS","value":109876543210987654321}}})"}) {
+        SCOPED_TRACE(text);
+        createTestFile(testDir / "main.json", text);
+        for (const auto& settings : {LogAnalyzerSettings::fromJson(text), LogAnalyzerSettings::fromFile(testDir / "main.json")}) {
+            ASSERT_TRUE(settings) << settings.error().front();
+            LogEntry entry;
+            entry.customFields["user"] = "109876543210987654321";
+            EXPECT_EQ(settings->rootFilterExpression->evaluate(entry), true);
+            entry.customFields["user"] = "109876543210987654322";
+            EXPECT_EQ(settings->rootFilterExpression->evaluate(entry), false);
+        }
     }
     for (const auto* number : {R"({"version":109876543210987654321})",
                                R"({"rootFilterExpression":{"condition":{"field":"user","op":"REGEX","value":4.5}}})"}) {

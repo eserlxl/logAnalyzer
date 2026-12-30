@@ -360,14 +360,18 @@ TEST(QueryValues, FormattedDatetimeConditionsAgreeWithEntryTimestamps) {
     auto customParsed = from_json(customJson, customCondition);
     ASSERT_TRUE(customParsed.has_value()) << customParsed.error().message;
     EXPECT_TRUE(std::holds_alternative<std::string>(customCondition.value));
-    const auto customExpr = FilterExpression::makeCondition(customCondition);
+    const auto customCreated = FilterCondition::createCustomDatetime(
+        "expires_at", FilterOperator::EQUALS, "27/10/2023 10:00:00Z", "%d/%m/%Y %H:%M:%SZ");
+    ASSERT_TRUE(customCreated.has_value()) << customCreated.error().message;
+    for (const auto& cond : {customCondition, *customCreated}) {
+        const auto customExpr = FilterExpression::makeCondition(cond);
+        LogEntry entry;
+        entry.timestamp = local;
+        entry.customFields["expires_at"] = "27/10/2023 10:00:00Z";
+        EXPECT_EQ(customExpr.evaluate(entry), true);
 
-    LogEntry entry;
-    entry.timestamp = local;
-    entry.customFields["expires_at"] = "27/10/2023 10:00:00Z";
-    EXPECT_EQ(customExpr.evaluate(entry), true);
-
-    entry.timestamp = utc;
-    entry.customFields["expires_at"] = "27/10/2023 07:00:00Z";
-    EXPECT_EQ(customExpr.evaluate(entry), false);
+        entry.timestamp = utc;
+        entry.customFields["expires_at"] = "27/10/2023 07:00:00Z";
+        EXPECT_EQ(customExpr.evaluate(entry), false);
+    }
 }

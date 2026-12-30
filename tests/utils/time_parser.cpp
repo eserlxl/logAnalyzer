@@ -383,6 +383,8 @@ TEST(TimeParserWithFormats, UnixSecondsRespectFormatOrderAndSign) {
     tzset();
     EXPECT_EQ(Utils::parseTimeWithFormats("20260102", {"%s", "%Y%m%d"}), sys_seconds{20260102s});
     EXPECT_EQ(Utils::parseTimeWithFormats("20260102", {"%Y%m%d", "%s"}), sys_days{2026y/January/2} - 3h);
+    EXPECT_EQ(Utils::parseMappedTime("20260102", {"%s", "%Y%m%d"}), sys_seconds{20260102s});
+    EXPECT_EQ(Utils::parseMappedTime("20260102", {"%Y%m%d", "%s"}), sys_days{2026y/January/2} - 3h);
     EXPECT_EQ(Utils::parseTimeWithFormats(" -1 ", {"%s"}), sys_seconds{-1s});
     EXPECT_EQ(Utils::parseTimeWithFormats("+1", {"%s"}), sys_seconds{1s});
     EXPECT_EQ(Utils::parseTimeWithFormats("-0.5", {"%s"}), sys_seconds{} - 500ms);

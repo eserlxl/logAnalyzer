@@ -235,4 +235,11 @@ TEST_F(FilterIteration15Test, ParseQueryKnowsEveryOperatorAndFieldAlias) {
         ASSERT_TRUE(expression) << expression.error().toString();
         EXPECT_EQ(expression->evaluate(entry), true);
     }
+    for (const char* query : {"line GT 42", "line LT 42", "message SW 'world'", "message EW 'alpha'",
+                              "custom.scope SWI 'END'", "custom.scope EWI 'back'"}) {
+        SCOPED_TRACE(query);
+        const auto expression = parseQuery(query);
+        ASSERT_TRUE(expression) << expression.error().toString();
+        EXPECT_EQ(expression->evaluate(entry), false);
+    }
 }

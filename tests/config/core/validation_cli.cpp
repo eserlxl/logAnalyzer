@@ -6,8 +6,10 @@
 #include <type_traits>
 
 static_assert(std::is_same_v<decltype(Config::LogLevelMap)::mapped_type, LogLevel>);
+static_assert(std::is_same_v<decltype(Config::FilterLogicMap)::mapped_type, filter::FilterLogicalOperator>);
 static_assert(std::is_same_v<decltype(Config::SortByMap)::mapped_type, filter::SortBy>);
 static_assert(std::is_same_v<decltype(Config::SortOrderMap)::mapped_type, filter::SortOrder>);
+static_assert(std::is_same_v<decltype(Config::ColorOptionMap)::mapped_type, Config::ColorOption>);
 static_assert(std::is_same_v<decltype(Config::ParserErrorActionMap)::mapped_type, ParserErrorAction>);
 
 bool parseStartupOptions() {

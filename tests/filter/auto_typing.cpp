@@ -139,6 +139,10 @@ TEST(AutoTyping, TextOrderingRespectsTheEqualityBoundary) {
         check(FilterOperator::GREATER_THAN, "a", sensitive, false);
         check(FilterOperator::LESS_THAN_OR_EQUAL, "a", sensitive, true);
         check(FilterOperator::GREATER_THAN_OR_EQUAL, "a", sensitive, !sensitive);
+        entry.customFields["tag"] = "A";
+        const auto custom = FilterCondition::createCustomTyped("tag", FilterOperator::EQUALS, "a", FilterValueType::STRING, sensitive);
+        ASSERT_TRUE(custom);
+        EXPECT_EQ(FilterExpression(*custom).evaluate(entry), !sensitive);
     }
     entry.message = "aB";
     check(FilterOperator::GREATER_THAN, "Ab", false, false);
@@ -170,7 +174,7 @@ TEST(AutoTyping, PaddedNumbersAreTrimmedOnlyForAutomaticOrdering) {
 TEST(AutoTyping, PaddedAddressesAndVersionsAreTrimmedOnlyForAutomaticOrdering) {
     LogEntry entry;
     entry.customFields = {{"ip", "10.0.0.2"}, {"ipv6", "2001:db8::2"}, {"release", "1.2.0"}, {"short", "1.2"}};
-    for (const std::string padding : {"", " "}) {
+    for (const std::string padding : {"", " ", "\t"}) {
         for (const auto& [field, bound] : {std::pair{"ip", "10.0.0.10"}, {"ipv6", "2001:db8::10"},
                                            {"release", "1.10.0"}, {"short", "v1.10"}}) {
             const auto value = padding + bound + padding;

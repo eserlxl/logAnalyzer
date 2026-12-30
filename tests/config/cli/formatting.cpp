@@ -80,8 +80,12 @@ TEST_F(CLIConfigTest, SortAliasesMatchLibraryAndConfiguration) {
         const nlohmann::json config = {{"sortBy", " " + name + " "}};
         EXPECT_EQ(config.get<ExportSettings>().sortBy, field);
     }
-    for (const auto& [name, order] : Config::SortOrderMap) {
+    for (const auto& [name, order] : {std::pair<std::string, SortOrder>{"asc", SortOrder::ASCENDING},
+                                      {"ascending", SortOrder::ASCENDING},
+                                      {"desc", SortOrder::DESCENDING},
+                                      {"descending", SortOrder::DESCENDING}}) {
         SCOPED_TRACE(name);
+        EXPECT_EQ(Config::SortOrderMap.at(name), order);
         const auto cli = parse({"log_analyzer", "dummy_log_file.log", "--order", name});
         ASSERT_TRUE(cli);
         EXPECT_EQ(cli->second.sortOrder, order);

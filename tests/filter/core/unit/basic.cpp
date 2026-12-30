@@ -104,9 +104,14 @@ TEST_F(FilterTest, KeywordFilterMultiAny) {
     auto entry1 = createLogEntry(1, "app.log", now, LogLevel::INFO, "Request failed");
     auto entry2 = createLogEntry(2, "app.log", now, LogLevel::INFO, "An error was found");
     auto entry3 = createLogEntry(3, "app.log", now, LogLevel::INFO, "Success");
+    auto upper = createLogEntry(4, "app.log", now, LogLevel::INFO, "ERROR occurred");
     EXPECT_TRUE(filter.matches(entry1));
     EXPECT_TRUE(filter.matches(entry2));
     EXPECT_FALSE(filter.matches(entry3));
+    EXPECT_TRUE(filter.matches(upper));
+    KeywordFilter sensitive({"error", "failed"}, KeywordFilter::Logic::OR, true);
+    EXPECT_TRUE(sensitive.matches(entry2));
+    EXPECT_FALSE(sensitive.matches(upper));
 }
 
 TEST_F(FilterTest, KeywordFilterEmptyListAny) {
@@ -129,6 +134,9 @@ TEST_F(FilterTest, KeywordFilterMultiAll) {
     EXPECT_TRUE(filter.matches(entry1));
     EXPECT_FALSE(filter.matches(entry2));
     EXPECT_FALSE(filter.matches(entry3));
+    KeywordFilter sensitive({"database", "connection", "failed"}, KeywordFilter::Logic::AND, true);
+    EXPECT_FALSE(sensitive.matches(entry1));
+    EXPECT_TRUE(sensitive.matches(createLogEntry(4, "db.log", now, LogLevel::ERROR, "database connection failed")));
 }
 
 TEST_F(FilterTest, KeywordFilterEmptyLogMessage) {
@@ -183,6 +191,8 @@ TEST_F(FilterTest, UnknownFieldEnumIsDistinctFromACustomKey) {
     const auto field = Utils::stringToLogEntryField("no-such-field");
     EXPECT_FALSE(FilterCondition::createString(field, FilterOperator::EQUALS, "ok"));
     EXPECT_FALSE(FilterCondition::createString(field, FilterOperator::IS_ABSENT, ""));
+    EXPECT_FALSE(FilterCondition::createSet(field, FilterOperator::IN, {"ok"}));
+    EXPECT_FALSE(FilterCondition::createSet(field, FilterOperator::NOT_IN, {"ok"}));
 
     auto entry = createLogEntry(1, "app.log", now, LogLevel::UNKNOWN, "ok", {{"UNKNOWN", "ok"}});
     const auto custom = FilterCondition::createCustomString("UNKNOWN", FilterOperator::EQUALS, "ok");
