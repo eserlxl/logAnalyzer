@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include "config/cli.h"
+#include "filter/condition_evaluation.h"
 #include "filter/concrete_filters.h"
 #include "filter/parser.h"
 
@@ -178,6 +179,25 @@ TEST(AutoTyping, PaddedNumbersAreTrimmedOnlyForAutomaticOrdering) {
     const auto text = FilterCondition::createCustomString("ms", op, " 10 ");
     ASSERT_TRUE(text);
     EXPECT_EQ(FilterExpression(*text).evaluate(entry), true);
+}
+
+TEST(AutoTyping, PaddedAddressesAndVersionsAreTrimmedOnlyForAutomaticOrdering) {
+    LogEntry entry;
+    entry.customFields = {{"ip", "10.0.0.2"}, {"ipv6", "2001:db8::2"}, {"release", "1.2.0"}, {"short", "1.2"}};
+    for (const std::string padding : {"", " "}) {
+        for (const auto& [field, bound] : {std::pair{"ip", "10.0.0.10"}, {"ipv6", "2001:db8::10"},
+                                           {"release", "1.10.0"}, {"short", "v1.10"}}) {
+            const auto value = padding + bound + padding;
+            expectQuery(std::string(field) + " > '" + value + "'", entry, false);
+            expectQuery(std::string(field) + " < '" + value + "'", entry, true);
+            const auto condition = FilterCondition::createCustomTyped(field, FilterOperator::LESS_THAN, value, FilterValueType::AUTO);
+            ASSERT_TRUE(condition);
+            EXPECT_EQ(evaluateCondition(*condition, entry), true) << field;
+        }
+    }
+    expectQuery("ip = ' 10.0.0.2 '", entry, false);
+    expectQuery("release != ' 1.2.0 '", entry, true);
+    expectQuery("release > ' zebra '", entry, true);
 }
 
 TEST(AutoTyping, NumericQueriesAndConfiguredConditionsAgree) {

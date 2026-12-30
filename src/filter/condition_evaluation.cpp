@@ -26,12 +26,10 @@ namespace detail {
 
 struct AutoText {};
 
-using PreparedAutoValue = std::variant<
-    AutoText,
-    Utils::SemanticVersion,
-    Utils::IpAddress,
-    FilterNumber,
-    bool>;
+struct PreparedAutoValue {
+    std::string text; // Version tags and large integers still need the spelling of the bound.
+    std::variant<AutoText, Utils::SemanticVersion, Utils::IpAddress, FilterNumber, bool> value;
+};
 
 struct PreparedInSet {
     std::vector<std::string> values; // Sorted for the letter case of the condition
@@ -137,14 +135,15 @@ std::optional<Utils::SemanticVersion> parseVersion(const std::string& text, Filt
 }
 
 detail::PreparedAutoValue classifyAutoConstant(const std::string& condValue, FilterOperator op) {
-    if (auto version = parseVersion(condValue, op, false)) return std::move(*version);
-    if (auto address = Utils::parseIpAddress(condValue)) return *address;
     const bool equality = op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS;
-    if (auto number = detail::parseFilterNumber(equality ? condValue : Utils::trim(condValue))) return *number;
-    if (equality) {
-        if (auto boolean = detail::parseFilterBool(condValue, false)) return *boolean;
+    detail::PreparedAutoValue bound{equality ? condValue : Utils::trim(condValue), {}};
+    if (auto version = parseVersion(bound.text, op, false)) bound.value = std::move(*version);
+    else if (auto address = Utils::parseIpAddress(bound.text)) bound.value = *address;
+    else if (auto number = detail::parseFilterNumber(bound.text)) bound.value = *number;
+    else if (equality) {
+        if (auto boolean = detail::parseFilterBool(bound.text, false)) bound.value = *boolean;
     }
-    return detail::AutoText{};
+    return bound;
 }
 
 ErrorCode::Result<bool> matchRegex(const FilterCondition& cond, const detail::PreparedCondition* prepared,
@@ -449,26 +448,22 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                     if (!detail::isRelationalOperator(cond.op)) return compareText(cond, prepared, fieldValue, condValue);
 
                     std::optional<detail::PreparedAutoValue> localAuto;
-                    const detail::PreparedAutoValue* autoVal = nullptr;
-                    if (prepared && prepared->autoValue) {
-                        autoVal = &(*prepared->autoValue);
-                    } else {
-                        localAuto = classifyAutoConstant(condValue, cond.op);
-                        autoVal = &(*localAuto);
-                    }
+                    const auto& [bound, value] = prepared && prepared->autoValue
+                        ? *prepared->autoValue : localAuto.emplace(classifyAutoConstant(condValue, cond.op));
 
-                    if (const auto* version = std::get_if<Utils::SemanticVersion>(autoVal)) {
-                        if (const auto field = parseVersion(typedValue(), cond.op, isTag(condValue))) return compareValues(*field, *version, cond.op);
-                        if (!isTag(condValue)) return cond.op == FilterOperator::NOT_EQUALS;
+                    if (const auto* version = std::get_if<Utils::SemanticVersion>(&value)) {
+                        const bool tagged = isTag(bound);
+                        if (const auto field = parseVersion(typedValue(), cond.op, tagged)) return compareValues(*field, *version, cond.op);
+                        if (!tagged) return cond.op == FilterOperator::NOT_EQUALS;
                     }
-                    if (const auto* address = std::get_if<Utils::IpAddress>(autoVal)) {
+                    if (const auto* address = std::get_if<Utils::IpAddress>(&value)) {
                         auto field = Utils::parseIpAddress(typedValue());
                         return field ? compareValues(*field, *address, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
-                    if (const auto* number = std::get_if<detail::FilterNumber>(autoVal)) {
-                        return compareNumber(*number, Utils::trim(condValue));
+                    if (const auto* number = std::get_if<detail::FilterNumber>(&value)) {
+                        return compareNumber(*number, bound);
                     }
-                    if (const auto* boolean = std::get_if<bool>(autoVal)) {
+                    if (const auto* boolean = std::get_if<bool>(&value)) {
                         return compareBool(*boolean);
                     }
                     return compareText(cond, prepared, fieldValue, condValue);
