@@ -233,7 +233,7 @@ std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
     const auto decode = [&](bool key) -> nlohmann::json {
         const auto start = rest;
         const auto text = quoted(rest, true);
-        if (!text || (key && !rest.starts_with('='))) return {};
+        if (!text || (key && (text->empty() || !rest.starts_with('=')))) return {};
         // The JSON decoder handles Unicode escapes, including surrogate pairs.
         return nlohmann::json::parse(start.substr(0, text->size() + 2), nullptr, false);
     };

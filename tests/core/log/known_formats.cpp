@@ -24,7 +24,7 @@ constexpr auto base = sys_days{2026y/December/29} + 13h + 7min + 5s;
 constexpr auto unknownLevel = "2026-12-29 13:07:05 FOO: boom"sv;
 constexpr std::string_view unknown[]{
     "hello world", "Got ERROR from server", "    at com.foo.Bar(Foo.java:12)", "Traceback (most recent call last):",
-    "2026-13-45 13:07:05 x", "Error opening file", "12:34:56 message", "{not json}", "foo=bar baz", "a=b msg=c",
+    "2026-13-45 13:07:05 x", "Error opening file", "12:34:56 message", "{not json}", "foo=bar baz", "a=b msg=c", R"(""=1 level=info msg=ok)",
     "Note: read this", "[System] tray", "LOG: rotated", "[unknown] boom", "unknown: no file", "<error>text</error>", "(warn)ing: text", "warn:low",
     "fail: no route", "fail: Hosting[bad]", "dbug: [1]", "trce: Web[0", "DPANIC: text",
     "  ERROR: detail", "  WARN details", "  [WARN] detail", " WARN 2026-02-29 13:07:05,123 low", "  2026-12-29 13:07:05 INFO up",
