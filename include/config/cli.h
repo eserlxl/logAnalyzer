@@ -73,8 +73,9 @@ public:
         std::string dedupField;
         std::vector<std::string> additionalDedupFields;
         bool dedupKeepLast = false;
-        bool exitCodeMode = false;    // --exit-code: exit 0 if >=1 entry matched, 1 if none (grep-style, for scripting)
-        std::optional<size_t> statsInterval; // --stats-interval N: emit partial stats every N matching entries in stream mode
+        // Both options count rows after deduplication and pagination.
+        bool exitCodeMode = false;    // On success, --exit-code gives 1 for an empty page and 0 otherwise.
+        std::optional<size_t> statsInterval; // --stats-interval N reports cumulative statistics every N rows in --stream.
 
         void applyTopMessagesCount(LogAnalyzerSettings& settings) const;
     };

@@ -113,9 +113,9 @@ An exception from your `createParser()` reaches the caller. The analyzer is lock
 `getSelectedParserIdentifier()` returns a `std::string` copy that remains valid
 across concurrent parser changes. It is empty before the first selection.
 
-The built-in regex parser and `RegexLogParserFactory` both extract `key=value`
-pairs from the message into `customFields`. Explicit named captures take
-precedence over those pairs.
+The built-in regex parser and `RegexLogParserFactory` extract `key=value` pairs
+from text and logfmt messages into `customFields`. Explicit named captures take
+precedence over those pairs. JSON messages and web requests supply no pairs.
 
 For both regex and JSON, `parseLine` and `processLine` keep successfully
 parsed fields and attach field errors to `parsingErrors` under `Ignore` and `Warn`.
@@ -359,9 +359,9 @@ Export filtered logs directly from `LogAnalyzer` as JSON or CSV. For `PLAINTEXT`
 The analyzer's JSON uses `LogEntry::toJson()`. Its CSV columns are `id,timestamp,level,message,source_file`.
 `Exporter::exportLogEntries(out, entries, settings)` writes entries to the supplied stream in their original order.
 For text, CSV or NDJSON, use `exportLogEntry` for a single entry. `Exporter::JsonDocument` writes a JSON document
-entry by entry: call `write` for each entry and `end` once. For CSV, set `fieldsToExport`
+entry by entry: call `write` for each entry and `end` once. For single CSV rows, set `fieldsToExport`
 and call `exportCsvHeader` once with the same fields, separator and `logControls`. Without `fieldsToExport`
-there is no header, and each row holds the custom fields of its own entry.
+it writes no header, and each row holds the custom fields of its own entry.
 The CLI opens `outputPath` in either mode and applies `sortBy` and `sortOrder` before batch export.
 
 `LogAnalyzerSettings::validate()` rejects `ExportFormat::UNKNOWN` and empty or NUL-containing
@@ -377,7 +377,9 @@ Double quotes, CR, LF and NUL are invalid separators. Only a `TIMESTAMP` field a
 | JSON | `jsonIndent` sets the indentation width. Leave it unset or use `-1` in C++ for compact output. `includeSummary` controls the entry count summary. |
 | Terminal output | `logControls` defaults to `LogControls::Keep`. `LogControls::Show` makes controls visible, using escapes in JSON and NDJSON. `LogControls::ShowExceptColors` also lets ANSI colors through in text and CSV. |
 
-`ExportSettings::merge` applies each supplied value, including `false`, and replaces the field list when the incoming list is nonempty. It leaves `logControls` as it is, and a configuration file cannot set it.
+`ExportSettings::merge` applies supplied optional values, including `false`, and replaces the field list
+when the incoming list is nonempty. It can enable `keepRecognizedText`. To disable it, set it to `false`
+on the destination. The merge leaves `logControls` unchanged, and a configuration file cannot set it.
 
 Both `exportAsJson` and `exportAsCsv` return a `Code::Unexpected` error if the
 output stream rejects a write or throws a write exception.
