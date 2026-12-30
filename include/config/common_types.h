@@ -17,8 +17,7 @@ namespace Config {
         ALWAYS, AUTO, NEVER
     };
 
-    // The library calls the functions below, because a filter or settings at file scope can need a table before
-    // the references of the same name are ready.
+    // File-scope callers can need a table before the public maps are initialized.
 
     // Case-insensitive map for LogLevel strings
     inline const auto& logLevelMap() {
@@ -31,12 +30,16 @@ namespace Config {
         };
         return values;
     }
-    inline const auto& LogLevelMap = logLevelMap();
+    inline const auto LogLevelMap = logLevelMap();
 
     // Case-insensitive map for filter expression logic strings
-    inline const std::map<std::string, filter::FilterLogicalOperator, LogAnalyzerInternal::CaseInsensitiveLess> FilterLogicMap = {
-        {"AND", filter::FilterLogicalOperator::AND}, {"OR", filter::FilterLogicalOperator::OR}
-    };
+    inline const auto& filterLogicMap() {
+        static const std::map<std::string, filter::FilterLogicalOperator, LogAnalyzerInternal::CaseInsensitiveLess> values = {
+            {"AND", filter::FilterLogicalOperator::AND}, {"OR", filter::FilterLogicalOperator::OR}
+        };
+        return values;
+    }
+    inline const auto FilterLogicMap = filterLogicMap();
 
     // Case-insensitive map for SortBy strings
     inline const auto& sortByMap() {
@@ -52,7 +55,7 @@ namespace Config {
         };
         return values;
     }
-    inline const auto& SortByMap = sortByMap();
+    inline const auto SortByMap = sortByMap();
 
     // Case-insensitive map for SortOrder strings
     inline const auto& sortOrderMap() {
@@ -62,12 +65,16 @@ namespace Config {
         };
         return values;
     }
-    inline const auto& SortOrderMap = sortOrderMap();
+    inline const auto SortOrderMap = sortOrderMap();
 
     // Case-insensitive map for ColorOption strings
-    inline const std::map<std::string, ColorOption, LogAnalyzerInternal::CaseInsensitiveLess> ColorOptionMap = {
-        {"always", ColorOption::ALWAYS}, {"auto", ColorOption::AUTO}, {"never", ColorOption::NEVER}
-    };
+    inline const auto& colorOptionMap() {
+        static const std::map<std::string, ColorOption, LogAnalyzerInternal::CaseInsensitiveLess> values = {
+            {"always", ColorOption::ALWAYS}, {"auto", ColorOption::AUTO}, {"never", ColorOption::NEVER}
+        };
+        return values;
+    }
+    inline const auto ColorOptionMap = colorOptionMap();
 
     // Case-insensitive map for ParserErrorAction strings
     inline const auto& parserErrorActionMap() {
@@ -78,7 +85,7 @@ namespace Config {
         };
         return values;
     }
-    inline const auto& ParserErrorActionMap = parserErrorActionMap();
+    inline const auto ParserErrorActionMap = parserErrorActionMap();
 
 } // namespace Config
 

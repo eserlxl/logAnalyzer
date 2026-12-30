@@ -220,13 +220,20 @@ TEST_F(ConfigValidationTest, Validate_MultipleErrors) {
     EXPECT_THAT(errors, testing::Contains(testing::HasSubstr("StatisticConfig has an unrecognized type.")));
 }
 
+bool parseStartupOptions();
+
 namespace {
+const bool startupOptionsParsed = parseStartupOptions();
 const auto startupSettings = LogAnalyzerSettings::fromJson(R"({
     "statisticConfigs":[{"type":"TOP_MESSAGES","params":{"top_n":2}}],
     "customLogLevelMappings":{"failure":"ERROR"},
     "parserErrorAction":"fail",
     "exportSettings":{"sortBy":"msg","sortOrder":"desc"}
 })");
+}
+
+TEST_F(ConfigValidationTest, CommandLineBeforeMain) {
+    EXPECT_TRUE(startupOptionsParsed);
 }
 
 TEST_F(ConfigValidationTest, SettingsBeforeMain) {

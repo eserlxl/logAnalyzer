@@ -212,6 +212,8 @@ endif()
 
 
 set_tests_properties(analyzer_generators PROPERTIES TIMEOUT 20)
+# Link the global reader before the file that includes the CLI tables.
+target_sources(config_core_validation PRIVATE config/core/validation_cli.cpp)
 target_compile_definitions(config_core_documented_example PRIVATE
     "LOGANALYZER_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
 )

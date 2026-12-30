@@ -301,15 +301,15 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     // Filters
     app.add_option("--level", appOptions.filterLevels, "Filter by log level; repeat for multiple levels (e.g., --level ERROR --level WARNING)")
        ->type_name("TEXT")
-       ->transform(oneOf(Config::LogLevelMap));
+       ->transform(oneOf(Config::logLevelMap()));
        
     app.add_option("--min-level", appOptions.minLogLevel, "Filter entries with level greater than or equal to a specified level")
        ->type_name("TEXT")
-       ->transform(oneOf(Config::LogLevelMap));
+       ->transform(oneOf(Config::logLevelMap()));
 
     app.add_option("--max-level", appOptions.maxLogLevel, "Filter entries with level less than or equal to a specified level")
        ->type_name("TEXT")
-       ->transform(oneOf(Config::LogLevelMap));
+       ->transform(oneOf(Config::logLevelMap()));
 
     app.add_option("--keyword", appOptions.filterKeywords, "Filter messages containing specific text");
     app.add_option("--exclude-keyword", appOptions.excludeKeywords, "Exclude log entries containing a specific keyword");
@@ -321,7 +321,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     app.add_option("--logic", appOptions.filterLogic, "Logic to combine keyword and regex inclusion filters (AND or OR)")
        ->type_name("TEXT")
-       ->transform(oneOf(Config::FilterLogicMap));
+       ->transform(oneOf(Config::filterLogicMap()));
 
     addTimeBound(app, "--start", appOptions.startTime, "Start");
     addTimeBound(app, "--end", appOptions.endTime, "End");
@@ -332,7 +332,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     app.add_option("--since", sinceStr, "Set the start time to DURATION ago (us, ms, s, m, h, d)");
 
     // Sorting
-    static const CLI::Validator standardSort = oneOf(Config::SortByMap);
+    static const CLI::Validator standardSort = oneOf(Config::sortByMap());
     static const CLI::Validator sortField([](std::string& name) {
         if (!ExportSettings::customSortKey(name).empty()) return std::string{};
         const auto error = standardSort(name);
@@ -345,7 +345,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     
     app.add_option("--order", appOptions.sortOrder, "Sort order")
        ->type_name("TEXT")
-       ->transform(oneOf(Config::SortOrderMap))
+       ->transform(oneOf(Config::sortOrderMap()))
        ->multi_option_policy(CLI::MultiOptionPolicy::TakeLast);
 
     // Input format
@@ -394,7 +394,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
         "Color the level: always, never or auto (default: on a terminal, unless NO_COLOR has a value). On a terminal, always "
         "also shows the colors of the log in text and CSV, which otherwise appear as codes like ^[[31m.")
        ->type_name("TEXT")
-       ->transform(oneOf(Config::ColorOptionMap));
+       ->transform(oneOf(Config::colorOptionMap()));
 
     app.add_option("--csv-sep", appOptions.csvSeparator, "Custom separator for CSV output (defaults to ',')")
        ->check([](const std::string& value) -> std::string {
@@ -455,8 +455,8 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
             if (to.empty() || (from.empty() && pos != 0)) {
                 throw CLI::ValidationError("Invalid KEY=VALUE format for --map-level");
             }
-            if(Config::LogLevelMap.count(to)) {
-                settings.customLogLevelMappings[from] = Config::LogLevelMap.at(to);
+            if (const auto it = Config::logLevelMap().find(to); it != Config::logLevelMap().end()) {
+                settings.customLogLevelMappings[from] = it->second;
             } else {
                 throw CLI::ValidationError("Invalid log level in --map-level: " + to);
             }
@@ -474,7 +474,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
 
     app.add_option("--on-parse-error", appOptions.parserErrorAction, "Action on parse error: skip/ignore, warn/log (default), or fail/throw")
        ->type_name("TEXT")
-       ->transform(oneOf(Config::ParserErrorActionMap));
+       ->transform(oneOf(Config::parserErrorActionMap()));
 
     app.add_flag("--tail", appOptions.tailMode, "Not implemented; use 'tail -F FILE | logAnalyzer - --stream'");
     int tailIntervalMs = 1000;
