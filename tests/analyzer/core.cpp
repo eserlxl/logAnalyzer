@@ -454,7 +454,10 @@ TEST_F(LogAnalyzerTest, StatisticCollectorLifecycleApisWork) {
 TEST_F(LogAnalyzerTest, InvalidStatisticConfigDoesNotThrowOnSetSettings) {
     LogAnalyzerSettings settings;
     settings.statisticConfigs = {{StatisticType::FIELD_VALUE_COUNT, {}}};
-    EXPECT_NO_THROW({ (void)analyzer.setSettings(settings); });
+    ErrorCode::Result<void> result;
+    EXPECT_NO_THROW({ result = analyzer.setSettings(settings); });
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    EXPECT_TRUE(analyzer.getAllStatisticReports().empty());
 }
 
 TEST_F(LogAnalyzerTest, NonPositiveTopNDefaultsForTopMessagesCollector) {
@@ -569,7 +572,10 @@ TEST_F(LogAnalyzerTest, ConcurrentSnapshotAccessDuringLoad) {
 TEST(LogAnalyzerCtorTest, InvalidStatisticConfigDoesNotThrowInConstructor) {
     LogAnalyzerSettings settings;
     settings.statisticConfigs = {{StatisticType::TOP_N_FIELD_VALUES, {{"top_n", "5"}}}};
-    EXPECT_NO_THROW({ LogAnalyzer localAnalyzer(settings); });
+    std::unique_ptr<LogAnalyzer> localAnalyzer;
+    EXPECT_NO_THROW({ localAnalyzer = std::make_unique<LogAnalyzer>(settings); });
+    ASSERT_NE(localAnalyzer, nullptr);
+    EXPECT_TRUE(localAnalyzer->getAllStatisticReports().empty());
 }
 
 TEST(LogAnalyzerCtorTest, InvalidRegexSettingsFallsBackInConstructor) {

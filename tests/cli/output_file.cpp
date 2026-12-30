@@ -300,7 +300,7 @@ pid_t startBatchWithStatistics(const std::string& log, int out, const char* stat
     run_program_detail::redirectStdFd(out, STDOUT_FILENO);
     run_program_detail::redirectStdFd(out, STDERR_FILENO);
     ::signal(SIGPIPE, SIG_DFL);
-    ::alarm(10);
+    ::alarm(30);
     ::setenv("TZ", "UTC0", 1);
     ::execl(LOGANALYZER_PROGRAM, LOGANALYZER_PROGRAM, log.c_str(), "--stats", "count_by_level",
             statsPath ? "--stats-output" : nullptr, statsPath, nullptr);

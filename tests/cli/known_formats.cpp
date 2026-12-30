@@ -202,7 +202,7 @@ TEST(CliKnownFormatsTest, LevelFilterKeepsErrorsContainingAccessLines) {
 }
 
 TEST(CliKnownFormatsTest, SyslogSearchIncludesAttachedMessagesWithAndWithoutAHost) {
-    const auto result = runProgram({"-", "--keyword", "Failed", "--text-format", "{host}|{module}|{custom.pid}|{message}"},
+    const auto result = runProgram({"-", "--stream", "--keyword", "Failed", "--text-format", "{host}|{module}|{custom.pid}|{message}"},
         {.input = "Dec 29 13:07:05 sshd[81]: Failed password\n"
                   "Dec 29 13:07:05 sshd[82]:Failed password\n"
                   "Dec 29 13:07:05 web sshd[83]:Failed password\n"

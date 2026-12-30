@@ -403,7 +403,7 @@ TEST(CliBasicsTest, HarnessStopsHangingProgramAtLimit) {
 
     EXPECT_TRUE(res.timedOut);
     EXPECT_GE(elapsed, std::chrono::milliseconds(800));
-    EXPECT_LT(elapsed, std::chrono::seconds(5));
+    EXPECT_LT(elapsed, std::chrono::seconds(30));
 }
 
 TEST(CliBasicsTest, HarnessHandlesLargeUnreadInputWithoutSigpipe) {

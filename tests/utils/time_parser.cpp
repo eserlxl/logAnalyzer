@@ -390,6 +390,9 @@ TEST(TimeParserWithFormats, UnixSecondsRespectFormatOrderAndSign) {
     EXPECT_EQ(Utils::parseTimeWithFormats("-0.5", {"%s"}), sys_seconds{} - 500ms);
     EXPECT_EQ(Utils::parseTimeWithFormats("0001701022900", {"%s"}), sys_seconds{1701022900s});
     EXPECT_EQ(Utils::parseMappedTime("1701022900123", {"%s"}), sys_seconds{1701022900s} + 123ms);
+    const auto overflow = Utils::parseTimeWithFormats("1701022900123", {"%s"});
+    ASSERT_FALSE(overflow);
+    EXPECT_EQ(overflow.error().code, Code::ConversionError);
     EXPECT_FALSE(Utils::parseTimeWithFormats("12s", {"%s"}));
     EXPECT_FALSE(Utils::parseTimeWithFormats("+-1", {"%s"}));
     EXPECT_FALSE(Utils::parseTimeWithFormats("1,5", {"%s"}));

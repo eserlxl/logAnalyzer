@@ -241,7 +241,7 @@ inline void drainPipe(ScopedFd& fd, std::string& out) {
         ssize_t n = ::read(fd.get(), buffer, sizeof(buffer));
         if (n > 0) {
             out.append(buffer, static_cast<std::size_t>(n));
-            continue;
+            return;
         }
         if (n == 0) {
             fd.close();

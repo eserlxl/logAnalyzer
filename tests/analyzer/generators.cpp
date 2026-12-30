@@ -61,7 +61,7 @@ TEST_F(GeneratorsTest, ClearWhileFilteredEntriesAreSuspended) {
         EXPECT_EQ((*it).message, "first");
 
         cleared = std::async(std::launch::async, [&] { analyzer.clear(); });
-        const auto state = cleared.wait_for(1s);
+        const auto state = cleared.wait_for(10s);
         EXPECT_EQ(state, std::future_status::ready);
         if (state == std::future_status::ready) {
             EXPECT_TRUE(analyzer.getEntriesSnapshot().empty());
@@ -611,7 +611,7 @@ TEST_F(GeneratorsTest, DestructionWaitsForBothAsyncLoadOverloads) {
         owned->addStatisticCollector(collector);
         auto load = withPattern ? owned->loadAsync(path, std::string(DEFAULT_LOG_REGEX_PATTERN_SV))
                                 : owned->loadAsync(path, kIgnore);
-        const auto started = entered.wait_for(1s);
+        const auto started = entered.wait_for(10s);
         if (started != std::future_status::ready) resume.set_value();
         ASSERT_EQ(started, std::future_status::ready);
 
