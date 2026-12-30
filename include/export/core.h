@@ -54,6 +54,7 @@ struct ExportFieldMapping {
 
     static ErrorCode::Result<ExportFieldMapping> fromName(const std::string& name,
                                                         const std::string& header = "");
+    const std::string& matchingPrefixedName() const;
 };
 
 // JSON conversion for ExportFieldMapping

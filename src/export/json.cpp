@@ -50,8 +50,8 @@ void to_json(nlohmann::json& j, const ExportFieldMapping& efm) {
         if constexpr (std::is_same_v<T, LogEntryField>) {
             j["field"] = Utils::logEntryFieldToString(arg);
         } else if constexpr (std::is_same_v<T, std::string>) {
-            if (!efm.prefixedName.empty()) {
-                j["field"] = efm.prefixedName;
+            if (const auto& name = efm.matchingPrefixedName(); !name.empty()) {
+                j["field"] = name;
                 return;
             }
             const auto named = ExportFieldMapping::fromName(arg);
@@ -125,7 +125,7 @@ json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFie
         const auto& key = fieldMapping.customHeader;
         if (key.empty()) continue;
         if (const auto* name = std::get_if<std::string>(&fieldMapping.field)) {
-            const auto it = Utils::findCustomField(entry, fieldMapping.prefixedName, *name);
+            const auto it = Utils::findCustomField(entry, fieldMapping.matchingPrefixedName(), *name);
             if (it != entry.customFields.end()) entryJson[key] = it->second;
             else entryJson.erase(key);
             continue;

@@ -117,6 +117,47 @@ TEST(ExportFieldMappingTest, PrefixedNamesAndAliasesSurviveSavingAndLoading) {
     EXPECT_TRUE(out.str().contains("<severity>low</severity>"));
 }
 
+TEST(ExportFieldMappingTest, EditedFieldsReplaceOnlyTheirOwnPrefixedNames) {
+    const json fields = {
+        {{"field", "custom.user"}, {"customHeader", "pick"}},
+        {{"field", "custom.user"}, {"customHeader", "body"}},
+        {{"field", "custom.user"}, {"customHeader", "user"}},
+    };
+    ExportSettings settings;
+    settings.fieldsToExport = fields.get<std::vector<ExportFieldMapping>>();
+    settings.fieldsToExport[0].field = std::string("session");
+    settings.fieldsToExport[1].field = LogEntryField::MESSAGE;
+    settings.textFormatString = "{custom.session}";
+    const json saved = settings;
+    const auto& columns = saved.at("fieldsToExport");
+    EXPECT_EQ(columns.at(0), (json{{"field", "session"}, {"customHeader", "pick"}}));
+    EXPECT_EQ(columns.at(1), (json{{"field", "MESSAGE"}, {"customHeader", "body"}}));
+    EXPECT_EQ(columns.at(2), fields.at(2));
+
+    const std::vector<LogEntry> entries = {
+        createLogEntry(1, LogLevel::INFO, "one", std::nullopt,
+                       {{"custom.user", "old"}, {"user", "plain"}, {"session", "s1"}, {"custom.session", "other"}}),
+        createLogEntry(2, LogLevel::INFO, "two", std::nullopt, {{"user", "fallback"}, {"session", "s2"}})
+    };
+    for (auto current : {settings, saved.get<ExportSettings>()}) {
+        const auto render = [&](ExportFormat format) {
+            current.format = format;
+            std::ostringstream out;
+            Exporter{}.exportLogEntries(out, entries, current);
+            return out.str();
+        };
+        EXPECT_EQ(render(ExportFormat::CSV), "pick,body,user\ns1,one,old\ns2,two,fallback\n");
+        EXPECT_EQ(render(ExportFormat::PLAINTEXT), "s1\ns2\n");
+        const json first = {{"pick", "s1"}, {"body", "one"}, {"user", "old"}};
+        const json second = {{"pick", "s2"}, {"body", "two"}, {"user", "fallback"}};
+        EXPECT_EQ(json::parse(render(ExportFormat::JSON)).at("entries"), json::array({first, second}));
+        EXPECT_EQ(render(ExportFormat::NDJSON), first.dump() + "\n" + second.dump() + "\n");
+        const auto xml = render(ExportFormat::XML);
+        EXPECT_TRUE(xml.contains("<pick>s1</pick>"));
+        EXPECT_TRUE(xml.contains("<pick>s2</pick>"));
+    }
+}
+
 TEST(ExportFieldMappingTest, RawAndACustomFieldNamedRawSurviveSavingAndLoading) {
     const json original = ExportFieldMapping(LogEntryField::RAW, "line");
     EXPECT_EQ(original, json({{"field", "RAW"}, {"customHeader", "line"}}));

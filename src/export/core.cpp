@@ -32,6 +32,12 @@ ErrorCode::Result<ExportFieldMapping> ExportFieldMapping::fromName(
     return ExportFieldMapping(name, header);
 }
 
+const std::string& ExportFieldMapping::matchingPrefixedName() const {
+    static const std::string empty;
+    const auto* key = std::get_if<std::string>(&field);
+    return key && !key->empty() && ExportSettings::customSortKey(prefixedName) == *key ? prefixedName : empty;
+}
+
 // Merge implementation for ExportSettings
 void ExportSettings::merge(const ExportSettings& other) {
     if (other.outputPath) outputPath = other.outputPath;
@@ -157,7 +163,7 @@ std::string Exporter::outputName(const ExportFieldMapping& mapping) {
 
 std::string Exporter::fieldValue(const LogEntry& entry, const ExportFieldMapping& mapping) {
     if (const auto* key = std::get_if<std::string>(&mapping.field)) {
-        const auto it = Utils::findCustomField(entry, mapping.prefixedName, *key);
+        const auto it = Utils::findCustomField(entry, mapping.matchingPrefixedName(), *key);
         return it == entry.customFields.end() ? "" : it->second;
     }
     return standardFieldValue(entry, std::get<LogEntryField>(mapping.field), mapping.datetimeFormat);
