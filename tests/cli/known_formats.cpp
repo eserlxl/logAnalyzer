@@ -144,9 +144,11 @@ TEST(CliKnownFormatsTest, DedupUsesTheLoggerAndSearchKeepsKernelTags) {
     EXPECT_EQ(distinct.out, "main app.db offline\nmain app.web refused\n");
     const auto pipes = runProgram({"-", "--stream", "--dedup-field", "module", "--text-format", "{threadId} {module}"},
         {.input = "2026-12-29 13:07:05 main | app.db | INFO ready\n"
-                  "2026-12-29 13:07:06 main | app.web | INFO listening\n", .env = {"TZ=UTC"}});
+                  "2026-12-29 13:07:06 main | app.web | INFO listening\n"
+                  "2026-12-29 13:07:07 | shop.db | MainThread | ERROR | timeout\n"
+                  "2026-12-29 13:07:08 | shop.rpc | MainThread | ERROR | timeout\n", .env = {"TZ=UTC"}});
     ASSERT_EQ(pipes.exitCode, 0) << pipes.err;
-    EXPECT_EQ(pipes.out, "main app.db\nmain app.web\n");
+    EXPECT_EQ(pipes.out, "main app.db\nmain app.web\nMainThread shop.db\nMainThread shop.rpc\n");
     const auto firewall = runProgram({"-", "--keyword", "UFW BLOCK", "--count"},
         {.input = "[Tue Dec 29 13:07:05 2026] [UFW BLOCK] IN=eth0\n"});
     ASSERT_EQ(firewall.exitCode, 0) << firewall.err;

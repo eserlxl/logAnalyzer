@@ -109,14 +109,20 @@ In other text headers, a timestamp or a level can
 stand alone. A missing level becomes `UNKNOWN` unless you supply a default such as `--map-level =INFO`.
 Header fields and top-level logfmt keys take precedence over [pairs in the message](#text-input).
 
-In an application header the reader looks for a level in the first three parts after the timestamp.
-`[main] app.db INFO ready`, `app.db [main] INFO ready`, `[main] [app.db] INFO ready` and
-`main | app.db | INFO ready` give `threadId` `main` and `module` `app.db`. Between dashes and in two
-groups after a date in brackets the logger comes first, as in `- app - main - INFO - ready`, unless
-the second name has a dot. Plain `main app.db INFO ready` stays in the message. A decimal ID and a
-dotted logger can appear in either order with just a space, as in `812 app.db ERROR offline`.
-Of two decimal IDs the header keeps the first. A name without a field starts the message, as `db`
-does in `[2026-12-29 13:07:05] [app] db: error: refused`.
+In an application header, up to two names before the level fill `module` and `threadId`:
+
+- A decimal number is the thread. Of two numbers the first counts, and they need brackets or
+  separators.
+- If only one of two names is dotted, such as `app.db` or `app.db:372`, it is the logger and the
+  other one the thread.
+- Otherwise the first name is the logger and the second the thread. The first name is the thread if
+  it is the only one in brackets, as in `[2026-12-29 13:07:05] [main] app INFO ready`, or if it is
+  in brackets after a date without them.
+- If the level brings its own logger, as in `[main] [ERROR][app.db]`, a name in front is the thread.
+
+Two plain words are names only if one is a number and the other is dotted, as in
+`812 app.db ERROR offline`. A second word with a colon starts the message unless it is dotted, as
+`db` does in `[2026-12-29 13:07:05] [app] db: error: refused`.
 An uppercase level can stand alone. Brackets, a colon before a blank or the end of the line,
 or a spaced dash, pipe or tab on either side also identify lowercase levels.
 After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`. The tag

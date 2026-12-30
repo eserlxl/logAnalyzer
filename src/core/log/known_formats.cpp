@@ -36,6 +36,11 @@ bool skipBlanks(string_view& text) {
     return text.size() != size;
 }
 
+string_view trimBlanks(string_view text) {
+    skipBlanks(text);
+    return text.empty() ? text : text.substr(0, text.find_last_not_of(blanks) + 1);
+}
+
 string_view word(string_view& text) {
     const auto part = text.substr(0, text.find_first_of(blanks));
     text.remove_prefix(part.size());
@@ -466,9 +471,7 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
         // Apache: [core:error], or [:error] without a module. The namespace [app::info] is no level.
         if (const auto colon = name.rfind(':');
             bracket == 0 && colon != string_view::npos && !name.substr(0, colon).ends_with(':')) {
-            module = name.substr(0, colon);
-            skipBlanks(module);
-            module = module.substr(0, module.find_last_not_of(blanks) + 1);
+            module = trimBlanks(name.substr(0, colon));
             name.remove_prefix(colon + 1);
         }
         text.remove_prefix(end + 1);
@@ -689,13 +692,18 @@ bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& ent
 }
 
 bool qualifiedLogger(string_view name) {
+    if (const auto colon = name.rfind(':'); colon != string_view::npos) {
+        if (!digits(name.substr(colon + 1))) return false;
+        name = name.substr(0, colon);
+    }
     if (!name.contains('.')) return false;
-    bool start = true;
+    bool first = true, start = true;
     while (!name.empty()) {
         const char c = name.front();
         const auto length = c == '$' || c == '@' ? 1 : Utils::keyCharLength(name);
-        if (!length || (start && (digit(c) || c == '.' || c == '-'))) return false;
+        if (!length || (start && (c == '.' || c == '-' || (first && digit(c))))) return false;
         start = c == '.';
+        first = first && !start;
         name.remove_prefix(length);
     }
     return !start;
@@ -710,10 +718,10 @@ std::optional<Level> applicationHeader(string_view text, const Time& time, const
         "WEST", "WET", "WIB", "WIT", "WITA"};
     if (const auto zone = text.substr(0, text.find(' '));
         std::ranges::contains(zones, zone) && processFollows(text.substr(zone.size()))) word(text);
-    // Only commit the candidate fields once a level confirms the header.
     const bool afterBracket = time.kind == TimeKind::Bracketed || time.kind == TimeKind::BracketedWeekday;
-    string_view module, thread, firstGroup, rest;
-    bool bare = false, loggerFirst = false;
+    string_view names[2], firstGroup, rest;
+    int count = 0;
+    bool firstGrouped = false, bare = false;
     for (int part = 1; part < 3 && !text.empty(); ++part) {
         const auto start = text;
         const auto end = text.front() == '[' ? text.find(']') : 0;
@@ -722,7 +730,7 @@ std::optional<Level> applicationHeader(string_view text, const Time& time, const
         string_view name;
         bool tag = false;
         if (grouped) {
-            name = text.substr(1, end - 1);
+            name = trimBlanks(text.substr(1, end - 1));
             text.remove_prefix(end + 1);
             take(text, ':');
             if (part == 1) firstGroup = name;
@@ -733,38 +741,38 @@ std::optional<Level> applicationHeader(string_view text, const Time& time, const
             tag = name.size() > 1 && name.ends_with(':');
             if (tag) name.remove_suffix(1);
         }
-        const bool id = digits(name);
-        if (!grouped && bare && !(id ? qualifiedLogger(module) : !thread.empty() && qualifiedLogger(name))) break;
-        if (id && !thread.empty() && !digits(thread)) {
-            module = std::exchange(thread, name);
-        } else if (thread.empty() && (id || (grouped && (!afterBracket || firstGroup.empty())))) {
-            thread = name;
-        } else if (module.empty() && !id) {
-            module = name;
-        } else if (!tag && (keyStart(name.front()) || name.front() == '$' || Utils::keyCharLength(name) > 1)) {
-            // Between dashes and in groups after a bracketed date the logger comes first, unless the second name has a dot.
-            if ((grouped || loggerFirst) && !qualifiedLogger(name)) thread = name;
-            else thread = std::exchange(module, name);
-        } else if (Utils::keyCharLength(name) > 1 || std::ranges::any_of(name, keyStart)) {
-            rest = start; // No field is left: [app] db: error: refused
+        // Two words without a separator are a header only if they are an ID and a dotted logger.
+        if (!grouped && bare && !(digits(name) ? qualifiedLogger(names[0]) : digits(names[0]) && qualifiedLogger(name))) break;
+        if (count == 1 && tag && !qualifiedLogger(name)) {
+            rest = start; // [app] db: error: refused
+        } else if (!name.empty() && (count == 0 || grouped || std::ranges::any_of(name, [](unsigned char c) { return digit(c) || keyStart(c) || c >= 0x80; }))) {
+            // A mark such as ==> is no second name.
+            if (count == 0) firstGrouped = grouped;
+            names[count++] = name;
         }
-        const auto before = text;
         const bool marked = skipSeparators(text);
         bare = !grouped && !marked;
         if (bare && time.kind == TimeKind::None) break; // Behind a tag: [db] last error: none
         if (const auto level = readLevel(text, levels, TimeKind::Plain, marked)) {
-            if (!module.empty()) entry.module = module;
+            const bool dotted = qualifiedLogger(names[0]);
+            // Log4j brackets only the thread: [2026-12-29 13:07:05] [main] app ERROR down
+            bool threadFirst = firstGrouped && (!afterBracket || (count == 2 && !grouped && keyStart(names[1].front())));
+            if (digits(names[0])) threadFirst = true;
+            else if (digits(names[1])) threadFirst = false;
+            else if (count == 2 && dotted != qualifiedLogger(names[1])) threadFirst = !dotted;
+            else if (count == 1 && !level->module.empty()) threadFirst = true; // [main] [ERROR][app.db]
+            const auto thread = names[threadFirst ? 0 : 1], logger = names[threadFirst ? 1 : 0];
             if (!thread.empty()) entry.threadId = thread;
+            if (!logger.empty() && !digits(logger)) entry.module = logger;
             applyLevel(*level, entry);
             if (!rest.empty()) entry.message = rest;
             return level;
         }
-        loggerFirst = !grouped && time.marked && before.substr(0, before.size() - text.size()).contains('-');
     }
     text = time.message;
     if (time.kind == TimeKind::Bracketed && !firstGroup.empty() && text.starts_with('[')) {
         entry.module = firstGroup;
-        text.remove_prefix(firstGroup.size() + 2);
+        text.remove_prefix(text.find(']') + 1);
         take(text, ':');
         skipBlanks(text);
     }
