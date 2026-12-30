@@ -96,8 +96,14 @@ std::vector<Example> examples() {
          {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}}},
         {R"(2026-12-29T13:07:06.123456789Z  - bob [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)", base, UNKNOWN, "GET /old", "", "", "",
          {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "bob"}}},
-        {R"(2026-12-29T13:07:06.123456789Z unix: - Ann Lee [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)", base, UNKNOWN, "GET /old", "", "unix:", "",
-         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "Ann Lee"}}},
+        {R"(2026-12-29T13:07:06.123456789Z unix: - info ops [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)", base, UNKNOWN, "GET /old", "", "unix:", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "info ops"}}},
+        {R"(2026-12-29T13:07:06.123456789Z [2001:DB8::7]:4711 - info ops [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)", base, UNKNOWN, "GET /old", "", "[2001:DB8::7]:4711", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "info ops"}}},
+        {R"(2026-12-29T13:07:05Z  - ERROR: upstream [29/Dec/2026:13:07:06 +0000] "GET /old" 503 24)", base, ERROR,
+         R"(upstream [29/Dec/2026:13:07:06 +0000] "GET /old" 503 24)", "", "", "", {}},
+        {R"(2026-12-29T13:07:05Z|INFO|app - request failed [29/Dec/2026:13:07:06 +0000] "GET /old" 503 24)", base, INFO,
+         R"(app - request failed [29/Dec/2026:13:07:06 +0000] "GET /old" 503 24)", "", "", "", {}},
         {R"(2026-12-29T13:07:06.123456789Z site.test unix: - bob [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)", base, UNKNOWN, "GET /old", "", "unix:", "",
          {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "bob"}, {"vhost", "site.test"}}},
         {R"(192.0.2.8 - Ann - Ops [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
@@ -811,7 +817,8 @@ TEST_F(KnownFormatsTest, EmbeddedAccessLinesKeepTheOuterHeader) {
     auto parser = RegexLogParserFactory{}.createParser(settings);
     const std::string request = R"(192.0.2.8 - bob [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)";
     for (const std::string prefix : {"[ERROR] - ", "ERROR 2026-12-29 13:07:05 ", "2026-12-29T13:07:05Z ERROR - ",
-                                     "2026-12-29T13:07:05Z - ERROR - "}) {
+                                     "2026-12-29T13:07:05Z - ERROR - ", "2026-12-29T13:07:05Z 192.0.2.7 - ERROR - ",
+                                     "2026-12-29T13:07:05Z [192.0.2.7] - ERROR - "}) {
         SCOPED_TRACE(prefix);
         const auto entry = parser->parseLine(prefix + request, 1, "f");
         ASSERT_TRUE(entry) << entry.error().message;
@@ -822,7 +829,8 @@ TEST_F(KnownFormatsTest, EmbeddedAccessLinesKeepTheOuterHeader) {
         EXPECT_FALSE(entry->host);
         EXPECT_TRUE(entry->customFields.empty());
     }
-    for (const std::string text : {"nginx: " + request, "192.0.2.20 nginx: " + request, "192.0.2.20 nginx: rejected " + request.substr(12)}) {
+    for (const std::string text : {"nginx: " + request, "192.0.2.20 nginx: " + request, "192.0.2.20 nginx: rejected " + request.substr(12),
+                                    "[2001:db8::7]: " + request, "2001:db8::7]:4711 - " + request, "[192.0.2.7]:4711 - " + request}) {
         const auto program = parser->parseLine("2026-12-29T13:07:05Z " + text, 1, "f");
         ASSERT_TRUE(program);
         EXPECT_EQ(program->timestamp, base);
