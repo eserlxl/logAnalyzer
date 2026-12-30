@@ -645,6 +645,7 @@ Use a short name or a [parameter list](configuration.md#statisticconfigs). Unkno
 
 - `count_by_level` (also `log_level_count`), `entry_rate`, `unique_messages`, `top_messages[:N]`
 - `time_bucket_histogram[:BUCKET_SECONDS]`, `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`.
+  A duration such as `1h` or `2s` can stand in place of the number.
   Buckets follow UTC, so `86400` counts UTC days. If the times in the log name no zone, `TZ=UTC logAnalyzer ...` counts the days of the log.
 - `type=FIELD_VALUE_COUNT,target_field=level` or `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`
 - `percentile_stats:FIELD` reports count, min, max, mean, population standard deviation and P50/P95/P99.

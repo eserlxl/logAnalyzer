@@ -97,12 +97,18 @@ TEST(ParseStatisticConfig, MovingAverageFindGapsAndHistogramKeys) {
     EXPECT_EQ(hist->params.at("bucket"), "3600");
 }
 
-TEST(ParseStatisticConfig, NumericShorthandsTakeOnlyDigits) {
+TEST(ParseStatisticConfig, NumericShorthandsTakeDigitsAndDurations) {
     for (const std::string prefix : {"top_messages:", "moving_average_rate:", "find_gaps:", "time_bucket_histogram:"}) {
-        for (const std::string value : {"", "  ", "x", "-1", "1.5", "60s"}) {
+        for (const std::string value : {"", "  ", "x", "-1", "1.5", "1.5h"}) {
             EXPECT_FALSE(parseStatisticConfig(prefix + value)) << prefix << value;
         }
     }
+    EXPECT_FALSE(parseStatisticConfig("top_messages:60s"));
+    EXPECT_EQ(parseStatisticConfig("moving_average_rate:5m").value().params.at("bucket"), "300");
+    EXPECT_EQ(parseStatisticConfig("time_bucket_histogram: 1h ").value().params.at("bucket"), "3600");
+    EXPECT_EQ(parseStatisticConfig("find_gaps:2s").value().params.at("threshold_ms"), "2000");
+    EXPECT_FALSE(parseStatisticConfig("time_bucket_histogram:1500ms")); // A bucket has whole seconds.
+    EXPECT_FALSE(parseStatisticConfig("find_gaps:1500us"));
 }
 
 TEST(ParseStatisticConfig, LegacyBareTypeNameResolves) {

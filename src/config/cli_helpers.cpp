@@ -25,19 +25,25 @@ std::optional<StatisticConfig> parseStatisticConfig(const std::string& statStr) 
         StatisticType type;
         const char* param;
         bool isNumber;
+        std::chrono::milliseconds unit{0}; // Of a number that is a time
     };
     static constexpr Shorthand shorthands[] = {
         {"top_messages:", StatisticType::TOP_MESSAGES, "top_n", true},
         {"percentile_stats:", StatisticType::PERCENTILE_STATS, "field", false},
-        {"moving_average_rate:", StatisticType::MOVING_AVERAGE_RATE, "bucket", true},
-        {"find_gaps:", StatisticType::FIND_GAPS, "threshold_ms", true},
-        {"time_bucket_histogram:", StatisticType::TIME_BUCKET_HISTOGRAM, "bucket", true},
+        {"moving_average_rate:", StatisticType::MOVING_AVERAGE_RATE, "bucket", true, std::chrono::seconds(1)},
+        {"find_gaps:", StatisticType::FIND_GAPS, "threshold_ms", true, std::chrono::milliseconds(1)},
+        {"time_bucket_histogram:", StatisticType::TIME_BUCKET_HISTOGRAM, "bucket", true, std::chrono::seconds(1)},
     };
-    for (const auto& [prefix, type, param, isNumber] : shorthands) {
+    for (const auto& [prefix, type, param, isNumber, unit] : shorthands) {
         if (!normalizedLower.starts_with(prefix)) continue;
         std::string value = normalized.substr(prefix.size());
         trimInPlace(value);
-        if (value.empty() || (isNumber && value.find_first_not_of("0123456789") != std::string::npos)) return std::nullopt;
+        if (value.empty()) return std::nullopt;
+        if (isNumber && value.find_first_not_of("0123456789") != std::string::npos) { // 1h
+            const auto time = Utils::parseDuration(value);
+            if (!time || unit.count() == 0 || *time % unit != std::chrono::milliseconds::zero()) return std::nullopt;
+            value = std::to_string(*time / unit);
+        }
         config.type = type;
         config.params[param] = value;
         return config;
