@@ -84,4 +84,4 @@ The `package_consumer` test checks a private installation. It is omitted for
 sanitizer and coverage builds. CTest skips layouts it cannot isolate, such
 as absolute library or header paths.
 
-For additional test configuration options, see [Contributing Guide](../CONTRIBUTING.md#running-the-test-suite).
+For additional test configuration options, see the [Contributing Guide](https://github.com/eserlxl/logAnalyzer/blob/main/CONTRIBUTING.md#running-the-test-suite).
