@@ -17,11 +17,6 @@ KeywordFilter::KeywordFilter(std::vector<std::string> keywords, Logic logic, boo
     : keywords_(std::move(keywords)), logic_(logic), isCaseSensitive_(isCaseSensitive) {}
 
 bool KeywordFilter::matches(const LogEntry &entry) const {
-    if (keywords_.empty()) {
-        // If no keywords, AND logic means true (vacuously true), OR logic means false
-        return logic_ == Logic::AND;
-    }
-    
     auto search_fn = [this](const std::string& text, const std::string& keyword) {
         if (isCaseSensitive_) {
             return text.find(keyword) != std::string::npos;
@@ -68,10 +63,6 @@ bool TimeRangeFilter::matches(const LogEntry &entry) const {
 }
 
 bool CompositeFilter::matches(const LogEntry &entry) const {
-    if (filters_.empty()) {
-        return logic_ == Logic::AND;
-    }
-
     if (logic_ == Logic::AND) {
         return std::all_of(filters_.begin(), filters_.end(), [&](const auto& filter) {
             return filter->matches(entry);
