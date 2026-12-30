@@ -62,6 +62,16 @@ TEST(QuerySyntax, QuotedRegexKeepsCharacterClassesAndLiteralDots) {
     }
 }
 
+TEST(QuerySyntax, OnlyTheSuffixLetsAPatternIgnoreCase) {
+    LogEntry entry;
+    entry.message = "Disk FULL";
+    entry.customFields = {{"user", "Jane"}};
+    expectRoundTrip("message regex 'full$'", R"(MESSAGE REGEX "full$")", entry, false);
+    expectRoundTrip("message regex_i 'full$'", R"(MESSAGE REGEX_I "full$")", entry, true);
+    expectRoundTrip("user Regex_I ^JANE$", R"(user REGEX_I "^JANE$")", entry, true);
+    expectRoundTrip("message contains_i 'full'", R"(MESSAGE CONTAINS_I "full")", entry, true);
+}
+
 TEST(QuerySyntax, QuotedTextEscapesOnlyQuotesAndBackslashes) {
     LogEntry entry;
     entry.message = R"(C:\new\logs)";

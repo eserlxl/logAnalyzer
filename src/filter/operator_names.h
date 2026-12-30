@@ -30,7 +30,7 @@ inline constexpr OperatorName operatorNames[] = {
     {FilterOperator::NOT_CONTAINS, "NOT_CONTAINS", {}, {"NCT"}},
     {FilterOperator::STARTS_WITH, "STARTS_WITH", {}, {"SW"}},
     {FilterOperator::ENDS_WITH, "ENDS_WITH", {}, {"EW"}},
-    {FilterOperator::REGEX, "REGEX", {"REGEX_MATCH"}, {"RX"}},
+    {FilterOperator::REGEX, "REGEX", {"REGEX_MATCH"}, {"RX", "REGEX_I"}},
     {FilterOperator::EQUALS_I, "EQUALS_I"},
     {FilterOperator::NOT_EQUALS_I, "NOT_EQUALS_I"},
     {FilterOperator::CONTAINS_I, "CONTAINS_I", {}, {"CTI"}},

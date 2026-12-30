@@ -33,7 +33,7 @@
 
 - **Common Formats Without Setup**: Reads syslog, `pacman.log`, JSON Lines, logfmt, the logs of nginx, Apache, PHP, PostgreSQL, MySQL and Elasticsearch, and the usual application layouts with a time and a level, [as they are](docs/cli-reference.md#recognized-log-layouts).
 - **Stream and Batch Processing**: Analyze files or standard input in batch mode or line-by-line with `--stream`.
-- **Expression Language**: Filter with `=`, `!=`, `<`, `>`, `<=`, `>=`, `in (...)`, `contains`/`starts_with`/`ends_with` (and `_i` case-insensitive forms), `regex`, `is present`/`is absent`, and nested `and`/`or`/`not` logic.
+- **Expression Language**: Filter with `=`, `!=`, `<`, `>`, `<=`, `>=`, `in (...)`, `contains`/`starts_with`/`ends_with`/`regex` (and `_i` case-insensitive forms), `is present`/`is absent`, and nested `and`/`or`/`not` logic.
 - **Export Formats**: Output `text`, `json`, `ndjson`, `csv`, or `xml`. All but `xml` also work in `--stream` mode.
 - **Statistics**: Compute rates, level and field counts, top values, unique and top messages, histograms, percentiles, gaps, and the [mean, minimum and maximum count per time bucket](docs/configuration.md#statisticconfigs), in batch or `--stream` mode.
 - **Pagination, Counts, and Deduplication**: `--limit N`, `--offset N`, `--count`, `--exit-code`, `--dedup-field FIELD`, and `--dedup-keep-last`.

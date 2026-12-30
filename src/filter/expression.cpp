@@ -224,6 +224,7 @@ std::string FilterExpression::conditionToString(const FilterCondition& cond) {
         }
     }
     out << fieldStr << ' ' << filter::toString(cond.op);
+    if (cond.op == FilterOperator::REGEX && !cond.caseSensitive) out << "_I";
     if (cond.op == FilterOperator::IS_PRESENT || cond.op == FilterOperator::IS_ABSENT || cond.op == FilterOperator::IS_NULL || cond.op == FilterOperator::IS_NOT_NULL) {
         return std::move(out).str();
     }

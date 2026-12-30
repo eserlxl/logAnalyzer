@@ -8,7 +8,7 @@
 | **Structured Field Parsing** | Recognizes [common layouts](cli-reference.md#recognized-log-layouts) and reads others with `--pattern` and `--field-map`. Extracts `key=value` pairs from text and logfmt messages, excluding web requests. For [JSON Lines](usage-examples.md#reading-json-lines), use [object keys or a `structured_field` regex](cli-reference.md#other-json-keys). |
 | **Multi-Line Entries** | Combines multi-line entries (such as stack traces) with `--multiline-start-pattern` and `--max-multiline-buffer`. |
 | **Keyword & Regex Filtering** | Filters messages by log level (`--level`, `--min-level`, `--max-level`), custom level aliases (`--map-level`), keywords, and regular expressions (case-insensitive by default, or `--case-sensitive`). |
-| **Field-Value Matching** | Matches standard and custom field values in `--expression` with case-sensitive or case-insensitive equality (`=`, `equals_i`), substring operators (`contains`, `starts_with`, `ends_with` and `_i` variants), and regular expressions (`regex`). |
+| **Field-Value Matching** | Matches standard and custom field values in `--expression` with case-sensitive or case-insensitive equality (`=`, `equals_i`), substring operators (`contains`, `starts_with`, `ends_with` and `_i` variants), and regular expressions (`regex`, `regex_i`). |
 | **Field Filtering** | Targets standard fields, message pairs, regex captures and top-level JSON keys. |
 | **Advanced Data Types** | Compares fields as semantic versions (`X.Y.Z`) or IPv4/IPv6 addresses in `--expression` without explicit casts. |
 | **Numeric & Bool Filtering** | Performs numeric (`<`, `>`, `<=`, `>=`, `=`, `!=`) and boolean (`true`, `false`) comparisons in `--expression`. |

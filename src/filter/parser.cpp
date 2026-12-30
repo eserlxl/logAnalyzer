@@ -224,6 +224,8 @@ private:
         if (!fieldRes) return std::unexpected(fieldRes.error());
         const std::string fieldToken = *fieldRes;
 
+        // A condition has a flag for the case, so regex_i is no operator of its own.
+        const bool ignoreCase = Utils::caseInsensitiveEquals(current().text, "regex_i");
         auto opRes = parseOperator();
         if (!opRes) return std::unexpected(opRes.error());
         const auto op = *opRes;
@@ -248,7 +250,7 @@ private:
         auto valueRes = consumeValue("Expected value in condition.");
         if (!valueRes) return std::unexpected(valueRes.error());
 
-        auto condRes = buildCondition(field, customField, op, std::move(*valueRes), quoted);
+        auto condRes = buildCondition(field, customField, op, std::move(*valueRes), quoted, ignoreCase);
         if (!condRes) return std::unexpected(condRes.error());
         return FilterExpression::makeCondition(std::move(*condRes));
     }
@@ -352,13 +354,14 @@ private:
         const std::optional<std::string>& customField,
         FilterOperator op,
         std::string value,
-        bool quoted = false) {
+        bool quoted = false,
+        bool ignoreCase = false) {
 
         FilterCondition cond(field, op, std::monostate{}, FilterValueType::STRING,
                              true, std::nullopt, customField);
         if (isUnaryOperator(op)) return cond;
 
-        cond.caseSensitive = !detail::isCaseInsensitiveOperator(op);
+        cond.caseSensitive = !ignoreCase && !detail::isCaseInsensitiveOperator(op);
         if (field == LogEntryField::TIMESTAMP && detail::isRelationalOperator(op)) {
             auto timestamp = Utils::parseTime(value);
             if (!timestamp) return std::unexpected(timestamp.error());

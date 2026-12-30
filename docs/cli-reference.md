@@ -412,7 +412,7 @@ Text placeholders work the same way, so `{custom.x}` always reads `x`. Outside o
 | Relational | `<`, `>`, `<=`, `>=` | `lt`, `less_than`, `gt`, `greater_than`, `lte`, `less_than_or_equal`, `less_than_or_equals`, `gte`, `greater_than_or_equal`, `greater_than_or_equals` | Compares instants for `timestamp`, severities for `level`, and auto-typed values for other fields. |
 | Substring (case-sensitive) | `contains`, `not contains`, `starts_with`, `ends_with` | `ct`, `not_contains`, `nct`, `sw`, `ew` | Respects letter case. |
 | Substring (case-insensitive) | `contains_i`, `not_contains_i`, `starts_with_i`, `ends_with_i` | `cti`, `ncti`, `swi`, `ewi` | Ignores the case of ASCII letters. Use `not_contains_i` (with underscore), not `not contains_i`. |
-| Regular expression | `regex` | `regex_match`, `rx` | Case-sensitive ECMAScript regex search. |
+| Regular expression | `regex`, `regex_i` | `regex_match`, `rx` | ECMAScript regex search. `regex_i` ignores the case of ASCII letters, as `--regex` does. |
 | Set membership | `in (v1, v2, ...)`, `not in (v1, v2, ...)` | `not_in (...)` | Comma-separated values in parentheses. Compares text and respects its letter case, so `7` does not match `007`; for `level`, level names and aliases (e.g., `warn`) match case-insensitively. |
 | Presence / null | `is present`, `is absent`, `is null`, `is not null` | `is_present`, `present`, `exists`, `is_absent`, `absent`, `missing`, `is_null`, `null`, `is_not_null`, `not_null`, `non_null` | Unary (no value). `is present` and `is not null` match when the field exists; `is absent` and `is null` match when it is missing. |
 
