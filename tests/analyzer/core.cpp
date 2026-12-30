@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include "count_allocations.h"
 #include "analyzer/core.h"
+#include "core/log/parser.h"
 #include "filter/expression.h"
 #include "filter/concrete_filters.h"
 #include "filter/condition.h"
@@ -197,6 +198,78 @@ TEST_F(LogAnalyzerTest, GetSettingsReflectsLatestSetSettingsValues) {
     const auto& snapshot = analyzer.getSettings();
     EXPECT_EQ(snapshot.lineParsePattern, settings.lineParsePattern);
     ASSERT_EQ(snapshot.fieldMappings.size(), settings.fieldMappings.size());
+}
+
+TEST(LogAnalyzerCoreTest, SettingsExposeStructuredPatternsInFormatOrder) {
+    LogAnalyzerSettings settings("^(.*)$");
+    settings.fieldMappings = {{LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(1),
+                               {" ", "(key)=(.*)", "(key):(.*)"}}};
+    LogAnalyzer constructed(settings);
+    LogAnalyzer updated;
+    ASSERT_TRUE(updated.setSettings(settings));
+    EXPECT_FALSE(settings.fieldMappings.front().compiledKvPattern);
+    for (const auto* analyzer : {&constructed, &updated}) {
+        const auto stored = analyzer->getSettings();
+        const auto& mapping = stored.fieldMappings.at(0);
+        EXPECT_EQ(mapping.formats, settings.fieldMappings.front().formats);
+        ASSERT_EQ(mapping.compiledKvPatterns.size(), 2u);
+        ASSERT_TRUE(mapping.compiledKvPattern);
+        EXPECT_EQ(mapping.compiledKvPattern, mapping.compiledKvPatterns.front());
+        EXPECT_TRUE(std::regex_match("key=abc", *mapping.compiledKvPattern));
+        EXPECT_TRUE(std::regex_match("key:abc", *mapping.compiledKvPatterns.back()));
+    }
+
+    auto edited = constructed.getSettings();
+    edited.fieldMappings.front().formats.clear();
+    ASSERT_TRUE(updated.setSettings(edited));
+    const auto cleared = updated.getSettings().fieldMappings.at(0);
+    EXPECT_EQ(cleared.compiledKvPattern, edited.fieldMappings.front().compiledKvPattern);
+    EXPECT_EQ(cleared.compiledKvPatterns, std::vector{cleared.compiledKvPattern});
+
+    const LogAnalyzerSettings defaults;
+    ASSERT_TRUE(updated.setSettings(defaults));
+    const auto plain = updated.getSettings();
+    EXPECT_EQ(plain.toJson(), defaults.toJson());
+    for (const auto& mapping : plain.fieldMappings) {
+        EXPECT_FALSE(mapping.compiledKvPattern);
+        EXPECT_TRUE(mapping.compiledKvPatterns.empty());
+    }
+}
+
+TEST_F(LogAnalyzerTest, EditedFormatsReplaceTheStoredPatternsOnlyOnSuccess) {
+    LogAnalyzerSettings settings("^(.*)$");
+    settings.addFieldMapping(LogEntryField::STRUCTURED_FIELD, 1);
+    const auto original = std::make_shared<const std::regex>("(key)=(.*)");
+    settings.fieldMappings.front().compiledKvPattern = original;
+    ASSERT_TRUE(analyzer.setSettings(settings));
+    auto edited = analyzer.getSettings();
+    auto& field = edited.fieldMappings.at(0);
+    EXPECT_EQ(field.compiledKvPattern, original);
+    EXPECT_TRUE(field.compiledKvPatterns.empty());
+    field.formats = {"(key)=(.)"};
+    ASSERT_TRUE(analyzer.setSettings(edited));
+
+    const auto stored = analyzer.getSettings().fieldMappings.at(0);
+    ASSERT_TRUE(stored.compiledKvPattern);
+    EXPECT_EQ(stored.compiledKvPatterns, std::vector{stored.compiledKvPattern});
+    std::cmatch match;
+    ASSERT_TRUE(std::regex_search("key=abc", match, *stored.compiledKvPattern));
+    EXPECT_EQ(match[2].str(), "a");
+    EXPECT_EQ(field.compiledKvPattern, original);
+
+    const auto* parser = analyzer.getCurrentParser();
+    field.formats = {"(key)=(.*)", "["};
+    const auto failed = analyzer.setSettings(edited);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, Code::InvalidRegex);
+    EXPECT_EQ(analyzer.getCurrentParser(), parser);
+    const auto kept = analyzer.getSettings().fieldMappings.at(0);
+    EXPECT_EQ(kept.formats, stored.formats);
+    EXPECT_EQ(kept.compiledKvPattern, stored.compiledKvPattern);
+    EXPECT_EQ(kept.compiledKvPatterns, stored.compiledKvPatterns);
+    const auto entry = analyzer.getCurrentParser()->parseLine("key=abc", 1, "input");
+    ASSERT_TRUE(entry);
+    EXPECT_EQ(entry->customFields.at("key"), "a");
 }
 
 TEST_F(LogAnalyzerTest, SetCustomLogLevelMappingDoesNotThrowAfterRejectedSettings) {

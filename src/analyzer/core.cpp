@@ -55,6 +55,16 @@ CustomSortValue customSortValue(const std::string& text) {
     return std::visit([](auto value) { return CustomSortValue(static_cast<long double>(value)); }, *number);
 }
 
+void compileStructuredPatterns(LogAnalyzerSettings& settings) {
+    for (auto& mapping : settings.fieldMappings) {
+        const auto* field = std::get_if<LogEntryField>(&mapping.field);
+        if (!field || *field != LogEntryField::STRUCTURED_FIELD) continue;
+        if (mapping.formats.empty() && mapping.compiledKvPatterns.empty()) continue;
+        // The parser reports invalid formats for the mappings it uses. JSON input ignores text-only mappings.
+        mapping.compiledKvPattern = mapping.compileKvPattern(&mapping.compiledKvPatterns).value_or(nullptr);
+    }
+}
+
 ErrorCode::Result<void> writeExport(std::ostream& out, const char* failure, auto write) {
     try {
         write();
@@ -75,6 +85,7 @@ LogAnalyzer::LogAnalyzer() : LogAnalyzer(LogAnalyzerSettings{}) {}
 LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
     : currentSettings_(settings)
 {
+    compileStructuredPatterns(currentSettings_);
     auto parser_or_error = DefaultLogParser::create(currentSettings_);
 
     if (parser_or_error) {
@@ -117,6 +128,7 @@ LogAnalyzer::~LogAnalyzer() {
 
 ErrorCode::Result<void> LogAnalyzer::setSettings(const LogAnalyzerSettings& settings) {
     auto newSettings = settings;
+    compileStructuredPatterns(newSettings);
     std::vector<std::shared_ptr<IStatisticCollector>> newCollectors;
     newCollectors.reserve(newSettings.statisticConfigs.size());
     for (const auto& config : newSettings.statisticConfigs) {
