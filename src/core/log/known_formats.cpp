@@ -127,6 +127,13 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
         line = date;
         break;
     }
+    // A date after an open quote belongs to a request or an agent. A quote within a word, as in the user o"neil, opens nothing.
+    bool quote = false;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (names[i] == '\\') ++i;
+        else if (names[i] == '"' && (quote || i == 0 || !(keyStart(names[i - 1]) || digit(names[i - 1])))) quote = !quote;
+    }
+    if (quote) return false;
     const auto address = [](string_view list) {
         if (list.ends_with(',')) list.remove_suffix(1);
         list.remove_prefix(list.find_last_of(", \t") + 1);
@@ -153,13 +160,6 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     const auto ident = column();
     if (docker && (endsTag(host) || endsTag(ident))) return false; // The line of a program, not of a container: nginx: 192.0.2.8 - -
     if (host.empty() || ident.empty() || ident == "|" || names.empty()) return false;
-    // A date after an open quote belongs to a request or an agent.
-    bool quote = false;
-    for (size_t i = 0; i < names.size(); ++i) {
-        if (names[i] == '\\') ++i;
-        else if (names[i] == '"') quote = !quote;
-    }
-    if (quote) return false;
     // The user may contain " [" or " - ", and Apache writes "" for an empty one.
     auto user = names;
     const auto third = word(names);
