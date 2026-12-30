@@ -117,8 +117,9 @@ between them, as in `812 app.db ERROR offline`. The ID supplies `threadId` and t
 `module`. With a plain date, `[main] [app.db] ERROR offline` supplies the same fields.
 An uppercase level can stand alone. Brackets, a colon before a blank or the end of the line,
 or a spaced dash, pipe or tab on either side also identify lowercase levels.
-After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`, except
-in an ISO line without a host such as `2026-12-29T13:07:05 worker[82]: INFO ready`.
+After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`.
+An ISO line without a host can have an application header after the tag, as in
+`2026-12-29T13:07:05 worker[82]: [main] INFO ready`. The program supplies `module`.
 Without a time, use a marked level such as `[warn]`, `<warn>`, `(warn)`, `warn:` or `warn|`.
 Leading blanks are allowed before a level only when a valid timestamp follows it.
 An ordinary sentence such as `Error opening file` stays unrecognized.

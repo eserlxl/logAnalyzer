@@ -127,7 +127,7 @@ TEST(CliKnownFormatsTest, LevelFiltersUseTheDiagnosticInMixedLayouts) {
                                     "--level", "ERROR", "--text-format", "{lineNumber} {message}"}, input);
     ASSERT_EQ(result.exitCode, 0) << result.err;
     EXPECT_EQ(result.err, "");
-    EXPECT_EQ(result.out, "2 denied\n3 no key\n4 slow\n5 lost\n6 Web.Server[13]\n7 CPU: 4\n");
+    EXPECT_EQ(result.out, "2 denied\n3 no key\n4 slow\n5 lost\n6 Web.Server[13]\n7 [12.345] CPU: 4\n");
     const auto count = runProgram({"-", "--map-level", "7=DEBUG", "--min-level", "WARNING", "--count"}, input);
     EXPECT_EQ(count.exitCode, 0) << count.err;
     EXPECT_EQ(count.err, "");
@@ -183,6 +183,17 @@ TEST(CliKnownFormatsTest, SyslogSearchIncludesAttachedMessagesWithAndWithoutAHos
     EXPECT_EQ(result.err, "");
     EXPECT_EQ(result.out, "|sshd|81|Failed password\n|sshd|82|Failed password\n"
                           "web|sshd|83|Failed password\n|sshd|84|Failed password\n");
+}
+
+TEST(CliKnownFormatsTest, LevelFilterReadsHeadersAfterSyslogTags) {
+    const auto result = runProgram({"-", "--stream", "--level", "ERROR", "--text-format", "{module}|{custom.pid}|{threadId}|{message}"},
+        {.input = "2026-12-29T13:07:05+0000 billing[321]: [main] ERROR io.acme.Cache - offline\n"
+                  "2026-12-29T13:07:06Z worker[82]: | ERROR | timeout\n"
+                  "Dec 29 13:07:07 node backup[9]:\terr lost\n"
+                  "Dec 29 13:07:08 node backup[9]: ERROR in the text\n", .env = {"TZ=UTC"}});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.err, "");
+    EXPECT_EQ(result.out, "billing|321|main|io.acme.Cache - offline\nworker|82||timeout\nbackup|9||lost\n");
 }
 
 TEST(CliKnownFormatsTest, PostgresLogAndJoinedPrefixesSurviveFailMode) {

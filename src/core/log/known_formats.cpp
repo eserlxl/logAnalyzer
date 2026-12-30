@@ -542,6 +542,8 @@ void applyLevel(const Level& level, LogEntry& entry) {
 // sshd[812]: or kernel:, but not the address 2001:db8::
 bool endsTag(string_view text) { return text.size() > 1 && text.ends_with(':') && !text.ends_with("::"); }
 
+void applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry);
+
 bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry, bool customFields) {
     const bool yearless = kind == TimeKind::Yearless;
     if (text.empty() || (!yearless && kind != TimeKind::Iso && kind != TimeKind::IsoWithOffset)) return false;
@@ -567,7 +569,6 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
             entry.module = tag.substr(0, tag.size() - 1);
             text.remove_prefix(tag.size());
         }
-        skipBlanks(text);
         return true;
     };
     const bool alone = takeTag(true);
@@ -583,23 +584,41 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
         }
     }
     auto body = text;
-    if (entry.module == "kernel" && body.starts_with('[')) {
-        const auto end = body.find(']');
-        auto uptime = body.substr(1, end - 1);
-        skipBlanks(uptime);
-        if (const auto dot = uptime.find('.'); end != string_view::npos && dot != string_view::npos &&
-            digits(uptime.substr(0, dot)) && digits(uptime.substr(dot + 1))) {
+    const bool marked = skipSeparators(body);
+    if (marked) skipBlanks(text);
+    else text = body;
+    string_view kernelPrefix;
+    if (entry.module == "kernel") {
+        // The uptime and the caller ID have no field, so they stay in the message.
+        for (int part = 1; part <= 2 && body.starts_with('['); ++part) {
+            const auto end = body.find(']');
+            if (end == string_view::npos) break;
+            auto group = body.substr(1, end - 1);
+            skipBlanks(group);
+            if (part == 1) {
+                const auto dot = group.find('.');
+                if (dot == string_view::npos || !digits(group.substr(0, dot)) || !digits(group.substr(dot + 1))) break;
+            } else if (!(take(group, 'T') || take(group, 'C')) || !digits(group)) break;
             body.remove_prefix(end + 1);
             skipBlanks(body);
+            kernelPrefix = text.substr(0, text.size() - body.size());
         }
     } else if ((entry.module == "CRON" || entry.module == "CROND") && body.starts_with('(')) {
-        // The first parentheses of a CMD record hold the account.
-        if (const auto end = body.find(')'); end != string_view::npos && body.substr(end).starts_with(") CMD (")) body = {};
+        // The first parentheses of a cron event hold the account.
+        constexpr string_view events[]{"CMD", "CMDOUT", "CMDEND", "RELOAD", "MAIL"};
+        if (const auto end = body.find(')'); end != string_view::npos) {
+            auto event = body.substr(end + 1);
+            if (skipBlanks(event) && std::ranges::contains(events, word(event)) && event.starts_with('(')) body = {};
+        }
     }
     // Without a host, an application may have written the line: 2026-12-29T13:07:05 worker[82]: INFO ready
-    const auto level = readLevel(body, levels, kind);
-    if (level && (level->explicitLevel || (alone && !yearless))) applyLevel(*level, entry);
-    else entry.message = text;
+    const bool application = alone && !yearless;
+    if (const auto level = readLevel(body, levels, kind, marked); level && (level->explicitLevel || application)) {
+        applyLevel(*level, entry);
+        if (!kernelPrefix.empty()) entry.message.insert(0, kernelPrefix);
+    } else if (application) {
+        applicationHeader(body, Time{.value = {}, .kind = TimeKind::None, .message = text}, levels, entry);
+    } else entry.message = text;
     return true;
 }
 
@@ -680,8 +699,9 @@ void applicationHeader(string_view text, const Time& time, const LevelMappings& 
         const bool marked = skipSeparators(text);
         if (marked) bare = false;
         if (const auto level = readLevel(text, levels, TimeKind::Plain, marked)) {
-            if (!module.empty()) entry.module = module;
-            if (!thread.empty()) entry.threadId = thread;
+            if (!module.empty() && !entry.module) entry.module = module;
+            // A service can include its own bracketed timestamp after the syslog tag.
+            if (!thread.empty() && (time.kind != TimeKind::None || !takeTime(thread))) entry.threadId = thread;
             applyLevel(*level, entry);
             return;
         }
