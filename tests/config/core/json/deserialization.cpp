@@ -447,6 +447,36 @@ TEST_F(LogAnalyzerConfigTest, FromJsonRejectsBlankCustomLogLevelMappingKey) {
     ASSERT_THAT(result.error(), testing::Contains(testing::HasSubstr("Invalid customLogLevelMappings key: key cannot be blank.")));
 }
 
+TEST_F(LogAnalyzerConfigTest, FromJsonReportsIndependentErrorsOnce) {
+    const auto result = LogAnalyzerSettings::fromJson(R"({
+        "version":"","customLogLevelMappings":{" ":"INFO"},"parserErrorAction":"stop"
+    })");
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), testing::UnorderedElementsAre(
+        "Invalid value for 'version'. Expected non-empty string.",
+        "Invalid customLogLevelMappings key: key cannot be blank.",
+        "Invalid value for 'parserErrorAction': stop"));
+}
+
+TEST_F(LogAnalyzerConfigTest, FromJsonChecksOnlyDecodedValuesAtTheirOriginalIndices) {
+    const auto result = LogAnalyzerSettings::fromJson(R"({
+        "lineParsePattern":".*", "fieldMappings":[{"groupIndex":1}],
+        "customLogLevelMappings":{" ":"INFO","\t":"ERROR"},
+        "filterRules":[{},{"field":"message","op":"REGEX","value":"["}]
+    })");
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), testing::UnorderedElementsAre(
+        testing::HasSubstr("Error parsing 'fieldMappings'"), testing::HasSubstr("customLogLevelMappings"),
+        testing::HasSubstr("filterRules[0]"), testing::HasSubstr("filterRules[1]: Invalid regex")));
+
+    const auto wrongType = LogAnalyzerSettings::fromJson(R"({
+        "version":" ", "lineParsePattern":false, "fieldMappings":[{"field":"message","groupIndex":7}]
+    })");
+    ASSERT_FALSE(wrongType);
+    EXPECT_THAT(wrongType.error(), testing::UnorderedElementsAre(
+        testing::HasSubstr("version"), testing::HasSubstr("Invalid type for 'lineParsePattern'")));
+}
+
 TEST_F(LogAnalyzerConfigTest, FromJsonCustomLogLevelMappingValueIsTrimmed) {
     std::string jsonContent = R"({
         "customLogLevelMappings": {"DBG": "  DEBUG  "},

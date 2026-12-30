@@ -128,6 +128,9 @@ struct LogAnalyzerSettings {
     LogAnalyzerSettings& clearStatisticConfigs() { statisticConfigs.clear(); return *this; }
 
 private: // Helper for consistency
+    static std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(const nlohmann::json& j);
+    std::vector<std::string> validateValues(bool checkGroupCount, const std::vector<size_t>& ruleIndices) const;
+
     LogAnalyzerSettings& replaceFieldMapping(std::variant<LogEntryField, std::string> field, int groupIndex, const std::string& format);
 
     // Helper to initialize default field mappings.

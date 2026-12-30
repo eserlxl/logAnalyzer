@@ -69,6 +69,10 @@ TEST_F(ConfigValidationTest, ExportValuesMustPassTheSameChecksAsJson) {
     rejected("format");
     output.format = ExportFormat::CSV;
     output.jsonIndent = -1;
+    for (const auto* name : {"", " \t"}) {
+        output.fieldsToExport = {{name}};
+        rejected("field");
+    }
     output.fieldsToExport = {{LogEntryField::TIMESTAMP, "time", "%Y"}};
     EXPECT_TRUE(settings.validate().empty());
     EXPECT_TRUE(LogAnalyzerSettings::fromJson(settings.toJson()));
@@ -80,6 +84,17 @@ TEST_F(ConfigValidationTest, ExportValuesMustPassTheSameChecksAsJson) {
         output.fieldsToExport = {field};
         rejected("datetimeFormat");
     }
+}
+
+TEST_F(ConfigValidationTest, CustomFieldTypeCannotBeBlank) {
+    settings.fieldMappings = {{"duration", 1}};
+    for (const auto* hint : {"", " \t"}) {
+        settings.fieldMappings.front().customFieldType = hint;
+        EXPECT_THAT(settings.validate(), testing::ElementsAre(testing::HasSubstr("customFieldType")));
+        EXPECT_FALSE(LogAnalyzerSettings::fromJson(settings.toJson()));
+    }
+    settings.fieldMappings.front().customFieldType = "int";
+    EXPECT_TRUE(settings.validate().empty());
 }
 
 TEST_F(ConfigValidationTest, Validate_InvalidRegexPattern) {

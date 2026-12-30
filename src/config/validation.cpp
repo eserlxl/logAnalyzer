@@ -37,7 +37,16 @@ void validateOptionalPositiveIntParam(const StatisticConfig& sc,
 } // namespace
 
 std::vector<std::string> LogAnalyzerSettings::validate() const {
+    return validateValues(true, {});
+}
+
+std::vector<std::string> LogAnalyzerSettings::validateValues(bool checkGroupCount, const std::vector<size_t>& ruleIndices) const {
     auto errors = LogAnalyzerInternal::validateExportSettings(exportSettings);
+    for (const auto& mapping : exportSettings.fieldsToExport) {
+        if (const auto* name = std::get_if<std::string>(&mapping.field); name && Utils::isBlank(*name)) {
+            errors.push_back("ExportFieldMapping 'field': Field name cannot be empty.");
+        }
+    }
     if (Utils::trim(version).empty()) {
         errors.push_back("Invalid value for 'version'. Expected non-empty string.");
     }
@@ -50,7 +59,8 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
     // Validate regex patterns
     std::optional<size_t> groupCount;
     try {
-        groupCount = Utils::compileRegex(lineParsePattern).mark_count();
+        const auto pattern = Utils::compileRegex(lineParsePattern);
+        if (checkGroupCount) groupCount = pattern.mark_count();
     } catch (const std::regex_error& e) {
         errors.push_back("Invalid regex pattern for 'lineParsePattern' (--pattern): '" + lineParsePattern + "': " + e.what());
     }
@@ -69,6 +79,9 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
     }
     for (const auto& fm : fieldMappings) {
         if (fm.key && fm.key->empty()) errors.push_back("FieldMapping 'key' must not be empty.");
+        if (fm.customFieldType && Utils::isBlank(*fm.customFieldType)) {
+            errors.push_back("FieldMapping 'customFieldType' cannot be empty.");
+        }
         if (!fm.groupIndex) {
             if (!fm.key) errors.push_back("FieldMapping is missing required 'groupIndex'.");
         } else if (*fm.groupIndex == 0 || (groupCount && *fm.groupIndex > *groupCount)) {
@@ -91,7 +104,8 @@ std::vector<std::string> LogAnalyzerSettings::validate() const {
 
     for (size_t i = 0; i < filterRules.size(); ++i) {
         if (auto condition = filter::createFilterRuleCondition(filterRules[i]); !condition) {
-            errors.push_back("filterRules[" + std::to_string(i) + "]: " + condition.error().message);
+            const auto index = ruleIndices.empty() ? i : ruleIndices[i];
+            errors.push_back("filterRules[" + std::to_string(index) + "]: " + condition.error().message);
         }
     }
 

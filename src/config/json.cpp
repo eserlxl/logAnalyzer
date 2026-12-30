@@ -279,9 +279,13 @@ std::string parserErrorActionToString(ParserErrorAction action) {
     }
 }
 
-std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(const nlohmann::json& j) {
+} // namespace
+
+std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::settingsFromJson(const nlohmann::json& j) {
     std::vector<std::string> errors;
     LogAnalyzerSettings settings = LogAnalyzerSettings::createDefault();
+    bool checkGroupCount = false;
+    std::vector<size_t> ruleIndices;
 
     try {
         if (!j.is_object()) {
@@ -302,6 +306,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
         if (const auto* version = find("version", Type::string, "string")) {
             settings.version = Utils::trim(version->get<std::string>());
         }
+        const auto beforePattern = errors.size();
         if (const auto* pattern = find("lineParsePattern", Type::string, "string")) {
             settings.lineParsePattern = pattern->get<std::string>();
         }
@@ -312,6 +317,8 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
                 errors.push_back("Error parsing 'fieldMappings': " + std::string(e.what()));
             }
         }
+        // A failed read leaves the built-in pattern or mappings in place.
+        checkGroupCount = errors.size() == beforePattern;
         if (const auto* levels = find("customLogLevelMappings", Type::object, "object")) {
             for (auto const& [levelStr, levelVal] : levels->items()) {
                 if (levelVal.is_string()) {
@@ -340,7 +347,8 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
                 if (!result.has_value()) {
                     errors.push_back("Error parsing 'filterRules[" + std::to_string(i) + "]': " + result.error().message);
                 } else {
-                    settings.filterRules.push_back(result.value());
+                    ruleIndices.push_back(i);
+                    settings.filterRules.push_back(std::move(*result));
                 }
             }
         }
@@ -402,12 +410,12 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> settingsFromJson(co
         errors.push_back("Exception during JSON processing: " + std::string(e.what()));
     }
 
-    if (errors.empty()) errors = settings.validate();
+    for (auto& error : settings.validateValues(checkGroupCount, ruleIndices)) {
+        if (!std::ranges::contains(errors, error)) errors.push_back(std::move(error));
+    }
     if (!errors.empty()) return std::unexpected(errors);
     return settings;
 }
-
-} // namespace
 
 std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings::fromFile(
     const std::filesystem::path& filePath,
