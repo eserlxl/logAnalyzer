@@ -152,8 +152,9 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     const auto address = [](string_view list) {
         if (list.ends_with(',')) list.remove_suffix(1);
         list.remove_prefix(list.find_last_of(", \t") + 1);
-        // A load balancer can add the client's port: 192.0.2.4:4711
-        if (const auto colon = list.find(':'); colon != string_view::npos && digits(list.substr(colon + 1))) list = list.substr(0, colon);
+        // A load balancer can add the client's port: 192.0.2.4:4711 or [2001:db8::7]:4711
+        if (list.starts_with('[')) list = list.substr(1, list.find(']') - 1);
+        else if (const auto colon = list.find(':'); colon != string_view::npos && digits(list.substr(colon + 1))) list = list.substr(0, colon);
         // Squid writes "unknown" for a hidden client, nginx "unix:" for one behind a Unix socket.
         return list == "unknown" || list == "unix:" || isIpAddress(list);
     };
