@@ -91,6 +91,15 @@ std::vector<Example> examples() {
          {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"vhost", "site.test"}}},
         {R"(2026-12-29T13:07:05Z app - failed 192.0.2.8 - - [29/Dec/2026:13:07:06 +0000] "GET / HTTP/1.1" 502 48)",
          base, UNKNOWN, R"(app - failed 192.0.2.8 - - [29/Dec/2026:13:07:06 +0000] "GET / HTTP/1.1" 502 48)"},
+        // The clients that gunicorn and nginx write behind a Unix socket.
+        {R"( - - [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)", base, UNKNOWN, "GET /old", "", "", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}}},
+        {R"(2026-12-29T13:07:06.123456789Z  - bob [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)", base, UNKNOWN, "GET /old", "", "", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "bob"}}},
+        {R"(2026-12-29T13:07:06.123456789Z unix: - Ann Lee [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)", base, UNKNOWN, "GET /old", "", "unix:", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "Ann Lee"}}},
+        {R"(2026-12-29T13:07:06.123456789Z site.test unix: - bob [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)", base, UNKNOWN, "GET /old", "", "unix:", "",
+         {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "bob"}, {"vhost", "site.test"}}},
         {R"(192.0.2.8 - Ann - Ops [29/Dec/2026:13:07:05 +0000] "GET /old" 503 24)",
          base, UNKNOWN, "GET /old", "", "192.0.2.8", "",
          {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"bytes", "24"}, {"user", "Ann - Ops"}}},
@@ -812,11 +821,11 @@ TEST_F(KnownFormatsTest, EmbeddedAccessLinesKeepTheOuterHeader) {
         EXPECT_FALSE(entry->host);
         EXPECT_TRUE(entry->customFields.empty());
     }
-    for (const std::string tag : {"nginx: ", "192.0.2.20 nginx: "}) {
-        const auto program = parser->parseLine("2026-12-29T13:07:05Z " + tag + request, 1, "f");
+    for (const std::string text : {"nginx: " + request, "192.0.2.20 nginx: " + request, "192.0.2.20 nginx: rejected " + request.substr(12)}) {
+        const auto program = parser->parseLine("2026-12-29T13:07:05Z " + text, 1, "f");
         ASSERT_TRUE(program);
         EXPECT_EQ(program->timestamp, base);
-        EXPECT_EQ(program->message, tag + request);
+        EXPECT_EQ(program->message, text);
     }
     const auto access = parser->parseLine("nginx: " + request, 1, "f");
     ASSERT_TRUE(access);

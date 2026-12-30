@@ -101,7 +101,7 @@ Double-quoted keys and values decode `\"`, `\\`, `\n`, `\t`, `\r` and `\uXXXX`.
 After the first pair, a bare key means `true`. The last value for a repeated key wins. JSON and logfmt share the
 [JSON field rules](#json-input), including errors for missing fields and configured key mappings.
 
-For access logs, `-` means absent. User names can contain spaces, brackets, quotes and even a date, and behind an IP address also ` - `.
+For access logs, `-` means absent, and so does the empty client column that gunicorn writes behind a Unix socket. User names can contain spaces, brackets, quotes and even a date, and behind an IP address also a dash between spaces.
 A leading `docker logs -t` timestamp is stripped before reading the access line, and a
 comma-separated IP list stays together as `host`. In `vhost_combined`, a leading `name:port`
 before an IP address or such a list identifies the virtual host.

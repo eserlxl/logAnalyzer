@@ -154,7 +154,8 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
         list.remove_prefix(list.find_last_of(", \t") + 1);
         // A load balancer can add the client's port: 192.0.2.4:4711
         if (const auto colon = list.find(':'); colon != string_view::npos && digits(list.substr(colon + 1))) list = list.substr(0, colon);
-        return list == "unknown" || isIpAddress(list); // Squid writes "unknown" for a hidden client.
+        // Squid writes "unknown" for a hidden client, nginx "unix:" for one behind a Unix socket.
+        return list == "unknown" || list == "unix:" || isIpAddress(list);
     };
     // nginx writes the addresses of $http_x_forwarded_for with commas: 203.0.113.3, 192.0.2.4
     const auto column = [&] {
@@ -171,9 +172,12 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     auto host = column();
     // docker logs -t puts a timestamp in front.
     const bool docker = host.size() >= 19 && host[10] == 'T' && Utils::parseISO8601(std::string(host));
-    if (docker) host = column();
+    // Gunicorn leaves out the client behind a Unix socket: " - - [...]"
+    if (original.substr(docker ? host.size() + 1 : 0).starts_with(" - ")) host = "-";
+    else if (docker) host = column();
     auto ident = column();
-    if (docker && (endsTag(host) || endsTag(ident))) return false; // The line of a program, not of a container: nginx: 192.0.2.8 - -
+    const auto tag = [&](string_view name) { return endsTag(name) && !address(name); };
+    if (docker && (tag(host) || tag(ident))) return false; // The line of a program, not of a container: nginx: 192.0.2.8 - -
     if (host.empty() || ident.empty() || ident == "|" || names.empty()) return false;
     // The user may contain " [" or " - ", and Apache writes "" for an empty one.
     auto user = names;
