@@ -94,14 +94,14 @@ TEST(AutoTyping, OrderingReadsVersionTagsAndEqualityTellsThemApart) {
     expectQuery("plain = 1.10", entry, false);
     expectQuery("plain != 1.10", entry, true);
     expectQuery("two >= 3.10", entry, true); // Two numbers
-    // What is no version is a text
-    expectQuery("api > v1", entry, true);
+    // What is no version is neither below nor above one
+    expectQuery("api > v1", entry, false);
     expectQuery("api < v1.2.3", entry, false);
     expectQuery("api > 1", entry, false);
     expectQuery("api < 1.9", entry, false);
-    expectQuery("empty < v1.2.3", entry, true);
+    expectQuery("empty < v1.2.3", entry, false);
     expectQuery("two > 1.2.3", entry, false);
-    expectQuery("word > v1.2.3", entry, true);
+    expectQuery("word > v1.2.3", entry, false);
     expectQuery("word > 'velvet'", entry, true);
     expectQuery("twice > '1.9.0'", entry, false);
     expectQuery("twice <= '1.9.0'", entry, false);

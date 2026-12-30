@@ -452,9 +452,8 @@ ErrorCode::Result<bool> evaluateConditionImpl(const FilterCondition& cond,
                         ? *prepared->autoValue : localAuto.emplace(classifyAutoConstant(condValue, cond.op));
 
                     if (const auto* version = std::get_if<Utils::SemanticVersion>(&value)) {
-                        const bool tagged = isTag(bound);
-                        if (const auto field = parseVersion(typedValue(), cond.op, tagged)) return compareValues(*field, *version, cond.op);
-                        if (!tagged) return cond.op == FilterOperator::NOT_EQUALS;
+                        const auto field = parseVersion(typedValue(), cond.op, isTag(bound));
+                        return field ? compareValues(*field, *version, cond.op) : cond.op == FilterOperator::NOT_EQUALS;
                     }
                     if (const auto* address = std::get_if<Utils::IpAddress>(&value)) {
                         auto field = Utils::parseIpAddress(typedValue());
