@@ -442,6 +442,11 @@ std::vector<Example> examples() {
         {"2026-12-29 13:07:05 [826] [billing.db] ERROR down", base, ERROR, "down", "billing.db", "", "826"},
         {"[2026-12-29 13:07:05] billing.api [worker-1] ERROR down", base, ERROR, "down", "billing.api", "", "worker-1"},
         {"2026-12-29 13:07:05 812 com.example.Worker$Task ERROR down", base, ERROR, "down", "com.example.Worker$Task", "", "812"},
+        // These are no names of loggers, so the number in front is no process.
+        {"2026-12-29 13:07:05 812 3.5 ERROR down", base, UNKNOWN, "812 3.5 ERROR down"},
+        {"2026-12-29 13:07:05 812 .db ERROR down", base, UNKNOWN, "812 .db ERROR down"},
+        {"2026-12-29 13:07:05 812 app..db ERROR down", base, UNKNOWN, "812 app..db ERROR down"},
+        {"2026-12-29 13:07:05 +0300 worker one: done", base - 3h, UNKNOWN, "worker one: done"},
         {"2026-12-29 13:07:05 org.foo.Retry$1 425 ERROR lost", base, ERROR, "lost", "org.foo.Retry$1", "", "425"},
         {"2026-12-29 13:07:05 24 支付.网关 ERROR down", base, ERROR, "down", "支付.网关", "", "24"},
         {"[2026-12-29 13:07:05] [main] 支付 ERROR down", base, ERROR, "down", "支付", "", "main"},
@@ -935,7 +940,7 @@ TEST_F(KnownFormatsTest, TimeAndHeaderBoundaries) {
         EXPECT_EQ(Utils::formatTimestamp(entry->timestamp.value(), "%d-%b-%Y"), "28-" + month + "-2026");
     }
     for (const auto line : {"2026-02-29T13:07:05Z INFO x", "2026-12-29T13:07:60 x", "[2026-12-29T13:07:05Z INFO x",
-                            "28-anF-2026 13:07:05 INFO x", "anF 28 13:07:05 host app: x", "Tue DecX29 13:07:05 2026 x",
+                            "28-anF-2026 13:07:05 INFO x", "30-Feb-2026 13:07:05 INFO x", "anF 28 13:07:05 host app: x", "Tue DecX29 13:07:05 2026 x",
                             "2026-12-29 13:07:05. x", "2026-12-29 13:07:05.1234567890 x", "2026/12/29 13:07:05suffix",
                             "2026-12-29T13:07:05+03:60 x", "Dec 32 13:07:05 x", "Tue dec 29 13:07:05 2026 x",
                             "XYZ Dec 29 13:07:05 2026 x", "INFO plain text", "app.ERROR: boom", "[app::error] boom",

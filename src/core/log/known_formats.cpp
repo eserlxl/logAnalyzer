@@ -230,7 +230,7 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     const auto method = word(parts);
     const auto path = word(parts);
     const bool simple = method == "GET" && path.starts_with('/') && parts.empty();
-    if (simple || (!method.empty() && !path.empty() && parts.starts_with("HTTP/") && parts.size() > 5 &&
+    if (simple || (!method.empty() && parts.starts_with("HTTP/") && parts.size() > 5 &&
                    parts.find_first_of(blanks) == string_view::npos)) {
         field("method", method);
         field("path", path);
@@ -346,8 +346,8 @@ bool spacedOffset(string_view zone, size_t length) {
     return timeBoundary(zone.substr(length)) && (minutes == "00" || minutes == "15" || minutes == "30" || minutes == "45");
 }
 
-// Moves a zone from the text to the time. Returns true for an offset such as +03:00.
-bool takeZone(string_view& text, std::string& iso) {
+// Reads the zone behind a time with a year and converts both.
+bool readZonedTime(string_view& text, std::string& iso, Time& time) {
     auto zone = text;
     const bool spaced = take(zone, ' ');
     if (takeUtc(text)) {
@@ -358,9 +358,12 @@ bool takeZone(string_view& text, std::string& iso) {
     } else if (const auto length = offsetLength(zone); length != 0 && (!spaced || spacedOffset(zone, length))) {
         iso += zone.substr(0, length);
         text = zone.substr(length);
-        return true;
+        if (time.kind == TimeKind::Iso) time.kind = TimeKind::IsoWithOffset;
     }
-    return false;
+    const auto parsed = Utils::parseISO8601(iso);
+    if (!parsed) return false;
+    time.value = *parsed;
+    return true;
 }
 
 bool numericTime(string_view& text, Time& time) {
@@ -376,11 +379,7 @@ bool numericTime(string_view& text, Time& time) {
     string_view fraction;
     if (!takeFraction(text, fraction)) return false;
     iso += fraction;
-    if (takeZone(text, iso) && time.kind == TimeKind::Iso) time.kind = TimeKind::IsoWithOffset;
-    const auto parsed = Utils::parseISO8601(iso);
-    if (!parsed) return false;
-    time.value = *parsed;
-    return true;
+    return readZonedTime(text, iso, time);
 }
 
 // 29-Dec-2026 13:07:05, as Tomcat and PHP write it
@@ -393,10 +392,7 @@ bool dayFirstTime(string_view& text, Time& time, bool bracketed) {
     string_view fraction;
     if (!takeFraction(text, fraction)) return false;
     iso += fraction;
-    takeZone(text, iso);
-    const auto parsed = Utils::parseISO8601(iso);
-    if (!parsed) return false;
-    time.value = *parsed;
+    if (!readZonedTime(text, iso, time)) return false;
     time.kind = TimeKind::DayFirst;
     // PHP names the zone inside the brackets. Without a table of zones the time counts as local.
     if (const auto end = text.find_first_of(" \t]", 1);
@@ -429,11 +425,7 @@ bool namedTime(string_view& text, Time& time) {
         auto iso = isoTime(text.substr(0, 4), month, day, clock);
         iso += fraction;
         text.remove_prefix(4);
-        takeZone(text, iso);
-        const auto parsed = Utils::parseISO8601(iso);
-        if (!parsed) return false;
-        time.value = *parsed;
-        return true;
+        return readZonedTime(text, iso, time);
     }
 
     if (!digits(clock.substr(0, 2)) || !digits(clock.substr(3, 2)) || !digits(clock.substr(6, 2))) return false;
@@ -613,14 +605,13 @@ bool qualifiedLogger(string_view name) {
         if (!digits(name.substr(colon + 1))) return false;
         name = name.substr(0, colon);
     }
-    if (!name.contains('.')) return false;
-    bool first = true, start = true;
+    if (!name.contains('.') || digit(name.front())) return false;
+    bool start = true;
     while (!name.empty()) {
         const char c = name.front();
         const auto length = c == '$' || c == '@' ? 1 : Utils::keyCharLength(name);
-        if (!length || (start && (c == '.' || c == '-' || (first && digit(c))))) return false;
+        if (!length || (start && (c == '.' || c == '-'))) return false;
         start = c == '.';
-        first = first && !start;
         name.remove_prefix(length);
     }
     return !start;
