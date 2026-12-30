@@ -162,22 +162,43 @@ TEST(CliKnownFormatsTest, AccessStatusFilterKeepsTheClientAndUser) {
         {.input = "client - Ann - Ops" + request + "site.test:443 192.0.2.8 ident Lee [Ops]" + request +
                   "site.test:443 192.0.2.8 ident -" + request + "192.0.2.8:4711 - Ann Lee" + request +
                   "2026-12-29T13:07:06.123456789Z 192.0.2.8 remote bob" + request +
+                  "info - Ana Lee" + request + "2026-12-29T13:07:06Z info - -" + request +
+                  "ERR:443 192.0.2.1 - jane" + request +
+                  "2026-12-29T13:07:06Z site.test:443 192.0.2.1 remote jane" + request +
+                  "203.0.113.3, 192.0.2.4, 10.0.0.7 - -" + request +
                   "Dec 29 13:07:05 host httpd[41]: web ident Ann" + request + "[ERROR] - 192.0.2.8 - bob" + request});
     ASSERT_EQ(result.exitCode, 0) << result.err;
     EXPECT_EQ(result.err, "");
     EXPECT_EQ(result.out, "HOST,vhost,user,method,path\nclient,\"\",Ann - Ops,GET,/old\n"
                           "192.0.2.8,site.test:443,Lee [Ops],GET,/old\n192.0.2.8,site.test:443,\"\",GET,/old\n"
-                          "192.0.2.8:4711,\"\",Ann Lee,GET,/old\n192.0.2.8,\"\",bob,GET,/old\n");
+                          "192.0.2.8:4711,\"\",Ann Lee,GET,/old\n192.0.2.8,\"\",bob,GET,/old\n"
+                          "info,\"\",Ana Lee,GET,/old\ninfo,\"\",\"\",GET,/old\n"
+                          "192.0.2.1,ERR:443,jane,GET,/old\n192.0.2.1,site.test:443,jane,GET,/old\n"
+                          "\"203.0.113.3, 192.0.2.4, 10.0.0.7\",\"\",\"\",GET,/old\n");
 }
 
 TEST(CliKnownFormatsTest, LevelFilterKeepsErrorsContainingAccessLines) {
     const auto result = runProgram({"-", "--level", "ERROR", "--map-level", "AUDIT=ERROR", "--map-level", "BAD=ERROR",
                                     "--text-format", "{threadId}|{host}|{custom.status}|{message}"},
-        {.input = access + "[AUDIT] rejected " + access + "BAD: " + access + "2026-12-29 13:07:05 [main] ERROR upstream said " + access,
+        {.input = access + "[AUDIT] rejected " + access + "BAD: " + access +
+                  "2026-12-29 13:07:05 [main] ERROR upstream said " + access +
+                  "2026-12-29T13:07:05+00:00 192.0.2.20 proxy[47]: ERROR: rejected " + access +
+                  "2026-12-29T13:07:05+00:00 billing.api - ERROR - " + access +
+                  "2026-12-29T13:07:05Z [main] - ERROR - " + access,
          .env = {"TZ=UTC"}});
     ASSERT_EQ(result.exitCode, 0) << result.err;
     EXPECT_EQ(result.err, "");
-    EXPECT_EQ(result.out, "|||rejected " + access + "|||" + access + "main|||upstream said " + access);
+    EXPECT_EQ(result.out, "|||rejected " + access + "|||" + access + "main|||upstream said " + access +
+                          "|192.0.2.20||rejected " + access + "|||" + access + "main|||" + access);
+
+    const auto mappedIp = runProgram({"-", "--stream", "--map-level", "10.0.0.1=ERROR", "--map-level", "DEAD=ERROR",
+                                      "--expression", "status = 500", "--text-format", "{level}|{host}"},
+        {.input = R"(10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] "GET / HTTP/1.1" 500 12)" "\n"
+                  R"(DEAD:beef::1 joe tom [29/Dec/2026:13:07:06 +0300] "GET / HTTP/1.1" 500 12)" "\n",
+         .env = {"TZ=UTC"}});
+    ASSERT_EQ(mappedIp.exitCode, 0) << mappedIp.err;
+    EXPECT_EQ(mappedIp.err, "");
+    EXPECT_EQ(mappedIp.out, "UNKNOWN|10.0.0.1\nUNKNOWN|DEAD:beef::1\n");
 }
 
 TEST(CliKnownFormatsTest, SyslogSearchIncludesAttachedMessagesWithAndWithoutAHost) {

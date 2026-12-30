@@ -116,7 +116,11 @@ public:
         );
 
     // Disabling also omits access and syslog header keys. The predicate can skip just the message pairs.
-    void setMessageKvParsing(bool enabled, std::function<bool(const LogEntry&)> predicate = {}) {
+    void setMessageKvParsing(bool enabled) {
+        _enableMessageKvParsing = enabled;
+        _messageKvPredicate = {};
+    }
+    void setMessageKvParsing(bool enabled, std::function<bool(const LogEntry&)> predicate) {
         _enableMessageKvParsing = enabled;
         _messageKvPredicate = std::move(predicate);
     }

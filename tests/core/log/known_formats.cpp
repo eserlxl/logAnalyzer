@@ -3,6 +3,7 @@
 
 #include "analyzer/core.h"
 #include "core/log/json_parser.h"
+#include "core/log/known_formats.h"
 #include "core/log/regex_parser_factory.h"
 #include "utils/time.h"
 #include <gtest/gtest.h>
@@ -75,11 +76,43 @@ std::vector<Example> examples() {
          {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
         {"info - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "info", "",
          {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
+        {"info - Ana Lee [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 502 48", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "info", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "Ana Lee"}}},
+        {"ERR:443 192.0.2.1 - jane [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 502 48", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "192.0.2.1", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "jane"}, {"vhost", "ERR:443"}}},
+        {"error: - request of tom [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 502 48", std::nullopt, ERROR,
+         "- request of tom [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 502 48"},
+        {"ERROR - tom [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 502 48", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "ERROR", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
+        {"2026-12-29T13:07:06Z INFO - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "INFO", "", {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}}},
+        {"203.0.113.3, 192.0.2.4, 10.0.0.7 - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 502 48",
+         base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "203.0.113.3, 192.0.2.4, 10.0.0.7", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}}},
+        {"203.0.113.3, 192.0.2.4 - tom [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 502 48",
+         base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "203.0.113.3, 192.0.2.4", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
         {"10.0.0.1 - -  [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "",
          {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
         // docker logs -t
         {"2026-12-29T13:07:06.123456789Z web.example - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 200 7",
          base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "web.example", "", {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
+        {"2026-12-29T13:07:06Z info - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "info", "", {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}}},
+        {"2026-12-29T13:07:06Z info - Ana Lee [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "info", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "Ana Lee"}}},
+        {"2026-12-29T13:07:06Z site.test:443 192.0.2.1 remote jane [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "192.0.2.1", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "jane"}, {"vhost", "site.test:443"}}},
+        {"2026-12-29T13:07:06Z site.test:443 192.0.2.1 - jane [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "192.0.2.1", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "jane"}, {"vhost", "site.test:443"}}},
+        {"2026-12-29T13:07:06Z site.test 192.0.2.1 - jane [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "192.0.2.1", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "jane"}, {"vhost", "site.test"}}},
+        {"2026-12-29T13:07:06Z web01 nginx: 192.0.2.1 - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "web01 nginx: 192.0.2.1 - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48"},
         {"2026-12-29T13:07:06.123456789Z 10.0.0.1 - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 200 7",
          base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "", {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
         {R"(2026-12-29T13:07:06.123456789Z 10.0.0.1 remote Ann Lee [29/Dec/2026:13:07:05 +0000] "GET /old" 503 -)",
@@ -614,6 +647,81 @@ TEST_F(KnownFormatsTest, EmbeddedAccessLinesKeepTheOuterHeader) {
     EXPECT_EQ(php->level, WARNING);
     EXPECT_EQ(php->module, "PHP");
     EXPECT_EQ(php->message, "rejected " + request + " in import.php on line 31");
+
+    const auto proxyErr = parser->parseLine("2026-12-29T13:07:05+00:00 192.0.2.20 proxy[47]: ERROR: rejected " + request, 1, "f");
+    ASSERT_TRUE(proxyErr);
+    EXPECT_EQ(proxyErr->timestamp, base);
+    EXPECT_EQ(proxyErr->level, ERROR);
+    EXPECT_EQ(proxyErr->host, "192.0.2.20");
+    EXPECT_EQ(proxyErr->module, "proxy");
+    EXPECT_EQ(proxyErr->customFields.at("pid"), "47");
+    EXPECT_EQ(proxyErr->message, "rejected " + request);
+
+    const auto proxyPlain = parser->parseLine("2026-12-29T13:07:05+00:00 192.0.2.20 proxy[47]: rejected " + request, 1, "f");
+    ASSERT_TRUE(proxyPlain);
+    EXPECT_EQ(proxyPlain->timestamp, base);
+    EXPECT_EQ(proxyPlain->level, UNKNOWN);
+    EXPECT_EQ(proxyPlain->host, "192.0.2.20");
+    EXPECT_EQ(proxyPlain->module, "proxy");
+    EXPECT_EQ(proxyPlain->customFields.at("pid"), "47");
+    EXPECT_EQ(proxyPlain->message, "rejected " + request);
+
+    const auto loggerErr = parser->parseLine("2026-12-29T13:07:05+00:00 billing.api - ERROR - " + request, 1, "f");
+    ASSERT_TRUE(loggerErr);
+    EXPECT_EQ(loggerErr->timestamp, base);
+    EXPECT_EQ(loggerErr->level, ERROR);
+    EXPECT_EQ(loggerErr->module, "billing.api");
+    EXPECT_EQ(loggerErr->message, request);
+
+    const auto threadErr = parser->parseLine("2026-12-29T13:07:05Z [main] - ERROR - " + request, 1, "f");
+    ASSERT_TRUE(threadErr);
+    EXPECT_EQ(threadErr->timestamp, base);
+    EXPECT_EQ(threadErr->level, ERROR);
+    EXPECT_EQ(threadErr->threadId, "main");
+    EXPECT_EQ(threadErr->message, request);
+
+    const std::string tail = R"([29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)";
+    const auto upperLevel = parser->parseLine("ERROR - request failed " + tail, 1, "f");
+    ASSERT_TRUE(upperLevel);
+    EXPECT_EQ(upperLevel->level, ERROR);
+    EXPECT_EQ(upperLevel->message, "request failed " + tail);
+    const auto bracketLevel = parser->parseLine("[error] - request failed " + tail, 1, "f");
+    ASSERT_TRUE(bracketLevel);
+    EXPECT_EQ(bracketLevel->level, ERROR);
+    EXPECT_EQ(bracketLevel->message, "request failed " + tail);
+    const auto infoEmbedded = parser->parseLine("info - 192.0.2.1 - jane " + tail, 1, "f");
+    ASSERT_TRUE(infoEmbedded);
+    EXPECT_EQ(infoEmbedded->level, INFO);
+    EXPECT_EQ(infoEmbedded->message, "192.0.2.1 - jane " + tail);
+
+    // An address remains the client even when a custom level mapping names it.
+    settings.customLogLevelMappings = {{"10.0.0.1", ERROR}, {"DEAD", ERROR}};
+    auto mapped = RegexLogParserFactory{}.createParser(settings);
+    for (const auto& [line, host] : std::vector<std::pair<std::string, std::string>>{
+             {R"(10.0.0.1 - - [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)", "10.0.0.1"},
+             {R"(10.0.0.1 - Anna - Maria [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)", "10.0.0.1"},
+             {R"(2026-12-29T13:07:05Z 10.0.0.1 - Anna - Maria [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)", "10.0.0.1"},
+             {R"(DEAD:beef::1 - - [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)", "DEAD:beef::1"},
+             {R"(DEAD:beef::1 joe tom [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)", "DEAD:beef::1"},
+             {R"(2026-12-29T13:07:05Z DEAD:beef::1 joe tom [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)", "DEAD:beef::1"}}) {
+        SCOPED_TRACE(line);
+        const auto entry = mapped->parseLine(line, 1, "f");
+        ASSERT_TRUE(entry) << entry.error().message;
+        EXPECT_EQ(entry->level, UNKNOWN);
+        EXPECT_EQ(entry->host, host);
+        EXPECT_EQ(entry->customFields.at("status"), "503");
+    }
+
+    // The 1.0.0 three-argument overload remains addressable as a typed function pointer.
+    bool (*read)(std::string_view, LogEntry&, bool) = KnownFormats::parseAccessLog;
+    LogEntry direct;
+    ASSERT_TRUE(read(R"(web - jane [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 200 4)", direct, true));
+    EXPECT_EQ(direct.host, "web");
+    EXPECT_EQ(direct.customFields.at("user"), "jane");
+    EXPECT_EQ(direct.message, "GET / HTTP/1.1");
+    LogEntry bare;
+    ASSERT_TRUE(read(R"(web - jane [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 200 4)", bare, false));
+    EXPECT_TRUE(bare.customFields.empty());
 }
 
 TEST_F(KnownFormatsTest, TimeAndHeaderBoundaries) {

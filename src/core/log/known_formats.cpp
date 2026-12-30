@@ -68,6 +68,22 @@ bool keyStart(char c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '@';
 }
 
+bool capitals(string_view name) {
+    bool upper = false;
+    for (const char c : name) {
+        if (c >= 'a' && c <= 'z') return false;
+        if (c >= 'A' && c <= 'Z') upper = true;
+    }
+    return upper;
+}
+
+// sshd[812]: or kernel:, but not the address 2001:db8::
+bool endsTag(string_view text) { return text.size() > 1 && text.ends_with(':') && !text.ends_with("::"); }
+
+bool isIpAddress(string_view s) {
+    return s.size() < 46 && (s.contains('.') || s.contains(':')) && Utils::parseIpAddress(std::string(s));
+}
+
 int monthNumber(string_view name) {
     constexpr string_view names[]{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     const auto it = std::ranges::find(names, name);
@@ -87,8 +103,6 @@ std::string isoTime(string_view year, int month, string_view day, string_view cl
     return iso;
 }
 
-bool hasOuterHeader(string_view line, string_view host, const LevelMappings& levels);
-
 } // namespace
 
 bool startsJsonObject(std::string_view line) {
@@ -98,45 +112,59 @@ bool startsJsonObject(std::string_view line) {
     return line.starts_with('"') || line.starts_with('}');
 }
 
+bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields) {
+    return parseAccessLog(line, entry, customFields, {});
+}
+
 bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, const LevelMappings& levels) {
-    auto original = line;
-    auto host = word(line);
-    const auto ident = word(line);
-    if (host.empty() || ident.empty() || ident == "|") return false;
-    // The user may contain " [" or " - ", and Apache writes "" for an empty one.
-    string_view user;
+    const auto original = line;
+    string_view names;
     for (auto pos = line.find('['); pos != string_view::npos; pos = line.find('[', pos + 1)) {
         const auto date = line.substr(pos + 1);
         if (pos == 0 || !blanks.contains(line[pos - 1]) || date.size() < 27 || date[2] != '/' || date[6] != '/' ||
             date[11] != ':' || date[17] != ':' || date[20] != ' ' || (date[21] != '+' && date[21] != '-') || date[26] != ']') continue;
-        user = line.substr(0, line.find_last_not_of(blanks, pos - 1) + 1);
+        names = line.substr(0, line.find_last_not_of(blanks, pos - 1) + 1);
         line = date;
         break;
     }
+    auto host = word(names);
+    // docker logs -t puts a timestamp in front.
+    const bool docker = host.size() >= 19 && host[10] == 'T' && Utils::parseISO8601(std::string(host));
+    if (docker) host = word(names);
+    // nginx writes the addresses of $http_x_forwarded_for with commas: 203.0.113.3, 192.0.2.4
+    auto last = host;
+    while (last.ends_with(',') && isIpAddress(last.substr(0, last.size() - 1))) last = word(names);
+    host = {host.data(), static_cast<size_t>(last.data() + last.size() - host.data())};
+    const auto ident = word(names);
+    if (host.empty() || ident.empty() || ident == "|" || names.empty()) return false;
     // A date after an open quote belongs to a request or an agent.
     bool quote = false;
-    for (size_t i = 0; i < user.size(); ++i) {
-        if (user[i] == '\\') ++i;
-        else if (user[i] == '"') quote = !quote;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (names[i] == '\\') ++i;
+        else if (names[i] == '"') quote = !quote;
     }
-    if (user.empty() || quote) return false;
-    auto rest = user;
-    const auto third = word(rest);
-    // docker logs -t puts a timestamp in the same position as Apache's virtual host.
-    const bool docker = !rest.empty() && host.size() >= 19 && host[10] == 'T' &&
-                        (third == "-" || Utils::parseIpAddress(std::string(ident))) && Utils::parseISO8601(std::string(host));
-    if (docker) word(original);
-    // A header leaves a longer message, so in "info - - [" the first word is the host.
-    const bool plain = ident == "-" && rest.empty();
-    if (!plain && hasOuterHeader(original, docker ? ident : host, levels)) return false;
+    if (quote) return false;
+    // The user may contain " [" or " - ", and Apache writes "" for an empty one.
+    auto user = names;
+    const auto third = word(names);
+    const auto address = [&] { return isIpAddress(last); };
     const auto colon = host.find(':');
-    string_view vhost = "-";
     // An address after name:port is the client. In 192.0.2.7:4711 - jane doe the port is the client's.
-    if (!rest.empty() && (docker || third == "-" || (colon != string_view::npos && colon != 0 && digits(host.substr(colon + 1)) &&
-                                                     Utils::parseIpAddress(std::string(ident))))) {
-        if (!docker) vhost = host;
-        host = ident;
-        user = rest;
+    const bool vhostPort = !names.empty() && colon != string_view::npos && colon != 0 && digits(host.substr(colon + 1)) && isIpAddress(ident);
+    // A name, a dash and a user are an access line, but in "ERROR - request failed [" the first word is a level.
+    const bool plain = ident == "-" && (names.empty() || !(user.contains(" - ") || string_view("[<(").contains(host.front()) ||
+                                                           host.contains('|') || endsTag(host) || capitals(host)));
+    if (!plain && !vhostPort && (docker || !address())) {
+        LogEntry header;
+        if (parseLevelAndTime(original, levels, header, false) &&
+            (!docker || header.module || (!address() && header.level != LogLevel::UNKNOWN))) return false;
+    }
+    string_view vhost = "-";
+    if (!names.empty() && (vhostPort || third == "-")) {
+        vhost = std::exchange(host, ident);
+        user = names;
+    } else if (docker && ident != "-" && !address()) {
+        return false;
     }
 
     // 29/Dec/2026:13:07:06 +0300]
@@ -440,15 +468,6 @@ std::optional<Time> takeTime(string_view& line) {
     return time;
 }
 
-bool capitals(string_view name) {
-    bool upper = false;
-    for (const char c : name) {
-        if (c >= 'a' && c <= 'z') return false;
-        if (c >= 'A' && c <= 'Z') upper = true;
-    }
-    return upper;
-}
-
 struct Level {
     LogLevel value;
     string_view module;
@@ -544,8 +563,23 @@ void applyLevel(const Level& level, LogEntry& entry) {
     entry.message = level.message;
 }
 
-// sshd[812]: or kernel:, but not the address 2001:db8::
-bool endsTag(string_view text) { return text.size() > 1 && text.ends_with(':') && !text.ends_with("::"); }
+bool qualifiedLogger(string_view name) {
+    if (const auto colon = name.rfind(':'); colon != string_view::npos) {
+        if (!digits(name.substr(colon + 1))) return false;
+        name = name.substr(0, colon);
+    }
+    if (!name.contains('.')) return false;
+    bool first = true, start = true;
+    while (!name.empty()) {
+        const char c = name.front();
+        const auto length = c == '$' || c == '@' ? 1 : Utils::keyCharLength(name);
+        if (!length || (start && (c == '.' || c == '-' || (first && digit(c))))) return false;
+        start = c == '.';
+        first = first && !start;
+        name.remove_prefix(length);
+    }
+    return !start;
+}
 
 std::optional<Level> applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry);
 
@@ -691,24 +725,6 @@ bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& ent
     return true;
 }
 
-bool qualifiedLogger(string_view name) {
-    if (const auto colon = name.rfind(':'); colon != string_view::npos) {
-        if (!digits(name.substr(colon + 1))) return false;
-        name = name.substr(0, colon);
-    }
-    if (!name.contains('.')) return false;
-    bool first = true, start = true;
-    while (!name.empty()) {
-        const char c = name.front();
-        const auto length = c == '$' || c == '@' ? 1 : Utils::keyCharLength(name);
-        if (!length || (start && (c == '.' || c == '-' || (first && digit(c))))) return false;
-        start = c == '.';
-        first = first && !start;
-        name.remove_prefix(length);
-    }
-    return !start;
-}
-
 std::optional<Level> applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry) {
     // PostgreSQL names the zone before the process: CET [812]. Some names have several offsets, so the time counts as local.
     constexpr string_view zones[]{
@@ -792,14 +808,6 @@ std::optional<Level> phpLevel(string_view text, const LevelMappings& levels) {
     skipBlanks(text);
     const auto mapped = levels.find(std::string(kind->first.substr(4, kind->first.find(':') - 4)));
     return Level{mapped == levels.end() ? kind->second : mapped->second, "PHP", text, true, false};
-}
-
-bool hasOuterHeader(string_view line, string_view host, const LevelMappings& levels) {
-    if (digit(host.front()) && host.find('.') < 4) return false;
-    if (host.find(':') <= 4 && Utils::parseIpAddress(std::string(host))) return false;
-    if (takeTime(line) || phpLevel(line, levels)) return true;
-    auto level = readLevel(line, levels, TimeKind::None);
-    return level && (level->explicitLevel || takeTime(level->message));
 }
 
 } // namespace

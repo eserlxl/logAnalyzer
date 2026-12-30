@@ -101,7 +101,9 @@ After the first pair, a bare key means `true`. The last value for a repeated key
 [JSON field rules](#json-input), including errors for missing fields and configured key mappings.
 
 For access logs, `-` means absent. User names can contain spaces, dashes and brackets.
-In `vhost_combined`, a leading `name:port` identifies the virtual host.
+A leading `docker logs -t` timestamp is stripped before reading the access line, and a
+comma-separated IP list in front stays together as `host`. In `vhost_combined`, a leading
+`name:port` before an IP address identifies the virtual host.
 When IDENT has a value, the client between the virtual host and IDENT must be an IP address.
 The reader extracts the method and path from a versioned HTTP request or a simple `GET /path`.
 The path includes the query string. The request keeps its escapes and contributes no message pairs.

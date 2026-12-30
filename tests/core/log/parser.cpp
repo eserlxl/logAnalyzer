@@ -1796,3 +1796,16 @@ TEST(LogParserTest, ParseLineHandlesSubSliceStringViewWithoutNullTermination) {
     EXPECT_EQ(result->level, LogLevel::INFO);
     EXPECT_EQ(result->message, "sliced message");
 }
+
+TEST(LogParserTest, MessageKvParsingSingleArgOverloadRemainsAddressable) {
+    auto parser = DefaultLogParser::create(LogAnalyzerSettings{}).value();
+    void (DefaultLogParser::*toggle)(bool) = &DefaultLogParser::setMessageKvParsing;
+    (parser.get()->*toggle)(false);
+    const auto off = parser->parseLine("2026-12-29 13:07:05 INFO: a=1", 1, "app.log");
+    ASSERT_TRUE(off);
+    EXPECT_TRUE(off->customFields.empty());
+    (parser.get()->*toggle)(true);
+    const auto on = parser->parseLine("2026-12-29 13:07:05 INFO: a=1", 2, "app.log");
+    ASSERT_TRUE(on);
+    EXPECT_EQ(on->customFields.at("a"), "1");
+}
