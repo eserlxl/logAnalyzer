@@ -77,6 +77,15 @@ bool capitals(string_view name) {
     return upper;
 }
 
+// Whether a text in double quotes starts here and goes on behind the end
+bool openQuote(string_view text) {
+    for (auto start = text.find('"'); start != string_view::npos; start = text.find('"')) {
+        text.remove_prefix(start);
+        if (!quoted(text)) return true;
+    }
+    return false;
+}
+
 // sshd[812]: or kernel:, but not the address 2001:db8::
 bool endsTag(string_view text) { return text.size() > 1 && text.ends_with(':') && !text.ends_with("::"); }
 
@@ -554,7 +563,7 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
         }
     }
     const auto label = Utils::trim(std::string(name));
-    if (label.empty()) return std::nullopt;
+    if (label.empty() || openQuote(module)) return std::nullopt; // {"msg": "local.ERROR: closed", "level": "info"}
     auto value = Utils::findLogLevel(label, levels, Config::logLevelMap());
     // MySQL and PostgreSQL use these names for information. Elsewhere they are ordinary words.
     if (!value && afterTime && (bracket == 0 ? label == "Note" || label == "System" : label == "LOG" && text.starts_with(':'))) {
@@ -636,8 +645,9 @@ bool syslogHeader(string_view text, const Time& time, const LevelMappings& level
     if (text.empty() || (!yearless && kind != TimeKind::Iso && kind != TimeKind::IsoWithOffset)) return false;
     const auto takeTag = [&](bool first) {
         auto tag = text.substr(0, text.find_first_of(blanks));
-        // An entry in JSON or logfmt has no program: {"msg":"nginx[9]: ready"}
-        if (tag.starts_with('[') || tag.substr(0, tag.find(':')).contains('"')) return false;
+        // An entry in JSON or logfmt has no program: {"msg":"nginx[9]: ready"}, msg=worker[9]: level=info
+        const auto name = tag.substr(0, tag.find(':'));
+        if (tag.starts_with('[') || name.contains('"') || (first && !yearless && name.contains('='))) return false;
         // A PID ends the tag even in nginx:1.27[9]:ready.
         auto end = tag.find("]:");
         // macOS: com.apple.xpc.launchd[1] (com.apple.mdworker[812]): Service exited
@@ -742,7 +752,7 @@ bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& ent
     const auto end = first.rfind("]:");
     const auto start = first.rfind(":[", end);
     const auto split = first.substr(0, start).rfind(':');
-    if (end == string_view::npos || start == string_view::npos || split == string_view::npos) return false;
+    if (end == string_view::npos || start == string_view::npos || split == string_view::npos || first.contains('"')) return false;
     auto client = first.substr(0, split), account = first.substr(split + 1, start - split - 1);
     const auto pid = first.substr(start + 2, end - start - 2);
     if (client.empty() && account == "@") account = {}; // A background process has no user and no database.
@@ -795,12 +805,13 @@ std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMapp
         } else {
             name = text.substr(0, text.find_first_of(blanks));
             name = name.substr(0, name.find('|'));
-            // In msg="retry ERROR: x" level=info the open quote starts a text, so its ERROR is not the level.
-            if (name.empty() || name.size() == text.size() || std::ranges::count(name, '"') % 2 != 0) break;
+            if (name.empty() || name.size() == text.size()) break;
             text.remove_prefix(name.size());
             tag = name.size() > 1 && name.ends_with(':');
             if (tag) name.remove_suffix(1);
         }
+        // In msg="retry ERROR: x" level=info the open quote starts a text, so its ERROR is not the level.
+        if (openQuote(name)) break;
         // Two words without a separator are a header only if they are an ID and a dotted logger.
         if (!grouped && bare && !(digits(name) ? qualifiedLogger(names[0]) : digits(names[0]) && (tag || qualifiedLogger(name)))) break;
         const bool threadOnly = digits(names[0]) || (firstGrouped && !afterBracket);
