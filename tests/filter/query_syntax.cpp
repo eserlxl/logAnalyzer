@@ -172,6 +172,18 @@ TEST(QuerySyntax, RoundTripPreservesCustomFieldNames) {
     EXPECT_TRUE(parseQuery("'request id' = x").error().message.contains(R"(custom."request id")"));
 }
 
+TEST(QuerySyntax, PrintedFieldFollowsAnEditedCondition) {
+    auto condition = FilterCondition::createCustomString("user", FilterOperator::EQUALS, "ok", true);
+    ASSERT_TRUE(condition);
+    condition->field = LogEntryField::MESSAGE;
+    const auto printed = FilterExpression(*condition).toString();
+    EXPECT_EQ(printed, R"(MESSAGE EQUALS "ok")");
+    const auto parsed = parseQuery(printed);
+    ASSERT_TRUE(parsed);
+    EXPECT_TRUE(parsed->validate());
+    EXPECT_EQ(parsed->evaluate(LogEntry{.message = "ok", .customFields = {{"user", "other"}}}), true);
+}
+
 TEST(QuerySyntax, RoundTripDistinguishesAutoAndQuotedLiterals) {
     LogEntry entry;
     entry.customFields = {{"code", "007"}, {"flag", "TRUE"}, {"ratio", "-0.25"}};

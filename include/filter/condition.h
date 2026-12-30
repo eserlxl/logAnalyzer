@@ -85,6 +85,10 @@ inline bool isCaseInsensitiveOperator(FilterOperator op) {
            op == FilterOperator::STARTS_WITH_I || op == FilterOperator::ENDS_WITH_I;
 }
 
+inline std::string customFieldMismatch(const std::string& field) {
+    return "'customField' needs the field \"CUSTOM\", not \"" + field + "\".";
+}
+
 // Refuses an operator that the type cannot apply: it would fail for every entry.
 inline ErrorCode::Result<void> validateOperator(FilterValueType type, FilterOperator op) {
     const bool equality = op == FilterOperator::EQUALS || op == FilterOperator::NOT_EQUALS;
@@ -275,8 +279,12 @@ struct FilterCondition {
     }
 
     ErrorCode::Result<void> validate() const {
-        if (field == LogEntryField::CUSTOM && (!customField || customField->empty())) {
+        const bool hasKey = customField && !customField->empty();
+        if (field == LogEntryField::CUSTOM && !hasKey) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "Custom field name cannot be empty."));
+        }
+        if (field != LogEntryField::CUSTOM && hasKey) {
+            return std::unexpected(ErrorCode::Error(Code::InvalidArgument, detail::customFieldMismatch(Utils::logEntryFieldToString(field))));
         }
         if (field == LogEntryField::RAW) {
             return std::unexpected(ErrorCode::Error(Code::InvalidArgument, "RAW is a field of exports only."));
@@ -438,8 +446,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
             return std::unexpected(makeError(Code::InvalidArgument, "Custom field name cannot be empty.", current_path, "customField"));
         }
         if (!Utils::caseInsensitiveEquals(fieldStr, "CUSTOM") && fieldStr != *custom) {
-            return std::unexpected(makeError(Code::InvalidArgument, "'customField' needs the field \"CUSTOM\", not \"" + fieldStr + "\".",
-                                             current_path, "customField"));
+            return std::unexpected(makeError(Code::InvalidArgument, detail::customFieldMismatch(fieldStr), current_path, "customField"));
         }
         fc.field = LogEntryField::CUSTOM;
         fc.customField = std::move(*custom);

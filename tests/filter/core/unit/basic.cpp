@@ -197,6 +197,31 @@ TEST_F(FilterTest, UnknownFieldEnumIsDistinctFromACustomKey) {
     EXPECT_EQ(level->evaluate(entry), true);
 }
 
+TEST_F(FilterTest, StandardFieldsRejectLeftoverCustomKeys) {
+    auto condition = FilterCondition::createCustomString("user", FilterOperator::EQUALS, "ok", true);
+    ASSERT_TRUE(condition);
+    EXPECT_TRUE(condition->validate());
+    condition->field = LogEntryField::MESSAGE;
+    const auto result = condition->validate();
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, Code::InvalidArgument);
+    EXPECT_EQ(result.error().message, R"('customField' needs the field "CUSTOM", not "MESSAGE".)");
+    EXPECT_FALSE(FilterExpression(*condition).validate());
+
+    auto json = nlohmann::json(*condition);
+    json["customField"] = "user";
+    FilterCondition loaded;
+    const auto invalid = from_json(json, loaded);
+    ASSERT_FALSE(invalid);
+    EXPECT_EQ(invalid.error().message, result.error().message);
+    EXPECT_EQ(invalid.error().jsonPath, "/customField");
+
+    condition->customField = "";
+    EXPECT_TRUE(condition->validate());
+    ASSERT_TRUE(from_json(nlohmann::json(*condition), loaded));
+    EXPECT_TRUE(loaded.validate());
+}
+
 TEST_F(FilterTest, PresenceAndListsRejectUnknownValueTypes) {
     const auto field = LogEntryField::MESSAGE;
     EXPECT_FALSE(FilterCondition::createTyped(field, FilterOperator::IS_PRESENT, "", FilterValueType::UNKNOWN));
