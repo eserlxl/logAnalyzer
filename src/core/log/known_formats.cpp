@@ -81,7 +81,7 @@ std::string isoTime(string_view year, int month, string_view day, string_view cl
     return iso;
 }
 
-bool hasOuterHeader(string_view line);
+bool hasOuterHeader(string_view line, string_view host, const LevelMappings& levels);
 
 } // namespace
 
@@ -92,8 +92,8 @@ bool startsJsonObject(std::string_view line) {
     return line.starts_with('"') || line.starts_with('}');
 }
 
-bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields) {
-    const auto original = line;
+bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, const LevelMappings& levels) {
+    auto original = line;
     auto host = word(line);
     const auto ident = word(line);
     if (host.empty() || ident.empty() || ident == "|") return false;
@@ -117,13 +117,17 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields) {
     auto rest = user;
     const auto third = word(rest);
     // docker logs -t puts a timestamp in the same position as Apache's virtual host.
-    const bool docker = third == "-" && !rest.empty() && host.size() >= 19 && host[10] == 'T' && Utils::parseISO8601(std::string(host));
-    if (ident != "-" && !docker && hasOuterHeader(original)) return false;
+    const bool docker = !rest.empty() && host.size() >= 19 && host[10] == 'T' &&
+                        (third == "-" || Utils::parseIpAddress(std::string(ident))) && Utils::parseISO8601(std::string(host));
+    if (docker) word(original);
+    // A header leaves a longer message, so in "info - - [" the first word is the host.
+    const bool plain = ident == "-" && rest.empty();
+    if (!plain && hasOuterHeader(original, docker ? ident : host, levels)) return false;
     const auto colon = host.find(':');
     string_view vhost = "-";
     // An address after name:port is the client. In 192.0.2.7:4711 - jane doe the port is the client's.
-    if (!rest.empty() && (third == "-" || (colon != string_view::npos && colon != 0 && digits(host.substr(colon + 1)) &&
-                                           Utils::parseIpAddress(std::string(ident))))) {
+    if (!rest.empty() && (docker || third == "-" || (colon != string_view::npos && colon != 0 && digits(host.substr(colon + 1)) &&
+                                                     Utils::parseIpAddress(std::string(ident))))) {
         if (!docker) vhost = host;
         host = ident;
         user = rest;
@@ -529,12 +533,6 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
     return Level{*value, module, text, explicitLevel, adjacentColon};
 }
 
-bool hasOuterHeader(string_view line) {
-    if (takeTime(line)) return true;
-    const auto level = readLevel(line, {}, TimeKind::None);
-    return level && level->explicitLevel;
-}
-
 void applyLevel(const Level& level, LogEntry& entry) {
     entry.level = level.value;
     if (!level.module.empty() && !entry.module) entry.module = level.module;
@@ -699,20 +697,25 @@ void applicationHeader(string_view text, const Time& time, const LevelMappings& 
 }
 
 // PHP Fatal error:  Uncaught Error: boom
-bool phpMessage(string_view text, const LevelMappings& levels, LogEntry& entry) {
+std::optional<Level> phpLevel(string_view text, const LevelMappings& levels) {
     constexpr std::pair<string_view, LogLevel> kinds[]{
         {"PHP Fatal error: ", LogLevel::FATAL}, {"PHP Recoverable fatal error: ", LogLevel::ERROR},
         {"PHP Parse error: ", LogLevel::ERROR}, {"PHP Warning: ", LogLevel::WARNING},
         {"PHP Notice: ", LogLevel::INFO}, {"PHP Deprecated: ", LogLevel::INFO}};
     const auto kind = std::ranges::find_if(kinds, [&](const auto& known) { return text.starts_with(known.first); });
-    if (kind == std::end(kinds)) return false;
+    if (kind == std::end(kinds)) return std::nullopt;
     text.remove_prefix(kind->first.size());
     skipBlanks(text);
     const auto mapped = levels.find(std::string(kind->first.substr(4, kind->first.find(':') - 4)));
-    entry.level = mapped == levels.end() ? kind->second : mapped->second;
-    entry.module = "PHP";
-    entry.message = text;
-    return true;
+    return Level{mapped == levels.end() ? kind->second : mapped->second, "PHP", text, true, false};
+}
+
+bool hasOuterHeader(string_view line, string_view host, const LevelMappings& levels) {
+    if (digit(host.front()) && host.find('.') < 4) return false;
+    if (host.find(':') <= 4 && Utils::parseIpAddress(std::string(host))) return false;
+    if (takeTime(line) || phpLevel(line, levels)) return true;
+    auto level = readLevel(line, levels, TimeKind::None);
+    return level && (level->explicitLevel || takeTime(level->message));
 }
 
 } // namespace
@@ -724,13 +727,18 @@ bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEn
         if (postgresHeader(line, levels, entry)) return true;
         if (const auto level = readLevel(line, levels, time->kind, time->marked)) {
             applyLevel(*level, entry);
-        } else if (!phpMessage(line, levels, entry) && !syslogHeader(line, time->kind, levels, entry, customFields)) {
+        } else if (const auto php = phpLevel(line, levels)) {
+            applyLevel(*php, entry);
+        } else if (!syslogHeader(line, time->kind, levels, entry, customFields)) {
             applicationHeader(line, *time, levels, entry);
         }
         return true;
     }
 
-    if (phpMessage(line, levels, entry)) return true;
+    if (const auto php = phpLevel(line, levels)) {
+        applyLevel(*php, entry);
+        return true;
+    }
     const bool padded = skipBlanks(line);
     const auto level = readLevel(line, levels, TimeKind::None);
     if (!level) return false;

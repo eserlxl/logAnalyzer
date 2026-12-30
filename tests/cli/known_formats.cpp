@@ -153,12 +153,24 @@ TEST(CliKnownFormatsTest, AccessStatusFilterKeepsTheClientAndUser) {
     const auto result = runProgram({"-", "--stream", "--expression", "status >= 500", "--format", "csv",
                                      "--csv-fields", "host,vhost,user,method,path"},
         {.input = "client - Ann - Ops" + request + "site.test:443 192.0.2.8 ident Lee [Ops]" + request +
-                  "site.test:443 192.0.2.8 ident -" + request + "192.0.2.8:4711 - Ann Lee" + request + "Dec 29 13:07:05 host httpd[41]: web ident Ann" + request});
+                  "site.test:443 192.0.2.8 ident -" + request + "192.0.2.8:4711 - Ann Lee" + request +
+                  "2026-12-29T13:07:06.123456789Z 192.0.2.8 remote bob" + request +
+                  "Dec 29 13:07:05 host httpd[41]: web ident Ann" + request + "[ERROR] - 192.0.2.8 - bob" + request});
     ASSERT_EQ(result.exitCode, 0) << result.err;
     EXPECT_EQ(result.err, "");
     EXPECT_EQ(result.out, "HOST,vhost,user,method,path\nclient,\"\",Ann - Ops,GET,/old\n"
                           "192.0.2.8,site.test:443,Lee [Ops],GET,/old\n192.0.2.8,site.test:443,\"\",GET,/old\n"
-                          "192.0.2.8:4711,\"\",Ann Lee,GET,/old\n");
+                          "192.0.2.8:4711,\"\",Ann Lee,GET,/old\n192.0.2.8,\"\",bob,GET,/old\n");
+}
+
+TEST(CliKnownFormatsTest, LevelFilterKeepsErrorsContainingAccessLines) {
+    const auto result = runProgram({"-", "--level", "ERROR", "--map-level", "AUDIT=ERROR", "--map-level", "BAD=ERROR",
+                                    "--text-format", "{threadId}|{host}|{custom.status}|{message}"},
+        {.input = access + "[AUDIT] rejected " + access + "BAD: " + access + "2026-12-29 13:07:05 [main] ERROR upstream said " + access,
+         .env = {"TZ=UTC"}});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.err, "");
+    EXPECT_EQ(result.out, "|||rejected " + access + "|||" + access + "main|||upstream said " + access);
 }
 
 TEST(CliKnownFormatsTest, SyslogSearchIncludesAttachedMessagesWithAndWithoutAHost) {

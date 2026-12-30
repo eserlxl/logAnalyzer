@@ -73,11 +73,17 @@ std::vector<Example> examples() {
          {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}, {"user", "joe"}, {"user_agent", "curl"}, {"vhost", "www.example.org:443"}}},
         {"10.0.0.1 joe - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "",
          {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
+        {"info - - [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "info", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
         {"10.0.0.1 - -  [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "",
          {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
         // docker logs -t
+        {"2026-12-29T13:07:06.123456789Z web.example - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 200 7",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "web.example", "", {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
         {"2026-12-29T13:07:06.123456789Z 10.0.0.1 - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 200 7",
          base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "", {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
+        {R"(2026-12-29T13:07:06.123456789Z 10.0.0.1 remote Ann Lee [29/Dec/2026:13:07:05 +0000] "GET /old" 503 -)",
+         base, UNKNOWN, "GET /old", "", "10.0.0.1", "", {{"method", "GET"}, {"path", "/old"}, {"status", "503"}, {"user", "Ann Lee"}}},
         {"10.0.0.1 - - [29/Dec/2026:13:07:06 +0300] \"SSH-2.0-Go x y\" 400 0", base - 3h + 1s, UNKNOWN, "SSH-2.0-Go x y", "", "10.0.0.1", "",
          {{"status", "400"}, {"bytes", "0"}}},
         {"time=2026-12-29T13:07:05Z level=error msg=\"boom \\\"now\\\"\" code=7",
@@ -473,6 +479,28 @@ TEST_F(KnownFormatsTest, WebQuotesStayLiteralAndMissingValuesStayAbsent) {
     EXPECT_EQ(simple->customFields.at("method"), "GET");
     EXPECT_EQ(simple->customFields.at("path"), "/old?a=b");
     EXPECT_FALSE(parser->parseLine(R"(host - user [bad] "GET /" 400 0 "-" "agent [29/Dec/2026:13:07:05 +0000] "GET /" 503 1)", 4, "f"));
+}
+
+TEST_F(KnownFormatsTest, EmbeddedAccessLinesKeepTheOuterHeader) {
+    auto parser = RegexLogParserFactory{}.createParser(settings);
+    const std::string request = R"(192.0.2.8 - bob [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)";
+    for (const std::string prefix : {"[ERROR] - ", "ERROR 2026-12-29 13:07:05 ", "2026-12-29T13:07:05Z ERROR - ",
+                                     "2026-12-29T13:07:05Z - ERROR - "}) {
+        SCOPED_TRACE(prefix);
+        const auto entry = parser->parseLine(prefix + request, 1, "f");
+        ASSERT_TRUE(entry) << entry.error().message;
+        if (prefix.starts_with('[')) EXPECT_FALSE(entry->timestamp);
+        else EXPECT_EQ(entry->timestamp, base);
+        EXPECT_EQ(entry->level, ERROR);
+        EXPECT_EQ(entry->message, request);
+        EXPECT_FALSE(entry->host);
+        EXPECT_TRUE(entry->customFields.empty());
+    }
+    const auto php = parser->parseLine("PHP Warning:  rejected " + request + " in import.php on line 31", 1, "f");
+    ASSERT_TRUE(php);
+    EXPECT_EQ(php->level, WARNING);
+    EXPECT_EQ(php->module, "PHP");
+    EXPECT_EQ(php->message, "rejected " + request + " in import.php on line 31");
 }
 
 TEST_F(KnownFormatsTest, TimeAndHeaderBoundaries) {

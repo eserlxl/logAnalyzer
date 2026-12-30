@@ -216,7 +216,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
             };
             LogEntry entry;
             const bool json = KnownFormats::startsJsonObject(firstLine);
-            const bool access = !json && KnownFormats::parseAccessLog(firstLine, entry, _enableMessageKvParsing);
+            const bool access = !json && KnownFormats::parseAccessLog(firstLine, entry, _enableMessageKvParsing, customLevelMappings);
             auto pairs = json || access ? std::nullopt : KnownFormats::parseLogfmt(firstLine);
             if (json || (pairs && jsonParser->holdsEntry(*pairs))) {
                 auto result = json ? jsonParser->parseLineInternal(firstLine, lineNumber, sourceFile)
