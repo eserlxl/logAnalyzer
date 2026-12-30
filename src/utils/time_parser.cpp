@@ -5,7 +5,9 @@
 #include "core/log/parser_utils.h"
 #include "utils/string.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <cstdlib>
 #include <format>
 #include <iomanip>
 #include <locale>
@@ -234,11 +236,31 @@ readOffsetTime(const std::string& text, const std::string& format, size_t zone, 
 }
 
 bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time, bool dateOnly = false) {
+    // Neighbouring lines of a log share their minute, and the search for its place in the zone takes longer than the rest of a line.
+    // Since 1972 no zone has changed its clocks within a minute.
+    using Minute = std::array<int, 6>;
+    thread_local struct {
+        Minute minute{-1};
+        std::optional<std::string> zone;
+        std::time_t start = 0;
+    } last;
+    const Minute minute{utc, original.tm_year, original.tm_mon, original.tm_mday, original.tm_hour, original.tm_min};
+    std::optional<std::string_view> zone;
+    if (const char* name = utc ? nullptr : std::getenv("TZ")) zone = name;
+    if (minute == last.minute && zone == last.zone && original.tm_sec < 60) {
+        time = last.start + original.tm_sec;
+        return true;
+    }
+    const auto keep = [&] {
+        if (original.tm_year > 72) last = {minute, std::optional<std::string>(zone), time - original.tm_sec};
+        return true;
+    };
+
     std::tm tm = original;
     tm.tm_wday = -1;
     const std::time_t asUtc = time = portable_timegm(&tm);
     if (time == static_cast<std::time_t>(-1) && tm.tm_wday == -1) return false;
-    if (utc) return isTmValid(original, tm);
+    if (utc) return isTmValid(original, tm) && keep();
 
     // When the clocks went back, a time occurs twice, and the offset to UTC of the day before finds the earlier one.
     // mktime and localtime are slow without the variable TZ: they check the file of the system's time zone in every call.
@@ -248,7 +270,7 @@ bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time, 
         if (!localtime_r(&beside, &local)) return false;
         time = asUtc - local.tm_gmtoff;
         if (!localtime_r(&time, &tm)) return false;
-        if (isTmValid(original, tm)) return true;
+        if (isTmValid(original, tm)) return keep();
     }
     // The clocks skipped this time. A day without a midnight starts at the change.
     if (dateOnly && detail::sameDate(original, tm)) return true;

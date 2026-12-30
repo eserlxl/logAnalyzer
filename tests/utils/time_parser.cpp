@@ -16,6 +16,7 @@
 #include <ctime>
 #include <format>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -415,6 +416,35 @@ TEST(TimeParserWithFormats, RepeatedHourUsesEarlierInstantAfterEitherSideOfTrans
     EXPECT_EQ(Utils::parseTime("2026-10-25 03:00:00"), first + 2h);
     EXPECT_FALSE(Utils::parseTime("2026-03-29 02:30:00"));
     EXPECT_FALSE(Utils::parseTimeWithFormats("29/Mar/2026 02:30", {"%d/%b/%Y %H:%M"}));
+}
+
+TEST(TimeParserWithFormats, TimesOfOneMinuteGetTheInstantsOfSingleTimes) {
+    // This thread can reuse the minute of the time before. A new thread has none.
+    const auto alone = [](const std::string& text) {
+        std::optional<ErrorCode::Result<std::chrono::system_clock::time_point>> result;
+        std::thread([&] { result = Utils::parseTime(text); }).join();
+        return *result;
+    };
+    for (const auto& [zone, day] : {std::pair{"Europe/Berlin", "2026-03-29"}, std::pair{"Europe/Berlin", "2026-10-25"},
+                                    std::pair{"Australia/Lord_Howe", "2026-04-05"}, std::pair{"Africa/Monrovia", "1972-01-07"}}) {
+        setenv("TZ", zone, 1);
+        tzset();
+        for (int minute = 0; minute < 4 * 60; ++minute) {
+            for (const char* rest : {"40", "10", "60", "40Z", "10Z"}) {
+                const auto text = std::format("{}T{:02}:{:02}:{}", day, minute / 60, minute % 60, rest);
+                const auto together = Utils::parseTime(text);
+                const auto single = alone(text);
+                ASSERT_EQ(together.has_value(), single.has_value()) << zone << ' ' << text;
+                if (single) ASSERT_EQ(*together, *single) << zone << ' ' << text;
+            }
+        }
+    }
+    unsetenv("TZ");
+    tzset();
+    EXPECT_FALSE(alone("1900-01-00T00:00:00")); // All its fields are zero, as in a thread that has read no time yet.
+    const std::string noon = "2026-12-30T12:00:00";
+    EXPECT_TRUE(Utils::parseTime(noon));
+    EXPECT_EQ(Utils::parseTime(noon + "Z"), std::chrono::sys_days{std::chrono::December / 30 / 2026} + std::chrono::hours(12));
 }
 
 TEST(TimeParserWithFormats, RepeatedHalfHourUsesEarlierInstant) {

@@ -153,8 +153,6 @@ private:
     std::optional<std::string> logEntryStartPatternString;
     std::optional<bool> caseSensitive;
     bool useDefaultLayout = false;
-    struct TimeCache;
-    std::shared_ptr<TimeCache> lastTime;
     std::shared_ptr<const JsonLogParser> jsonParser;
     bool retainRecognizedText = false;
 
@@ -171,7 +169,7 @@ private:
 
 public:
     // Public override for ILogParser::parseLine
-    // Concurrent calls share only immutable settings and the locked time cache.
+    // Concurrent calls share only immutable settings.
     ErrorCode::Result<LogEntry> parseLine(std::string_view line, size_t lineNumber, const std::string& sourceFile) const override;
 
     // Internal parsing logic helper

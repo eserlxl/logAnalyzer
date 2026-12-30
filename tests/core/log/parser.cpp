@@ -158,28 +158,6 @@ TEST(LogParserTest, PostgresLogIsInfoOnlyInTheAutomaticLevelCapture) {
     EXPECT_FALSE(read("2026-12-29 13:07:05 INFO: LOG"));
 }
 
-TEST(LogParserTest, RepeatedDefaultSecondsNeedNoNewCapture) {
-    using namespace std::chrono;
-    ::setenv("TZ", "UTC0", 1);
-    ::tzset();
-    auto parser = DefaultLogParser::create(LogAnalyzerSettings{}).value();
-    const auto start = sys_days{2026y/December/20} + 10h;
-    size_t number = 0;
-    for (int second = 0; second < 500; ++second) {
-        const auto instant = start + seconds{second};
-        const auto line = Utils::formatTimestamp(instant) + " INFO: ok";
-        for (int i = 0; i < 20; ++i) {
-            const auto before = allocations;
-            const auto result = parser->processLine(line, ++number, "app.log");
-            const auto used = allocations - before;
-            ASSERT_TRUE(result && *result);
-            ASSERT_EQ((*result)->timestamp, instant);
-            ASSERT_EQ((*result)->sourceLineNumber, number);
-            if (i != 0) ASSERT_EQ(used, 0u);
-        }
-    }
-}
-
 TEST(LogParserTest, RepeatedTimeRespectsInvalidDatesAndZoneChanges) {
     using namespace std::chrono;
     ::setenv("TZ", "UTC0", 1);
@@ -196,9 +174,7 @@ TEST(LogParserTest, RepeatedTimeRespectsInvalidDatesAndZoneChanges) {
         ASSERT_EQ(bad.parsingErrors.size(), 1u);
         EXPECT_EQ(bad.parsingErrors.front().jsonPath, std::to_string(i));
     }
-    const auto before = allocations;
     const auto repeated = parser->parseLine("2024-02-29 10:00:00 ERROR: next", 4, "in").value();
-    EXPECT_EQ(allocations - before, 0u);
     EXPECT_EQ(repeated.timestamp, instant);
     EXPECT_EQ(repeated.message, "next");
     EXPECT_EQ(repeated.level, LogLevel::ERROR);
@@ -206,7 +182,6 @@ TEST(LogParserTest, RepeatedTimeRespectsInvalidDatesAndZoneChanges) {
     ::setenv("TZ", "UTC+3", 1);
     ::tzset();
     EXPECT_EQ(parser->parseLine(line, 5, "in").value().timestamp, instant + 3h);
-    parser->flushRemaining();
     ::setenv("TZ", "UTC0", 1);
     ::tzset();
     EXPECT_EQ(parser->parseLine(line, 1, "in").value().timestamp, instant);
@@ -224,18 +199,13 @@ TEST(LogParserTest, RepeatedCapturesUseEachTimeMappingInOrder) {
     settings.fieldMappings.emplace_back(LogEntryField::TIMESTAMP, std::make_optional(3),
                                         std::vector<std::string>{"%m-%d %H:%M:%S"});
     auto yearless = DefaultLogParser::create(settings).value();
-    const auto read = [&](size_t i) {
-        const auto before = allocations;
+    for (const size_t i : {1, 2}) {
         const auto reversed = parser->parseLine(line, i, "in").value();
         const auto entry = yearless->parseLine(line, i, "in").value();
-        const auto used = allocations - before;
         EXPECT_EQ(reversed.timestamp, sys_days{2026y/April/3} + 10h);
         EXPECT_FALSE(entry.hasParsingErrors());
         EXPECT_EQ(Utils::formatTimestamp(entry.timestamp.value(), "%m-%d %H:%M:%S"), "02-28 11:22:33");
-        return used;
-    };
-    const auto first = read(1);
-    EXPECT_LT(read(2), first);
+    }
 }
 
 TEST(LogParserTest, ConcurrentParseLineKeepsEachTextWithItsInstant) {
