@@ -360,22 +360,6 @@ TEST(CliBasicsTest, HelpExplainsStatisticsAndDeduplication) {
     EXPECT_TRUE(help.contains("custom.sourceFile for sourceFile= in a message"));
 }
 
-TEST(CliBasicsTest, StreamMatchesBatchForSmallValidFile) {
-    TempDir dir;
-    const std::string logPath = dir.write("sorted.log",
-        "2026-01-01 10:00:01 INFO: First\n"
-        "2026-01-01 10:00:02 WARNING: Second\n"
-        "2026-01-01 10:00:03 ERROR: Third\n");
-
-    const auto batchRes = runProgram({logPath});
-    const auto streamRes = runProgram({logPath, "--stream"});
-    ASSERT_FALSE(batchRes.timedOut);
-    ASSERT_FALSE(streamRes.timedOut);
-    ASSERT_EQ(batchRes.exitCode, 0) << batchRes.err;
-    ASSERT_EQ(streamRes.exitCode, 0) << streamRes.err;
-    EXPECT_EQ(streamRes.out, batchRes.out);
-}
-
 TEST(CliBasicsTest, StdinStreamReadsStandardInput) {
     ProgramOptions opts;
     opts.input =

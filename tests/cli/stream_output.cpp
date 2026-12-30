@@ -246,7 +246,7 @@ TEST(CliStreamOutputTest, WarnsOnceForAnyExplicitSortAndKeepsInputOrder) {
 
     for (auto args : {std::vector<std::string>{"--sort-by", "time"}, {"--sort-by=TIMESTAMP"},
                       {"--order", "asc"}, {"--order=ascending"}, {"--sort-by", "timestamp", "--order", "asc"},
-                      {"--sort-by", "message", "--order", "desc"}}) {
+                      {"--sort-by", "message"}, {"--sort-by", "message", "--order", "desc"}}) {
         SCOPED_TRACE(::testing::PrintToString(args));
         args.insert(args.end(), {"-", "--stream", "--limit", "1"});
         const auto result = runProgram(args, options);

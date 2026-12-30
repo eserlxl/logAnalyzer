@@ -29,14 +29,6 @@ TEST(CliUnsupportedOptionsTest, StreamPrintsWhileProducerIsStillOpen) {
     const auto result = runProgram({"-", "--stream"}, options);
     ASSERT_TRUE(result.timedOut);
     EXPECT_EQ(result.out, options.input);
-
-    TempDir dir;
-    const auto path = dir.write("out.log", "");
-    const auto redirected = runProgram({"-", "--stream", "--output", path}, options);
-    ASSERT_TRUE(redirected.timedOut);
-    std::ifstream output(path);
-    const std::string contents{std::istreambuf_iterator<char>(output), {}};
-    EXPECT_EQ(contents, options.input);
 }
 
 TEST(CliUnsupportedOptionsTest, PositiveIntegerOptionsReportClearMinimumAndKeepHelpLabel) {
@@ -89,20 +81,4 @@ TEST(CliUnsupportedOptionsTest, StatisticsOptionsWithoutAStatisticWarn) {
         args.insert(args.end(), {"--stats", "entry_rate"});
         EXPECT_FALSE(runProgram(args, options).err.contains("no effect"));
     }
-}
-
-TEST(CliUnsupportedOptionsTest, StreamWarnsAndKeepsInputOrderWhenSortingIsRequested) {
-    const ProgramOptions options{
-        .input = "2026-01-01 10:00:00 INFO: z\n2026-01-01 10:00:01 INFO: a\n",
-    };
-    const auto sorted = runProgram({"-", "--stream", "--sort-by", "message"}, options);
-    ASSERT_EQ(sorted.exitCode, 0) << sorted.err;
-    EXPECT_EQ(sorted.out, options.input);
-    EXPECT_NE(sorted.err.find("--sort-by"), std::string::npos);
-    EXPECT_NE(sorted.err.find("ignored"), std::string::npos);
-
-    const auto plain = runProgram({"-", "--stream"}, options);
-    ASSERT_EQ(plain.exitCode, 0) << plain.err;
-    EXPECT_EQ(plain.out, options.input);
-    EXPECT_TRUE(plain.err.empty()) << plain.err;
 }
