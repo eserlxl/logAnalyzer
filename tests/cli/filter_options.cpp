@@ -424,6 +424,40 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
     }
 }
 
+TEST(CliFilterOptionsTest, SavedRuleAndCustomFieldWithTheSameNameGetSeparateHints) {
+    TempDir dir;
+    const auto config = dir.write("host.json", R"({
+        "filterRules":[{"field":"host","op":"EQUALS","value":"a"}],
+        "rootFilterExpression":{"condition":{"field":"CUSTOM","customField":"host","op":"EQUALS","value":"b"}}
+    })");
+    const std::string custom = "Warning: No entry has the field 'custom.host' that the filter asks for.\r\n";
+    for (bool stream : {false, true}) {
+        std::vector<std::string> args{"-", "--config", config};
+        if (stream) args.emplace_back("--stream");
+        for (bool count : {false, true}) {
+            if (count) args.emplace_back("--count");
+            const auto hint = [&](const std::string& input) {
+                const auto result = runProgram(args, {.input = input, .env = {"HOME=" + dir.path().string()}, .terminalErrors = true});
+                EXPECT_EQ(result.exitCode, 0) << result.err;
+                EXPECT_EQ(result.out, count ? "0\n" : "");
+                return result.err;
+            };
+            EXPECT_EQ(hint(R"({"time":1,"level":"INFO","message":"ok","host":"a"})" "\n"), custom);
+            const auto both = hint(infoTimeout);
+            EXPECT_EQ(countLines(both), 2u) << both;
+            EXPECT_TRUE(both.contains("field 'host'") && both.contains(custom)) << both;
+        }
+    }
+}
+
+TEST(CliFilterOptionsTest, WarnsOncePerDistinctRegexPattern) {
+    const auto result = runProgram({"-", "--count", "--expression",
+        R"(message regex "[^]]+" or source regex "[^]]+" or module regex "x[^]]")"}, {.input = infoTimeout});
+    ASSERT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(countLines(result.err), 2u) << result.err;
+    EXPECT_TRUE(result.err.contains("pattern '[^]]+'") && result.err.contains("pattern 'x[^]]'")) << result.err;
+}
+
 TEST(CliFilterOptionsTest, PaddedNumericThresholdInQueryAndSettings) {
     TempDir dir;
     const ProgramOptions options{.input = "2026-01-01 10:00:00 INFO: ms=5\n"

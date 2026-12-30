@@ -229,6 +229,41 @@ TEST(CliKnownFormatsTest, TerminalHintsUseTheCustomKeysOfEachLayout) {
     EXPECT_TRUE(limited.err.contains("key 'pid'")) << limited.err;
 }
 
+TEST(CliKnownFormatsTest, HiddenKeysRemainSeparateFromMessagePairs) {
+    const std::string jsonLine = R"({"time":1,"level":"INFO","message":"msg: offline","msg":"offline"})" "\n";
+    const std::string search = R"(msg regex "^offline$")";
+    for (bool stream : {false, true}) {
+        for (bool count : {false, true}) {
+            const auto hint = [&](const std::string& input, const std::string& expression, bool explicitJson = false) {
+                std::vector<std::string> args{"-", "--expression", expression};
+                if (explicitJson) args.emplace_back("--input-format=json");
+                if (stream) args.emplace_back("--stream");
+                if (count) args.emplace_back("--count");
+                const auto result = runProgram(args, {.input = input, .env = {"TZ=UTC0"}, .terminalErrors = true});
+                EXPECT_EQ(result.exitCode, 0) << result.err;
+                EXPECT_EQ(result.out, count ? "0\n" : "");
+                return result.err;
+            };
+            for (const auto& warning : {hint(jsonLine, search), hint(jsonLine, search, true),
+                     hint("ts=1 level=INFO message=\"msg=offline\" msg=offline\n", search)}) {
+                EXPECT_EQ(countLines(warning), 1u) << warning;
+                EXPECT_TRUE(warning.contains("standard field 'message', not for the key 'msg'")) << warning;
+                EXPECT_TRUE(warning.contains("A key NAME")) << warning;
+            }
+            const auto pid = hint(syslog, "pid = 812");
+            EXPECT_EQ(countLines(pid), 1u) << pid;
+            EXPECT_TRUE(pid.contains("standard field 'id', not for the key 'pid'")) << pid;
+            const std::string pair = "2026-01-01 10:00:00 INFO: msg=offline\n";
+            EXPECT_EQ(hint(pair, search), "");
+            EXPECT_EQ(hint(pair, search + " and custom.msg = offline"), "");
+            EXPECT_EQ(hint(pair, "message not contains offline"), "");
+            EXPECT_EQ(hint(pair, "msg not_contains_i OFFLINE"), "");
+            EXPECT_EQ(hint("ts=1 level=INFO msg=\"msg=offline\" user=alex\n", search), "");
+            EXPECT_TRUE(hint(jsonLine, "host = web").contains("A key NAME"));
+        }
+    }
+}
+
 TEST(CliKnownFormatsTest, ConfiguredTemplateAndKeysApplyWithTheBuiltInPattern) {
     TempDir dir;
     const auto config = dir.write("layout.json", R"({

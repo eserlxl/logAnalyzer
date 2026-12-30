@@ -572,8 +572,9 @@ void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLI
     }
     // [^]]+, [^] ], [^][] or [^][:space:]], but not [^]* or ([^]) for any character
     static const std::regex closedTwice(R"(\[\^\](\[[\]:]|([^\[\]\\*+?{()|]|\\[A-Za-z])*\]))");
+    std::set<std::string> warned;
     for (const auto& pattern : patterns) {
-        if (std::regex_search(pattern, closedTwice)) {
+        if (std::regex_search(pattern, closedTwice) && warned.insert(pattern).second) {
             std::cerr << "Warning: [^] in the pattern '" << pattern << "' matches any character. Write [^\\]] for all but ]"
                       << (options.configPath.empty() ? ".\n" : ", or [^\\\\]] in a JSON file.\n");
         }
@@ -661,18 +662,21 @@ public:
         // In the configuration, custom.NAME is the key itself, and its rules cannot name a pair at all.
         const auto& options = run.cliOptions;
         const bool cli = !options.complexFilterExpression.empty();
-        const auto pairs = hintAboutPairs(options, !cli && !options.configPath.empty()
-            ? R"("field": "CUSTOM", "customField": "NAME" in rootFilterExpression)" : "custom.NAME in --expression", keysOutsideMessage);
-        std::set<std::string> told;
-        for (const auto& [condition, sides, example, comparable, namesakes] : watched) {
+        std::set<std::pair<LogEntryField, std::string>> told;
+        for (const auto& field : watched) {
+            const auto& [condition, sides, example, comparable, namesakes, outsideMessage] = field;
             if (comparable && namesakes.empty()) continue;
             const bool custom = condition.field == LogEntryField::CUSTOM;
             auto name = custom ? *condition.customField : Utils::toLower(Utils::logEntryFieldToString(condition.field));
-            if (custom && cli && (Utils::stringToLogEntryField(name) != LogEntryField::UNKNOWN || Utils::caseInsensitiveStarts(name, "custom."))) {
+            if (!told.emplace(condition.field, name).second) continue;
+            if (custom && (Utils::stringToLogEntryField(name) != LogEntryField::UNKNOWN ||
+                           (cli && Utils::caseInsensitiveStarts(name, "custom.")))) {
                 name.insert(0, "custom.");
             }
-            if (!told.insert(name).second) continue;
-            if (example && !namesakes.empty()) {
+            const auto pairs = hintAboutPairs(options, !cli && !options.configPath.empty()
+                ? R"("field": "CUSTOM", "customField": "NAME" in rootFilterExpression)" : "custom.NAME in --expression",
+                outsideMessage || (field.canHideKey() && lastPairSearch == 0));
+            if (!namesakes.empty() && (example || outsideMessage)) {
                 std::string keys;
                 for (const auto& key : namesakes) keys += (keys.empty() ? "'" : " or '") + key + '\'';
                 std::cerr << "Warning: The filter asks for the standard field '" << name << "', not for the key " << keys
@@ -702,10 +706,24 @@ private:
         std::optional<std::string> example;
         bool comparable;
         std::set<std::string> namesakes{}; // Keys of the input such as "pid" or "file", which are custom fields in spite of their names.
+        bool outsideMessage = false;
 
         bool canHideKey() const {
             return condition.field != LogEntryField::CUSTOM && condition.field != LogEntryField::LEVEL &&
                    condition.field != LogEntryField::TIMESTAMP;
+        }
+
+        void lookAtKeys(const LogEntry& entry, bool messagePairs) {
+            if (!canHideKey()) return;
+            const auto op = condition.op;
+            if (messagePairs && condition.field == LogEntryField::MESSAGE &&
+                (op == FilterOperator::CONTAINS || op == FilterOperator::CONTAINS_I || op == FilterOperator::REGEX ||
+                 op == FilterOperator::NOT_CONTAINS || op == FilterOperator::NOT_CONTAINS_I)) return;
+            for (const auto& [key, value] : entry.customFields) {
+                if (Utils::stringToLogEntryField(key) != condition.field) continue;
+                outsideMessage |= !messagePairs;
+                namesakes.insert(key);
+            }
         }
     };
 
@@ -735,18 +753,8 @@ private:
             const auto asked = field.condition.field;
             if (asked == LogEntryField::LEVEL) {
                 unknownLevels |= std::ranges::contains(entry.parsingErrors, Code::MalformedLogEntry, &ErrorCode::Error::code);
-            } else if (seen <= SAMPLE && field.canHideKey()) {
-                const auto op = field.condition.op;
-                const bool searched = asked == LogEntryField::MESSAGE &&
-                    (op == FilterOperator::CONTAINS || op == FilterOperator::CONTAINS_I || op == FilterOperator::REGEX);
-                for (const auto& [key, value] : entry.customFields) {
-                    if (Utils::stringToLogEntryField(key) != asked) continue;
-                    // A search sees the pairs in the message, but can miss a separate JSON or logfmt key.
-                    const bool inMessage = entry.message.contains(key) && entry.message.contains(value);
-                    if (searched && inMessage) continue;
-                    keysOutsideMessage |= !inMessage;
-                    field.namesakes.insert(key);
-                }
+            } else if (seen <= SAMPLE) {
+                field.lookAtKeys(entry, lastPairSearch == seen);
             }
             if (field.comparable) continue;
             if (!field.example && (field.condition.field != LogEntryField::LEVEL || entry.level != LogLevel::UNKNOWN)) {
@@ -766,7 +774,7 @@ private:
     std::size_t seen = 0;
     bool matched = false;
     bool unknownLevels = false;
-    bool keysOutsideMessage = false;
+    std::size_t lastPairSearch = 0;
 };
 
 bool needsMessagePairsAfterFiltering(const RunContext& run) {
@@ -807,12 +815,17 @@ void EntryFilter::configureMessagePairs(DefaultLogParser& parser) {
     run.expression.visit([&](const FilterCondition& condition) {
         if (condition.field == LogEntryField::CUSTOM) customFilter = true;
     });
-    if (customFilter) return parser.setMessageKvParsing(true);
-
     const bool sample = std::ranges::any_of(watched, &WatchedField::canHideKey);
+    if (customFilter && !sample) return parser.setMessageKvParsing(true);
     const bool after = needsMessagePairsAfterFiltering(run);
-    parser.setMessageKvParsing(sample || after, [this, sample, after](const LogEntry& entry) {
-        if (sample && !matched && seen < SAMPLE) return true;
+    parser.setMessageKvParsing(sample || after, [this, sample, after, customFilter](const LogEntry& entry) {
+        if (sample && !matched && seen < SAMPLE) {
+            // Headers and top-level logfmt keys are already present before the parser adds message pairs.
+            lastPairSearch = seen + 1;
+            for (auto& field : watched) field.lookAtKeys(entry, false);
+            return true;
+        }
+        if (customFilter) return true;
         if (!after || (run.parserErrorAction == ParserErrorAction::Throw && entry.hasParsingErrors())) return false;
         // Both readers deliver this entry next. Report filter errors there, after any parsing warning.
         pending = evaluate(entry);
