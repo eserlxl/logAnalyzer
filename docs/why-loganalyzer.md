@@ -23,7 +23,7 @@ memory as the stream grows.
 | `unique_messages`, `top_messages`, `FIELD_VALUE_COUNT`, `TOP_N_FIELD_VALUES` | A count for every distinct message or field value. Even `top_messages:1` tracks all distinct messages to choose the winner. |
 | `time_bucket_histogram`, `moving_average_rate` | One count per occupied fixed time bucket. The [mean, minimum and maximum](configuration.md#statisticconfigs) include empty buckets between the first and last. |
 | `percentile_stats` | Every accepted numeric sample. |
-| `find_gaps` | Every timestamp. |
+| `find_gaps` | Every timestamp, but only one of equal neighbors. |
 
 A report also needs memory for each line that it lists, about 700 bytes for a gap and 400 bytes for a time bucket.
 Set the threshold of `find_gaps` above the usual distance between two entries.

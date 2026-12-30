@@ -1569,6 +1569,19 @@ TEST_F(StatisticsTest, EntryRateCollectorSkipsNoTimestamp) {
     ASSERT_EQ(report["average_rate_per_sec"], 0);
 }
 
+TEST_F(StatisticsTest, GapDetectorCollectorKeepsEqualNeighborsOnce) {
+    GapDetectorCollector collector(1000);
+    LogEntry entry;
+    entry.timestamp = std::chrono::system_clock::time_point{};
+    collector.collect(entry);
+    *entry.timestamp += 2s;
+    collector.collect(entry);
+    const auto before = allocations;
+    for (int i = 0; i < 1000; ++i) collector.collect(entry);
+    EXPECT_EQ(allocations, before);
+    EXPECT_EQ(collector.generateReport().at("gap_count"), 1);
+}
+
 TEST_F(StatisticsTest, GapDetectorCollectorOutOfOrderEntries) {
     GapDetectorCollector collector(100);
     auto base = std::chrono::system_clock::from_time_t(90000);

@@ -324,7 +324,8 @@ GapDetectorCollector::GapDetectorCollector(long long thresholdMs)
     : _thresholdMs(thresholdMs > 0 ? thresholdMs : 1000) {}
 
 void GapDetectorCollector::collect(const LogEntry& entry) {
-    if (entry.timestamp) _timestamps.push_back(*entry.timestamp);
+    // Whole seconds repeat often, and equal neighbors have no gap.
+    if (entry.timestamp && (_timestamps.empty() || _timestamps.back() != *entry.timestamp)) _timestamps.push_back(*entry.timestamp);
 }
 
 json GapDetectorCollector::generateReport() const {
