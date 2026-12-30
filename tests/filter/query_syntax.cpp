@@ -30,6 +30,7 @@ TEST(QuerySyntax, LevelQueryBeforeMain) {
     EXPECT_EQ(startupQuery->evaluate(LogEntry{.level = LogLevel::ERROR}), true);
     EXPECT_EQ(startupQuery->evaluate(LogEntry{.level = LogLevel::INFO}), false);
     EXPECT_FALSE(parseQuery("level = ERR"));
+    EXPECT_FALSE(parseQuery("level in (INFO, ERR)"));
 }
 
 TEST(QuerySyntax, LogicalSymbolsWithoutSpaces) {

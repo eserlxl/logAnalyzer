@@ -233,15 +233,15 @@ private:
         const auto [field, customField] = resolveField(fieldToken);
 
         if (isUnaryOperator(op)) {
-            auto condRes = buildCondition(field, customField, op, "");
-            if (!condRes) return std::unexpected(condRes.error());
-            return FilterExpression::makeCondition(std::move(*condRes));
+            return FilterExpression::makeCondition(
+                FilterCondition(field, op, std::monostate{}, FilterValueType::STRING, true, std::nullopt, customField));
         }
 
         if (op == FilterOperator::IN || op == FilterOperator::NOT_IN) {
             auto setValuesRes = parseSetValues();
             if (!setValuesRes) return std::unexpected(setValuesRes.error());
-            auto setCondRes = buildSetCondition(field, customField, op, std::move(*setValuesRes));
+            auto setCondRes = FilterCondition::checked(
+                FilterCondition(field, op, std::move(*setValuesRes), FilterValueType::STRING, true, std::nullopt, customField));
             if (!setCondRes) return std::unexpected(setCondRes.error());
             return FilterExpression::makeCondition(std::move(*setCondRes));
         }
@@ -337,29 +337,16 @@ private:
         return {LogEntryField::CUSTOM, token};
     }
 
-    static ErrorCode::Result<FilterCondition> buildSetCondition(
-        LogEntryField field,
-        const std::optional<std::string>& customField,
-        FilterOperator op,
-        std::vector<std::string> values) {
-        
-        FilterCondition cond(field, op, std::move(values), FilterValueType::STRING,
-                             true, std::nullopt, customField);
-        if (auto result = cond.validate(); !result) return std::unexpected(result.error());
-        return cond;
-    }
-
     static ErrorCode::Result<FilterCondition> buildCondition(
         LogEntryField field,
         const std::optional<std::string>& customField,
         FilterOperator op,
         std::string value,
-        bool quoted = false,
-        bool ignoreCase = false) {
+        bool quoted,
+        bool ignoreCase) {
 
         FilterCondition cond(field, op, std::monostate{}, FilterValueType::STRING,
                              true, std::nullopt, customField);
-        if (isUnaryOperator(op)) return cond;
 
         cond.caseSensitive = !ignoreCase && !detail::isCaseInsensitiveOperator(op);
         if (field == LogEntryField::TIMESTAMP && detail::isRelationalOperator(op)) {
