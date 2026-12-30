@@ -259,6 +259,7 @@ void PercentileStatsCollector::collect(const LogEntry& entry) {
         });
     };
     std::string unit = Utils::trim(std::string(ptr, end));
+    if (unit.ends_with('.')) unit.pop_back(); // done in took=42ms.
     if (!unit.empty() && unit != "%") {
         if (const auto slash = unit.find('/'); slash != std::string::npos) {
             if (!isUnitName(Utils::trim(unit.substr(slash + 1), " \t"))) return;

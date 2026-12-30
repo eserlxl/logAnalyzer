@@ -651,5 +651,5 @@ For other names, each entry uses the matching custom field first. If it is absen
 
 Values must be finite decimal numbers. The collector ignores unit suffixes without
 converting them, so `12ms`, `40µs`, `85%`, `5MB/s`, `1.5 KiB/s`, and `7/s` contribute
-`12`, `40`, `85`, `5`, `1.5`, and `7`. A slash requires a unit name after it.
+`12`, `40`, `85`, `5`, `1.5`, and `7`, also with a period at the end of a sentence (`42ms.`). A slash requires a unit name after it.
 The collector skips fractions such as `5/8`, addresses, times, and incomplete rates such as `5MB/`.
