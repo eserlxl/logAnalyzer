@@ -797,16 +797,17 @@ TEST(CliConfigFileTest, TextRangesRespectCaseSensitivityInBothFilterForms) {
 
 TEST(CliConfigFileTest, BothFilterFormsTakeArraysAndPresenceOperatorsWithoutValue) {
     TempDir dir;
-    const auto path = dir.write("app.log", "2026-01-01 00:00:00 INFO: 7\n2026-01-01 00:00:01 ERROR: \"b\"\n2026-01-01 00:00:02 DEBUG: x\n");
+    const auto path = dir.write("app.log", R"({"ts":1,"level":"INFO","msg":"7","host":"web"})" "\n"
+                                           R"({"ts":2,"level":"ERROR","msg":"\"b\""})" "\n" R"({"ts":3,"level":"DEBUG","msg":"x"})" "\n");
     for (const auto& [condition, expected] : {
              std::pair<std::string, const char*>{R"("field": "level", "op": "IN", "value": ["info", "ERROR"])", "7\n\"b\"\n"},
              {R"("field": "level", "op": "NOT_IN", "value": ["INFO"])", "\"b\"\nx\n"},
              {R"("field": "message", "op": "IN", "value": [7, "\"b\""])", "7\n\"b\"\n"},
              {R"("field": "message", "op": "IN", "value": [])", ""},
-             {R"("field": "message", "op": "IS_PRESENT")", "7\n\"b\"\nx\n"},
-             {R"("field": "message", "op": "IS_NOT_NULL", "value": null)", "7\n\"b\"\nx\n"},
-             {R"("field": "message", "op": "IS_ABSENT")", ""},
-             {R"("field": "message", "op": "IS_NULL")", ""}}) {
+             {R"("field": "host", "op": "IS_PRESENT")", "7\n"},
+             {R"("field": "host", "op": "IS_NOT_NULL", "value": null)", "7\n"},
+             {R"("field": "host", "op": "IS_ABSENT")", "\"b\"\nx\n"},
+             {R"("field": "host", "op": "IS_NULL")", "\"b\"\nx\n"}}) {
         for (const auto& config : {R"({"filterRules": [{)" + condition + "}]}", R"({"rootFilterExpression": {"condition": {)" + condition + "}}}"}) {
             SCOPED_TRACE(config);
             const auto result = runProgram({path, "--config", dir.write("config.json", config), "--text-format", "{message}"});
@@ -1021,6 +1022,15 @@ TEST(CliConfigFileTest, StatsIntervalWarnsInBatchAndEmitsCumulativeReportsInStre
     const auto finalReport = json::parse(readOutput(output));
     EXPECT_EQ(finalReport.at("total_entries"), 5);
     EXPECT_EQ(finalReport.at("counts"), (json{{"INFO", 5}}));
+
+    // Neither the skipped entry nor its repetition counts towards the interval.
+    const auto page = runProgram({"-", "--stream", "--count", "--dedup-field", "req", "--offset", "1", "--limit", "2",
+        "--stats", "count_by_level", "--stats-interval", "2", "--stats-output", "-"},
+        {.input = "2026-01-01 10:00:00 INFO: req=a\n2026-01-01 10:00:01 ERROR: req=a\n"
+                  "2026-01-01 10:00:02 WARNING: req=b\n2026-01-01 10:00:03 FATAL: req=c\n"});
+    const std::string report = R"({"counts":{"FATAL":1,"WARNING":1},"name":"log_level_count","total_entries":2})" "\n";
+    EXPECT_EQ(page.out, "2\n" + report);
+    EXPECT_EQ(page.err, report);
 }
 
 TEST(CliConfigFileTest, InvalidNumbersFailBeforeReadingAnOpenPipe) {

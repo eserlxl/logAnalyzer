@@ -21,14 +21,11 @@ TEST(CliUnsupportedOptionsTest, TailReportsHowToFollowAFile) {
 }
 
 TEST(CliUnsupportedOptionsTest, StreamPrintsWhileProducerIsStillOpen) {
-    const ProgramOptions options{
-        .input = "2026-01-01 10:00:00 INFO: New message\n",
-        .limit = std::chrono::seconds(2),
-        .keepStdinOpen = true,
-    };
-    const auto result = runProgram({"-", "--stream"}, options);
-    ASSERT_TRUE(result.timedOut);
-    EXPECT_EQ(result.out, options.input);
+    const std::string line = "2026-01-01 10:00:00 INFO: New message\n";
+    RunningProgram child({"-", "--stream"}, {.input = line, .keepStdinOpen = true});
+    EXPECT_TRUE(child.waitForOutput(line));
+    child.closeInput();
+    EXPECT_EQ(child.wait().out, line);
 }
 
 TEST(CliUnsupportedOptionsTest, PositiveIntegerOptionsReportClearMinimumAndKeepHelpLabel) {

@@ -289,7 +289,9 @@ TEST(CliFieldMapTest, SyslogLinesOfBothLayoutsPassTheStartFilter) {
         return std::to_string(int(year));
     };
     const auto year = decemberYear();
-    const auto logFile = tmp.write("syslog", "Dec  6 12:00:00 host sshd[42]: x: [1]\n"
+    const auto logFile = tmp.write("syslog", "Dec  6 11:59:59 host sshd[41]: early\n" +
+                                             year + "-12-06T14:59:59+03:00 host postfix/smtpd[41]: early\n"
+                                             "Dec  6 12:00:00 host sshd[42]: x: [1]\n"
                                              "Dec  6 12:00:00 host kernel: [12.5] y\n"
                                              "Dec  6 12:00:00 host sssd[be[home]]: up\n" +
                                              year + "-12-06T15:00:02.123456+03:00 host postfix/smtpd[43]: z\n");
@@ -299,10 +301,10 @@ TEST(CliFieldMapTest, SyslogLinesOfBothLayoutsPassTheStartFilter) {
         "--pattern", R"(^(\w{3}\s+\d+ \d\d:\S+|[\d-]+T\S+) (\S+) ([^:]+?)(?:\[(\d+)\])?: (.*)$)",
         "--field-map", "1=timestamp:%b %d %H:%M:%S",
         "--field-map", "2=host", "--field-map", "3=module", "--field-map", "4=id", "--field-map", "5=message",
-        "--start", year + "-12-01", "--text-format", "{timestamp}|{host}|{module}|{id}|{message}"
+        "--start", year + "-12-06 12:00:00", "--text-format", "{timestamp}|{host}|{module}|{id}|{message}"
     }, {.env = {"TZ=UTC", "HOME=" + tmp.path().string()}});
 
-    if (decemberYear() != year) return; // The guess of the year changed while the test ran.
+    if (decemberYear() != year) GTEST_SKIP() << "The guess of the year changed while the test ran.";
     ASSERT_EQ(res.exitCode, 0) << res.err;
     EXPECT_TRUE(res.err.empty()) << res.err;
     EXPECT_EQ(res.out, year + "-12-06 12:00:00|host|sshd|42|x: [1]\n" +

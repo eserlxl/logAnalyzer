@@ -454,17 +454,20 @@ TEST(CliStreamOutputTest, CountKeepsMessagePairsForPercentilesAndFieldCollectors
 }
 
 TEST(CliStreamOutputTest, CsvHeaderIsVisibleOnAnIdlePipe) {
-    const auto result = runProgram({"-", "--stream", "--format", "csv"},
-                                   {.limit = std::chrono::seconds(1), .keepStdinOpen = true});
-    ASSERT_TRUE(result.timedOut);
-    EXPECT_EQ(result.out, "Timestamp,Level,Message,File\n");
+    const std::string header = "Timestamp,Level,Message,File\n";
+    RunningProgram child({"-", "--stream", "--format", "csv"}, {.keepStdinOpen = true});
+    EXPECT_TRUE(child.waitForOutput(header));
+    child.closeInput();
+    EXPECT_EQ(child.wait().out, header);
 }
 
 TEST(CliStreamOutputTest, JsonEntriesAppearOnAnOpenPipe) {
-    const auto result = runProgram({"-", "--stream", "--format", "json", "--json-fields", "message"},
-        {.input = "2026-01-01 10:00:01 INFO: live\n", .limit = std::chrono::seconds(1), .keepStdinOpen = true});
-    ASSERT_TRUE(result.timedOut);
-    EXPECT_EQ(result.out, R"({"entries":[{"MESSAGE":"live"})");
+    const std::string start = R"({"entries":[{"MESSAGE":"live"})";
+    RunningProgram child({"-", "--stream", "--format", "json", "--json-fields", "message"},
+        {.input = "2026-01-01 10:00:01 INFO: live\n", .keepStdinOpen = true});
+    EXPECT_TRUE(child.waitForOutput(start));
+    child.closeInput();
+    EXPECT_EQ(child.wait().out, start + R"(],"summary":{"count":1}})" "\n");
 }
 
 TEST(CliStreamOutputTest, OnlyATerminalWithoutNoColorGetsColors) {
@@ -612,23 +615,20 @@ TEST(CliStreamOutputTest, EntriesOfAnOpenPipeAppearAtOnce) {
     TempDir dir;
     const std::string pipePath = (dir.path() / "pipe").string();
     ASSERT_EQ(::mkfifo(pipePath.c_str(), 0600), 0);
-    const int keepOpen = ::open(pipePath.c_str(), O_RDWR | O_NONBLOCK);
-    ASSERT_GE(keepOpen, 0);
-    ASSERT_EQ(::write(keepOpen, line.data(), line.size()), static_cast<ssize_t>(line.size()));
+    run_program_detail::ScopedFd keepOpen(::open(pipePath.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC));
+    ASSERT_TRUE(keepOpen.valid());
+    ASSERT_EQ(::write(keepOpen.get(), line.data(), line.size()), static_cast<ssize_t>(line.size()));
 
-    ProgramOptions opts;
-    opts.limit = std::chrono::seconds(1);
-    const auto fromFifo = runProgram({pipePath, "--stream"}, opts);
-    ::close(keepOpen);
-    EXPECT_TRUE(fromFifo.timedOut);
-    EXPECT_EQ(fromFifo.out, line);
+    RunningProgram fromFifo({pipePath, "--stream"});
+    EXPECT_TRUE(fromFifo.waitForOutput(line));
+    keepOpen.close();
+    EXPECT_EQ(fromFifo.wait().out, line);
 
     // Reading std::cin flushes std::cout by itself, but not an output file.
     const std::string outPath = (dir.path() / "out.txt").string();
-    opts.input = line;
-    opts.keepStdinOpen = true;
-    const auto fromStdin = runProgram({"-", "--stream", "--output", outPath}, opts);
-    EXPECT_TRUE(fromStdin.timedOut);
+    RunningProgram fromStdin({"-", "--stream", "--output", outPath}, {.input = line + "bad\n", .keepStdinOpen = true});
+    // The warning about the next line shows that the entry has been handled.
+    EXPECT_TRUE(fromStdin.waitForError("Failed to parse line 2")) << fromStdin.result().err;
     std::ostringstream written;
     written << std::ifstream(outPath).rdbuf();
     EXPECT_EQ(written.str(), line);

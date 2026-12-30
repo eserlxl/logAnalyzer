@@ -70,7 +70,7 @@ TEST(CliKnownFormatsTest, ExplicitPatternsFieldMapsAndTextInputKeepOneLayout) {
 TEST(CliKnownFormatsTest, StreamNeedsNoNextLineOrEndOfInput) {
     const auto check = [&](const std::string& path, const std::string& input) {
         const auto result = runProgram({path, "--stream", "--limit", "1", "--text-format", "{module} {custom.pid}"},
-                                       {.input = input, .limit = std::chrono::seconds(3), .keepStdinOpen = true});
+                                       {.input = input, .keepStdinOpen = true});
         ASSERT_FALSE(result.timedOut);
         EXPECT_EQ(result.exitCode, 0) << result.err;
         EXPECT_EQ(result.out, "sshd 812\n");
@@ -179,7 +179,7 @@ TEST(CliKnownFormatsTest, AccessStatusFilterKeepsTheClientAndUser) {
 
 TEST(CliKnownFormatsTest, LevelFilterKeepsErrorsContainingAccessLines) {
     const auto result = runProgram({"-", "--level", "ERROR", "--map-level", "AUDIT=ERROR", "--map-level", "BAD=ERROR",
-                                    "--text-format", "{threadId}|{host}|{custom.status}|{message}"},
+                                    "--text-format", "{timestamp:%FT%TZ}|{threadId}|{host}|{custom.status}|{message}"},
         {.input = access + "[AUDIT] rejected " + access + "BAD: " + access +
                   "2026-12-29 13:07:05 [main] ERROR upstream said " + access +
                   "2026-12-29T13:07:05+00:00 192.0.2.20 proxy[47]: ERROR: rejected " + access +
@@ -188,8 +188,9 @@ TEST(CliKnownFormatsTest, LevelFilterKeepsErrorsContainingAccessLines) {
          .env = {"TZ=UTC"}});
     ASSERT_EQ(result.exitCode, 0) << result.err;
     EXPECT_EQ(result.err, "");
-    EXPECT_EQ(result.out, "|||rejected " + access + "|||" + access + "main|||upstream said " + access +
-                          "|192.0.2.20||rejected " + access + "|||" + access + "main|||" + access);
+    const std::string time = "2026-12-29T13:07:05Z|"; // Not the time of the quoted line.
+    EXPECT_EQ(result.out, "||||rejected " + access + "||||" + access + time + "main|||upstream said " + access +
+                          time + "|192.0.2.20||rejected " + access + time + "|||" + access + time + "main|||" + access);
 
     const auto mappedIp = runProgram({"-", "--stream", "--map-level", "10.0.0.1=ERROR", "--map-level", "DEAD=ERROR",
                                       "--expression", "status = 500", "--text-format", "{level}|{host}"},

@@ -19,7 +19,7 @@ const std::string warningOther = "2026-01-01 10:00:03 WARNING: closing connectio
 TEST(CliFilterOptionsTest, CountUsesTheSamePageAndExitCodeWithOrWithoutAnExpression) {
     TempDir dir;
     const auto first = dir.write("first.log", warningOther + errorRefused);
-    const auto second = dir.write("second.log", infoTimeout + warningTimeout);
+    const auto second = dir.write("second.log", infoTimeout + warningTimeout + errorRefused + errorRefused);
     const ProgramOptions options{.env = {"HOME=" + dir.path().string()}};
     for (bool expression : {false, true}) {
         SCOPED_TRACE(expression);
@@ -29,7 +29,7 @@ TEST(CliFilterOptionsTest, CountUsesTheSamePageAndExitCodeWithOrWithoutAnExpress
         args.insert(args.end(), {"--offset", "1"});
         auto page = runProgram(args, options);
         EXPECT_EQ(page.exitCode, 0);
-        EXPECT_EQ(page.out, expression ? "1\n" : "2\n");
+        EXPECT_EQ(page.out, expression ? "1\n" : "3\n");
         EXPECT_TRUE(page.err.empty()) << page.err;
 
         args.back() = std::to_string(std::numeric_limits<size_t>::max());

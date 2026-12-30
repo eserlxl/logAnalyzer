@@ -313,8 +313,11 @@ TEST_F(CliOrderAndLimitTest, WarnsWhenNoEntryHasTheSortField) {
     for (const char* field : {"timestamp", "level", "message", "source", "line_number"}) {
         EXPECT_EQ(messages({"--sort-by", field}), "") << field;
     }
-    EXPECT_EQ(messages({"--sort-by", "host", "--pattern", R"(^(\S+ \S+) INFO: (?:(m)s=\d)?.*$)",
-                        "--field-map", "1=timestamp", "--field-map", "2=host"}), "");
+    // In descending order the only host is cut as well.
+    const auto host = runProgram({"-", "--last", "1", "--sort-by", "host", "--order", "desc", "--pattern", R"(^(\S+ \S+) INFO: (?:(m)s=\d)?.*$)",
+                                  "--field-map", "1=timestamp", "--field-map", "2=host", "--text-format", "<{host}>"}, input);
+    EXPECT_EQ(host.out, "<>\n");
+    EXPECT_EQ(host.err, "");
     EXPECT_EQ(messages({"--sort-by", "custom.MS", "--count"}), "");
     EXPECT_EQ(messages({"--sort-by", "custom.MS", "--keyword", "nothing"}), "");
 }

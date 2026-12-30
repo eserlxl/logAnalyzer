@@ -51,6 +51,9 @@ TEST(CliJsonInputTest, ReadsTheNdjsonThatTheProgramWrites) {
         "--field-map", "1=timestamp", "--field-map", "2=level", "--field-map", "3=thread", "--field-map", "4=module", "--field-map", "5=host",
         "--field-map", "6=message", "--field-map", "7=id", "--field-map", "8=source", "--format", "ndjson"}).out};
     ASSERT_TRUE(written.input.contains(R"("MODULE":null,"SOURCE_FILE":"")")) << written.input;
+    EXPECT_TRUE(written.input.contains(R"({"HOST":"web1","ID":7,"LEVEL":"ERROR","LINE_NUMBER":1,"MESSAGE":"full user=bob","MODULE":"disk",)"
+        R"("SOURCE_FILE":"a.cpp","THREAD_ID":"t1","TIMESTAMP":"2026-01-01 10:00:00","user":"bob"})" "\n")) << written.input;
+    EXPECT_EQ(countLines(written.input), 4u);
 
     std::vector<std::string> again{"-", "--input-format", "json", "--format", "ndjson"};
     for (const bool stream : {false, true}) {

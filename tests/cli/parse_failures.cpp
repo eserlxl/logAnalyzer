@@ -168,10 +168,12 @@ TEST(CliParseFailuresTest, BufferLimitKeepsSurroundingEntriesAndLongStartLineWho
         {logFile, "--multiline-start-pattern", R"(^\d{4}-)", "--max-multiline-buffer", "100"},
         {.env = {"TZ=UTC"}});
     ASSERT_EQ(res.exitCode, 0) << res.err;
-    EXPECT_NE(res.out.find("2023-10-27 10:00:00 INFO: before\n"), std::string::npos);
-    EXPECT_NE(res.out.find("2023-10-27 10:00:01 ERROR: mid\n"), std::string::npos);
-    EXPECT_NE(res.out.find("2023-10-27 10:00:02 INFO: after\n"), std::string::npos);
-    EXPECT_NE(res.out.find("2023-10-27 10:00:03 WARNING: " + longStartPayload + "\n"), std::string::npos);
+    EXPECT_EQ(res.out, "2023-10-27 10:00:00 INFO: before\n"
+                       "2023-10-27 10:00:01 ERROR: mid\n" + longCont.substr(0, 69) + "\n"
+                       "2023-10-27 10:00:02 INFO: after\n"
+                       "2023-10-27 10:00:03 WARNING: " + longStartPayload + "\n");
+    EXPECT_EQ(res.err, "Warning: Failed to parse line 2 in " + logFile +
+                       ": Multi-line log entry truncated due to buffer limit\n");
 }
 
 TEST(CliParseFailuresTest, MultilineLimitKeepsDigitsAndWarnsForStrayBytesAndSplitCharacters) {
@@ -286,7 +288,8 @@ TEST(CliParseFailuresTest, CrlfAndUtf8BomMatchPlainLfInBatchAndStream) {
         auto rCrlf = runProgram(crlfArgs, {.env = {"TZ=UTC"}});
         ASSERT_EQ(rPlain.exitCode, 0);
         ASSERT_EQ(rCrlf.exitCode, 0);
-        EXPECT_EQ(rCrlf.out, rPlain.out);
+        EXPECT_EQ(rPlain.out, plain);
+        EXPECT_EQ(rCrlf.out, plain);
         EXPECT_TRUE(rCrlf.err.empty()) << rCrlf.err;
     }
 }

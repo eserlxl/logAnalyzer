@@ -5,7 +5,6 @@
 #include "analyzer/core.h"
 
 #include <gtest/gtest.h>
-#include <chrono>
 #include <fstream>
 #include <stdexcept>
 #include <streambuf>
@@ -47,6 +46,7 @@ TEST(CliInputTest, PipedStdinMatchesFileInBatchAndStreamModes) {
         const auto fileRes = runProgram(fileArgs);
         ASSERT_FALSE(fileRes.timedOut);
         ASSERT_EQ(fileRes.exitCode, 0) << fileRes.err;
+        EXPECT_EQ(fileRes.out, content);
 
         const std::vector<std::vector<std::string>> stdinVariants{
             {"-"},
@@ -164,7 +164,7 @@ TEST(CliInputTest, TerminalWithoutFilesStopsWithUsageError) {
     run_program_detail::makeTerminal(master, slave);
     const char* terminal = ::ttyname(slave.get());
     ASSERT_NE(terminal, nullptr);
-    const auto res = runProgram({}, {.stdinFile = terminal, .limit = std::chrono::seconds(5)});
+    const auto res = runProgram({}, {.stdinFile = terminal});
     ASSERT_FALSE(res.timedOut);
     EXPECT_EQ(res.exitCode, 1);
     EXPECT_NE(res.err.find("No input files provided"), std::string::npos) << res.err;

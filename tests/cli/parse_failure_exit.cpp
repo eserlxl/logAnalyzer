@@ -130,20 +130,22 @@ TEST(CliParseFailureExitTest, FailWithBadLastLineBatchAndStream) {
 TEST(CliParseFailureExitTest, FailWithImpossibleDateAndUnknownLevelBatchAndStream) {
     TempDir tmp;
     ASSERT_FALSE(tmp.path().empty());
-    const auto logFile = tmp.write(
-        "field_err.log",
-        "2023-10-27 10:00:00 INFO: good\n"
-        "2023-02-30 10:00:00 BOGUS: impossible\n");
+    for (const auto& [header, reason] : {std::pair("2023-02-30 10:00:00 INFO", "The time '2023-02-30 10:00:00' does not exist"),
+                                         std::pair("2023-10-27 10:00:00 BOGUS", "Unknown log level: BOGUS")}) {
+        SCOPED_TRACE(header);
+        const auto logFile = tmp.write("field_err.log", "2023-10-27 10:00:00 INFO: good\n" + std::string(header) + ": impossible\n");
+        const std::string error = std::string("line 2: ") + reason;
 
-    auto batchRes = runProgram({logFile, "--on-parse-error", "fail"}, {.env = {"TZ=UTC"}});
-    EXPECT_EQ(batchRes.exitCode, 1);
-    EXPECT_TRUE(batchRes.out.empty());
-    EXPECT_NE(batchRes.err.find("line 2:"), std::string::npos) << batchRes.err;
+        auto batchRes = runProgram({logFile, "--on-parse-error", "fail"}, {.env = {"TZ=UTC"}});
+        EXPECT_EQ(batchRes.exitCode, 1);
+        EXPECT_TRUE(batchRes.out.empty());
+        EXPECT_TRUE(batchRes.err.contains(error)) << batchRes.err;
 
-    auto streamRes = runProgram({logFile, "--on-parse-error", "fail", "--stream"}, {.env = {"TZ=UTC"}});
-    EXPECT_EQ(streamRes.exitCode, 1);
-    EXPECT_EQ(streamRes.out, "2023-10-27 10:00:00 INFO: good\n");
-    EXPECT_NE(streamRes.err.find("line 2:"), std::string::npos) << streamRes.err;
+        auto streamRes = runProgram({logFile, "--on-parse-error", "fail", "--stream"}, {.env = {"TZ=UTC"}});
+        EXPECT_EQ(streamRes.exitCode, 1);
+        EXPECT_EQ(streamRes.out, "2023-10-27 10:00:00 INFO: good\n");
+        EXPECT_TRUE(streamRes.err.contains(error)) << streamRes.err;
+    }
 }
 
 TEST(CliParseFailureExitTest, CleanFileExitsZeroWithFullOutput) {
@@ -169,7 +171,7 @@ TEST(CliParseFailureExitTest, WarnCountsFieldErrorsTowardTenWarningCap) {
     ASSERT_FALSE(tmp.path().empty());
     std::ostringstream oss;
     for (int i = 0; i < 15; ++i) {
-        oss << "2023-02-30 10:00:00 BOGUS: entry " << i << "\n";
+        oss << (i % 2 == 0 ? "2023-02-30 10:00:00 INFO" : "2023-10-27 10:00:00 BOGUS") << ": entry " << i << "\n";
     }
     const auto logFile = tmp.write("field_warn.log", oss.str());
 
@@ -182,6 +184,8 @@ TEST(CliParseFailureExitTest, WarnCountsFieldErrorsTowardTenWarningCap) {
         EXPECT_EQ(countLines(res.out), 15u);
         // 10 warnings + 1 summary line for the remaining 5.
         EXPECT_EQ(countLines(res.err), 11u) << res.err;
+        EXPECT_TRUE(res.err.contains("line 9 in " + logFile + ": The time")) << res.err;
+        EXPECT_TRUE(res.err.contains("line 10 in " + logFile + ": Unknown log level")) << res.err;
         EXPECT_NE(res.err.find("5 more"), std::string::npos) << res.err;
     }
 }

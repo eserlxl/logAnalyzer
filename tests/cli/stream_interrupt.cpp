@@ -129,14 +129,26 @@ TEST(CliStreamInterruptTest, JsonWritesCompleteDocumentOnInterrupt) {
 }
 
 TEST(CliStreamInterruptTest, IncompleteLineWithoutNewlineIsDroppedOnInterrupt) {
-    ProgramOptions opts{
-        .input = "2026-01-01 10:00:00 INFO: complete\n"
-                 "2026-01-01 10:00:01 INFO: partial",
-        .env = {"TZ=UTC0"},
-        .keepStdinOpen = true};
-    RunningProgram child({"-", "--stream", "--text-format", "{message}", "--stats", "count_by_level"}, opts);
+    // Standard input is a named pipe, because its open end tells when the program has taken the fragment.
+    TempDir dir;
+    const std::string fifoPath = (dir.path() / "stdin.fifo").string();
+    ASSERT_EQ(::mkfifo(fifoPath.c_str(), 0600), 0);
+    run_program_detail::ScopedFd fifo(::open(fifoPath.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC));
+    ASSERT_TRUE(fifo.valid());
+    const auto send = [&fifo](std::string_view text) {
+        return ::write(fifo.get(), text.data(), text.size()) == static_cast<ssize_t>(text.size());
+    };
+    ASSERT_TRUE(send("2026-01-01 10:00:00 INFO: complete\n"));
+    RunningProgram child({"-", "--stream", "--text-format", "{message}", "--stats", "count_by_level"},
+                         {.stdinFile = fifoPath, .env = {"TZ=UTC0"}});
     ASSERT_TRUE(child.waitForOutput("complete\n")) << child.result().out;
 
+    ASSERT_TRUE(send("2026-01-01 10:00:01 INFO: partial"));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    for (int queued = 1; queued != 0; ::poll(nullptr, 0, 5)) {
+        ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+        ASSERT_EQ(::ioctl(fifo.get(), FIONREAD, &queued), 0);
+    }
     child.sendSignal(SIGINT);
     const auto res = child.wait();
     ASSERT_FALSE(res.timedOut);
