@@ -141,7 +141,8 @@ std::vector<Example> examples() {
         {"2026-12-29T13:07:05 worker[82]: INFO ready", base, INFO, "ready", "worker", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05+0000 worker[82]: [main] ERROR: offline", base, ERROR, "offline", "worker", "", "main", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: [pool-1] [WARN] late", base, WARNING, "late", "worker", "", "pool-1", {{"pid", "82"}}},
-        {"2026-12-29T13:07:05Z worker[82]: [main] app.db ERROR lost", base, ERROR, "lost", "worker", "", "main", {{"pid", "82"}}},
+        {"2026-12-29T13:07:05Z worker[82]: [main] app.db ERROR lost", base, UNKNOWN, "[main] app.db ERROR lost", "worker", "", "", {{"pid", "82"}}},
+        {"2026-12-29T13:07:05Z worker[82]: connection error: timeout", base, UNKNOWN, "connection error: timeout", "worker", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: [2026-12-29 13:07:04] [error] lost", base, ERROR, "lost", "worker", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: |error|lost", base, ERROR, "lost", "worker", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: - ERROR - full", base, ERROR, "full", "worker", "", "", {{"pid", "82"}}},
@@ -167,6 +168,8 @@ std::vector<Example> examples() {
          base - 3h + 1s, WARNING, "/etc/foo.conf installed as /etc/foo.conf.pacnew", "ALPM"},
         {"[2026-12-29T13:07:05+0300] [ALPM-SCRIPTLET] ==> WARNING: missing firmware",
          base - 3h, WARNING, "missing firmware", "ALPM-SCRIPTLET"},
+        {"[2026-12-29T13:07:05+0300] [ALPM-SCRIPTLET] grub-probe: error: missing device",
+         base - 3h, ERROR, "grub-probe: error: missing device", "ALPM-SCRIPTLET"},
         {"2026/12/29 13:07:05 [error] 1234#1234: *5 open() \"/srv/x\" failed (2: No such file or directory), client: 10.0.0.1",
          base, ERROR, "1234#1234: *5 open() \"/srv/x\" failed (2: No such file or directory), client: 10.0.0.1"},
         {"[Tue Dec 29 13:07:05.123456 2026] [core:error] [pid 123:tid 456] [client 10.0.0.1:5000] AH00128: File does not exist",
@@ -182,11 +185,29 @@ std::vector<Example> examples() {
         {"2026-12-29 13:07:05,123 app.db ERROR boom", base + 123ms, ERROR, "boom", "app.db"},
         {"2026-12-29 13:07:05 [main] [app.db] ERROR down", base, ERROR, "down", "app.db", "", "main"},
         {"[2026-12-29 13:07:05] [main] app.db ERROR down", base, ERROR, "down", "app.db", "", "main"},
-        {"[2026-12-29 13:07:05] [first] [second] WARN low", base, WARNING, "low", "first"},
+        {"[2026-12-29 13:07:05] [first] [second] WARN low", base, WARNING, "low", "first", "", "second"},
+        {"[2026-12-29 13:07:05] [main] [app.db] WARN low", base, WARNING, "low", "app.db", "", "main"},
+        {"[2026-12-29 13:07:05] [app] (worker) WARN low", base, WARNING, "(worker) WARN low", "app"},
+        {"[2026-12-29 13:07:05] [app] 服务: WARN low", base, WARNING, "服务: WARN low", "app"},
         {"2026-12-29 13:07:05 [812] [9] ERROR down", base, ERROR, "down", "", "", "812"},
         {"2026-12-29 13:07:05 [main] [app.db] offline", base, UNKNOWN, "[main] [app.db] offline"},
         {"2026-12-29 13:07:05 829 billing.pay ERROR down", base, ERROR, "down", "billing.pay", "", "829"},
         {"2026-12-29 13:07:05 billing.pay 829 ERROR down", base, ERROR, "down", "billing.pay", "", "829"},
+        {"2026-12-29 13:07:05 main | app.db | INFO ready", base, INFO, "ready", "app.db", "", "main"},
+        {"2026-12-29 13:07:05 | main | app.db | INFO ready", base, INFO, "ready", "app.db", "", "main"},
+        {"2026-12-29 13:07:05 main - app.db - INFO - ready", base, INFO, "ready", "app.db", "", "main"},
+        {"2026-12-29 13:07:05 - main - app.db - INFO - ready", base, INFO, "ready", "app.db", "", "main"},
+        {"2026-12-29 13:07:05 - app.db - main - INFO - ready", base, INFO, "ready", "app.db", "", "main"},
+        {"2026-12-29 13:07:05 - app - main - INFO - ready", base, INFO, "ready", "app", "", "main"},
+        {"2026-12-29 13:07:05 main\tapp.db\tinfo\tready", base, INFO, "ready", "app.db", "", "main"},
+        {"2026-12-29 13:07:05 [billing.db] [826] ERROR down", base, ERROR, "down", "billing.db", "", "826"},
+        {"2026-12-29 13:07:05 [billing.db] 826 ERROR down", base, ERROR, "down", "billing.db", "", "826"},
+        {"2026-12-29 13:07:05 [826] [billing.db] ERROR down", base, ERROR, "down", "billing.db", "", "826"},
+        {"[2026-12-29 13:07:05] billing.api [worker-1] ERROR down", base, ERROR, "down", "billing.api", "", "worker-1"},
+        {"2026-12-29 13:07:05 812 com.example.Worker$Task ERROR down", base, ERROR, "down", "com.example.Worker$Task", "", "812"},
+        {"2026-12-29 13:07:05 org.foo.Retry$1 425 ERROR lost", base, ERROR, "lost", "org.foo.Retry$1", "", "425"},
+        {"2026-12-29 13:07:05 24 支付.网关 ERROR down", base, ERROR, "down", "支付.网关", "", "24"},
+        {"[2026-12-29 13:07:05] [main] 支付.网关 ERROR down", base, ERROR, "down", "支付.网关", "", "main"},
         {"2026-12-29 13:07:05 829 | billing | ERROR down", base, ERROR, "down", "billing", "", "829"},
         {"2026-12-29 13:07:05 829 billing.pay down", base, UNKNOWN, "829 billing.pay down"},
         {"2026-12-29 13:07:05 2 more ERROR lines", base, UNKNOWN, "2 more ERROR lines"},
@@ -204,9 +225,13 @@ std::vector<Example> examples() {
         {"2026-12-29 13:07:05.123 UTC [1234] ERROR:  relation \"x\" does not exist",
          base + 123ms, ERROR, "relation \"x\" does not exist", "", "", "1234"},
         {"2026-12-29 13:07:05 UTC:10.0.0.3(50332):alice@db:[101]:ERROR:  missing table",
-         base, ERROR, "missing table", "alice@db", "", "101"},
+         base, ERROR, "missing table", "alice@db", "10.0.0.3", "101", {{"port", "50332"}}},
+        {"2026-12-29 13:07:05 UTC:db(x):alice@db:[101]:LOG:  ready", base, INFO, "ready", "alice@db", "db(x)", "101"},
         {"2026-12-29 13:07:05 UTC:2001:db8::9(50332):alice@db:[101]:LOG:  ready",
-         base, INFO, "ready", "alice@db", "", "101"},
+         base, INFO, "ready", "alice@db", "2001:db8::9", "101", {{"port", "50332"}}},
+        {"2026-12-29 13:07:05 UTC:::1:alice@db:[7]:ERROR:  lost", base, ERROR, "lost", "alice@db", "::1", "7"},
+        {"2026-12-29 13:07:05 UTC::@:[642]:LOG:  checkpoint starting: time", base, INFO, "checkpoint starting: time", "", "", "642"},
+        {"2026-12-29 13:07:05 UTC:ip:@:[7]:LOG:  note", base, UNKNOWN, "ip:@:[7]:LOG:  note"},
         {"2026-12-29 13:07:05 UTC:ip:user@db:[1]:DETAIL:  note", base, UNKNOWN, "ip:user@db:[1]:DETAIL:  note"},
         {"2026-12-29 13:07:05 UTC:ip:user@db:[1]:STATEMENT:  select 1", base, UNKNOWN, "ip:user@db:[1]:STATEMENT:  select 1"},
         {"2026-12-29 13:07:05 UTC:ip:user@db:[x]:ERROR:  note", base, UNKNOWN, "ip:user@db:[x]:ERROR:  note"},
@@ -625,6 +650,11 @@ TEST_F(KnownFormatsTest, MappingsRespectDiagnosticNamesAndProcessIds) {
     EXPECT_EQ(pg.module, "joe@shop");
     EXPECT_EQ(pg.level, CRITICAL);
     EXPECT_EQ(pg.message, "denied");
+    const auto plain = log("2026-12-29 13:07:05 UTC [7] ERROR:  denied");
+    EXPECT_EQ(plain.threadId, "7");
+    EXPECT_FALSE(plain.module);
+    EXPECT_EQ(plain.level, CRITICAL);
+    EXPECT_EQ(plain.message, "denied");
     EXPECT_EQ(log("2026-12-29 13:07:05 UTC:::1:joe@shop:[7]:ERROR:  denied").level, CRITICAL);
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] [unknown]@[unknown] FATAL:  bad").level, FATAL);
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] ERROR rate down").level, DEBUG);
@@ -683,6 +713,10 @@ TEST_F(KnownFormatsTest, ClonesKeepTheMessagePairSwitchAndOnlyRetainRequestedTex
         ASSERT_TRUE(web);
         EXPECT_EQ(web->message, "GET / HTTP/1.1");
         EXPECT_TRUE(web->customFields.empty());
+        const auto pg = clone->parseLine("2026-12-29 13:07:05 UTC:db.test(50332):joe@db:[7]:LOG:  ready", 6, "f");
+        ASSERT_TRUE(pg);
+        EXPECT_EQ(pg->host, "db.test");
+        EXPECT_TRUE(pg->customFields.empty());
     }
 }
 

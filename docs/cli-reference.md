@@ -78,7 +78,7 @@ If rotation splits a stack trace, [pipe the files together in order](usage-examp
 | nginx error | `2026/12/29 13:07:05 [error] open() failed` | `timestamp`, `level`, `message` |
 | Apache error | `[Tue Dec 29 13:07:05.123456 2026] [core:error] missing` | `timestamp`, `module`, `level`, `message` |
 | PHP | `[29-Dec-2026 13:07:05 UTC] PHP Warning:  Undefined variable $x`, `PHP Fatal error:  Uncaught Error` | `module`, `level`, `message`, optional `timestamp` |
-| PostgreSQL | `2026-12-29 13:07:05.123 UTC [812] joe@shop ERROR:  no such table` | `timestamp`, `threadId`, `module`, `level`, `message` |
+| PostgreSQL | `2026-12-29 13:07:05.123 UTC [812] joe@shop ERROR:  no such table` | `timestamp`, `threadId`, `module`, `level`, `message`, optional `host` and custom `port` |
 | MySQL, MariaDB | `2026-12-29T13:07:05.123456Z 8 [Warning] [Server] slow reply` | `timestamp`, `threadId`, `level`, `message` |
 | Elasticsearch | `[2026-12-29T13:07:05,123][WARN ][o.e.n.Node ] [node-1] disk almost full` | `timestamp`, `level`, `module`, `message` |
 | Tomcat | `29-Dec-2026 13:07:05.123 SEVERE [main] startup failed` | `timestamp`, `level`, `message` |
@@ -110,16 +110,19 @@ stand alone. A missing level becomes `UNKNOWN` unless you supply a default such 
 Header fields and top-level logfmt keys take precedence over [pairs in the message](#text-input).
 
 In an application header the reader looks for a level in the first three parts after the timestamp.
-Two ordinary names need brackets or a separator between them, as in `[main] app.db INFO ready`
-or `main | app.db | INFO ready`. Plain `main app.db INFO ready` stays in the message.
-A decimal process ID and a dotted logger name can appear in either order with just a space
-between them, as in `812 app.db ERROR offline`. The ID supplies `threadId` and the logger supplies
-`module`. With a plain date, `[main] [app.db] ERROR offline` supplies the same fields.
+`[main] app.db INFO ready`, `app.db [main] INFO ready`, `[main] [app.db] INFO ready` and
+`main | app.db | INFO ready` give `threadId` `main` and `module` `app.db`. Between dashes and in two
+groups after a date in brackets the logger comes first, as in `- app - main - INFO - ready`, unless
+the second name has a dot. Plain `main app.db INFO ready` stays in the message. A decimal ID and a
+dotted logger can appear in either order with just a space, as in `812 app.db ERROR offline`.
+Of two decimal IDs the header keeps the first. A name without a field starts the message, as `db`
+does in `[2026-12-29 13:07:05] [app] db: error: refused`.
 An uppercase level can stand alone. Brackets, a colon before a blank or the end of the line,
 or a spaced dash, pipe or tab on either side also identify lowercase levels.
 After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`.
 An ISO line without a host can have an application header after the tag, as in
-`2026-12-29T13:07:05 worker[82]: [main] INFO ready`. The program supplies `module`.
+`2026-12-29T13:07:05 worker[82]: [main] INFO ready`. The program supplies `module`, so a header
+that names a logger too stays in the message.
 Without a time, use a marked level such as `[warn]`, `<warn>`, `(warn)`, `warn:` or `warn|`.
 Leading blanks are allowed before a level only when a valid timestamp follows it.
 An ordinary sentence such as `Error opening file` stays unrecognized.
@@ -167,7 +170,8 @@ left column in [filters](#filtering), including `--level` and `--min-level`.
 In `auto` mode, `[Note]` and `[System]` from MySQL and `LOG:` from PostgreSQL mean `INFO` after a time.
 This includes `2026-12-29 13:07:05 LOG:  ready`. The built-in pattern keeps the second space in the message.
 Both `[7] joe@shop ERROR:` and `UTC:10.0.0.3(50332):joe@shop:[7]:ERROR:` give `threadId` 7 and
-`module` `joe@shop`, even with `--map-level 7=DEBUG`.
+`module` `joe@shop`, even with `--map-level 7=DEBUG`. The second also gives `host` `10.0.0.3`
+and custom `port` `50332`. Background processes can leave the client and account empty.
 
 Map a PHP diagnostic by its full name, as in `--map-level 'Fatal error=CRITICAL'`.
 The .NET console labels `fail:`, `dbug:` and `trce:` before a category such as `Web.Server[13]`

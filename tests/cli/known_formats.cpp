@@ -142,6 +142,11 @@ TEST(CliKnownFormatsTest, DedupUsesTheLoggerAndSearchKeepsKernelTags) {
     ASSERT_EQ(distinct.exitCode, 0) << distinct.err;
     EXPECT_EQ(distinct.err, "");
     EXPECT_EQ(distinct.out, "main app.db offline\nmain app.web refused\n");
+    const auto pipes = runProgram({"-", "--stream", "--dedup-field", "module", "--text-format", "{threadId} {module}"},
+        {.input = "2026-12-29 13:07:05 main | app.db | INFO ready\n"
+                  "2026-12-29 13:07:06 main | app.web | INFO listening\n", .env = {"TZ=UTC"}});
+    ASSERT_EQ(pipes.exitCode, 0) << pipes.err;
+    EXPECT_EQ(pipes.out, "main app.db\nmain app.web\n");
     const auto firewall = runProgram({"-", "--keyword", "UFW BLOCK", "--count"},
         {.input = "[Tue Dec 29 13:07:05 2026] [UFW BLOCK] IN=eth0\n"});
     ASSERT_EQ(firewall.exitCode, 0) << firewall.err;
@@ -212,6 +217,21 @@ TEST(CliKnownFormatsTest, PostgresLogAndJoinedPrefixesSurviveFailMode) {
     const auto text = runProgram({"-", "--input-format", "text", "--text-format", "{level}|{message}"}, {.input = whole});
     EXPECT_EQ(text.out, "UNKNOWN| ready\n");
     EXPECT_TRUE(text.err.contains("Unknown log level: LOG"));
+}
+
+TEST(CliKnownFormatsTest, PostgresClientFiltersUseTheAddressAndPort) {
+    const ProgramOptions input{.input = "2026-12-29 13:07:05 UTC:10.0.0.3(54321):joe@shop:[7]:ERROR:  port=1\n"
+                                        "2026-12-29 13:07:05 UTC::@:[642]:LOG:  checkpoint starting: time\n",
+                               .env = {"TZ=UTC"}};
+    const auto client = runProgram({"-", "--expression", "host = '10.0.0.3' AND port = 54321",
+                                    "--text-format", "{host}|{custom.port}|{threadId}|{module}|{message}"}, input);
+    ASSERT_EQ(client.exitCode, 0) << client.err;
+    EXPECT_EQ(client.err, "");
+    EXPECT_EQ(client.out, "10.0.0.3|54321|7|joe@shop|port=1\n");
+    const auto background = runProgram({"-", "--stream", "--level", "INFO",
+                                        "--text-format", "{host}|{custom.port}|{threadId}|{module}|{message}"}, input);
+    ASSERT_EQ(background.exitCode, 0) << background.err;
+    EXPECT_EQ(background.out, "||642||checkpoint starting: time\n");
 }
 
 TEST(CliKnownFormatsTest, TerminalHintsUseTheCustomKeysOfEachLayout) {

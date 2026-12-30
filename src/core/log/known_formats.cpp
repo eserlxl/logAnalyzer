@@ -622,27 +622,38 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
     return true;
 }
 
-bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& entry) {
+bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& entry, bool customFields) {
     auto rest = line;
     const auto first = word(rest);
-    string_view pid = first, account;
+    string_view pid = first, account, client;
     if (const auto end = first.rfind("]:"); end != string_view::npos && first.ends_with(':')) {
         // Split client:user@database:[pid]:LEVEL: from the right because the client can be IPv6.
         const auto start = first.rfind(":[", end);
-        const auto client = first.substr(0, start).rfind(':');
-        if (start == string_view::npos || client == string_view::npos || client == 0) return false;
-        account = first.substr(client + 1, start - client - 1);
+        const auto split = first.substr(0, start).rfind(':');
+        if (start == string_view::npos || split == string_view::npos) return false;
+        client = first.substr(0, split);
+        account = first.substr(split + 1, start - split - 1);
+        if (client.empty() && account == "@") account = {};
+        else if (client.empty() || account.empty()) return false;
         pid = first.substr(start + 1, end - start);
         rest = line.substr(end + 2);
-    } else if (first.starts_with('[')) account = word(rest);
+    } else if (first.starts_with('[') && rest.substr(0, rest.find_first_of(blanks)).contains('@')) account = word(rest);
     if (!take(pid, '[') || !pid.ends_with(']') || !digits(pid.substr(0, pid.size() - 1))) return false;
+    if (!account.empty() && (!account.contains('@') || account.starts_with('@') || account.ends_with('@'))) return false;
     const auto label = rest.substr(0, rest.find_first_of(blanks));
-    if (!account.contains('@') || account.starts_with('@') || account.ends_with('@') ||
-        !label.ends_with(':') || label.find(':') != label.size() - 1) return false;
+    if (!label.ends_with(':') || label.find(':') != label.size() - 1) return false;
     const auto level = readLevel(rest, levels, TimeKind::Plain);
     if (!level) return false;
     entry.threadId = pid.substr(0, pid.size() - 1);
-    entry.module = account;
+    if (!account.empty()) entry.module = account;
+    if (const auto open = client.rfind('('); open != string_view::npos && open != 0 && client.ends_with(')')) {
+        const auto port = client.substr(open + 1, client.size() - open - 2);
+        if (digits(port)) {
+            if (customFields) entry.customFields.emplace("port", port);
+            client = client.substr(0, open);
+        }
+    }
+    if (!client.empty()) entry.host = client;
     applyLevel(*level, entry);
     return true;
 }
@@ -650,9 +661,12 @@ bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& ent
 bool qualifiedLogger(string_view name) {
     if (!name.contains('.')) return false;
     bool start = true;
-    for (const char c : name) {
-        if (!keyStart(c) && (start || !(digit(c) || c == '.' || c == '-'))) return false;
+    while (!name.empty()) {
+        const char c = name.front();
+        const auto length = c == '$' || c == '@' ? 1 : Utils::keyCharLength(name);
+        if (!length || (start && (digit(c) || c == '.' || c == '-'))) return false;
         start = c == '.';
+        name.remove_prefix(length);
     }
     return !start;
 }
@@ -668,43 +682,57 @@ void applicationHeader(string_view text, const Time& time, const LevelMappings& 
         "WEST", "WET", "WIB", "WIT", "WITA"};
     if (const auto zone = text.substr(0, text.find(' '));
         std::ranges::contains(zones, zone) && processFollows(text.substr(zone.size()))) word(text);
-    string_view module, thread, firstGroup;
-    bool bare = false;
+    const bool afterBracket = time.kind == TimeKind::Bracketed || time.kind == TimeKind::BracketedWeekday;
+    string_view module, thread, firstGroup, rest;
+    bool bare = false, loggerFirst = false;
     for (int part = 1; part < 3 && !text.empty(); ++part) {
+        const auto start = text;
         const auto end = text.front() == '[' ? text.find(']') : 0;
         if (end == string_view::npos || end == 1) break;
-        if (end != 0 && !text.substr(end + 1).starts_with('@')) { // PostgreSQL: [unknown]@[unknown]
-            const auto group = text.substr(1, end - 1);
+        const bool grouped = end != 0 && !text.substr(end + 1).starts_with('@'); // PostgreSQL: [unknown]@[unknown]
+        string_view name;
+        bool tag = false;
+        if (grouped) {
+            name = text.substr(1, end - 1);
             text.remove_prefix(end + 1);
             take(text, ':');
-            if (part == 1) firstGroup = group;
-            const bool afterBracket = time.kind == TimeKind::Bracketed || time.kind == TimeKind::BracketedWeekday;
-            auto& field = (!afterBracket && thread.empty()) || digits(group) ? thread : module;
-            if (field.empty()) field = group;
+            if (part == 1) firstGroup = name;
         } else {
-            auto name = text.substr(0, text.find_first_of(" \t|"));
+            name = text.substr(0, text.find_first_of(" \t|"));
             if (name.empty() || name.size() == text.size()) break;
             text.remove_prefix(name.size());
-            if (name.size() > 1 && name.ends_with(':')) name.remove_suffix(1);
-            const bool id = digits(name);
-            if (bare && !(id ? qualifiedLogger(module) : !thread.empty() && qualifiedLogger(name))) break;
-            bare = true;
-            if (!firstGroup.empty() && module == firstGroup && keyStart(name.front())) {
-                thread = std::exchange(module, name);
-            } else {
-                auto& field = id ? thread : module;
-                if (field.empty()) field = name;
-            }
+            tag = name.size() > 1 && name.ends_with(':');
+            if (tag) name.remove_suffix(1);
         }
+        const bool id = digits(name);
+        if (!grouped && bare && !(id ? qualifiedLogger(module) : !thread.empty() && qualifiedLogger(name))) break;
+        if (id && !thread.empty() && !digits(thread)) {
+            module = std::exchange(thread, name);
+        } else if (thread.empty() && (id || (grouped && (!afterBracket || firstGroup.empty())))) {
+            thread = name;
+        } else if (module.empty() && !id) {
+            module = name;
+        } else if (!tag && (keyStart(name.front()) || name.front() == '$' || Utils::keyCharLength(name) > 1)) {
+            // Between dashes and in groups after a bracketed date the logger comes first, unless the second name has a dot.
+            if ((grouped || loggerFirst) && !qualifiedLogger(name)) thread = name;
+            else thread = std::exchange(module, name);
+        } else if (Utils::keyCharLength(name) > 1 || std::ranges::any_of(name, keyStart)) {
+            rest = start; // No field is left: [app] db: error: refused
+        }
+        const auto before = text;
         const bool marked = skipSeparators(text);
-        if (marked) bare = false;
+        // A name that has no field left stays in the message: worker[82]: connection error: timeout
+        if (!module.empty() && entry.module) break;
         if (const auto level = readLevel(text, levels, TimeKind::Plain, marked)) {
-            if (!module.empty() && !entry.module) entry.module = module;
+            if (!module.empty()) entry.module = module;
             // A service can include its own bracketed timestamp after the syslog tag.
             if (!thread.empty() && (time.kind != TimeKind::None || !takeTime(thread))) entry.threadId = thread;
             applyLevel(*level, entry);
+            if (!rest.empty()) entry.message = rest;
             return;
         }
+        bare = !grouped && !marked;
+        loggerFirst = !grouped && time.marked && before.substr(0, before.size() - text.size()).contains('-');
     }
     text = original;
     if (time.kind == TimeKind::Bracketed && !firstGroup.empty()) {
@@ -744,7 +772,7 @@ bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEn
     if (const auto time = takeTime(line)) {
         entry.timestamp = time->value;
         // A mapped number can also be PostgreSQL's process ID.
-        if (postgresHeader(line, levels, entry)) return true;
+        if (postgresHeader(line, levels, entry, customFields)) return true;
         if (const auto level = readLevel(line, levels, time->kind, time->marked)) {
             applyLevel(*level, entry);
         } else if (const auto php = phpLevel(line, levels)) {
