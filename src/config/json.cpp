@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <cstdlib> // for getenv
 #include <set>
+#include <span>
 #include <filesystem>
 
 namespace {
@@ -320,15 +321,20 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         // A failed read leaves the built-in pattern or mappings in place.
         checkGroupCount = errors.size() == beforePattern;
         if (const auto* levels = find("customLogLevelMappings", Type::object, "object")) {
+            bool reportedBlankKey = false;
             for (auto const& [levelStr, levelVal] : levels->items()) {
+                const auto normalizedKey = Utils::trim(levelStr);
+                const bool blankKey = !levelStr.empty() && normalizedKey.empty();
+                if (blankKey && !reportedBlankKey) {
+                    reportedBlankKey = true;
+                    errors.push_back("Invalid customLogLevelMappings key: key cannot be blank.");
+                }
                 if (levelVal.is_string()) {
                     const auto level = Config::logLevelMap().find(Utils::trim(levelVal.get<std::string>()));
                     if (level == Config::logLevelMap().end()) {
                         errors.push_back("Invalid custom log level string '" + levelVal.get<std::string>() + "' for key '" + levelStr + "'.");
-                    } else {
-                        // Preserve blanks until validation can distinguish them from the valid empty key.
-                        const auto normalizedKey = Utils::trim(levelStr);
-                        settings.customLogLevelMappings[normalizedKey.empty() ? levelStr : normalizedKey] = level->second;
+                    } else if (!blankKey) {
+                        settings.customLogLevelMappings[normalizedKey] = level->second;
                     }
                 } else {
                     errors.push_back("Invalid type for customLogLevelMapping value for key '" + levelStr + "'. Expected string.");
@@ -410,8 +416,10 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         errors.push_back("Exception during JSON processing: " + std::string(e.what()));
     }
 
+    // Keep repeated validation errors across distinct elements while avoiding duplicates of decoding errors.
+    const auto decodedErrors = errors.size();
     for (auto& error : settings.validateValues(checkGroupCount, ruleIndices)) {
-        if (!std::ranges::contains(errors, error)) errors.push_back(std::move(error));
+        if (!std::ranges::contains(std::span(errors).first(decodedErrors), error)) errors.push_back(std::move(error));
     }
     if (!errors.empty()) return std::unexpected(errors);
     return settings;

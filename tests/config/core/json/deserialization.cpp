@@ -456,6 +456,33 @@ TEST_F(LogAnalyzerConfigTest, FromJsonReportsIndependentErrorsOnce) {
         "Invalid value for 'version'. Expected non-empty string.",
         "Invalid customLogLevelMappings key: key cannot be blank.",
         "Invalid value for 'parserErrorAction': stop"));
+
+    const auto badBlank = LogAnalyzerSettings::fromJson(R"({"customLogLevelMappings":{" ":"BAD"}})");
+    ASSERT_FALSE(badBlank);
+    EXPECT_THAT(badBlank.error(), testing::UnorderedElementsAre(
+        "Invalid customLogLevelMappings key: key cannot be blank.",
+        "Invalid custom log level string 'BAD' for key ' '."));
+
+    const auto wrongBlankType = LogAnalyzerSettings::fromJson(R"({"customLogLevelMappings":{" ":123}})");
+    ASSERT_FALSE(wrongBlankType);
+    EXPECT_THAT(wrongBlankType.error(), testing::UnorderedElementsAre(
+        "Invalid customLogLevelMappings key: key cannot be blank.",
+        "Invalid type for customLogLevelMapping value for key ' '. Expected string."));
+
+    const auto twoBlanks = LogAnalyzerSettings::fromJson(R"({"customLogLevelMappings":{" ":"BAD","\t":"NOPE"}})");
+    ASSERT_FALSE(twoBlanks);
+    EXPECT_THAT(twoBlanks.error(), testing::UnorderedElementsAre(
+        "Invalid customLogLevelMappings key: key cannot be blank.",
+        "Invalid custom log level string 'BAD' for key ' '.",
+        "Invalid custom log level string 'NOPE' for key '\t'."));
+}
+
+TEST_F(LogAnalyzerConfigTest, FromJsonReportsEachInvalidStatisticType) {
+    const auto result = LogAnalyzerSettings::fromJson(R"({"statisticConfigs":[{"type":"BAD"},{"type":"NOPE"}]})");
+    ASSERT_FALSE(result);
+    EXPECT_THAT(result.error(), testing::ElementsAre(
+        "StatisticConfig has an unrecognized type.",
+        "StatisticConfig has an unrecognized type."));
 }
 
 TEST_F(LogAnalyzerConfigTest, FromJsonChecksOnlyDecodedValuesAtTheirOriginalIndices) {

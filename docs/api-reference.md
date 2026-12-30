@@ -53,7 +53,7 @@ only in C++ and has no JSON configuration key.
 - `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromFile(const std::filesystem::path& filePath, bool expandEnv = true, std::vector<std::string>* loadedFiles = nullptr, std::set<std::string>* unsetVariables = nullptr)` resolves [includes](configuration.md#configuration-includes) relative to each file, optionally expands environment variables, and validates the merged settings. Pass a vector to record the canonical paths of the main file and its includes, and a set to learn which variables in values are not set.
 - `static std::expected<LogAnalyzerSettings, std::vector<std::string>> fromJson(const std::string& jsonContent)` parses and validates a JSON string. It rejects a non-empty `includes` list because the string has no file path. Use `fromFile` to load includes.
 - `void merge(const LogAnalyzerSettings& other)` keeps the current parsing pattern and field mappings when the corresponding values in `other` match the built-in defaults. A different mapping list updates matching fields and adds new ones. A mapping with only a `key` leaves those with only a `groupIndex` alone, and the other way round.
-- `std::string toJson() const`: Serializes settings to JSON.
+- `std::string toJson() const`: Serializes settings to JSON (excluding C++-only flags such as `recognizeFormats`, `exportSettings.keepRecognizedText`, and `exportSettings.logControls`).
 - `std::vector<std::string> validate() const`: Returns a list of errors, empty for valid settings. The version must not be blank. An empty level key is valid and maps entries without a level, a key of blanks only is not.
 - `setLineParsePattern(std::string p)`: Sets the regex for [single or multi-line entries](cli-reference.md#parsing).
 - `setCaseSensitiveParsing(bool b)`: Enables or disables case sensitivity for parsing.
@@ -379,7 +379,8 @@ Double quotes, CR, LF and NUL are invalid separators. Only a `TIMESTAMP` field a
 
 `ExportSettings::merge` applies supplied optional values, including `false`, and replaces the field list
 when the incoming list is nonempty. It can enable `keepRecognizedText`. To disable it, set it to `false`
-on the destination. The merge leaves `logControls` unchanged, and a configuration file cannot set it.
+on the destination. The merge leaves `logControls` unchanged. Both `keepRecognizedText` and `logControls`
+are for C++ callers only; `toJson()` does not save them, and a configuration file cannot set them.
 
 Both `exportAsJson` and `exportAsCsv` return a `Code::Unexpected` error if the
 output stream rejects a write or throws a write exception.
@@ -513,7 +514,8 @@ To retain `raw`, set a [text template containing `{raw}`](configuration.md#expor
 or add `LogEntryField::RAW` to `fieldsToExport` for another format before loading. Direct parser users can pass `retainRaw = true`.
 With `exportSettings.keepRecognizedText = true`, text output prints every entry with `raw` as it was read,
 even when a text template is set. With recognition enabled, this flag also retains `raw` for access logs
-and other text headers outside the built-in pattern. The CLI sets the flag for
+and other text headers outside the built-in pattern. This flag is for C++ callers only and is not saved by
+`toJson()` or loaded from JSON. The CLI sets the flag for
 [default text output](cli-reference.md#recognized-log-layouts).
 
 ### `AnalysisReport`

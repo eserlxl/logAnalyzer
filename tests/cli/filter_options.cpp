@@ -327,6 +327,10 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
             EXPECT_EQ(hint("took " + op + " 500"),
                       "Warning: The filter can compare no value of 'took', for example '950ms'.\r\n") << op;
         }
+        EXPECT_EQ(messages({"--count", "--expression", "ms > 500"},
+                           "2026-01-01 00:00:00 INFO: ms=950ms\n2026-01-01 00:00:00 INFO: ms=10\n"), "");
+        EXPECT_EQ(messages({"--count", "--expression", "ms > 500"}, "2026-01-01 00:00:00 INFO: ms=950ms\n"),
+                  "Warning: The filter can compare no value of 'ms', for example '950ms'.\r\n");
         EXPECT_EQ(messages({"--expression", "message > 5"}, "2026-01-01 10:00:00 INFO: \x1b[2J" + std::string(300, 'x') + '\n'),
                   "Warning: The filter can compare no value of 'message', for example '\\x1b[2J" + std::string(196, 'x') + "...'.\r\n");
         // The field exists, some entry matches, there is no entry, or nobody watches.
@@ -398,6 +402,14 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
         EXPECT_EQ(messages({"--expression", "line = 1"}, pairs), "");
         EXPECT_EQ(messages({"--expression", "msg = 'slow query' or message = x"}, "2026-01-01 10:00:00 INFO: msg=\"slow query\" text=x\n"),
                   hides("message", "'msg' or 'text'", false));
+        const std::string logfmtMessageAndKey = "ts=1 level=INFO message=\"msg=down\" text=up\n";
+        for (const char* expr : {"msg contains fail or msg = down", "msg = down or msg contains fail"}) {
+            EXPECT_EQ(messages({"--count", "--expression", expr}, logfmtMessageAndKey),
+                      hides("message", "'msg' or 'text'", true)) << expr;
+        }
+        EXPECT_EQ(messages({"--count", "--expression", R"(msg regex "^offline$")"},
+                           R"({"time":1,"level":"INFO","message":"","msg":"offline"})" "\n"),
+                  hides("message", "'msg'", true));
         // The search has seen the pairs of a text message too.
         for (const std::string op : {"contains", "contains_i", "regex"}) {
             const std::vector<std::string> search{"--expression", "msg " + op + " timeout"};
@@ -501,7 +513,7 @@ TEST(CliFilterOptionsTest, OrderingAgainstANumberWithAUnitWarns) {
         EXPECT_EQ(result.exitCode, 0) << result.err;
         return result.err;
     };
-    for (const std::string value : {"500ms", "1.5s", "-3C", "90%", "'10 MB'", "'500µs'", ".5s", "1h30m", "'1h 30m'", "10MB/s", "'20 °C'"}) {
+    for (const std::string value : {"500ms", "' 500ms'", "' 500ms '", "'\t500ms'", "1.5s", "-3C", "90%", "'10 MB'", "'500µs'", ".5s", "1h30m", "'1h 30m'", "10MB/s", "'20 °C'"}) {
         const auto text = value.starts_with('\'') ? value.substr(1, value.size() - 2) : value;
         for (const std::string op : {">", "<", ">=", "<="}) {
             EXPECT_EQ(messages("took " + op + ' ' + value),
@@ -510,8 +522,8 @@ TEST(CliFilterOptionsTest, OrderingAgainstANumberWithAUnitWarns) {
         EXPECT_EQ(messages("took > " + value + " or wait > " + value), messages("took > " + value)); // Once for each value
         EXPECT_EQ(messages("took = " + value + " or took != " + value + " or took contains " + value), "");
     }
-    for (const char* expression : {"took > 500", "took > 1e5", "took > 1.2.3", "took > v1.2.3", "took > ms", "took > 2026-12",
-                                   "took > 10.0.0.1", "took > 20260103T100000Z", "timestamp > 2026-01-01", "level > INFO"}) {
+    for (const char* expression : {"took > 500", "took > ' 500'", "took > '   '", "took > 1e5", "took > 1.2.3", "took > v1.2.3", "took > ms", "took > 2026-12",
+                                   "took > 10.0.0.1", "took > 20260103T100000Z", "took > ' 20260103T100000Z'", "timestamp > 2026-01-01", "level > INFO"}) {
         EXPECT_EQ(messages(expression), "") << expression;
     }
     TempDir tmp;

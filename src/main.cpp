@@ -536,8 +536,8 @@ void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLI
         const auto* text = std::get_if<std::string>(&condition.value);
         if (!text) return;
         if (condition.op == FilterOperator::REGEX) patterns.push_back(*text);
-        if (isOrdering(condition.op) && condition.comparisonType() == FilterValueType::AUTO && std::regex_match(*text, numberWithUnit) &&
-            withUnit.insert(*text).second) {
+        if (isOrdering(condition.op) && condition.comparisonType() == FilterValueType::AUTO &&
+            std::regex_match(Utils::trim(*text), numberWithUnit) && withUnit.insert(*text).second) {
             std::cerr << "Warning: The filter compares '" << *text << "' as text, letter by letter, not as a number.\n";
         }
     });
@@ -664,7 +664,12 @@ public:
         const bool cli = !options.complexFilterExpression.empty();
         std::set<std::pair<LogEntryField, std::string>> told;
         for (const auto& field : watched) {
-            const auto& [condition, sides, example, comparable, namesakes, outsideMessage] = field;
+            const auto& [condition, sides, example, comparable, ownNamesakes, outsideMessage] = field;
+            // The one warning about a field names the hidden keys of all its conditions.
+            std::set<std::string> namesakes;
+            for (const auto& other : watched) {
+                if (other.condition.field == condition.field) namesakes.insert(other.namesakes.begin(), other.namesakes.end());
+            }
             if (comparable && namesakes.empty()) continue;
             const bool custom = condition.field == LogEntryField::CUSTOM;
             auto name = custom ? *condition.customField : Utils::toLower(Utils::logEntryFieldToString(condition.field));
