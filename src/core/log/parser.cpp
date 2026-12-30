@@ -214,19 +214,30 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                 entry.message.append(continuation);
                 return finishEntry(std::move(entry), lineNumber, sourceFile, truncated, messagePairs);
             };
+            const auto readObject = [&](std::string_view text) -> std::optional<ErrorCode::Result<LogEntry>> {
+                if (KnownFormats::startsJsonObject(text)) return jsonParser->parseLineInternal(text, lineNumber, sourceFile);
+                auto pairs = KnownFormats::parseLogfmt(text);
+                if (!pairs || !jsonParser->holdsEntry(*pairs)) return std::nullopt;
+                return jsonParser->parseObject(std::move(*pairs), text, lineNumber, sourceFile);
+            };
             LogEntry entry;
             const bool json = KnownFormats::startsJsonObject(firstLine);
             const bool access = !json && KnownFormats::parseAccessLog(firstLine, entry, _enableMessageKvParsing, customLevelMappings);
-            auto pairs = json || access ? std::nullopt : KnownFormats::parseLogfmt(firstLine);
-            if (json || (pairs && jsonParser->holdsEntry(*pairs))) {
-                auto result = json ? jsonParser->parseLineInternal(firstLine, lineNumber, sourceFile)
-                                   : jsonParser->parseObject(std::move(*pairs), firstLine, lineNumber, sourceFile);
-                if (!result) return result;
-                if (_retainRaw) result->raw = line;
-                return finishKnown(*result, !json);
+            if (auto object = access ? std::nullopt : readObject(firstLine)) {
+                if (!*object) return *object;
+                if (_retainRaw) (*object)->raw = line;
+                return finishKnown(**object, !json);
             }
-            if (const auto it = customLevelMappings.find(""); it != customLevelMappings.end()) entry.level = it->second;
+            constexpr LogLevel unset{-1}; // A header can name every other value, also the one for lines without a level.
+            entry.level = unset;
             if (access || KnownFormats::parseLevelAndTime(firstLine, customLevelMappings, entry, _enableMessageKvParsing)) {
+                if (entry.level == unset) {
+                    const auto it = customLevelMappings.find("");
+                    entry.level = it == customLevelMappings.end() ? LogLevel::UNKNOWN : it->second;
+                    // An entry in JSON or logfmt behind a syslog tag or a docker logs -t time gives the level too.
+                    const auto object = access ? std::nullopt : readObject(entry.message);
+                    if (object && *object && !(*object)->message.empty() && (*object)->level != LogLevel::UNKNOWN) entry.level = (*object)->level;
+                }
                 if (_retainRaw || retainRecognizedText) entry.raw = line;
                 entry.sourceFile = sourceFile;
                 entry.sourceLineNumber = lineNumber;

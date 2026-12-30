@@ -229,6 +229,8 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
 }
 
 std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
+    // Most lines leave here, before any JSON value is made.
+    if (!line.starts_with('"') && !line.substr(0, line.find_first_of(blanks)).contains('=')) return std::nullopt;
     auto rest = line;
     const auto decode = [&](bool key) -> nlohmann::json {
         const auto start = rest;
@@ -603,9 +605,20 @@ bool qualifiedLogger(string_view name) {
 
 std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMappings& levels);
 std::optional<Level> phpLevel(string_view text, const LevelMappings& levels);
-void timedHeader(string_view line, const Time& time, const LevelMappings& levels, LogEntry& entry, bool customFields, bool tagged = false);
+void timedHeader(string_view line, const Time& time, const LevelMappings& levels, LogEntry& entry, bool customFields, bool second = false);
 
-bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry, bool customFields) {
+// Behind a syslog tag or a docker logs -t time, a header with its own time gives the level only: the other fields belong to the first header.
+bool takeSecondLevel(string_view text, const LevelMappings& levels, LogEntry& entry) {
+    const auto time = takeTime(text);
+    if (!time) return false;
+    LogEntry nested;
+    nested.level = entry.level; // stays if this header has no level either
+    timedHeader(text, *time, levels, nested, false, true);
+    entry.level = nested.level;
+    return true;
+}
+
+bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry, bool customFields, bool second = false) {
     const bool yearless = kind == TimeKind::Yearless;
     if (text.empty() || (!yearless && kind != TimeKind::Iso && kind != TimeKind::IsoWithOffset)) return false;
     const auto takeTag = [&](bool first) {
@@ -686,14 +699,7 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
             skipBlanks(inner);
         }
     }
-    if (const auto time = takeTime(inner)) {
-        // A second header gives the level only, because the fields belong to the tag.
-        LogEntry nested;
-        nested.level = entry.level; // An empty name in the level mappings sets it for lines without a level.
-        timedHeader(inner, *time, levels, nested, false, true);
-        entry.level = nested.level;
-        return true;
-    }
+    if (!second && takeSecondLevel(inner, levels, entry)) return true;
     // Without a host, an application may have written the line: 2026-12-29T13:07:05 worker[82]: INFO ready
     const bool application = alone && !yearless;
     if (const auto level = readLevel(body, levels, kind, marked); level && (level->explicitLevel || application)) {
@@ -834,16 +840,20 @@ std::optional<Level> phpLevel(string_view text, const LevelMappings& levels) {
     return Level{mapped == levels.end() ? kind->second : mapped->second, "PHP", text, true, false};
 }
 
-void timedHeader(string_view line, const Time& time, const LevelMappings& levels, LogEntry& entry, bool customFields, bool tagged) {
+void timedHeader(string_view line, const Time& time, const LevelMappings& levels, LogEntry& entry, bool customFields, bool second) {
     if (postgresHeader(line, levels, entry, customFields)) return;
     auto level = readLevel(line, levels, time.kind, time.marked);
     if (level && !level->number.empty()) { // [7] [ERROR] refused: the number is a process.
         if (const auto named = namedLevel(line, time.kind, levels); named && named->explicitLevel && named->thread.data() == level->number.data()) level = named;
     }
     if (!level) level = phpLevel(line, levels);
-    if (!level && !tagged && syslogHeader(line, time.kind, levels, entry, customFields)) return;
+    if (!level && !second && syslogHeader(line, time.kind, levels, entry, customFields)) return;
     if (!level) level = namedLevel(line, time.kind, levels);
     if (level) return applyLevel(*level, entry);
+    if (second) {
+        syslogHeader(line, time.kind, levels, entry, customFields, true);
+        return;
+    }
     line = time.message;
     if (const auto end = line.find(']'); time.kind == TimeKind::Bracketed && line.starts_with('[') && end != string_view::npos) {
         if (const auto group = trimBlanks(line.substr(1, end - 1)); !group.empty()) {
@@ -854,6 +864,7 @@ void timedHeader(string_view line, const Time& time, const LevelMappings& levels
         }
     }
     entry.message = line;
+    takeSecondLevel(line, levels, entry);
 }
 
 } // namespace

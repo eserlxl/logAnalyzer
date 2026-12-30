@@ -257,6 +257,25 @@ std::vector<Example> examples() {
         {"Dec 29 13:07:05 host postgres[74]: [4-1] WARNING:  denied", dec29, WARNING, "[4-1] WARNING:  denied", "postgres", "host", "", {{"pid", "74"}}},
         {"Dec 29 13:07:05 host postgres[74]: [4-2] 2026-12-29 13:07:04 ERROR: archived line');",
          dec29, UNKNOWN, "[4-2] 2026-12-29 13:07:04 ERROR: archived line');", "postgres", "host", "", {{"pid", "74"}}},
+        // An entry in JSON or logfmt gives its level too.
+        {R"(Dec 29 13:07:05 host dockerd[74]: time="2026-12-29T13:07:04Z" level=error msg="no route")", dec29, ERROR,
+         R"(time="2026-12-29T13:07:04Z" level=error msg="no route")", "dockerd", "host", "",
+         {{"pid", "74"}, {"time", "2026-12-29T13:07:04Z"}, {"level", "error"}, {"msg", "no route"}}},
+        {R"(Dec 29 13:07:05 host api: {"level":50,"msg":"lost"})", dec29, ERROR, R"({"level":50,"msg":"lost"})", "api", "host"},
+        {R"(Dec 29 13:07:05 host tank: {"level":50,"unit":"%"})", dec29, UNKNOWN, R"({"level":50,"unit":"%"})", "tank", "host"},
+        {R"(Dec 29 13:07:05 host api: {"level":"error","msg":)", dec29, UNKNOWN, R"({"level":"error","msg":)", "api", "host"},
+        {"2026-12-29T13:07:05Z INFO level=error msg=lost", base, INFO, "level=error msg=lost", "", "", "", {{"level", "error"}, {"msg", "lost"}}},
+        {R"(10.0.0.1 - - [29/Dec/2026:13:07:05 +0000] "level=error msg=x" 400 5)", base, UNKNOWN, "level=error msg=x", "", "10.0.0.1", "", {{"bytes", "5"}, {"status", "400"}}},
+        // docker logs -t, kubectl logs --timestamps
+        {"2026-12-29T13:07:05.000000000Z 2026-12-29 13:07:04,123 - app.db - ERROR - lost", base, ERROR, "2026-12-29 13:07:04,123 - app.db - ERROR - lost"},
+        {"2026-12-29T13:07:05Z 2026/12/29 13:07:04 [error] 31#31: *1 refused", base, ERROR, "2026/12/29 13:07:04 [error] 31#31: *1 refused"},
+        {"2026-12-29T13:07:05Z 2026-12-29 13:07:04 0 [Warning] slow", base, WARNING, "2026-12-29 13:07:04 0 [Warning] slow"},
+        {"Dec 29 13:07:05 host relay[74]: 2026-12-29T13:07:04+00:00 812 app.db: ERROR offline", dec29, ERROR,
+         "2026-12-29T13:07:04+00:00 812 app.db: ERROR offline", "relay", "host", "", {{"pid", "74"}}},
+        {"2026-12-29T13:07:05Z Dec 29 13:07:04 mail postfix/smtpd[82]: warning: slow", base, WARNING, "Dec 29 13:07:04 mail postfix/smtpd[82]: warning: slow"},
+        {"2026-12-29T13:07:05Z 2026-12-29 13:07:04 ready", base, UNKNOWN, "2026-12-29 13:07:04 ready"},
+        {R"(2026-12-29T13:07:05Z {"severity":"WARNING","message":"slow"})", base, WARNING, R"({"severity":"WARNING","message":"slow"})"},
+        {"2026-12-29T13:07:05Z level=error msg=lost", base, ERROR, "level=error msg=lost", "", "", "", {{"level", "error"}, {"msg", "lost"}}},
         {"Dec 29 13:07:05 host app[74]: [db] last error: none", dec29, UNKNOWN, "[db] last error: none", "app", "host", "", {{"pid", "74"}}},
         {"Dec 29 13:07:05 host app[74]: [main] ERROR in the text", dec29, UNKNOWN, "[main] ERROR in the text", "app", "host", "", {{"pid", "74"}}},
         {"Dec 29 13:07:05 api[12]:[main] ERROR: unavailable", dec29, ERROR, "[main] ERROR: unavailable", "api", "", "", {{"pid", "12"}}},
@@ -659,7 +678,7 @@ TEST_F(KnownFormatsTest, LogfmtReadsCompleteUtf8LinesAndDecodesQuotedValues) {
     EXPECT_EQ(nested->customFields.at("port"), "22");
     EXPECT_EQ(nested->customFields.at("id"), "2");
     const auto keys = parser->parseLine(
-        R"("ts"=1 lvl=warn msg=first "m\u0073g"=last 用户=小王 "request id"="r 2" 名.前缀/a-1=ok 完成 "a\"b"=c)", 3, "f");
+        R"("request id"="r 2" "ts"=1 lvl=warn msg=first "m\u0073g"=last 用户=小王 名.前缀/a-1=ok 完成 "a\"b"=c)", 3, "f");
     ASSERT_TRUE(keys) << keys.error().message;
     EXPECT_EQ(keys->level, WARNING);
     EXPECT_EQ(keys->message, "last");
@@ -871,7 +890,7 @@ TEST_F(KnownFormatsTest, AZoneInTheLineReplacesTheLocalZone) {
 }
 
 TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
-    settings.customLogLevelMappings = {{"", INFO}, {"err", DEBUG}};
+    settings.customLogLevelMappings = {{"", INFO}, {"err", DEBUG}, {"notice", UNKNOWN}};
     auto parser = RegexLogParserFactory{}.createParser(settings);
     const auto log = [&](std::string_view line) { return parser->parseLine(line, 5, "f").value(); };
     const auto repeated = log("Dec 29 13:07:05 host last message repeated 2 times");
@@ -881,6 +900,10 @@ TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
     EXPECT_EQ(repeated.level, INFO);
     EXPECT_EQ(log("Dec 29 13:07:05 host [error] failed").level, ERROR);
     EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: 2026-12-29T13:07:04Z started").level, INFO);
+    EXPECT_EQ(log(R"(Dec 29 13:07:05 host app[74]: {"level":"odd","msg":"x"})").level, INFO);
+    EXPECT_EQ(log("2026-12-29T13:07:05Z INFO level=error msg=x").level, INFO);
+    EXPECT_EQ(log(R"(Dec 29 13:07:05 host app[74]: [notice] {"level":"error","msg":"x"})").level, UNKNOWN);
+    EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: level=err msg=x").level, DEBUG);
     const auto syslog = log("2026-12-29T13:07:05Z host db[5]: [ERR] pid=4 bytes=7");
     EXPECT_EQ(syslog.module, "db");
     EXPECT_EQ(syslog.customFields.at("pid"), "5");
@@ -1101,14 +1124,17 @@ TEST_F(KnownFormatsTest, EveryPrefixAndRandomByteEdits) {
 }
 
 TEST_F(KnownFormatsTest, ManyTimesInOneLineDoNotNest) {
-    std::string message;
-    for (int i = 0; i < 20'000; ++i) message += "2026-12-29T13:07:05Z worker[82]: ";
-    message += "[ERROR] offline";
-    const auto entry = RegexLogParserFactory{}.createParser(settings)->parseLine("2026-12-29T13:07:05Z app[74]: " + message, 1, "f");
-    ASSERT_TRUE(entry);
-    EXPECT_EQ(entry->module, "app");
-    EXPECT_EQ(entry->level, UNKNOWN);
-    EXPECT_EQ(entry->message, message);
+    const auto parser = RegexLogParserFactory{}.createParser(settings);
+    for (const auto header : {"2026-12-29T13:07:05Z worker[82]: ", "2026-12-29 13:07:05 "}) {
+        std::string message;
+        for (int i = 0; i < 20'000; ++i) message += header;
+        message += "[ERROR] offline";
+        const auto entry = parser->parseLine("2026-12-29T13:07:05Z app[74]: " + message, 1, "f");
+        ASSERT_TRUE(entry);
+        EXPECT_EQ(entry->module, "app");
+        EXPECT_EQ(entry->level, UNKNOWN);
+        EXPECT_EQ(entry->message, message);
+    }
 }
 
 TEST_F(KnownFormatsTest, FiveMiBMessages) {
