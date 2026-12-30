@@ -330,7 +330,7 @@ Levels, times, and exclusions always apply alongside the keyword and regex match
 | `--min-level LEVEL` | | Includes entries at or above `LEVEL` (e.g., `--min-level WARNING` includes `WARNING`, `ERROR`, `CRITICAL`, `FATAL`). Case-insensitive. Leaves out unknown levels. Give a name such as `FAILURE` a rank with `--map-level FAILURE=ERROR`. | |
 | `--max-level LEVEL` | | Includes entries at or below `LEVEL` (e.g., `--max-level WARNING` includes `TRACE`, `DEBUG`, `INFO`, `WARNING`). Case-insensitive. Leaves out unknown levels too. | |
 | `--map-level KEY=LEVEL` | | Maps a custom level string (`KEY`) in log lines to a built-in `LEVEL` (e.g., `CAUTION=WARNING`). Repeat as needed. Surrounding whitespace is trimmed; `LEVEL` is case-insensitive. `=INFO` sets the level of entries that have none. | |
-| `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYYMMDD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, optionally followed by `Z` or an offset), Unix timestamps (seconds, or milliseconds, microseconds or nanoseconds with 13, 16 or 19 digits), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). | |
+| `--start TIME` | | Includes entries at or after `TIME`. Accepts local dates and times (`YYYY-MM-DD`, `YYYYMMDD`, `YYYY-MM-DD HH`, `YYYY-MM-DD HH:MM`, `YYYY-MM-DD HH:MM:SS`), ISO 8601 (`YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, optionally followed by `Z` or an offset), Unix timestamps (seconds, or milliseconds, microseconds or nanoseconds with 13, 16 or 19 digits), and relative times (`today`, `yesterday`, `tomorrow`, `30m ago`, `in 1h`). Relative times take the units of `--since` and also `w` (7 days), `M` (30 days) and `y` (365 days), so `30M ago` is not 30 minutes. | |
 | `--end TIME` | | Includes entries before `TIME`; an entry at exactly `TIME` is not included. Accepts the same formats as `--start`. | |
 | `--since DURATION` | | Shorthand for `--start "DURATION ago"`. Accepts `us`, `ms`, `s`, `m`, `h` or `d` (e.g., `350ms`, `30m`, `1h`). Cannot be combined with `--start`. | |
 | `--duration DURATION` | | Sets the window length (`us`, `ms`, `s`, `m`, `h`, `d`). Pair with exactly one of `--start`, `--since` or `--end`. With `--end`, the window runs backwards from that time. | |
@@ -510,6 +510,9 @@ show control characters as well.
 Use `--color always` to see the log's colors in text or CSV. A pipe such as `| less -R` or an output
 file receives the original control characters in those formats. XML forbids ESC, so terminal XML
 shows color codes as text even with `--color always`.
+
+A CSV value can begin with `=`, `+`, `-` or `@`, and a spreadsheet can run such a value as a formula.
+If other people can write to the log, import the columns as text.
 
 Use `--text-format '{timestamp:%H:%M:%S.%N}'` to print local time with nine fractional digits.
 The format accepts `strftime` directives. A final literal `Z` selects UTC.
