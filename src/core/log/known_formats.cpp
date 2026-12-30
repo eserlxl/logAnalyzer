@@ -129,7 +129,10 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     }
     const auto address = [](string_view list) {
         if (list.ends_with(',')) list.remove_suffix(1);
-        return isIpAddress(list.substr(list.find_last_of(", \t") + 1));
+        list.remove_prefix(list.find_last_of(", \t") + 1);
+        // A load balancer can add the client's port: 192.0.2.4:4711
+        if (const auto colon = list.find(':'); colon != string_view::npos && digits(list.substr(colon + 1))) list = list.substr(0, colon);
+        return list == "unknown" || isIpAddress(list); // Squid writes "unknown" for a hidden client.
     };
     // nginx writes the addresses of $http_x_forwarded_for with commas: 203.0.113.3, 192.0.2.4
     const auto column = [&] {
@@ -779,7 +782,7 @@ std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMapp
             if (tag) name.remove_suffix(1);
         }
         // Two words without a separator are a header only if they are an ID and a dotted logger.
-        if (!grouped && bare && !(digits(name) ? qualifiedLogger(names[0]) : digits(names[0]) && qualifiedLogger(name))) break;
+        if (!grouped && bare && !(digits(name) ? qualifiedLogger(names[0]) : digits(names[0]) && (tag || qualifiedLogger(name)))) break;
         const bool threadOnly = digits(names[0]) || (firstGrouped && !afterBracket);
         if (count == 1 && tag && !threadOnly && !qualifiedLogger(name)) {
             rest = start; // [app] db: error: refused
