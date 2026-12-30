@@ -121,9 +121,10 @@ This uses the zone in the timestamp or the local zone if none is specified.
 Use `%z` for numeric UTC offsets with or without a colon, such as `+03:00` or `-0530`.
 
 The text parser extracts `key=value` pairs from `MESSAGE`. An unquoted value ends at a comma, a space, a tab or
-the bracket that closes one opened before the pair, and a semicolon at its end is left out: `(max=10, now=0)` gives `10`
-and `0`, while `f()` and `[0;1)` stay whole. The signs `->`, `=>` and `>=` contain no bracket, and entities
-such as `&gt;` and `&uuml;` keep their semicolon.
+the bracket that closes one opened before the pair. A semicolon at its end is left out, and so is a double quote that
+closes one opened before the pair, with any signs behind it: `(max=10, now=0)` gives `10` and `0`, and
+`"failed code=503".` gives `503`, while `f()` and `[0;1)` stay whole. The signs `->`, `=>` and `>=` contain no bracket,
+and entities such as `&gt;` and `&uuml;` keep their semicolon.
 Unicode whitespace, including narrow no-break spaces, separates keys from preceding text. Repeated keys take the last value, so
 `user=alice user=bob` sets `user` to `bob`. A pair from a `STRUCTURED_FIELD` with that key takes precedence,
 and so does a capture group mapped to it.

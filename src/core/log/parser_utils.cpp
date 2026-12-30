@@ -127,7 +127,7 @@ int bracketAt(std::string_view text, size_t pos, bool inValue) noexcept {
 struct OpenBrackets {
     size_t pos;
     bool inValue;
-    bool quoted = false; // As in {"a":"x}"}, while 15" is a length.
+    bool quoted = false; // As in {"a":"x}"}, while 15" is a length. Only in a value this hides the brackets.
     size_t outside = 0;  // The open < in front of the outermost (, [ or {. Inside of these, as in (n<5), the signs compare.
     std::array<size_t, 5> open{};
 
@@ -135,9 +135,11 @@ struct OpenBrackets {
 
     void readTo(size_t end, std::string_view text) noexcept {
         for (; pos < end; ++pos) {
-            const auto behindWord = [&] { return std::isalnum(static_cast<unsigned char>(text[pos - 1])) != 0; };
-            if (inValue && text[pos] == '"' && (quoted || !behindWord())) quoted = !quoted;
-            const int bracket = quoted ? 0 : bracketAt(text, pos, inValue);
+            const unsigned char previous = pos == 0 ? ' ' : text[pos - 1];
+            const auto behindWord = [&] { return std::isalnum(previous) != 0; };
+            // In front of the value only a digit makes it a length, since f"{x}" is a text.
+            if (text[pos] == '"' && (quoted || !(inValue ? behindWord() : std::isdigit(previous) != 0))) quoted = !quoted;
+            const int bracket = quoted && inValue ? 0 : bracketAt(text, pos, inValue);
             if (bracket == 0) continue;
             const bool enclosed = depth() != 0;
             if (bracket > 0) {
@@ -449,6 +451,15 @@ void parseLegacyStructuredData(const std::string& message, std::map<std::string,
                 }
             }
             ++valEnd;
+        }
+        // A quote at the end without a partner in the value closes a text opened before the pair: {"msg":"failed code=503"}.
+        // Two backslashes in front of it are one in a JSON text: {"msg":"saved dir=C:\\"}.
+        const auto word = sv.substr(valStart, valEnd - valStart);
+        if (const size_t quote = word.find('"'); quote != std::string_view::npos &&
+            (quote - word.substr(0, quote).find_last_not_of('\\') - 1) % 2 == 0 &&
+            word.find_first_not_of(";.:|)]}>!?", quote + 1) == std::string_view::npos) {
+            outer.readTo(valStart, sv);
+            if (outer.quoted) valEnd = valStart + quote;
         }
         if (inner.pos != valStart) { // Closing brackets in the value close only what it has opened.
             inner.readTo(valEnd, sv);

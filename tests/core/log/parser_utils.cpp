@@ -585,6 +585,14 @@ TEST(ParserUtilsTest, ParseLegacyStructuredData_BracketsAroundPairsAreNotPartOfT
         {"<r a=Map<K;f(V)> b=(n<5)> c=3>2 if (i <n) d=1>0", {{"a", "Map<K;f(V)>"}, {"b", "(n<5)"}, {"c", "3>2"}, {"d", "1>0"}}},
         {"<rule if (n>5) id=3> Foo(<Bar g=1>)", {{"id", "3"}, {"g", "1"}}},
         {"[screen=15.6\"] [os=mac]", {{"screen", "15.6\""}, {"os", "mac"}}},
+        // A double quote at the end of the value closes one opened before the pair. Others belong to the value.
+        {R"({"msg":"failed user=ann code=503","list":["a=b"]} said "(x=1) y=2"; ok "z=3;".)",
+         {{"user", "ann"}, {"code", "503"}, {"a", "b"}, {"x", "1"}, {"y", "2"}, {"z", "3"}}},
+        {R"({"msg":"path=\"/api\" code=5","dir":"C:\\","note":"size=5\" wide"})", {{"path", R"(\"/api\")"}, {"code", "5"}, {"size", R"(5\")"}}},
+        {R"("where=n<30" next=Home>Cart f"{x}" high=5" wide=7" (note=abc"))", {{"where", "n<30"}, {"next", "Home>Cart"}, {"high", "5\""}, {"wide", "7\""}, {"note", "abc\""}}},
+        {R"({"msg":"user="})", {{"user", ""}}},
+        {R"({"msg":"saved dir=C:\\"})", {{"dir", R"(C:\\)"}}},
+        {R"("run cmd=--file=".env" body={"a":":80"} tag=<a/b="?c=1"> now")", {{"cmd", R"(--file=".env")"}, {"body", R"({"a":":80"})"}, {"tag", R"(<a/b="?c=1">)"}}},
         // Brackets in quotes are text
         {"[reason=\"index ] missing\", retries=3] (call=\"f(\", n=1) done m=2)", {{"reason", "index ] missing"}, {"retries", "3"}, {"call", "f("}, {"n", "1"}, {"m", "2)"}}},
         // Brackets that the value opens itself, and brackets or semicolons inside a word
