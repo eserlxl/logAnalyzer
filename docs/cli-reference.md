@@ -138,6 +138,8 @@ diagnostic, for one that names a logger, and on a line with a host also for `[ma
 An entry in JSON or logfmt with a message key gives its level there too, as in
 `dockerd[812]: level=error msg="no route"`. Behind the time that `docker logs -t` and `kubectl logs --timestamps` put
 in front of a line, a second header with its own time or an entry in JSON or logfmt gives the level in the same way.
+The entry stays in the message. Its JSON keys are not fields, but `key=value` pairs in it are, even inside a JSON text.
+To filter by its JSON keys, leave out `-t` or `--timestamps`.
 Behind the tag, the number of a PostgreSQL line can stand in front of its timestamp, as in
 `Dec 29 13:07:06 db postgres[812]: [4-1] 2026-12-29 13:07:05 UTC [812] ERROR:  denied`.
 There a word without brackets or a separator is a name only if it is dotted or ends with a colon,
@@ -165,7 +167,8 @@ one to nine digits after a dot or comma. Month and weekday names use English abb
 Syslog uses the [year inference rule](configuration.md#fieldmappings) for dates without a year.
 An ISO timestamp with `T` can start a syslog header when it has a numeric offset or the program has a PID.
 The header usually gives the host and the program with a colon, as in `web01 kernel: text`.
-Without a program, the first word is the host unless a zone, colon, dash, pipe or tab separates it from the date.
+Without a program, the first word is the host unless a zone, colon, dash, pipe or tab separates it from the date
+or it starts an entry in JSON or logfmt.
 A program with a PID can omit the host and the space after the colon, as in `sshd[82]:Accepted key`.
 A marked level can touch the tag, as in `web01 kernel:WARNING: retry`. A level name such as
 `ERROR:` is not a program.

@@ -636,7 +636,8 @@ bool syslogHeader(string_view text, const Time& time, const LevelMappings& level
     if (text.empty() || (!yearless && kind != TimeKind::Iso && kind != TimeKind::IsoWithOffset)) return false;
     const auto takeTag = [&](bool first) {
         auto tag = text.substr(0, text.find_first_of(blanks));
-        if (tag.starts_with('[')) return false;
+        // An entry in JSON or logfmt has no program: {"msg":"nginx[9]: ready"}
+        if (tag.starts_with('[') || tag.substr(0, tag.find(':')).contains('"')) return false;
         // A PID ends the tag even in nginx:1.27[9]:ready.
         auto end = tag.find("]:");
         // macOS: com.apple.xpc.launchd[1] (com.apple.mdworker[812]): Service exited
@@ -665,11 +666,11 @@ bool syslogHeader(string_view text, const Time& time, const LevelMappings& level
         auto rest = text;
         const auto host = word(rest);
         const bool tag = endsTag(host); // [sshd]: is no host
-        if (!yearless && (tag || host.starts_with('['))) return false;
+        if ((!yearless && (tag || host.starts_with('['))) || host.contains('"')) return false;
         if (!tag) {
             text = rest;
-            // Without a tag, a syslog line has only spaces between the time and the host. [main] and --- are none.
-            if (!takeTag(false) && (!yearless || time.marked || time.zoned || string_view("[-").contains(host.front()))) return false;
+            // Without a tag, a syslog line has only spaces between the time and the host. [main], --- and level=error are none.
+            if (!takeTag(false) && (!yearless || time.marked || time.zoned || string_view("[-{").contains(host.front()) || host.contains('='))) return false;
             if (host != "-") entry.host = host;
         }
     }
@@ -794,7 +795,8 @@ std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMapp
         } else {
             name = text.substr(0, text.find_first_of(blanks));
             name = name.substr(0, name.find('|'));
-            if (name.empty() || name.size() == text.size()) break;
+            // In msg="retry ERROR: x" level=info the open quote starts a text, so its ERROR is not the level.
+            if (name.empty() || name.size() == text.size() || std::ranges::count(name, '"') % 2 != 0) break;
             text.remove_prefix(name.size());
             tag = name.size() > 1 && name.ends_with(':');
             if (tag) name.remove_suffix(1);
