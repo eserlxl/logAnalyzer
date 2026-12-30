@@ -414,7 +414,7 @@ Each entry has a case-insensitive `type` string and an optional `params` object.
 | `ENTRY_RATE` | Computes average log entries per second. | None |
 | `FIELD_VALUE_COUNT` | Counts unique values of a field. | `target_field` (required); `custom_field_key` (required non-empty string when `target_field` is `customFields`, otherwise refused) |
 | `TOP_N_FIELD_VALUES` | Finds the top N values of a field. | `top_n` (required, positive integer), `target_field` (required), `custom_field_key` (required non-empty string when `target_field` is `customFields`, otherwise refused) |
-| `TIME_BUCKET_HISTOGRAM` | Counts entries per fixed time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |
+| `TIME_BUCKET_HISTOGRAM` | Counts entries per fixed time bucket. Buckets start at multiples of their width since 1970-01-01 00:00 UTC, and `start_time` is in Unix seconds. | `bucket` (optional, positive integer in seconds, default `60`) |
 | `PERCENTILE_STATS` | Computes min, max, mean, stddev, and percentiles for numeric samples. | `field` (required, non-empty string), `percentiles` (optional, comma- or semicolon-separated numbers in `(0, 100]`, default `"50,95,99"`) |
 | `MOVING_AVERAGE_RATE` | Computes mean, min, and max entries per time bucket. | `bucket` (optional, positive integer in seconds, default `60`) |
 | `FIND_GAPS` | Detects gaps between adjacent timestamps above a threshold. | `threshold_ms` (optional, positive integer in milliseconds, default `1000`) |
@@ -434,7 +434,7 @@ Message and field statistics replace malformed UTF-8 with U+FFFD (`�`) before 
 
 `FIND_GAPS` compares adjacent timestamps in chronological order. A gap must strictly exceed `threshold_ms`. Its `duration_ms` includes fractional milliseconds. For example, two entries 2.5 ms apart give 800 entries per second and one gap at a 2 ms threshold.
 
-`MOVING_AVERAGE_RATE` counts every fixed-width bucket from the first matching timestamp's bucket through the last, inclusive. `mean_per_bucket` divides the total timestamped matches by this `bucket_count`. A bucket with no matches contributes zero, making `min_per_bucket` zero. With no timestamped matches, the bucket count is zero and the mean, minimum, and maximum are null.
+`MOVING_AVERAGE_RATE` uses the same buckets as `TIME_BUCKET_HISTOGRAM`. It counts every fixed-width bucket from the first matching timestamp's bucket through the last, inclusive. `mean_per_bucket` divides the total timestamped matches by this `bucket_count`. A bucket with no matches contributes zero, making `min_per_bucket` zero. With no timestamped matches, the bucket count is zero and the mean, minimum, and maximum are null.
 
 ### Environment Variable Expansion
 

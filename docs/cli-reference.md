@@ -575,6 +575,10 @@ so `custom.custom.x` can also reach `custom.x`. Unprefixed names select standard
 | `csv` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus all custom field names found across exported entries | `Timestamp`, `Level`, `Message`, `File` |
 | `xml` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus each entry's custom fields | Not supported |
 
+JSON and NDJSON write custom fields as strings, also numbers of JSON input, so `jq 'select(.status >= 500)'` keeps
+`"200"` too. Choose the entries with `--expression 'status >= 500'`, convert with `tonumber` in `jq`, or select
+`structured_field`, which keeps the types of JSON input.
+
 JSON and XML replace invalid UTF-8 with U+FFFD (`�`). In pipes and files, XML also replaces characters
 that XML forbids, such as ESC, and text and CSV preserve invalid UTF-8 bytes.
 
@@ -638,7 +642,8 @@ with `--stats-interval` for periodic reports, or with `--limit N` to finish afte
 Use a short name or a [parameter list](configuration.md#statisticconfigs). Unknown parameters are errors.
 
 - `count_by_level` (also `log_level_count`), `entry_rate`, `unique_messages`, `top_messages[:N]`
-- `time_bucket_histogram[:BUCKET_SECONDS]`, `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`
+- `time_bucket_histogram[:BUCKET_SECONDS]`, `moving_average_rate[:BUCKET_SECONDS]`, `find_gaps[:THRESHOLD_MS]`.
+  Buckets follow UTC, so `86400` counts UTC days. If the times in the log name no zone, `TZ=UTC logAnalyzer ...` counts the days of the log.
 - `type=FIELD_VALUE_COUNT,target_field=level` or `type=TOP_N_FIELD_VALUES,target_field=custom,custom_field_key=user,top_n=5`
 - `percentile_stats:FIELD` reports count, min, max, mean, population standard deviation and P50/P95/P99.
   Configuration files accept commas or semicolons between percentiles. With `--stats`, commas separate parameters,
