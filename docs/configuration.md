@@ -93,7 +93,8 @@ This configuration parses a custom log format with a custom `session` field, map
 The CLI defaults to [`--input-format auto`](cli-reference.md#recognized-log-layouts).
 A different `lineParsePattern` limits it to that pattern. The input format has no configuration key.
 For a mapping list with keys only, pass [`--input-format json`](cli-reference.md#json-input).
-With `auto`, keep at least one capture group mapping. Keys then apply to recognized JSON and logfmt lines.
+With `auto`, keep at least one capture group mapping, as in `{"groupIndex": 3, "key": "body", "field": "message"}`.
+Keys then apply to recognized JSON and logfmt lines.
 
 ### Configuration Sections
 

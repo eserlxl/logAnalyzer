@@ -46,7 +46,7 @@ namespace ConfigUtils {
             auto result = std::from_chars(source.data(), source.data() + source.size(), groupIndex);
             if (result.ec != std::errc() || result.ptr != source.data() + source.size()) {
                  return std::unexpected(ErrorCode::Error(::Code::InvalidArgument,
-                     std::format("Invalid group index in field map: {} (a key needs --input-format json)", fieldMapStr)));
+                     std::format("Invalid group index in field map: {} (a key needs --input-format json, or a configuration file for logfmt)", fieldMapStr)));
             }
             if (groupIndex == 0) {
                  return std::unexpected(ErrorCode::Error(::Code::InvalidArgument, std::format("Invalid group index 0 in field map (capture groups start at 1): {}", fieldMapStr)));

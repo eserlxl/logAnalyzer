@@ -265,7 +265,7 @@ bool loadAndValidateSettings(
     }
     if (cliOptions.inputFormat != "json" &&
         std::ranges::none_of(analyzerSettings.fieldMappings, [](const auto& mapping) { return mapping.groupIndex.has_value(); })) {
-        std::cerr << "Configuration error: 'fieldMappings' has no 'groupIndex' for text input. Its keys need --input-format json.\n";
+        std::cerr << "Configuration error: 'fieldMappings' has no 'groupIndex' for text input. Add one, or pass --input-format json if every line is JSON.\n";
         return false;
     }
 
