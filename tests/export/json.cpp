@@ -211,20 +211,32 @@ TEST(ExporterJsonTest, RequestedFieldsWithoutAValueAreNull) {
     EXPECT_EQ(json::parse(out).at("entries").at(0), expected);
 }
 
-TEST(ExporterJsonTest, LastCustomAliasWinsEvenWhenAbsent) {
+TEST(ExporterJsonTest, LastPresentCustomAliasWins) {
     ExportSettings settings;
     settings.format = ExportFormat::JSON;
     settings.fieldsToExport = {{LogEntryField::HOST}, {"display", "HOST"}, {"name", "custom.HOST"},
                                {"name", "who"}, {"display", "who"}};
-    const auto missing = createLogEntry(1, LogLevel::INFO, "msg", std::nullopt, {{"name", "Ben"}});
-    auto empty = missing;
-    empty.customFields["display"] = "";
+    const auto onlyFirst = createLogEntry(1, LogLevel::INFO, "msg", std::nullopt, {{"name", "Ben"}});
+    auto emptySecond = onlyFirst;
+    emptySecond.customFields["display"] = "";
+    auto both = onlyFirst;
+    both.customFields["display"] = "Ana";
+    const auto neither = createLogEntry(4, LogLevel::INFO, "msg");
+    const std::vector entries{onlyFirst, emptySecond, both, neither};
 
-    std::ostringstream out;
-    Exporter{}.exportLogEntries(out, {missing, empty}, settings);
-    const auto rows = json::parse(out.str()).at("entries");
-    EXPECT_EQ(rows.at(0), (json{{"HOST", nullptr}, {"custom.HOST", "Ben"}}));
+    std::ostringstream batch, streamed;
+    Exporter{}.exportLogEntries(batch, entries, settings);
+    Exporter::JsonDocument document(streamed, settings);
+    for (const auto& entry : entries) document.write(entry);
+    document.end();
+    EXPECT_EQ(streamed.str(), batch.str());
+
+    const auto rows = json::parse(batch.str()).at("entries");
+    ASSERT_EQ(rows.size(), 4u);
+    EXPECT_EQ(rows.at(0), (json{{"HOST", nullptr}, {"custom.HOST", "Ben"}, {"who", "Ben"}}));
     EXPECT_EQ(rows.at(1), (json{{"HOST", nullptr}, {"custom.HOST", "Ben"}, {"custom.custom.HOST", ""}, {"who", ""}}));
+    EXPECT_EQ(rows.at(2), (json{{"HOST", nullptr}, {"custom.HOST", "Ben"}, {"custom.custom.HOST", "Ana"}, {"who", "Ana"}}));
+    EXPECT_EQ(rows.at(3), (json{{"HOST", nullptr}}));
 }
 
 TEST(ExporterJsonTest, EmptyKeyIsPreservedOnlyInDefaultFields) {

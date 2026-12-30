@@ -53,23 +53,27 @@ TEST(ExporterNdjsonTest, MissingSelectedCustomFieldProducesAnEmptyObject) {
     EXPECT_EQ(single.str(), "{}\n");
 }
 
-TEST(ExporterNdjsonTest, LastCustomAliasWinsForMissingNullAndEmptyValues) {
+TEST(ExporterNdjsonTest, LastPresentCustomAliasWinsForMissingNullAndEmptyValues) {
     JsonLogParser parser({}, ParserErrorAction::Throw);
     const std::vector entries{
         parser.parseLine(R"({"time":0,"level":"info","msg":"ok","name":"Ben"})", 1, "in").value(),
         parser.parseLine(R"({"time":0,"level":"info","msg":"ok","name":"Ben","display":null})", 2, "in").value(),
         parser.parseLine(R"({"time":0,"level":"info","msg":"ok","name":"Ben","display":""})", 3, "in").value(),
         parser.parseLine(R"({"time":0,"level":"info","msg":"ok","name":"Ben","display":"Ana"})", 4, "in").value(),
+        parser.parseLine(R"({"time":0,"level":"info","msg":"ok"})", 5, "in").value(),
     };
     ExportSettings settings;
     settings.format = ExportFormat::NDJSON;
     settings.fieldsToExport = {{"name", "who"}, {"display", "who"}};
     Exporter exporter;
-    std::ostringstream batch, single;
+    std::ostringstream batch, single, streamed;
     exporter.exportLogEntries(batch, entries, settings);
     for (const auto& entry : entries) exporter.exportLogEntry(single, entry, settings);
-    EXPECT_EQ(batch.str(), "{}\n{}\n{\"who\":\"\"}\n{\"who\":\"Ana\"}\n");
+    Exporter::NdjsonWriter writer(streamed, settings);
+    for (const auto& entry : entries) writer.write(entry);
+    EXPECT_EQ(batch.str(), "{\"who\":\"Ben\"}\n{\"who\":\"Ben\"}\n{\"who\":\"\"}\n{\"who\":\"Ana\"}\n{}\n");
     EXPECT_EQ(single.str(), batch.str());
+    EXPECT_EQ(streamed.str(), batch.str());
 }
 
 TEST(ExporterNdjsonTest, NoArrayWrapper) {

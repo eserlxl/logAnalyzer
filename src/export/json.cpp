@@ -127,7 +127,6 @@ json Exporter::buildEntryJson(const LogEntry& entry, const std::vector<ExportFie
         if (const auto* name = std::get_if<std::string>(&fieldMapping.field)) {
             const auto it = Utils::findCustomField(entry, fieldMapping.matchingPrefixedName(), *name);
             if (it != entry.customFields.end()) entryJson[key] = it->second;
-            else entryJson.erase(key);
             continue;
         }
         json& value = entryJson[key] = nullptr;

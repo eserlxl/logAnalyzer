@@ -366,7 +366,7 @@ For example, with `x=1 custom.x=A`, `{"field": "custom.x"}` exports `A`. With on
 under the same name. The fallback checks one custom key, so `custom.level` can read a custom key named
 `level` and `custom.custom.x` can read `custom.x`. The same rule applies to `sortBy`, `--dedup-field` and the `field` of `PERCENTILE_STATS`.
 
-If a custom field shares an output name with a standard field, the exporter adds `custom.` to the custom name until it is unique. The original key still supplies the value, including in CSV without a header.
+If a custom field shares an output name with a standard field, the exporter adds `custom.` to the custom name until it is unique. The original key still supplies the value, including in CSV without a header. In `JSON` and `NDJSON`, if several fields share a key, the last one that the entry has wins.
 
 A final literal `Z` in a timestamp input format, export `datetimeFormat` or `{timestamp:FORMAT}` selects UTC.
 The format `%Y-%m-%dT%H:%M:%SZ` writes midnight on 1 January 2026 in Kathmandu as `2025-12-31T18:15:00Z`.
