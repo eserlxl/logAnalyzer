@@ -803,7 +803,13 @@ std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMapp
             else if (digits(names[1])) threadFirst = false;
             else if (count == 2 && dotted != qualifiedLogger(names[1])) threadFirst = !dotted;
             else if (count == 1 && !level->module.empty()) threadFirst = true; // [main] [ERROR][app.db]
-            const auto thread = names[threadFirst ? 0 : 1], logger = names[threadFirst ? 1 : 0];
+            auto thread = names[threadFirst ? 0 : 1], logger = names[threadFirst ? 1 : 0];
+            // fail2ban pads its logger, so a long name touches the process: fail2ban.filterpyinotify[812]:
+            if (const auto open = logger.rfind('['); tag && thread.empty() && open != string_view::npos && logger.ends_with(']') &&
+                digits(logger.substr(open + 1, logger.size() - open - 2))) {
+                thread = logger.substr(open + 1, logger.size() - open - 2);
+                logger = logger.substr(0, open);
+            }
             level->thread = thread;
             if (!logger.empty() && !digits(logger)) level->module = logger;
             if (!rest.empty()) level->message = rest;

@@ -121,6 +121,7 @@ In an application header, up to two names before the level fill `module` and `th
   it is the only one in brackets, as in `[2026-12-29 13:07:05] [main] app INFO ready`, or if it is
   in brackets after a date without them.
 - If the level brings its own logger, as in `[main] [ERROR][app.db]`, a name in front is the thread.
+- A single name with a process ID and a colon, such as `worker[812]:`, gives the logger and the thread.
 
 Two plain words are names only if one is a number and the other is dotted, as in
 `812 app.db ERROR offline`. After a number, or after a name in brackets behind a date without them, a
