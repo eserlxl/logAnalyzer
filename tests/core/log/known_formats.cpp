@@ -659,6 +659,9 @@ TEST_F(KnownFormatsTest, JsonAndLogfmtShareFieldMappingsAndFieldErrors) {
     EXPECT_EQ(entry->level, WARNING);
     EXPECT_EQ(entry->message, "ok");
     EXPECT_EQ(entry->customFields.at("msg"), "custom");
+    for (const auto line : {"Dec 29 13:07:05 host app[7]: priority=notice body=ok", R"(2026-12-29T13:07:05Z {"priority":"notice","body":"ok"})"}) {
+        EXPECT_EQ(parser->parseLine(line, 1, "f").value().level, WARNING) << line;
+    }
     const auto partial = parser->parseLine("level=error msg=failed", 2, "f");
     ASSERT_TRUE(partial);
     EXPECT_EQ(partial->getParsingErrorsAsString(), "Missing 'timestamp' field");
@@ -677,6 +680,8 @@ TEST_F(KnownFormatsTest, LogfmtReadsCompleteUtf8LinesAndDecodesQuotedValues) {
     EXPECT_EQ(entry->message, "a\"b\\c\n\t\rΩ🚀");
     EXPECT_EQ(entry->customFields, (std::map<std::string, std::string>{
         {"_flag", "true"}, {"@a.b/c-d", "д"}, {"empty", ""}, {"y", "no"}}));
+    EXPECT_EQ(parser->parseLine("ts=0 lvl=info msg=\"a\tb\"", 1, "f").value().message, "a\tb");
+    EXPECT_FALSE(KnownFormats::parseLogfmt(""));
     const auto nested = parser->parseLine(R"(time=1 level=info message="port=9 id=2" port=22)", 2, "f");
     ASSERT_TRUE(nested);
     EXPECT_EQ(nested->customFields.at("port"), "22");

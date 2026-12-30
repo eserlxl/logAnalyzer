@@ -97,7 +97,8 @@ JsonLogParser::JsonLogParser(const std::map<std::string, LogLevel, LogAnalyzerIn
     }
 }
 
-ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const {
+ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile,
+                                                            bool levelOnly) const {
     const auto parseError = [&](size_t byte) {
         return std::unexpected(ErrorCode::Error(
             Code::JsonParseError,
@@ -132,7 +133,11 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseLineInternal(std::string_view li
             std::to_string(lineNumber)));
     }
 
-    return parseObject(std::move(j), line, lineNumber, sourceFile);
+    return parseObject(std::move(j), line, lineNumber, sourceFile, levelOnly);
+}
+
+bool JsonLogParser::mentionsLevel(std::string_view text) const {
+    return !fieldMappings_.empty() || std::ranges::any_of(levelKeys, [&](std::string_view key) { return text.contains(key); });
 }
 
 bool JsonLogParser::holdsEntry(const nlohmann::json& object) const {
@@ -148,7 +153,7 @@ bool JsonLogParser::holdsEntry(const nlohmann::json& object) const {
 }
 
 ErrorCode::Result<LogEntry> JsonLogParser::parseObject(nlohmann::json j, std::string_view line, size_t lineNumber,
-                                                      const std::string& sourceFile) const {
+                                                      const std::string& sourceFile, bool levelOnly) const {
     LogEntry entry;
     if (retainRaw_) entry.raw = line;
     entry.sourceFile = sourceFile;
@@ -211,7 +216,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseObject(nlohmann::json j, std::st
         entry.parsingErrors.emplace_back(Code::JsonTypeError, "Invalid '" + key + "' field type");
     };
 
-    if (auto time = takeField(LogEntryField::TIMESTAMP, timeKeys)) {
+    if (auto time = levelOnly ? std::nullopt : takeField(LogEntryField::TIMESTAMP, timeKeys)) {
         if (time->value.is_string() || time->value.is_number()) {
             const auto result = parseJsonTime(time->value, time->mapping ? time->mapping->formats : std::vector<std::string>{});
             if (result) entry.timestamp = *result;
@@ -259,6 +264,7 @@ ErrorCode::Result<LogEntry> JsonLogParser::parseObject(nlohmann::json j, std::st
     if (!readString(LogEntryField::MESSAGE, {"MESSAGE", "message", "msg"}, entry.message, true)) {
         entry.parsingErrors.emplace_back(Code::MissingField, "Missing 'message' field");
     }
+    if (levelOnly) return entry;
     // Python's logging and Log4j write the thread as a number.
     readString(LogEntryField::THREAD_ID, {"THREAD_ID", "threadId", "thread", "thread_id"}, entry.threadId, false, true);
     readString(LogEntryField::MODULE, {"MODULE", "module"}, entry.module);

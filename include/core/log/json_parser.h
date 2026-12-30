@@ -42,9 +42,11 @@ private:
     bool retainRaw_;
     std::vector<FieldMapping> fieldMappings_;
 
-    ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile) const;
+    // With levelOnly the entry holds only its level and message. An entry inside another line gives no more than its level.
+    ErrorCode::Result<LogEntry> parseLineInternal(std::string_view line, size_t lineNumber, const std::string& sourceFile, bool levelOnly = false) const;
+    bool mentionsLevel(std::string_view text) const;
     bool holdsEntry(const nlohmann::json& object) const;
-    ErrorCode::Result<LogEntry> parseObject(nlohmann::json j, std::string_view line, size_t lineNumber, const std::string& sourceFile) const;
+    ErrorCode::Result<LogEntry> parseObject(nlohmann::json j, std::string_view line, size_t lineNumber, const std::string& sourceFile, bool levelOnly) const;
     void warnParseError(std::string_view line, size_t lineNumber, const std::string& sourceFile,
                         const std::string& message) const;
 };

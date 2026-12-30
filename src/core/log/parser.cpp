@@ -203,11 +203,14 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                 entry.message.append(continuation);
                 return finishEntry(std::move(entry), lineNumber, sourceFile, truncated, messagePairs);
             };
-            const auto readObject = [&](std::string_view text) -> std::optional<ErrorCode::Result<LogEntry>> {
-                if (KnownFormats::startsJsonObject(text)) return jsonParser->parseLineInternal(text, lineNumber, sourceFile);
+            const auto readObject = [&](std::string_view text, bool levelOnly = false) -> std::optional<ErrorCode::Result<LogEntry>> {
+                const bool object = KnownFormats::startsJsonObject(text);
+                if (!object && !KnownFormats::startsLogfmt(text)) return std::nullopt; // Most lines leave here.
+                if (levelOnly && !jsonParser->mentionsLevel(text)) return std::nullopt;
+                if (object) return jsonParser->parseLineInternal(text, lineNumber, sourceFile, levelOnly);
                 auto pairs = KnownFormats::parseLogfmt(text);
                 if (!pairs || !jsonParser->holdsEntry(*pairs)) return std::nullopt;
-                return jsonParser->parseObject(std::move(*pairs), text, lineNumber, sourceFile);
+                return jsonParser->parseObject(std::move(*pairs), text, lineNumber, sourceFile, levelOnly);
             };
             LogEntry entry;
             const bool json = KnownFormats::startsJsonObject(firstLine);
@@ -224,7 +227,7 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     const auto it = customLevelMappings.find("");
                     entry.level = it == customLevelMappings.end() ? LogLevel::UNKNOWN : it->second;
                     // An entry in JSON or logfmt behind a syslog tag or a docker logs -t time gives the level too.
-                    const auto object = access ? std::nullopt : readObject(entry.message);
+                    const auto object = access ? std::nullopt : readObject(entry.message, true);
                     const auto noMessage = [](const auto& error) { return error.message == "Missing 'message' field"; };
                     if (object && *object && std::ranges::none_of((*object)->parsingErrors, noMessage) && (*object)->level != LogLevel::UNKNOWN) {
                         entry.level = (*object)->level;

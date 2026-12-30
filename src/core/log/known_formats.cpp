@@ -227,15 +227,18 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     return true;
 }
 
-std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
-    // Most lines leave here, before any JSON value is made.
+bool startsLogfmt(std::string_view line) {
     const auto equals = line.find('=');
-    if (equals == string_view::npos || (!line.starts_with('"') && line.substr(0, equals).find_first_of(blanks) != string_view::npos)) return std::nullopt;
+    return equals != string_view::npos && (line.starts_with('"') || line.substr(0, equals).find_first_of(blanks) == string_view::npos);
+}
+
+std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
     auto rest = line;
     const auto decode = [&](bool key) -> nlohmann::json {
         const auto start = rest;
         const auto text = quoted(rest, true);
         if (!text || (key && (text->empty() || !rest.starts_with('=')))) return {};
+        if (!text->contains('\\')) return *text;
         // The JSON decoder handles Unicode escapes, including surrogate pairs.
         return nlohmann::json::parse(start.substr(0, text->size() + 2), nullptr, false);
     };
@@ -273,7 +276,7 @@ std::optional<nlohmann::json> parseLogfmt(std::string_view line) {
         }
         if (!rest.empty() && !skipBlanks(rest)) return std::nullopt;
     }
-    if (!Utils::isValidUtf8(line)) return std::nullopt;
+    if (pairs.empty() || !Utils::isValidUtf8(line)) return std::nullopt;
     return pairs;
 }
 
