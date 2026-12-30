@@ -159,7 +159,7 @@ public:
             return std::unexpected(expr.error());
         }
         if (current().kind != TokenKind::End) {
-            return syntaxError("Unexpected trailing tokens in query.");
+            return syntaxError("Expected AND or OR after a condition. A value with spaces needs quotes.");
         }
         return expr;
     }

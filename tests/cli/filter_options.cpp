@@ -157,6 +157,22 @@ TEST(CliFilterOptionsTest, SavedTypesWarnOnInvalidFieldsAndRejectInvalidRegexOpe
     check("REGEX", "STARTS_WITH", "tail", "detail");
 }
 
+TEST(CliFilterOptionsTest, SyntaxErrorsNameTheMissingQuotes) {
+    const auto error = [](const std::vector<std::string>& expression) {
+        std::vector<std::string> args{"app.log", "--expression"};
+        args.insert(args.end(), expression.begin(), expression.end());
+        const auto result = runProgram(args);
+        EXPECT_EQ(result.exitCode, 1);
+        return result.err;
+    };
+    EXPECT_NE(error({"status", "=", "500"}).find("Quote the whole expression, as in 'level = ERROR'."), std::string::npos);
+    const auto words = error({"message contains disk full"});
+    EXPECT_NE(words.find("A value with spaces needs quotes. At position 22"), std::string::npos) << words;
+    for (const std::string expression : {"message contains disk full", "level~ERROR"}) {
+        EXPECT_EQ(error({expression}).find("Quote the whole"), std::string::npos) << expression;
+    }
+}
+
 TEST(CliFilterOptionsTest, InvalidLevelNamesFailBeforeReadingInput) {
     TempDir dir;
     const ProgramOptions options{.input = "malformed first line\n", .env = {"HOME=" + dir.path().string()}};

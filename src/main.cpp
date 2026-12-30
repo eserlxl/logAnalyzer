@@ -436,7 +436,10 @@ bool buildFilters(
     if (!cliOptions.complexFilterExpression.empty()) {
         auto expressionResult = filter::parseQuery(cliOptions.complexFilterExpression);
         if (!expressionResult) {
-            std::cerr << "Error: Invalid --expression filter: " << expressionResult.error().toString() << '\n';
+            // --expression status = 500
+            const bool cut = cliOptions.complexFilterExpression.find_first_of(" !\"'()<=>~") == std::string::npos;
+            std::cerr << "Error: Invalid --expression filter: " << expressionResult.error().toString()
+                      << (cut ? ". Quote the whole expression, as in 'level = ERROR'.\n" : "\n");
             return false;
         }
         expressions.push_back(std::move(*expressionResult));
