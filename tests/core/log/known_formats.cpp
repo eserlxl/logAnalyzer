@@ -533,6 +533,7 @@ std::vector<Example> examples() {
         {"INFO:https://example.com ok", std::nullopt, INFO, "https://example.com ok"},
         {"[INFO] ::1 connected", std::nullopt, INFO, "::1 connected"},
         {"[INFO]started", std::nullopt, INFO, "started"},
+        {"[INFO]@deploy started", std::nullopt, INFO, "@deploy started"},
         {"warn|low disk", std::nullopt, WARNING, "low disk"},
         {"2026-12-29 13:07:05 ERROR: boom", base, ERROR, "boom", "", "", "", {}, false},
         {"2026-12-29 13:07:05 Got an ERROR from server", base, UNKNOWN, "Got an ERROR from server"},
@@ -935,6 +936,20 @@ TEST_F(KnownFormatsTest, MappingsRespectDiagnosticNamesAndProcessIds) {
     EXPECT_EQ(plain.message, "denied");
     EXPECT_EQ(log("2026-12-29 13:07:05 UTC:::1:joe@shop:[7]:ERROR:  denied").level, CRITICAL);
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] [unknown]@[unknown] FATAL:  bad").level, FATAL);
+    const auto worker = log("[2026-12-29 13:07:05 +0000] [7] [ERROR] failed");
+    EXPECT_EQ(worker.threadId, "7");
+    EXPECT_EQ(worker.level, CRITICAL);
+    EXPECT_EQ(worker.message, "failed");
+    const auto columns = log("2026-12-29 13:07:05 | 7 | app.db | ERROR | down");
+    EXPECT_EQ(columns.threadId, "7");
+    EXPECT_EQ(columns.module, "app.db");
+    EXPECT_EQ(columns.level, CRITICAL);
+    EXPECT_EQ(log("2026-12-29 13:07:05 <7> [ERROR] down").level, DEBUG);
+    EXPECT_EQ(log("2026-12-29 13:07:05 <7> [812] ERROR: down").level, DEBUG);
+    EXPECT_EQ(log("2026-12-29 13:07:05 [worker:7] [812] ERROR: down").module, "worker");
+    EXPECT_EQ(log("2026-12-29 13:07:05 INFO [812] ERROR: down").level, INFO);
+    EXPECT_EQ(log("2026-12-29 13:07:05 [INFO] [ERROR] down").level, INFO);
+    EXPECT_EQ(log("2026-12-29 13:07:05 [ 7 ] [ERROR] down").threadId, "7");
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] ERROR rate down").level, DEBUG);
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] joe@shop ERROR rate down").level, DEBUG);
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] joe@shop DETAIL:  note").level, DEBUG);

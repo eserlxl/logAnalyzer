@@ -189,6 +189,8 @@ This includes `2026-12-29 13:07:05 LOG:  ready`. The built-in pattern keeps the 
 Both `[7] joe@shop ERROR:` and `UTC:10.0.0.3(50332):joe@shop:[7]:ERROR:` give `threadId` 7 and
 `module` `joe@shop`, even with `--map-level 7=DEBUG`. The second also gives `host` `10.0.0.3`
 and custom `port` `50332`. Background processes can leave the client and account empty.
+After a time, a mapped number before a marked level is the thread in other headers too, as in
+`[2026-12-29 13:07:05] [7] [ERROR] refused`.
 
 Map a PHP diagnostic by its full name, as in `--map-level 'Fatal error=CRITICAL'`.
 The .NET console labels `fail:`, `dbug:` and `trce:` before a category such as `Web.Server[13]`

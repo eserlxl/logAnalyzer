@@ -490,6 +490,7 @@ struct Level {
     string_view message;
     bool explicitLevel; // Brackets or a separator also identify a level without a timestamp.
     bool adjacentColon;
+    string_view number = {}; // Only a level mapping makes a number a level.
     string_view thread = {};
 };
 
@@ -511,7 +512,8 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
             name.remove_prefix(colon + 1);
         }
         text.remove_prefix(end + 1);
-        if (bracket != 0 && !timeBoundary(text) && !text.starts_with('[')) return std::nullopt; // <error>text</error>
+        // <error>text</error>, and PostgreSQL's [unknown]@[unknown] for missing names
+        if (text.starts_with("@[") || (bracket != 0 && !timeBoundary(text) && !text.starts_with('['))) return std::nullopt;
         // Elasticsearch: [INFO ][o.e.n.Node    ] [node-1] started
         if (module.empty() && text.size() > 1 && text.front() == '[' && keyStart(text[1])) {
             const auto group = text.substr(1, text.find_first_of(" \t]") - 1);
@@ -571,7 +573,7 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
     if (takeHeaderColon(text)) {
         if (afterTime) skipBlanks(text);
     } else skipSeparators(text, true);
-    return Level{*value, module, text, explicitLevel, adjacentColon};
+    return Level{*value, module, text, explicitLevel, adjacentColon, digits(label) ? trimBlanks(name) : string_view{}};
 }
 
 void applyLevel(const Level& level, LogEntry& entry) {
@@ -713,29 +715,25 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
     return true;
 }
 
+// Amazon's PostgreSQL packs its header: 192.0.2.4(4711):user@database:[812]:ERROR:
 bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& entry, bool customFields) {
-    auto rest = line;
-    const auto first = word(rest);
-    string_view pid = first, account, client;
-    if (const auto end = first.rfind("]:"); end != string_view::npos && first.ends_with(':')) {
-        // Split client:user@database:[pid]:LEVEL: from the right because the client can be IPv6.
-        const auto start = first.rfind(":[", end);
-        const auto split = first.substr(0, start).rfind(':');
-        if (start == string_view::npos || split == string_view::npos) return false;
-        client = first.substr(0, split);
-        account = first.substr(split + 1, start - split - 1);
-        if (account.empty() || (client.empty() && account != "@")) return false;
-        pid = first.substr(start + 1, end - start);
-        rest = line.substr(end + 2);
-    } else if (first.starts_with('[') && rest.substr(0, rest.find_first_of(blanks)).contains('@')) account = word(rest);
+    const auto first = line.substr(0, line.find_first_of(blanks));
+    // From the right because the client can be IPv6
+    const auto end = first.rfind("]:");
+    const auto start = first.rfind(":[", end);
+    const auto split = first.substr(0, start).rfind(':');
+    if (end == string_view::npos || start == string_view::npos || split == string_view::npos) return false;
+    auto client = first.substr(0, split), account = first.substr(split + 1, start - split - 1);
+    const auto pid = first.substr(start + 2, end - start - 2);
     if (client.empty() && account == "@") account = {}; // A background process has no user and no database.
-    if (!take(pid, '[') || !pid.ends_with(']') || !digits(pid.substr(0, pid.size() - 1))) return false;
-    if (!account.empty() && (!account.contains('@') || account.starts_with('@') || account.ends_with('@'))) return false;
+    else if (client.empty() || !account.contains('@') || account.starts_with('@') || account.ends_with('@')) return false;
+    if (!digits(pid)) return false;
+    const auto rest = line.substr(end + 2);
     const auto label = rest.substr(0, rest.find_first_of(blanks));
     if (!label.ends_with(':') || label.find(':') != label.size() - 1) return false;
     const auto level = readLevel(rest, levels, TimeKind::Plain);
     if (!level) return false;
-    entry.threadId = pid.substr(0, pid.size() - 1);
+    entry.threadId = pid;
     if (!account.empty()) entry.module = account;
     if (const auto open = client.rfind('('); open != string_view::npos && open != 0 && client.ends_with(')')) {
         const auto port = client.substr(open + 1, client.size() - open - 2);
@@ -837,9 +835,11 @@ std::optional<Level> phpLevel(string_view text, const LevelMappings& levels) {
 }
 
 void timedHeader(string_view line, const Time& time, const LevelMappings& levels, LogEntry& entry, bool customFields, bool tagged) {
-    // A mapped number can also be PostgreSQL's process ID.
     if (postgresHeader(line, levels, entry, customFields)) return;
     auto level = readLevel(line, levels, time.kind, time.marked);
+    if (level && !level->number.empty()) { // [7] [ERROR] refused: the number is a process.
+        if (const auto named = namedLevel(line, time.kind, levels); named && named->explicitLevel && named->thread.data() == level->number.data()) level = named;
+    }
     if (!level) level = phpLevel(line, levels);
     if (!level && !tagged && syslogHeader(line, time.kind, levels, entry, customFields)) return;
     if (!level) level = namedLevel(line, time.kind, levels);
