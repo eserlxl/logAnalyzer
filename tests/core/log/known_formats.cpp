@@ -1210,7 +1210,7 @@ TEST_F(KnownFormatsTest, EveryPrefixAndRandomByteEdits) {
     auto parser = RegexLogParserFactory{}.createParser(settings);
     std::vector<std::string_view> lines{unknownLevel};
     for (const auto& example : examples()) lines.push_back(example.line);
-    lines.append_range(unknown);
+    lines.insert(lines.end(), std::begin(unknown), std::end(unknown));
     const auto tryLine = [&](std::string_view line) {
         const auto result = parser->processLine(line, 42, "mixed");
         if (result && *result) EXPECT_FALSE((*result)->hasParsingErrors());

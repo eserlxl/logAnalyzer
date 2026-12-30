@@ -415,7 +415,7 @@ std::expected<LogAnalyzerSettings, std::vector<std::string>> LogAnalyzerSettings
         errors.push_back("Exception during JSON processing: " + std::string(e.what()));
     }
 
-    errors.append_range(settings.validateValues(checkGroupCount, ruleIndices));
+    for (auto& error : settings.validateValues(checkGroupCount, ruleIndices)) errors.push_back(std::move(error));
     if (!errors.empty()) return std::unexpected(errors);
     return settings;
 }
