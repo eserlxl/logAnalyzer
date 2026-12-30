@@ -352,8 +352,9 @@ parseFixedDateTime(std::string_view input, bool iso) {
     int offsetSeconds = 0;
 
     if (pos < input.size()) {
-        const std::string_view tz = input.substr(pos);
-        if (tz == "Z" || tz == "z") {
+        std::string_view tz = input.substr(pos);
+        if (tz.size() > 1 && tz.front() == ' ') tz.remove_prefix(1); // Git and Ruby write 2026-12-12 10:00:00 +0300 or UTC.
+        if (tz == "Z" || tz == "z" || tz == "UTC" || tz == "GMT") {
             utc = true;
         } else if (tz[0] == '+' || tz[0] == '-') {
             const int sign = (tz[0] == '-') ? -1 : 1;

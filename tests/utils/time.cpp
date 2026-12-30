@@ -424,6 +424,21 @@ TEST(UtilsTime, ParseAbsoluteTimeRespectsDstAutoDetection) {
     EXPECT_EQ(parsed.value(), expected);
 }
 
+TEST(UtilsTime, ZoneCanFollowASpace) {
+    using namespace Utils;
+    ScopedTimezone tz("Asia/Tokyo");
+    const auto noon = parseTime("2026-12-30T12:00:00Z").value();
+    for (const std::string text : {"2026-12-30 15:00:00 +0300", "2026-12-30 15:00:00 +03", "2026-12-30T15:00:00 +03:00",
+                                   "2026-12-30 12:00:00 UTC", "2026-12-30T12:00:00 GMT", "2026-12-30T12:00 Z"}) {
+        EXPECT_EQ(parseTime(text), noon) << text;
+    }
+    EXPECT_EQ(parseTime("2026-12-30 08:30:00.25 -0330"), noon + std::chrono::milliseconds(250));
+    for (const std::string text : {"2026-12-30 12:00:00  UTC", "2026-12-30 12:00:00 CET", "2026-12-30 12:00:00 +3", "2026-12-30 12:00:00 +0360"}) {
+        EXPECT_FALSE(parseTime(text)) << text;
+    }
+    EXPECT_FALSE(parseISO8601("2026-12-30T12:00:00 "));
+}
+
 TEST(UtilsTime, ParseFractionalSecondsAndCompactOffsets) {
     using namespace Utils;
     ScopedTimezone tz("UTC");
