@@ -288,6 +288,7 @@ struct Time {
     std::chrono::system_clock::time_point value;
     TimeKind kind = TimeKind::Plain;
     bool marked = false;
+    bool zoned = false; // Only set for a date without a year.
     string_view message;
 };
 
@@ -439,6 +440,7 @@ bool namedTime(string_view& text, Time& time) {
     int nanos = 0;
     for (size_t i = 1; i <= 9; ++i) nanos = nanos * 10 + (i < fraction.size() ? fraction[i] - '0' : 0);
     time.kind = TimeKind::Yearless;
+    time.zoned = offset.has_value();
     time.value = *whole + std::chrono::duration_cast<std::chrono::system_clock::duration>(std::chrono::nanoseconds(nanos));
     return true;
 }
@@ -626,7 +628,8 @@ bool takeSecondLevel(string_view text, const LevelMappings& levels, LogEntry& en
     return true;
 }
 
-bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry, bool customFields, bool second = false) {
+bool syslogHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry, bool customFields, bool second = false) {
+    const auto kind = time.kind;
     const bool yearless = kind == TimeKind::Yearless;
     if (text.empty() || (!yearless && kind != TimeKind::Iso && kind != TimeKind::IsoWithOffset)) return false;
     const auto takeTag = [&](bool first) {
@@ -661,7 +664,8 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
         if (!yearless && (tag || host.starts_with('['))) return false;
         if (!tag) {
             text = rest;
-            if (!takeTag(false) && (!yearless || host.starts_with('['))) return false; // [main] is a host only before a tag
+            // Without a tag, a syslog line has only spaces between the time and the host. [main] and --- are none.
+            if (!takeTag(false) && (!yearless || time.marked || time.zoned || string_view("[-").contains(host.front()))) return false;
             if (host != "-") entry.host = host;
         }
     }
@@ -856,11 +860,11 @@ void timedHeader(string_view line, const Time& time, const LevelMappings& levels
         if (const auto named = namedLevel(line, time.kind, levels); named && named->explicitLevel && named->thread.data() == level->number.data()) level = named;
     }
     if (!level) level = phpLevel(line, levels);
-    if (!level && !second && syslogHeader(line, time.kind, levels, entry, customFields)) return;
+    if (!level && !second && syslogHeader(line, time, levels, entry, customFields)) return;
     if (!level) level = namedLevel(line, time.kind, levels);
     if (level) return applyLevel(*level, entry);
     if (second) {
-        syslogHeader(line, time.kind, levels, entry, customFields, true);
+        syslogHeader(line, time, levels, entry, customFields, true);
         return;
     }
     line = time.message;

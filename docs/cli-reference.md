@@ -164,6 +164,7 @@ one to nine digits after a dot or comma. Month and weekday names use English abb
 Syslog uses the [year inference rule](configuration.md#fieldmappings) for dates without a year.
 An ISO timestamp with `T` can start a syslog header when it has a numeric offset or the program has a PID.
 The header usually gives the host and the program with a colon, as in `web01 kernel: text`.
+Without a program, the first word is the host unless a zone, colon, dash, pipe or tab separates it from the date.
 A program with a PID can omit the host and the space after the colon, as in `sshd[82]:Accepted key`.
 A marked level can touch the tag, as in `web01 kernel:WARNING: retry`. A level name such as
 `ERROR:` is not a program.
