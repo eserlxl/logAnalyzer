@@ -102,8 +102,8 @@ After the first pair, a bare key means `true`. The last value for a repeated key
 
 For access logs, `-` means absent. User names can contain spaces, dashes and brackets.
 A leading `docker logs -t` timestamp is stripped before reading the access line, and a
-comma-separated IP list in front stays together as `host`. In `vhost_combined`, a leading
-`name:port` before an IP address identifies the virtual host.
+comma-separated IP list stays together as `host`. In `vhost_combined`, a leading `name:port`
+before an IP address or such a list identifies the virtual host.
 When IDENT has a value, the client between the virtual host and IDENT must be an IP address.
 The reader extracts the method and path from a versioned HTTP request or a simple `GET /path`.
 The path includes the query string. The request keeps its escapes and contributes no message pairs.
@@ -123,8 +123,10 @@ In an application header, up to two names before the level fill `module` and `th
 - If the level brings its own logger, as in `[main] [ERROR][app.db]`, a name in front is the thread.
 
 Two plain words are names only if one is a number and the other is dotted, as in
-`812 app.db ERROR offline`. A second word with a colon starts the message unless it is dotted, as
-`db` does in `[2026-12-29 13:07:05] [app] db: error: refused`.
+`812 app.db ERROR offline`. After a number, or after a name in brackets behind a date without them, a
+second word with a colon is a name too, as in `2026-12-29 13:07:05 [main] root: ERROR refused`.
+Elsewhere it starts the message unless it is dotted, as `db` does in
+`[2026-12-29 13:07:05] [app] db: error: refused`.
 An uppercase level can stand alone. Brackets, a colon before a blank or the end of the line,
 or a spaced dash, pipe or tab on either side also identify lowercase levels.
 After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERROR]`. The tag

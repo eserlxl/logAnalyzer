@@ -127,15 +127,28 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
         line = date;
         break;
     }
-    auto host = word(names);
+    const auto address = [](string_view list) {
+        if (list.ends_with(',')) list.remove_suffix(1);
+        return isIpAddress(list.substr(list.find_last_of(", \t") + 1));
+    };
+    // nginx writes the addresses of $http_x_forwarded_for with commas: 203.0.113.3, 192.0.2.4
+    const auto column = [&] {
+        auto list = word(names);
+        while (list.ends_with(',')) {
+            auto rest = names;
+            const auto next = word(rest);
+            if (!address(next)) break;
+            list = {list.data(), static_cast<size_t>(next.data() + next.size() - list.data())};
+            names = rest;
+        }
+        return list;
+    };
+    auto host = column();
     // docker logs -t puts a timestamp in front.
     const bool docker = host.size() >= 19 && host[10] == 'T' && Utils::parseISO8601(std::string(host));
-    if (docker) host = word(names);
-    // nginx writes the addresses of $http_x_forwarded_for with commas: 203.0.113.3, 192.0.2.4
-    auto last = host;
-    while (last.ends_with(',') && isIpAddress(last.substr(0, last.size() - 1))) last = word(names);
-    host = {host.data(), static_cast<size_t>(last.data() + last.size() - host.data())};
-    const auto ident = word(names);
+    if (docker) host = column();
+    const auto ident = column();
+    if (docker && (endsTag(host) || endsTag(ident))) return false; // The line of a program, not of a container: nginx: 192.0.2.8 - -
     if (host.empty() || ident.empty() || ident == "|" || names.empty()) return false;
     // A date after an open quote belongs to a request or an agent.
     bool quote = false;
@@ -147,23 +160,23 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     // The user may contain " [" or " - ", and Apache writes "" for an empty one.
     auto user = names;
     const auto third = word(names);
-    const auto address = [&] { return isIpAddress(last); };
     const auto colon = host.find(':');
     // An address after name:port is the client. In 192.0.2.7:4711 - jane doe the port is the client's.
-    const bool vhostPort = !names.empty() && colon != string_view::npos && colon != 0 && digits(host.substr(colon + 1)) && isIpAddress(ident);
+    const bool vhostPort = !names.empty() && colon != string_view::npos && colon != 0 && digits(host.substr(colon + 1)) && address(ident);
     // A name, a dash and a user are an access line, but in "ERROR - request failed [" the first word is a level.
-    const bool plain = ident == "-" && (names.empty() || !(user.contains(" - ") || string_view("[<(").contains(host.front()) ||
-                                                           host.contains('|') || endsTag(host) || capitals(host)));
-    if (!plain && !vhostPort && (docker || !address())) {
+    const auto grouped = [](string_view text) { return string_view("[<(").contains(text.front()); };
+    const bool plain = ident == "-" && !(docker && (grouped(host) || grouped(user))) &&
+                       (names.empty() || !(user.contains(" - ") || grouped(host) || host.contains('|') || endsTag(host) || capitals(host)));
+    if (!plain && !vhostPort && (docker || !address(host))) {
         LogEntry header;
         if (parseLevelAndTime(original, levels, header, false) &&
-            (!docker || header.module || (!address() && header.level != LogLevel::UNKNOWN))) return false;
+            (!docker || header.module || (!address(host) && header.level != LogLevel::UNKNOWN))) return false;
     }
     string_view vhost = "-";
     if (!names.empty() && (vhostPort || third == "-")) {
         vhost = std::exchange(host, ident);
         user = names;
-    } else if (docker && ident != "-" && !address()) {
+    } else if (docker && ident != "-" && !address(host)) {
         return false;
     }
 
@@ -180,7 +193,7 @@ bool parseAccessLog(std::string_view line, LogEntry& entry, bool customFields, c
     if (!request || !skipBlanks(line)) return false;
     const auto status = word(line);
     const auto bytes = word(line);
-    if (status.size() != 3 || !digits(status) || (bytes != "-" && !digits(bytes))) return false;
+    if ((status != "-" && (status.size() != 3 || !digits(status))) || (bytes != "-" && !digits(bytes))) return false;
     std::optional<string_view> referer, agent;
     if (line.starts_with('"')) {
         referer = quoted(line);
@@ -622,7 +635,7 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
         if (!yearless && (tag || host.starts_with('['))) return false;
         if (!tag) {
             text = rest;
-            if (!takeTag(false) && !yearless) return false;
+            if (!takeTag(false) && (!yearless || host.starts_with('['))) return false; // [main] is a host only before a tag
             if (host != "-") entry.host = host;
         }
     }
@@ -699,11 +712,11 @@ bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& ent
         if (start == string_view::npos || split == string_view::npos) return false;
         client = first.substr(0, split);
         account = first.substr(split + 1, start - split - 1);
-        if (client.empty() && account == "@") account = {};
-        else if (client.empty() || account.empty()) return false;
+        if (account.empty() || (client.empty() && account != "@")) return false;
         pid = first.substr(start + 1, end - start);
         rest = line.substr(end + 2);
     } else if (first.starts_with('[') && rest.substr(0, rest.find_first_of(blanks)).contains('@')) account = word(rest);
+    if (client.empty() && account == "@") account = {}; // A background process has no user and no database.
     if (!take(pid, '[') || !pid.ends_with(']') || !digits(pid.substr(0, pid.size() - 1))) return false;
     if (!account.empty() && (!account.contains('@') || account.starts_with('@') || account.ends_with('@'))) return false;
     const auto label = rest.substr(0, rest.find_first_of(blanks));
@@ -741,7 +754,7 @@ std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMapp
     for (int part = 1; part < 3 && !text.empty(); ++part) {
         const auto start = text;
         const auto end = text.front() == '[' ? text.find(']') : 0;
-        if (end == string_view::npos || end == 1) break;
+        if (end == string_view::npos) break;
         const bool grouped = end != 0 && !text.substr(end + 1).starts_with('@'); // PostgreSQL: [unknown]@[unknown]
         string_view name;
         bool tag = false;
@@ -758,9 +771,10 @@ std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMapp
         }
         // Two words without a separator are a header only if they are an ID and a dotted logger.
         if (!grouped && bare && !(digits(name) ? qualifiedLogger(names[0]) : digits(names[0]) && qualifiedLogger(name))) break;
-        if (count == 1 && tag && !qualifiedLogger(name)) {
+        const bool threadOnly = digits(names[0]) || (firstGrouped && !afterBracket);
+        if (count == 1 && tag && !threadOnly && !qualifiedLogger(name)) {
             rest = start; // [app] db: error: refused
-        } else if (!name.empty() && (count == 0 || grouped || std::ranges::any_of(name, [](unsigned char c) { return digit(c) || keyStart(c) || c >= 0x80; }))) {
+        } else if (!name.empty() && (count == 0 || grouped || std::ranges::any_of(name, [](unsigned char c) { return digit(c) || (keyStart(c) && c != '@') || c >= 0x80; }))) {
             // A mark such as ==> is no second name.
             if (count == 0) firstGrouped = grouped;
             names[count++] = name;
@@ -771,7 +785,8 @@ std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMapp
         if (auto level = readLevel(text, levels, TimeKind::Plain, marked)) {
             const bool dotted = qualifiedLogger(names[0]);
             // Log4j brackets only the thread: [2026-12-29 13:07:05] [main] app ERROR down
-            bool threadFirst = firstGrouped && (!afterBracket || (count == 2 && !grouped && keyStart(names[1].front())));
+            bool threadFirst = firstGrouped && (!afterBracket || (count == 2 && !grouped &&
+                                                               (keyStart(names[1].front()) || names[1].front() == '$' || Utils::keyCharLength(names[1]) > 1)));
             if (digits(names[0])) threadFirst = true;
             else if (digits(names[1])) threadFirst = false;
             else if (count == 2 && dotted != qualifiedLogger(names[1])) threadFirst = !dotted;

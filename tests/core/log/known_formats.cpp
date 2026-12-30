@@ -92,6 +92,24 @@ std::vector<Example> examples() {
         {"203.0.113.3, 192.0.2.4 - tom [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 502 48",
          base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "203.0.113.3, 192.0.2.4", "",
          {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
+        {"203.0.113.3,192.0.2.4, 10.0.0.7 - tom [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "203.0.113.3,192.0.2.4, 10.0.0.7", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
+        {"web:443 203.0.113.3, 192.0.2.4 remote tom [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "203.0.113.3, 192.0.2.4", "",
+         {{"vhost", "web:443"}, {"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
+        {"2026-12-29T13:07:06.5Z 203.0.113.3,192.0.2.4,\t10.0.0.7 remote tom [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48",
+         base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "203.0.113.3,192.0.2.4,\t10.0.0.7", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
+        {"203.0.113.3, - tom [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48", base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "203.0.113.3,", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
+        {"unknown, 192.0.2.4 - tom [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 502 48", base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "unknown, 192.0.2.4", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "502"}, {"bytes", "48"}, {"user", "tom"}}},
+        {"error - [Ops] Lee [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" 200 7", base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "error", "",
+         {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}, {"user", "[Ops] Lee"}}},
+        // morgan writes a dash as the status of a request that the client gave up.
+        {"10.0.0.1 - - [29/Dec/2026:13:07:06 +0000] \"GET / HTTP/1.1\" - - \"-\" \"curl\"", base + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "",
+         {{"method", "GET"}, {"path", "/"}, {"user_agent", "curl"}}},
         {"10.0.0.1 - -  [29/Dec/2026:13:07:06 +0300] \"GET / HTTP/1.1\" 200 7", base - 3h + 1s, UNKNOWN, "GET / HTTP/1.1", "", "10.0.0.1", "",
          {{"method", "GET"}, {"path", "/"}, {"status", "200"}, {"bytes", "7"}}},
         // docker logs -t
@@ -316,6 +334,16 @@ std::vector<Example> examples() {
         {"2026-12-29 13:07:05 812 com.example.Worker$Task ERROR down", base, ERROR, "down", "com.example.Worker$Task", "", "812"},
         {"2026-12-29 13:07:05 org.foo.Retry$1 425 ERROR lost", base, ERROR, "lost", "org.foo.Retry$1", "", "425"},
         {"2026-12-29 13:07:05 24 支付.网关 ERROR down", base, ERROR, "down", "支付.网关", "", "24"},
+        {"[2026-12-29 13:07:05] [main] 支付 ERROR down", base, ERROR, "down", "支付", "", "main"},
+        {"[2026-12-29 13:07:05] [main] @npm/cli ERROR down", base, ERROR, "down", "@npm/cli", "", "main"},
+        {"[2026-12-29 13:07:05] [main] $Proxy0 ERROR down", base, ERROR, "down", "$Proxy0", "", "main"},
+        {"[2026-12-29 13:07:05] [app] 0x7f12 ERROR down", base, ERROR, "down", "app", "", "0x7f12"},
+        {"[2026-12-29 13:07:05] [812] root: ERROR refused", base, ERROR, "refused", "root", "", "812"},
+        {"2026-12-29 13:07:05 [main] root: ERROR refused", base, ERROR, "refused", "root", "", "main"},
+        {"2026-12-29 13:07:05 [main] [] ERROR offline", base, ERROR, "offline", "", "", "main"},
+        {"[2026-12-29 13:07:05] [] ready", base, UNKNOWN, "[] ready"},
+        {"Dec 29 13:07:05 [main]|error|retry", dec29, ERROR, "retry", "", "", "main"},
+        {"Dec 29 13:07:05 [web1] ftpd: ready", dec29, UNKNOWN, "ready", "ftpd", "[web1]"},
         {"[2026-12-29 13:07:05] [main] 支付.网关 ERROR down", base, ERROR, "down", "支付.网关", "", "main"},
         {"2026-12-29 13:07:05 829 | billing | ERROR down", base, ERROR, "down", "billing", "", "829"},
         {"2026-12-29 13:07:05 829 billing.pay down", base, UNKNOWN, "829 billing.pay down"},
@@ -350,6 +378,9 @@ std::vector<Example> examples() {
         {"2026-12-29 13:07:05 sent to ip:user@db:[1]:ERROR:  note", base, UNKNOWN, "sent to ip:user@db:[1]:ERROR:  note"},
         {"2026-12-29 13:07:05.123 CET [812] joe@shop ERROR:  no such table",
          base + 123ms, ERROR, "no such table", "joe@shop", "", "812"},
+        {"2026-12-29 13:07:05 UTC:ip::[1]:ERROR:  note", base, UNKNOWN, "ip::[1]:ERROR:  note"},
+        {"2026-12-29 13:07:05 UTC [812] @ LOG:  checkpoint", base, INFO, "checkpoint", "", "", "812"},
+        {"2026-12-29 13:07:05 CET [812] @ LOG:  checkpoint", base, INFO, "checkpoint", "", "", "812"},
         {"2026-12-29 13:07:05.123 UTC [812] [unknown]@[unknown] FATAL:  no password",
          base + 123ms, FATAL, "no password", "[unknown]@[unknown]", "", "812"},
         {"2026-12-29 13:07:05 CET [812] STATEMENT:  SELECT 1", base, UNKNOWN, "CET [812] STATEMENT:  SELECT 1"},
@@ -637,6 +668,7 @@ TEST_F(KnownFormatsTest, WebQuotesStayLiteralAndMissingValuesStayAbsent) {
     EXPECT_EQ(simple->customFields.at("user"), "Lee [Ops]");
     EXPECT_EQ(simple->customFields.at("method"), "GET");
     EXPECT_EQ(simple->customFields.at("path"), "/old?a=b");
+    EXPECT_FALSE(parser->parseLine(R"(host - user [29/Dec/2026:13:07:05 +0000] "GET /" 4000 0)", 5, "f"));
     EXPECT_FALSE(parser->parseLine(R"(host - user [bad] "GET /" 400 0 "-" "agent [29/Dec/2026:13:07:05 +0000] "GET /" 503 1)", 4, "f"));
 }
 
@@ -655,6 +687,28 @@ TEST_F(KnownFormatsTest, EmbeddedAccessLinesKeepTheOuterHeader) {
         EXPECT_FALSE(entry->host);
         EXPECT_TRUE(entry->customFields.empty());
     }
+    for (const std::string tag : {"nginx: ", "192.0.2.20 nginx: "}) {
+        const auto program = parser->parseLine("2026-12-29T13:07:05Z " + tag + request, 1, "f");
+        ASSERT_TRUE(program);
+        EXPECT_EQ(program->timestamp, base);
+        EXPECT_EQ(program->message, tag + request);
+    }
+    const auto access = parser->parseLine("nginx: " + request, 1, "f");
+    ASSERT_TRUE(access);
+    EXPECT_EQ(access->host, "192.0.2.8");
+    const auto outer = parser->parseLine(R"(2026-12-29T13:07:05Z [ERROR] - worker [29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" - -)", 1, "f");
+    ASSERT_TRUE(outer);
+    EXPECT_EQ(outer->timestamp, base);
+    EXPECT_EQ(outer->level, ERROR);
+    for (const std::string names : {"192.0.2.8 remote bob ", ""}) {
+        const auto ident = parser->parseLine(
+            "2026-12-29T13:07:05Z shop - [ERROR] " + names + R"([29/Dec/2026:13:00:00 +0000] "GET / HTTP/1.1" 503 12)", 1, "f");
+        ASSERT_TRUE(ident);
+        EXPECT_EQ(ident->timestamp, base);
+        EXPECT_EQ(ident->level, ERROR);
+        EXPECT_EQ(ident->module, "shop");
+    }
+
     const auto php = parser->parseLine("PHP Warning:  rejected " + request + " in import.php on line 31", 1, "f");
     ASSERT_TRUE(php);
     EXPECT_EQ(php->level, WARNING);
@@ -845,6 +899,7 @@ TEST_F(KnownFormatsTest, MappingsRespectDiagnosticNamesAndProcessIds) {
     EXPECT_EQ(pg.module, "joe@shop");
     EXPECT_EQ(pg.level, CRITICAL);
     EXPECT_EQ(pg.message, "denied");
+    EXPECT_EQ(log("2026-12-29 13:07:05 UTC [7] @ FATAL:  bad").level, FATAL);
     const auto plain = log("2026-12-29 13:07:05 UTC [7] ERROR:  denied");
     EXPECT_EQ(plain.threadId, "7");
     EXPECT_FALSE(plain.module);
