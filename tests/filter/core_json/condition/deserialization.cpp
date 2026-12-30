@@ -44,6 +44,45 @@ TEST_F(FilterJsonTest, FromJsonRefusesBadConditions) {
     }
 }
 
+TEST_F(FilterJsonTest, FromJsonNamesTheInvalidValueOrOperator) {
+    const auto check = [](const nlohmann::json& json, const char* message, const std::string& path) {
+        SCOPED_TRACE(json.dump());
+        FilterCondition condition;
+        const auto direct = from_json(json, condition);
+        ASSERT_FALSE(direct);
+        EXPECT_EQ(direct.error().code, Code::InvalidArgument);
+        EXPECT_EQ(direct.error().message, message);
+        EXPECT_EQ(direct.error().jsonPath, path);
+
+        FilterExpression group;
+        const auto operands = nlohmann::json::array({nullptr, {{"condition", json}}});
+        const auto nested = from_json({{"operator", "AND"}, {"operands", operands}}, group);
+        ASSERT_FALSE(nested);
+        EXPECT_EQ(nested.error().code, Code::InvalidArgument);
+        EXPECT_EQ(nested.error().message, message);
+        EXPECT_EQ(nested.error().jsonPath, "/operands[1]/condition" + path);
+    };
+
+    nlohmann::json ms = {{"field", "custom"}, {"customField", "ms"}, {"op", "EQUALS"}, {"value_type", "INT"}, {"value", 1.5}};
+    check(ms, "Type mismatch: value for INT must be an integer or string.", "/value");
+    FilterCondition condition;
+    for (const auto& value : {nlohmann::json(1), nlohmann::json("1")}) {
+        ms["value"] = value;
+        EXPECT_TRUE(from_json(ms, condition));
+    }
+
+    nlohmann::json flag = {{"field", "flag"}, {"op", "GREATER_THAN"}, {"value", true}};
+    for (const auto* type : {"", "AUTO", "BOOL"}) {
+        if (*type) flag["value_type"] = type;
+        check(flag, "Invalid operator for BOOL: GREATER_THAN", "/op");
+    }
+    flag["value_type"] = "AUTO";
+    flag["op"] = "EQUALS";
+    ASSERT_TRUE(from_json(flag, condition));
+    EXPECT_EQ(condition.valueType, FilterValueType::AUTO);
+    EXPECT_EQ(condition.value, FilterCondition::ValueVariant(true));
+}
+
 TEST_F(FilterJsonTest, FromJsonDefaultsToAutoWhenValueTypeMissing) {
     nlohmann::json j = {
         {"field", "message"},

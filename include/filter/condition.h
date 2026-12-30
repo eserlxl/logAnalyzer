@@ -513,6 +513,9 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
 
     // --- Pre-computation and Type-safe Value Parsing ---
     FilterValueType targetType = fc.valueType;
+    if (valJson.is_boolean() && detail::isRelationalOperator(fc.op) && fc.comparisonType() == FilterValueType::AUTO) {
+        targetType = FilterValueType::BOOL;
+    }
 
     // Skip single value parsing for IN/NOT_IN as it will be handled separately
     const bool isSet = fc.op == FilterOperator::IN || fc.op == FilterOperator::NOT_IN;
@@ -536,7 +539,7 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                 } else if (valJson.is_string()) {
                     fc.value = valJson.get<std::string>();
                 } else {
-                    return std::unexpected(makeError(Code::InvalidArgument, "Invalid type for 'value_type' INT.", current_path, "value_type"));
+                    return std::unexpected(makeError(Code::InvalidArgument, "Type mismatch: value for INT must be an integer or string.", current_path, "value"));
                 }
                 break;
             case FilterValueType::DOUBLE:
@@ -606,8 +609,6 @@ inline ErrorCode::Result<void> from_json(const nlohmann::json& j, FilterConditio
                     fc.valueType = FilterValueType::DATETIME;
                     fc.datetimeFormat = detail::timestampFormat;
                     fc.value = *timestamp;
-                } else if (valJson.is_boolean() && detail::isRelationalOperator(fc.op)) {
-                    fc.value = valJson.get<bool>();
                 } else if (fc.op != FilterOperator::REGEX &&
                            (wideInteger || (!detail::isRelationalOperator(fc.op) &&
                                             (valJson.is_number() || valJson.is_boolean())))) {
