@@ -95,7 +95,7 @@ Use `--pattern` and `--field-map` for other text layouts.
   logAnalyzer /var/log/pacman.log --since 7d
   ```
 
-- **Find the failed requests of a web server**:
+- **Find the server errors of a web server**:
   ```bash
   logAnalyzer access.log --expression 'status >= 500'
   ```

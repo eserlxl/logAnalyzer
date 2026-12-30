@@ -57,7 +57,7 @@ logAnalyzer app.log kern.log --exclude-keyword "DEBUG"
 
 ```bash
 # Find WARNING or ERROR entries containing "timeout" OR "refused"
-logAnalyzer access.log --level WARNING --level ERROR --keyword "timeout" --keyword "refused" --logic OR
+logAnalyzer app.log --level WARNING --level ERROR --keyword "timeout" --keyword "refused" --logic OR
 
 # Export errors between two timestamps to a pretty-printed JSON file
 logAnalyzer system.log --level ERROR --start "2023-11-01 00:00:00" --end "2023-11-02 00:00:00" --format json --pretty --output errors.json

@@ -8,7 +8,8 @@ Omit an option to keep its default or the value from the configuration file.
 Only the list of input files accepts several arguments at once. In `--keyword disk full`, `full` is a file path.
 To require both words, use `--keyword disk --keyword full`. In `--csv-fields level,message`, the list is one argument.
 
-Quote filenames and filters that contain brackets so the shell leaves them intact.
+Quote filenames and filters that contain spaces, brackets, `<` or `>` so the shell leaves them intact.
+In `--expression status >= 500`, the shell would send the output to a file named `=`.
 For example, `logAnalyzer '[app]' --regex '[0-9]'` reads the file named `[app]` and selects messages containing a digit.
 Use `--keyword '[app]'` to match the literal text including the brackets.
 
@@ -251,7 +252,8 @@ Use `--field-map KEY=FIELD` for a log with other keys, for example `--field-map 
 
 - For each field, the last mapping whose key is present and non-null wins. If none applies, the standard keys above still work.
 - A dot reaches into nested objects: `--field-map user.name=user` reads `ann` from `{"user":{"name":"ann"}}` into the
-  custom field `user`. A key with the whole name `user.name` comes first.
+  custom field `user`. A key with the whole name `user.name` comes first. Filters, sorting and statistics
+  read a nested value only through such a field, as in `--field-map attr.durationMillis=ms --expression 'ms > 500'`.
 - One key can fill several fields. Unused keys remain available to other mappings and standard lookup.
   Any non-null keys left over become custom fields.
 - Mapping a key removes a trailing line break from its text.
@@ -578,8 +580,9 @@ so `custom.custom.x` can also reach `custom.x`. Unprefixed names select standard
 | `xml` | `ID`, `TIMESTAMP`, `LEVEL`, `MESSAGE`, plus each entry's custom fields | Not supported |
 
 JSON and NDJSON write custom fields as strings, also numbers of JSON input, so `jq 'select(.status >= 500)'` keeps
-`"200"` too. Choose the entries with `--expression 'status >= 500'`, convert with `tonumber` in `jq`, or select
-`structured_field`, which keeps the types of JSON input.
+`"200"` too. Choose the entries with `--expression 'status >= 500'`, convert them in `jq` with
+`select((.status | tonumber?) >= 500)` (behind `.entries[] |` for JSON), or select `structured_field`,
+which keeps the types of JSON input.
 
 JSON and XML replace invalid UTF-8 with U+FFFD (`�`). In pipes and files, XML also replaces characters
 that XML forbids, such as ESC, and text and CSV preserve invalid UTF-8 bytes.
