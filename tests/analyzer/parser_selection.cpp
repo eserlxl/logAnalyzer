@@ -295,6 +295,33 @@ TEST_F(ParserSelectionTest, AnalysisAppliesItsOwnFieldErrorActionOnce) {
     }
 }
 
+struct PatternCountingFactory : ILogParserFactory {
+    std::unique_ptr<ILogParser> createParser(const LogAnalyzerSettings& settings) override {
+        patterns = settings.fieldMappings.at(0).compiledKvPatterns.size();
+        return JsonLogParserFactory{}.createParser(settings);
+    }
+    std::string_view getFormatIdentifier() const override { return "counting"; }
+    size_t patterns = 0;
+};
+
+TEST_F(ParserSelectionTest, ARegisteredParserGetsThePatternsCompiledWithItsSettings) {
+    LogAnalyzerSettings built("^(.*)$");
+    built.fieldMappings = {{LogEntryField::STRUCTURED_FIELD, std::make_optional<size_t>(1), {"(key)=(.*)"}}};
+    const auto loaded = LogAnalyzerSettings::fromJson(built.toJson());
+    ASSERT_TRUE(loaded);
+    auto factory = std::make_shared<PatternCountingFactory>();
+    ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));
+
+    LogAnalyzer constructed(*loaded);
+    ASSERT_TRUE(constructed.selectParser("counting"));
+    EXPECT_EQ(factory->patterns, 1u);
+
+    ASSERT_TRUE(analyzer.selectParser("counting"));
+    EXPECT_EQ(factory->patterns, 0u);
+    ASSERT_TRUE(analyzer.setSettings(*loaded));
+    EXPECT_EQ(factory->patterns, 1u);
+}
+
 TEST_F(ParserSelectionTest, RegexFactoryRejectsInvalidSettingsWithoutReplacingParser) {
     auto factory = std::make_shared<RegexLogParserFactory>();
     ASSERT_TRUE(LogAnalyzer::registerParserFactory(factory->getFormatIdentifier(), factory));

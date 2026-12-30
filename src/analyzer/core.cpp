@@ -55,15 +55,6 @@ CustomSortValue customSortValue(const std::string& text) {
     return std::visit([](auto value) { return CustomSortValue(static_cast<long double>(value)); }, *number);
 }
 
-// The parser compiles the formats. A pattern that stayed beside them would apply again once a caller clears the formats.
-void dropCompiledFormats(LogAnalyzerSettings& settings) {
-    for (auto& mapping : settings.fieldMappings) {
-        if (mapping.formats.empty()) continue;
-        mapping.compiledKvPattern.reset();
-        mapping.compiledKvPatterns.clear();
-    }
-}
-
 ErrorCode::Result<void> writeExport(std::ostream& out, const char* failure, auto write) {
     try {
         write();
@@ -84,7 +75,6 @@ LogAnalyzer::LogAnalyzer() : LogAnalyzer(LogAnalyzerSettings{}) {}
 LogAnalyzer::LogAnalyzer(const LogAnalyzerSettings& settings)
     : currentSettings_(settings)
 {
-    dropCompiledFormats(currentSettings_);
     auto parser_or_error = DefaultLogParser::create(currentSettings_);
 
     if (parser_or_error) {
@@ -127,7 +117,6 @@ LogAnalyzer::~LogAnalyzer() {
 
 ErrorCode::Result<void> LogAnalyzer::setSettings(const LogAnalyzerSettings& settings) {
     auto newSettings = settings;
-    dropCompiledFormats(newSettings);
     std::vector<std::shared_ptr<IStatisticCollector>> newCollectors;
     newCollectors.reserve(newSettings.statisticConfigs.size());
     for (const auto& config : newSettings.statisticConfigs) {
@@ -150,7 +139,14 @@ ErrorCode::Result<void> LogAnalyzer::setSettings(const LogAnalyzerSettings& sett
 
 LogAnalyzerSettings LogAnalyzer::getSettings() const {
     std::shared_lock lock(stateMutex_);
-    return currentSettings_;
+    auto settings = currentSettings_;
+    // The parser compiles the formats. A pattern that stayed beside them would apply again once the caller clears the formats.
+    for (auto& mapping : settings.fieldMappings) {
+        if (mapping.formats.empty()) continue;
+        mapping.compiledKvPattern.reset();
+        mapping.compiledKvPatterns.clear();
+    }
+    return settings;
 }
 
 void LogAnalyzer::clear() {
