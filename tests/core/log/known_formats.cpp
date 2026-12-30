@@ -195,6 +195,19 @@ std::vector<Example> examples() {
         {"Dec 29 13:07:05 host app[74]: db - ERROR - lost", dec29, ERROR, "db - ERROR - lost", "app", "host", "", {{"pid", "74"}}},
         {"Dec 29 13:07:05 host app[74]: 2026-12-29 13:07:04 [main] ERROR lost",
          dec29, ERROR, "2026-12-29 13:07:04 [main] ERROR lost", "app", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host app[74]: [main] app.db [ERROR] offline", dec29, ERROR, "[main] app.db [ERROR] offline", "app", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host dovecot: imap-login: Error: refused", dec29, ERROR, "imap-login: Error: refused", "dovecot", "host"},
+        {"Dec 29 13:07:05 host cc[74]: main.c:12:5: warning: unused", dec29, WARNING, "main.c:12:5: warning: unused", "cc", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host dovecot: imap-login: Error rate", dec29, UNKNOWN, "imap-login: Error rate", "dovecot", "host"},
+        {"Dec 29 13:07:05 host app[74]: <WARN>[app.db] lost", dec29, WARNING, "<WARN>[app.db] lost", "app", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host php-fpm: PHP Fatal error:  refused", dec29, FATAL, "PHP Fatal error:  refused", "php-fpm", "host"},
+        {"Dec 29 13:07:05 host php-fpm: PHP Warning::make() failed", dec29, UNKNOWN, "PHP Warning::make() failed", "php-fpm", "host"},
+        {"Dec 29 13:07:05 host kernel: [12.3][  C1] 2026-12-29 13:07:04 [ERROR] fault",
+         dec29, ERROR, "[12.3][  C1] 2026-12-29 13:07:04 [ERROR] fault", "kernel", "host"},
+        {"Dec 29 13:07:05 host php[74]: [29-Dec-2026 13:07:04 UTC] PHP Warning:  late",
+         dec29, WARNING, "[29-Dec-2026 13:07:04 UTC] PHP Warning:  late", "php", "host", "", {{"pid", "74"}}},
+        {"Dec 29 13:07:05 host postgres[74]: 2026-12-29 13:07:04 UTC:10.0.0.3(50332):alice@db:[7]:ERROR:  denied",
+         dec29, ERROR, "2026-12-29 13:07:04 UTC:10.0.0.3(50332):alice@db:[7]:ERROR:  denied", "postgres", "host", "", {{"pid", "74"}}},
         {"Dec 29 13:07:05 host app[74]: [db] last error: none", dec29, UNKNOWN, "[db] last error: none", "app", "host", "", {{"pid", "74"}}},
         {"Dec 29 13:07:05 host app[74]: [main] ERROR in the text", dec29, UNKNOWN, "[main] ERROR in the text", "app", "host", "", {{"pid", "74"}}},
         {"Dec 29 13:07:05 api[12]:[main] ERROR: unavailable", dec29, ERROR, "[main] ERROR: unavailable", "api", "", "", {{"pid", "12"}}},
@@ -203,8 +216,8 @@ std::vector<Example> examples() {
         {"2026-12-29T13:07:05Z worker[82]: connection error: timeout", base, UNKNOWN, "connection error: timeout", "worker", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z worker[82]: [2026-12-29 13:07:04] [error] lost",
          base, ERROR, "[2026-12-29 13:07:04] [error] lost", "worker", "", "", {{"pid", "82"}}},
-        {"2026-12-29T13:07:05Z worker[82]: [2026-12-29 13:07:04 checkout] ERROR: timeout",
-         base, ERROR, "[2026-12-29 13:07:04 checkout] ERROR: timeout", "worker", "", "", {{"pid", "82"}}},
+        {"2026-12-29T13:07:05Z worker[82]: [2026-12-29 13:07:04 checkout] ERROR timeout",
+         base, ERROR, "[2026-12-29 13:07:04 checkout] ERROR timeout", "worker", "", "", {{"pid", "82"}}},
         {"2026-12-29T13:07:05Z gunicorn[39]: [2026-12-29 13:07:04 +0000] [39] [ERROR] Worker failed to boot.",
          base, ERROR, "[2026-12-29 13:07:04 +0000] [39] [ERROR] Worker failed to boot.", "gunicorn", "", "", {{"pid", "39"}}},
         {"Dec 29 13:07:05 host gunicorn[39]: [2026-12-29 13:07:04 +0000] [39] [ERROR] Worker failed to boot.",
@@ -781,6 +794,8 @@ TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
     EXPECT_EQ(repeated.message, "last message repeated 2 times");
     EXPECT_EQ(repeated.level, INFO);
     EXPECT_EQ(log("Dec 29 13:07:05 host [error] failed").level, ERROR);
+    EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: 2026-12-29T13:07:04Z started").level, INFO);
+    EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: 2026-12-29T13:07:04Z UNKNOWN: started").level, UNKNOWN);
     const auto syslog = log("2026-12-29T13:07:05Z host db[5]: [ERR] pid=4 bytes=7");
     EXPECT_EQ(syslog.module, "db");
     EXPECT_EQ(syslog.customFields.at("pid"), "5");
@@ -821,7 +836,7 @@ TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
 }
 
 TEST_F(KnownFormatsTest, MappingsRespectDiagnosticNamesAndProcessIds) {
-    settings.customLogLevelMappings = {{"7", DEBUG}, {"error", CRITICAL}, {"warning", ERROR}, {"FATAL ERROR", CRITICAL},
+    settings.customLogLevelMappings = {{"7", DEBUG}, {"04", TRACE}, {"error", CRITICAL}, {"warning", ERROR}, {"FATAL ERROR", CRITICAL},
                                        {"fail", DEBUG}, {"DPANIC", ERROR}, {"fine", TRACE}, {"unknown", WARNING}};
     auto parser = RegexLogParserFactory{}.createParser(settings);
     const auto log = [&](std::string_view line) { return parser->parseLine(line, 1, "f").value(); };
@@ -841,6 +856,9 @@ TEST_F(KnownFormatsTest, MappingsRespectDiagnosticNamesAndProcessIds) {
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] joe@shop ERROR rate down").level, DEBUG);
     EXPECT_EQ(log("2026-12-29 13:07:05 [7] joe@shop DETAIL:  note").level, DEBUG);
     EXPECT_EQ(log("[7] hello").level, DEBUG);
+    EXPECT_EQ(log("Dec 29 13:07:05 host postgres[74]: 2026-12-29 13:07:04 UTC [7] joe@shop FATAL:  bad").level, FATAL);
+    EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: [2026-12-29 13:07:04] [ERROR] failed").level, CRITICAL);
+    EXPECT_EQ(log("Dec 29 13:07:05 host php-fpm: PHP Fatal error:  failed").level, CRITICAL);
     EXPECT_EQ(log("[29-Dec-2026 13:07:05 UTC] PHP Warning:  missing").level, ERROR);
     EXPECT_EQ(log("[29-Dec-2026 13:07:05 UTC] PHP Fatal error:  missing").level, CRITICAL);
     EXPECT_EQ(log("[29-Dec-2026 13:07:05 UTC] PHP Notice:  missing").level, INFO);

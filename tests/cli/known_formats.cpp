@@ -224,7 +224,8 @@ TEST(CliKnownFormatsTest, LevelFilterReadsHeadersAfterSyslogTags) {
                   "2026-12-29T13:07:11Z worker[82]: [main] [ERROR][shop.db] unavailable\n"
                   "2026-12-29T13:07:12Z gunicorn[39]: [2026-12-29 13:07:11 +0000] [39] [ERROR] boot failed\n"
                   "Dec 29 13:07:13 api[12]:[main] ERROR: unavailable\n"
-                  "2026-12-29T13:07:14Z kernel[0]: [  73.128201][   T41] [drm] ERROR: link down\n", .env = {"TZ=UTC"}});
+                  "2026-12-29T13:07:14Z kernel[0]: [  73.128201][   T41] [drm] ERROR: link down\n"
+                  "Dec 29 13:07:15 mail dovecot[8]: imap-login: Error: handshake failed\n", .env = {"TZ=UTC"}});
     ASSERT_EQ(result.exitCode, 0) << result.err;
     EXPECT_EQ(result.err, "");
     EXPECT_EQ(result.out, "billing|321|main|io.acme.Cache - offline\n"
@@ -233,7 +234,8 @@ TEST(CliKnownFormatsTest, LevelFilterReadsHeadersAfterSyslogTags) {
                           "httpd|9||- [core:error] offline\n"
                           "worker|82||[main] [ERROR][shop.db] unavailable\n"
                           "gunicorn|39||[2026-12-29 13:07:11 +0000] [39] [ERROR] boot failed\n"
-                          "api|12||[main] ERROR: unavailable\n");
+                          "api|12||[main] ERROR: unavailable\n"
+                          "dovecot|8||imap-login: Error: handshake failed\n");
 }
 
 TEST(CliKnownFormatsTest, PostgresLogAndJoinedPrefixesSurviveFailMode) {

@@ -474,6 +474,7 @@ struct Level {
     string_view message;
     bool explicitLevel; // Brackets or a separator also identify a level without a timestamp.
     bool adjacentColon;
+    string_view thread = {};
 };
 
 std::optional<Level> readLevel(string_view text, const LevelMappings& levels, TimeKind kind, bool marked = false) {
@@ -560,6 +561,7 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
 void applyLevel(const Level& level, LogEntry& entry) {
     entry.level = level.value;
     if (!level.module.empty() && !entry.module) entry.module = level.module;
+    if (!level.thread.empty()) entry.threadId = level.thread;
     entry.message = level.message;
 }
 
@@ -581,7 +583,9 @@ bool qualifiedLogger(string_view name) {
     return !start;
 }
 
-std::optional<Level> applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry);
+std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMappings& levels);
+std::optional<Level> phpLevel(string_view text, const LevelMappings& levels);
+void timedHeader(string_view line, const Time& time, const LevelMappings& levels, LogEntry& entry, bool customFields, bool tagged = false);
 
 bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, LogEntry& entry, bool customFields) {
     const bool yearless = kind == TimeKind::Yearless;
@@ -653,39 +657,34 @@ bool syslogHeader(string_view text, TimeKind kind, const LevelMappings& levels, 
             }
         }
     }
+    entry.message = text;
+    auto inner = body;
+    if (const auto time = takeTime(inner)) {
+        // A second header gives the level only, because the fields belong to the tag.
+        LogEntry nested;
+        nested.level = entry.level; // An empty name in the level mappings sets it for lines without a level.
+        timedHeader(inner, *time, levels, nested, false, true);
+        entry.level = nested.level;
+        return true;
+    }
     // Without a host, an application may have written the line: 2026-12-29T13:07:05 worker[82]: INFO ready
     const bool application = alone && !yearless;
     if (const auto level = readLevel(body, levels, kind, marked); level && (level->explicitLevel || application)) {
         // The tag is the module, so the logger of [core:error] has no field.
-        const bool logger = entry.module && !level->module.empty() && (marked || body.starts_with('['));
-        if (!logger && (application || !marked)) {
+        const bool logger = entry.module && !level->module.empty() && (marked || string_view("[<(").contains(body.front()));
+        if (logger || (marked && !application)) entry.level = level->value;
+        else {
             applyLevel(*level, entry);
             entry.message.insert(0, kernelPrefix);
-            return true;
         }
-        entry.level = level->value;
-    } else if (!kernel) {
-        // A second header gives the level only, because the fields belong to the tag.
-        auto inner = body;
-        const auto time = takeTime(inner);
-        const bool grouped = body.starts_with('[');
-        auto after = body.substr(std::min(body.size(), body.find_first_of(" \t|")));
-        if (time || grouped || skipSeparators(after)) {
-            auto group = body.substr(grouped);
-            const bool timed = time || (grouped && takeTime(group)); // also [2026-12-29 13:07:04 checkout]
-            LogEntry nested;
-            auto found = time ? readLevel(inner, levels, time->kind, time->marked) : std::nullopt;
-            if (!found) found = applicationHeader(inner, time.value_or(Time{.value = {}, .kind = TimeKind::None, .message = body}), levels, nested);
-            if (found && application && !timed && !nested.module) {
-                entry.level = found->value;
-                entry.threadId = nested.threadId;
-                entry.message = nested.message;
-                return true;
-            }
-            if (found && (timed || found->explicitLevel)) entry.level = found->value;
-        }
+    } else if (const auto php = phpLevel(body, levels)) {
+        entry.level = php->value;
+    } else if (const auto named = kernel ? std::nullopt : namedLevel(body, TimeKind::None, levels)) {
+        auto group = body.substr(1);
+        const bool timed = body.starts_with('[') && takeTime(group); // [2026-12-29 13:07:04 checkout]
+        if (application && !timed && named->module.empty()) applyLevel(*named, entry);
+        else if (timed || named->explicitLevel) entry.level = named->value;
     }
-    entry.message = text;
     return true;
 }
 
@@ -725,7 +724,8 @@ bool postgresHeader(string_view line, const LevelMappings& levels, LogEntry& ent
     return true;
 }
 
-std::optional<Level> applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry) {
+// Up to two names in front of a level
+std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMappings& levels) {
     // PostgreSQL names the zone before the process: CET [812]. Some names have several offsets, so the time counts as local.
     constexpr string_view zones[]{
         "ACDT", "ACST", "ADT", "AEDT", "AEST", "AKDT", "AKST", "AST", "AWST", "BST", "CAT", "CDT", "CEST",
@@ -733,9 +733,9 @@ std::optional<Level> applicationHeader(string_view text, const Time& time, const
         "KST", "MDT", "MSK", "MST", "NDT", "NST", "NZDT", "NZST", "PDT", "PKT", "PST", "SAST", "SST", "WAT",
         "WEST", "WET", "WIB", "WIT", "WITA"};
     if (const auto zone = text.substr(0, text.find(' '));
-        std::ranges::contains(zones, zone) && processFollows(text.substr(zone.size()))) word(text);
-    const bool afterBracket = time.kind == TimeKind::Bracketed || time.kind == TimeKind::BracketedWeekday;
-    string_view names[2], firstGroup, rest;
+        processFollows(text.substr(zone.size())) && std::ranges::contains(zones, zone)) word(text);
+    const bool afterBracket = kind == TimeKind::Bracketed || kind == TimeKind::BracketedWeekday;
+    string_view names[2], rest;
     int count = 0;
     bool firstGrouped = false, bare = false;
     for (int part = 1; part < 3 && !text.empty(); ++part) {
@@ -749,7 +749,6 @@ std::optional<Level> applicationHeader(string_view text, const Time& time, const
             name = trimBlanks(text.substr(1, end - 1));
             text.remove_prefix(end + 1);
             take(text, ':');
-            if (part == 1) firstGroup = name;
         } else {
             name = text.substr(0, text.find_first_of(" \t|"));
             if (name.empty() || name.size() == text.size()) break;
@@ -768,8 +767,8 @@ std::optional<Level> applicationHeader(string_view text, const Time& time, const
         }
         const bool marked = skipSeparators(text);
         bare = !grouped && !marked;
-        if (bare && time.kind == TimeKind::None) break; // Behind a tag: [db] last error: none
-        if (const auto level = readLevel(text, levels, TimeKind::Plain, marked)) {
+        if (bare && kind == TimeKind::None && !tag && !qualifiedLogger(name)) break; // Behind a tag: [db] last error: none
+        if (auto level = readLevel(text, levels, TimeKind::Plain, marked)) {
             const bool dotted = qualifiedLogger(names[0]);
             // Log4j brackets only the thread: [2026-12-29 13:07:05] [main] app ERROR down
             bool threadFirst = firstGrouped && (!afterBracket || (count == 2 && !grouped && keyStart(names[1].front())));
@@ -778,36 +777,50 @@ std::optional<Level> applicationHeader(string_view text, const Time& time, const
             else if (count == 2 && dotted != qualifiedLogger(names[1])) threadFirst = !dotted;
             else if (count == 1 && !level->module.empty()) threadFirst = true; // [main] [ERROR][app.db]
             const auto thread = names[threadFirst ? 0 : 1], logger = names[threadFirst ? 1 : 0];
-            if (!thread.empty()) entry.threadId = thread;
-            if (!logger.empty() && !digits(logger)) entry.module = logger;
-            applyLevel(*level, entry);
-            if (!rest.empty()) entry.message = rest;
+            level->thread = thread;
+            if (!logger.empty() && !digits(logger)) level->module = logger;
+            if (!rest.empty()) level->message = rest;
             return level;
         }
     }
-    text = time.message;
-    if (time.kind == TimeKind::Bracketed && !firstGroup.empty() && text.starts_with('[')) {
-        entry.module = firstGroup;
-        text.remove_prefix(text.find(']') + 1);
-        take(text, ':');
-        skipBlanks(text);
-    }
-    entry.message = text;
     return std::nullopt;
 }
 
 // PHP Fatal error:  Uncaught Error: boom
 std::optional<Level> phpLevel(string_view text, const LevelMappings& levels) {
     constexpr std::pair<string_view, LogLevel> kinds[]{
-        {"PHP Fatal error: ", LogLevel::FATAL}, {"PHP Recoverable fatal error: ", LogLevel::ERROR},
-        {"PHP Parse error: ", LogLevel::ERROR}, {"PHP Warning: ", LogLevel::WARNING},
-        {"PHP Notice: ", LogLevel::INFO}, {"PHP Deprecated: ", LogLevel::INFO}};
-    const auto kind = std::ranges::find_if(kinds, [&](const auto& known) { return text.starts_with(known.first); });
+        {"Fatal error", LogLevel::FATAL}, {"Recoverable fatal error", LogLevel::ERROR}, {"Parse error", LogLevel::ERROR},
+        {"Warning", LogLevel::WARNING}, {"Notice", LogLevel::INFO}, {"Deprecated", LogLevel::INFO}};
+    if (!text.starts_with("PHP ")) return std::nullopt;
+    text.remove_prefix(4);
+    const auto kind = std::ranges::find_if(kinds, [&](const auto& known) {
+        return text.starts_with(known.first) && text.substr(known.first.size()).starts_with(": ");
+    });
     if (kind == std::end(kinds)) return std::nullopt;
-    text.remove_prefix(kind->first.size());
+    text.remove_prefix(kind->first.size() + 1);
     skipBlanks(text);
-    const auto mapped = levels.find(std::string(kind->first.substr(4, kind->first.find(':') - 4)));
+    const auto mapped = levels.find(std::string(kind->first));
     return Level{mapped == levels.end() ? kind->second : mapped->second, "PHP", text, true, false};
+}
+
+void timedHeader(string_view line, const Time& time, const LevelMappings& levels, LogEntry& entry, bool customFields, bool tagged) {
+    // A mapped number can also be PostgreSQL's process ID.
+    if (postgresHeader(line, levels, entry, customFields)) return;
+    auto level = readLevel(line, levels, time.kind, time.marked);
+    if (!level) level = phpLevel(line, levels);
+    if (!level && !tagged && syslogHeader(line, time.kind, levels, entry, customFields)) return;
+    if (!level) level = namedLevel(line, time.kind, levels);
+    if (level) return applyLevel(*level, entry);
+    line = time.message;
+    if (const auto end = line.find(']'); time.kind == TimeKind::Bracketed && line.starts_with('[') && end != string_view::npos) {
+        if (const auto group = trimBlanks(line.substr(1, end - 1)); !group.empty()) {
+            entry.module = group;
+            line.remove_prefix(end + 1);
+            take(line, ':');
+            skipBlanks(line);
+        }
+    }
+    entry.message = line;
 }
 
 } // namespace
@@ -815,15 +828,7 @@ std::optional<Level> phpLevel(string_view text, const LevelMappings& levels) {
 bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEntry& entry, bool customFields) {
     if (const auto time = takeTime(line)) {
         entry.timestamp = time->value;
-        // A mapped number can also be PostgreSQL's process ID.
-        if (postgresHeader(line, levels, entry, customFields)) return true;
-        if (const auto level = readLevel(line, levels, time->kind, time->marked)) {
-            applyLevel(*level, entry);
-        } else if (const auto php = phpLevel(line, levels)) {
-            applyLevel(*php, entry);
-        } else if (!syslogHeader(line, time->kind, levels, entry, customFields)) {
-            applicationHeader(line, *time, levels, entry);
-        }
+        timedHeader(line, *time, levels, entry, customFields);
         return true;
     }
 
