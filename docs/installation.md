@@ -124,6 +124,8 @@ The package also looks for [nlohmann/json](build.md#dependencies). Its types are
 the version and the `JSON_` options that the library was built with.
 To link the static library into a shared one, build it with `-DCMAKE_POSITION_INDEPENDENT_CODE=ON`.
 A project that embeds the sources with `add_subdirectory` or `FetchContent` links the same target.
+To keep the files of `logAnalyzer` out of that project's own installation, add `EXCLUDE_FROM_ALL` to the command.
+`FetchContent_Declare` takes it since CMake 3.28.
 
 ## Updating `logAnalyzer`
 
