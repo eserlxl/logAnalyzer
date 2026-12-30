@@ -369,6 +369,28 @@ TEST(TimeParserWithFormats, OnlyMismatchedFormatsAllowUnixFallback) {
     }
     EXPECT_EQ(Utils::parseMappedTime("2026030802", {format, "%Y%d%m%H"}), sys_days{2026y/August/3} + 6h);
     EXPECT_EQ(Utils::parseMappedTime("1700000000", {format, "%F"}), sys_seconds{1700000000s});
+    EXPECT_EQ(Utils::parseMappedTime("1701022900", {format, "%s"}), sys_seconds{1701022900s});
+    EXPECT_EQ(Utils::parseMappedTime("1701022900", {"%s", format}), sys_seconds{1701022900s});
+    EXPECT_FALSE(Utils::parseMappedTime("2026366", {"%Y%j"}));
+    EXPECT_EQ(Utils::parseMappedTime("2024366", {"%Y%j"}), sys_days{2024y/December/31} + 5h);
+    EXPECT_EQ(Utils::parseMappedTime("2026366", {"%Y%j", "%s"}), sys_seconds{2026366s});
+    EXPECT_EQ(Utils::parseMappedTime("2026366", {"%Y%jX"}), sys_seconds{2026366s});
+}
+
+TEST(TimeParserWithFormats, UnixSecondsRespectFormatOrderAndSign) {
+    using namespace std::chrono;
+    setenv("TZ", "UTC-3", 1);
+    tzset();
+    EXPECT_EQ(Utils::parseTimeWithFormats("20260102", {"%s", "%Y%m%d"}), sys_seconds{20260102s});
+    EXPECT_EQ(Utils::parseTimeWithFormats("20260102", {"%Y%m%d", "%s"}), sys_days{2026y/January/2} - 3h);
+    EXPECT_EQ(Utils::parseTimeWithFormats(" -1 ", {"%s"}), sys_seconds{-1s});
+    EXPECT_EQ(Utils::parseTimeWithFormats("+1", {"%s"}), sys_seconds{1s});
+    EXPECT_EQ(Utils::parseTimeWithFormats("-0.5", {"%s"}), sys_seconds{} - 500ms);
+    EXPECT_EQ(Utils::parseTimeWithFormats("0001701022900", {"%s"}), sys_seconds{1701022900s});
+    EXPECT_EQ(Utils::parseMappedTime("1701022900123", {"%s"}), sys_seconds{1701022900s} + 123ms);
+    EXPECT_FALSE(Utils::parseTimeWithFormats("12s", {"%s"}));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("+-1", {"%s"}));
+    EXPECT_FALSE(Utils::parseTimeWithFormats("1,5", {"%s"}));
 }
 
 TEST(TimeParserWithFormats, RepeatedHourUsesEarlierInstantAfterEitherSideOfTransition) {

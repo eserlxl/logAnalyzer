@@ -89,9 +89,9 @@ void readTimeFields(std::istream& stream, std::string format, std::tm& tm) {
         // get_time derives the date from %j only when it reads the year in the same call.
         const std::chrono::year fullYear(tm.tm_year + 1900);
         const std::chrono::year_month_day date(std::chrono::sys_days(fullYear / 1 / 1) + std::chrono::days(tm.tm_yday));
-        if (date.year() != fullYear) stream.setstate(std::ios::failbit);
         tm.tm_mon = static_cast<int>(static_cast<unsigned>(date.month())) - 1;
-        tm.tm_mday = static_cast<int>(static_cast<unsigned>(date.day()));
+        // Day 366 can match the format but fail the calendar check, just like February 29.
+        tm.tm_mday = date.year() == fullYear ? static_cast<unsigned>(date.day()) : 0;
     }
 }
 
@@ -108,7 +108,7 @@ bool detail::readFormattedTime(const std::string& text, const std::string& forma
 
 namespace {
 
-ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStrict(std::string_view input) {
+ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStrict(std::string_view input, bool inferUnit) {
     using namespace std::chrono;
 
     auto digits = input;
@@ -117,7 +117,7 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStric
     }
 
     long long value = 0;
-    const char* begin = input.starts_with('+') ? digits.data() : input.data();
+    const char* begin = withoutPlus(input).data();
     const char* end = input.data() + input.size();
     const auto [ptr, ec] = std::from_chars(begin, end, value);
     if (ec == std::errc::result_out_of_range) {
@@ -125,11 +125,12 @@ ErrorCode::Result<std::chrono::system_clock::time_point> parseUnixTimestampStric
     }
     size_t pos = ptr - input.data();
     nanoseconds fraction{};
-    if (ec != std::errc{} || !readFraction(input, pos, fraction) || pos != input.size()) {
+    if (ec != std::errc{} || (ptr != end && *ptr != '.') || !readFraction(input, pos, fraction) || pos != input.size()) {
         return std::unexpected(ErrorCode::Error(Code::TimestampParsingFailed, "Invalid Unix timestamp: " + formatErrorPreview(input)));
     }
 
     if (input.starts_with('-')) fraction = -fraction;
+    if (!inferUnit) return checkedEpochTime(value, input, fraction);
 
     // As seconds, a time with so many digits would lie far beyond the range of the clock.
     const auto precise = [&](auto time) {
@@ -509,7 +510,7 @@ std::expected<std::chrono::system_clock::time_point, ErrorCode::Error> parseTime
         if (trimmed.size() == 8 && (trimmed.starts_with("19") || trimmed.starts_with("20")) && !trimmed.contains('.')) {
             return parseAbsoluteTime(trimmed.substr(0, 4) + '-' + trimmed.substr(4, 2) + '-' + trimmed.substr(6));
         }
-        if (auto unixTs = parseUnixTimestampStrict(trimmed); unixTs || unixTs.error().code == Code::ConversionError) {
+        if (auto unixTs = parseUnixTimestampStrict(trimmed, true); unixTs || unixTs.error().code == Code::ConversionError) {
             return unixTs;
         }
     }
@@ -579,6 +580,15 @@ parseFormattedTime(const std::string& timeStr, const std::vector<std::string>& f
     std::optional<ErrorCode::Error> firstConversionError;
     for (const auto& format : formats) {
         if (isBlank(format)) {
+            continue;
+        }
+        if (format == "%s") {
+            auto result = parseUnixTimestampStrict(trim(timeStr), false);
+            if (result) return result;
+            // The standard fallback can still read a long timestamp in smaller units.
+            if (!tryStandard && !firstConversionError && result.error().code == Code::ConversionError) {
+                firstConversionError = std::move(result.error());
+            }
             continue;
         }
         std::tm tm{};

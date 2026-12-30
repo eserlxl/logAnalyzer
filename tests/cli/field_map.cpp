@@ -198,6 +198,25 @@ TEST(CliFieldMapTest, ImpossibleCompactTimestampsFailInsteadOfBecomingUnixSecond
     EXPECT_EQ(valid.out, "2026-03-29 01:00:00\n2026-03-29 03:00:00\n2023-11-14 23:13:20\n");
 }
 
+TEST(CliFieldMapTest, ExplicitSecondsAndOrdinalDates) {
+    const auto read = [](const std::string& input, const std::vector<std::string>& formats) {
+        std::vector<std::string> args{"-", "--stream", "--pattern", "^(.*)$", "--on-parse-error", "fail",
+                                      "--text-format", "{timestamp}"};
+        for (const auto& format : formats) args.insert(args.end(), {"--field-map", "1=timestamp:" + format});
+        return runProgram(args, {.input = input, .env = {"TZ=UTC0"}});
+    };
+    for (const auto& formats : {std::vector<std::string>{"%s"}, {"%s", "%Y%m%d%H"}, {"%Y%m%d%H", "%s"}}) {
+        const auto seconds = read("1701022900\n-1\n", formats);
+        EXPECT_EQ(seconds.exitCode, 0) << seconds.err;
+        EXPECT_EQ(seconds.out, "2023-11-26 18:21:40\n1969-12-31 23:59:59\n");
+        EXPECT_EQ(seconds.err, "");
+    }
+    const auto ordinal = read("2024366\n2026366\n", {"%Y%j"});
+    EXPECT_EQ(ordinal.exitCode, 1);
+    EXPECT_EQ(ordinal.out, "2024-12-31 00:00:00\n");
+    EXPECT_TRUE(ordinal.err.contains("line 2") && ordinal.err.contains("2026366")) << ordinal.err;
+}
+
 TEST(CliFieldMapTest, OneGroupAcceptsSeveralTimeFormatsInAnyOrder) {
     const ProgramOptions options{
         .input = "2026-01-01 10:00:00 ERROR: hi\n02/Jan/2026:11:12:13 INFO: bye\n2026-01-03 10:00:00 UTC INFO: end\n",
