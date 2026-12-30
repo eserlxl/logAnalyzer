@@ -134,7 +134,7 @@ After a syslog tag even an uppercase level needs a mark, as in `ERROR:` or `[ERR
 supplies `module`, so a second header behind it gives only its level and stays in the message. This
 holds for a header with its own timestamp, where a plain uppercase level is enough, for a PHP
 diagnostic, for one that names a logger, and on a line with a host also for `[main] ERROR: offline`.
-An entry in JSON or logfmt that has a message gives its level there too, as in
+An entry in JSON or logfmt with a message key gives its level there too, as in
 `dockerd[812]: level=error msg="no route"`. Behind the time that `docker logs -t` and `kubectl logs --timestamps` put
 in front of a line, a second header with its own time or an entry in JSON or logfmt gives the level in the same way.
 Behind the tag, the number of a PostgreSQL line can stand in front of its timestamp, as in

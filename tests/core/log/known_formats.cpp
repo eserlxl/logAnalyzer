@@ -275,6 +275,10 @@ std::vector<Example> examples() {
         {"2026-12-29T13:07:05Z Dec 29 13:07:04 mail postfix/smtpd[82]: warning: slow", base, WARNING, "Dec 29 13:07:04 mail postfix/smtpd[82]: warning: slow"},
         {"2026-12-29T13:07:05Z 2026-12-29 13:07:04 ready", base, UNKNOWN, "2026-12-29 13:07:04 ready"},
         {R"(2026-12-29T13:07:05Z {"severity":"WARNING","message":"slow"})", base, WARNING, R"({"severity":"WARNING","message":"slow"})"},
+        // Go's slog writes an empty message if the caller gives none, and other programs log an object.
+        {R"(2026-12-29T13:07:05Z {"level":"ERROR","msg":"","err":"EOF"})", base, ERROR, R"({"level":"ERROR","msg":"","err":"EOF"})"},
+        {R"(2026-12-29T13:07:05Z level=ERROR msg="" err=EOF)", base, ERROR, R"(level=ERROR msg="" err=EOF)", "", "", "", {{"level", "ERROR"}, {"msg", ""}, {"err", "EOF"}}},
+        {R"(2026-12-29T13:07:05Z {"level":"ERROR","msg":{"code":500}})", base, ERROR, R"({"level":"ERROR","msg":{"code":500}})"},
         {"2026-12-29T13:07:05Z level=error msg=lost", base, ERROR, "level=error msg=lost", "", "", "", {{"level", "error"}, {"msg", "lost"}}},
         {"Dec 29 13:07:05 host app[74]: [db] last error: none", dec29, UNKNOWN, "[db] last error: none", "app", "host", "", {{"pid", "74"}}},
         {"Dec 29 13:07:05 host app[74]: [main] ERROR in the text", dec29, UNKNOWN, "[main] ERROR in the text", "app", "host", "", {{"pid", "74"}}},

@@ -236,7 +236,10 @@ ErrorCode::Result<LogEntry> DefaultLogParser::parseLineInternal(std::string_view
                     entry.level = it == customLevelMappings.end() ? LogLevel::UNKNOWN : it->second;
                     // An entry in JSON or logfmt behind a syslog tag or a docker logs -t time gives the level too.
                     const auto object = access ? std::nullopt : readObject(entry.message);
-                    if (object && *object && !(*object)->message.empty() && (*object)->level != LogLevel::UNKNOWN) entry.level = (*object)->level;
+                    const auto noMessage = [](const auto& error) { return error.message == "Missing 'message' field"; };
+                    if (object && *object && std::ranges::none_of((*object)->parsingErrors, noMessage) && (*object)->level != LogLevel::UNKNOWN) {
+                        entry.level = (*object)->level;
+                    }
                 }
                 if (_retainRaw || retainRecognizedText) entry.raw = line;
                 entry.sourceFile = sourceFile;
