@@ -345,7 +345,7 @@ CSV header before reading input. Streaming entries requires `text`, `csv`, `json
 | `separator` | 1-byte string or `null` | `,` | Field delimiter for `CSV` output. Double quote (`"`), carriage return (`\r`), line feed (`\n`), and NUL (`\u0000`) are forbidden. |
 | `textFormatString` | string or `null` | [Depends on the layout](cli-reference.md#recognized-log-layouts) | Format template for `PLAINTEXT` output. |
 | `useAnsiColors` | boolean or `null` | auto (terminal and `NO_COLOR`) | Controls ANSI colors on `{level}` in `PLAINTEXT` output. Like `--color always`, `true` also displays colors from the log in text and CSV on a terminal. With `false`, `null` or an explicit `--color auto`, you see the codes as text, such as `^[[31m`. |
-| `sortBy` | string or `null` | `TIMESTAMP` | Use `custom.KEY` for a case-sensitive custom key. Standard keys ignore case and include `timestamp` (`time`), `level`, `message` (`msg`), `source` (`source_file`), `thread` (`thread_id`), `module`, `host`, `id`, `line` (`line_number`, `linenumber`). |
+| `sortBy` | string or `null` | `TIMESTAMP` | Use `custom.KEY` for a case-sensitive custom key. Standard keys ignore case and include `timestamp` (`time`), `level`, `message` (`msg`), `source` (`source_file`, `sourcefile`), `thread` (`thread_id`, `threadid`), `module`, `host`, `id`, `line` (`line_number`, `linenumber`). |
 | `sortOrder` | string or `null` | `ASCENDING` | Batch sort order: `asc` / `ascending` or `desc` / `descending` (case-insensitive). |
 | `includeSummary` | boolean or `null` | `true` | Includes the `summary` object (`count`) in `JSON` output. |
 

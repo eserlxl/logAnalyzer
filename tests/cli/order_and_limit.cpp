@@ -277,8 +277,8 @@ TEST_F(CliOrderAndLimitTest, CustomSortLeavesStandardAliasesAndDiagnosticsIntact
         "2026-01-01 10:00:01 INFO: alpha ms=2\n");
     expectOutput({path, "--sort-by", "custom.ms", "--sort-by", "MsG", "--text-format", "{message}"},
                  "alpha ms=2\nbeta ms=1\n");
-    const std::string choices = "{host,id,level,line,line_number,linenumber,message,module,msg,source,source_file,"
-                                "thread,thread_id,time,timestamp}";
+    const std::string choices = "{host,id,level,line,line_number,linenumber,message,module,msg,source,source_file,sourcefile,"
+                                "thread,thread_id,threadid,time,timestamp}";
     for (const std::string name : {"priority", "custom."}) {
         const auto bad = runProgram({path, "--sort-by", "custom.ms", "--sort-by", name});
         EXPECT_EQ(bad.exitCode, 1);

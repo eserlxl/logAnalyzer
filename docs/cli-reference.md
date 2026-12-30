@@ -467,7 +467,7 @@ command line or in `exportSettings`, even for the defaults `timestamp` and `asce
 
 | Option | Shorthand | Description | Default |
 | :--- | :--- | :--- | :--- |
-| `--sort-by FIELD` | | Sorts by `custom.KEY` or a standard field. Standard fields include `time`/`timestamp`, `level`, `msg`/`message`, `source`/`source_file`, `thread`/`thread_id`, `module`, `host`, `id`, `line`/`line_number`/`linenumber`. Missing standard fields sort first in ascending order, but a missing level is `UNKNOWN` and sorts last. Both `id` and `line_number` sort numerically. If the option is repeated, only the last field counts. | `timestamp` |
+| `--sort-by FIELD` | | Sorts by `custom.KEY` or a standard field. Standard fields include `time`/`timestamp`, `level`, `msg`/`message`, `source`/`source_file`/`sourcefile`, `thread`/`thread_id`/`threadid`, `module`, `host`, `id`, `line`/`line_number`/`linenumber`. Missing standard fields sort first in ascending order, but a missing level is `UNKNOWN` and sorts last. Both `id` and `line_number` sort numerically. If the option is repeated, only the last field counts. | `timestamp` |
 | `--order ORDER` | | Sort direction: `asc`/`ascending` or `desc`/`descending`. Ignored with a warning in `--stream` mode. | `ascending` |
 
 `logAnalyzer app.log --sort-by custom.ms --order desc --limit 2` shows the two slowest requests.

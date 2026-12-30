@@ -67,6 +67,7 @@ TEST_F(CLIConfigTest, SortAliasesMatchLibraryAndConfiguration) {
     for (const auto& [name, field] : {std::pair{"timestamp", SortBy::TIMESTAMP}, std::pair{"level", SortBy::LEVEL},
                                       std::pair{"message", SortBy::MESSAGE}, std::pair{"msg", SortBy::MESSAGE},
                                       std::pair{"source", SortBy::SOURCE}, std::pair{"source_file", SortBy::SOURCE},
+                                      std::pair{"sourceFile", SortBy::SOURCE}, std::pair{"threadId", SortBy::THREAD_ID},
                                       std::pair{"thread_id", SortBy::THREAD_ID}, std::pair{"thread", SortBy::THREAD_ID}}) {
         SCOPED_TRACE(name);
         EXPECT_EQ(Utils::stringToSortBy(name), field);
