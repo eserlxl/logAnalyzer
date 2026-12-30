@@ -777,6 +777,13 @@ TEST_P(CliOutputFileTest, TerminalKeepsDistinctKeysWithTheSameVisibleSpelling) {
     }
 }
 
+TEST(CliBatchOutputTest, JsonFieldsChooseTheElementsOfXml) {
+    const auto xml = runProgram({"-", "--format", "xml", "--json-fields", "message as text,level"},
+        {.input = "2026-01-01 00:00:00 ERROR: refused\n"});
+    ASSERT_EQ(xml.exitCode, 0) << xml.err;
+    EXPECT_TRUE(xml.out.contains("  <entry>\n    <text>refused</text>\n    <LEVEL>ERROR</LEVEL>\n  </entry>\n")) << xml.out;
+}
+
 TEST(CliBatchOutputTest, TerminalXmlShowsControlsDecodedFromStructuredData) {
     TempDir dir;
     const auto config = dir.write("xml.json", R"({"exportSettings":{"format":"xml","fieldsToExport":[{"field":"structured_field"}]}})");

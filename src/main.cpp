@@ -285,8 +285,7 @@ void prepareExportSettings(ExportSettings& exportSettings, const CLIConfig::CLIO
     }
 
     const auto& cliFields = outputFormat == ExportFormat::CSV ? cliOptions.csvFields : cliOptions.jsonFields;
-    if (!cliFields.empty() && (outputFormat == ExportFormat::CSV ||
-                              outputFormat == ExportFormat::JSON || outputFormat == ExportFormat::NDJSON)) {
+    if (!cliFields.empty()) {
         exportSettings.fieldsToExport.clear();
         for (const auto& raw : cliFields) {
             const auto [field, alias] = CLIConfigHelpers::parseFieldAlias(raw);

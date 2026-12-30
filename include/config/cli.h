@@ -52,7 +52,7 @@ public:
         CLIConfig::ParserErrorAction parserErrorAction = CLIConfig::ParserErrorAction::Warn; // Default to Warn
         bool tailMode = false;
         std::string complexFilterExpression; // --expression filter
-        std::vector<std::string> jsonFields; // Configurable JSON fields
+        std::vector<std::string> jsonFields; // Fields for JSON, NDJSON and XML
 
         // Parser options
         std::string inputFormat = "auto";

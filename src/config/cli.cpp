@@ -408,7 +408,7 @@ Result<std::pair<LogAnalyzerSettings, CLIConfig::CLIOptions>> CLIConfig::parseCL
     addFieldList(app, "--csv-fields", appOptions.csvFields,
                  "Ordered list of fields for CSV output (e.g., 'timestamp as Time, level, message'; custom.KEY for a custom field)");
     addFieldList(app, "--json-fields", appOptions.jsonFields,
-                 "List of fields for JSON and NDJSON output, which sort their keys by name (e.g., 'timestamp as time, level as severity, message'; custom.KEY for a custom field)");
+                 "List of fields for JSON, NDJSON and XML output; JSON and NDJSON sort keys by name (e.g., 'timestamp as time, level as severity, message'; custom.KEY for a custom field)");
 
     // Analysis Options
     app.add_flag("--stdin", appOptions.readFromStdin, "Read log entries from standard input (stdin) if no file paths are provided.");

@@ -487,7 +487,7 @@ and `2e0` keep timestamp order. Empty strings, `NaN`, `inf` and `12ms` count as 
 | `--text-format FORMAT_STRING` | | The `text` template accepts `{timestamp}`, `{timestamp:FORMAT}`, `{level}`, `{message}`, `{raw}`, `{id}`, `{sourceFile}`, `{lineNumber}`, `{threadId}`, `{module}`, `{host}`, `{customFields}`, and `{custom.KEY}` (empty when `KEY` is absent). | [Depends on the layout](#recognized-log-layouts) |
 | `--csv-sep CHAR` | | One single-byte character for `csv` output. Double quotes, carriage returns, line feeds and NUL are invalid. | `,` |
 | `--csv-fields "FIELDS"` | | Comma-separated list of fields for `csv` output, with optional `as Alias` headers (e.g., `timestamp as Time, level, message`). | Batch: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `--stream`: `Timestamp, Level, Message, File` |
-| `--json-fields "FIELDS"` | | Comma-separated list of fields for `json` and `ndjson` output, with optional `as Alias` keys (e.g., `timestamp as time, level as severity, message`). The keys are written sorted by name. If several fields share a key, the last one wins. For custom fields, that is the last one that the entry has. A custom field that shares its key with a standard field gets the prefix `custom.` instead. | `json`: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `ndjson`: `ID, TIMESTAMP, LEVEL, MESSAGE, SOURCE_FILE, LINE_NUMBER, THREAD_ID, MODULE, HOST` + custom fields |
+| `--json-fields "FIELDS"` | | Comma-separated list of fields for `json`, `ndjson` and `xml` output, with optional `as Alias` keys (e.g., `timestamp as time, level as severity, message`). XML elements keep the order of the list, and JSON keys are written sorted by name. If several fields share a key in JSON, the last one wins. For custom fields, that is the last one that the entry has. A custom field that shares its key with a standard field gets the prefix `custom.` instead. | `json` and `xml`: `ID, TIMESTAMP, LEVEL, MESSAGE` + custom fields; `ndjson`: `ID, TIMESTAMP, LEVEL, MESSAGE, SOURCE_FILE, LINE_NUMBER, THREAD_ID, MODULE, HOST` + custom fields |
 | `--pretty` | | Pretty-prints `json` output and statistics JSON with 4-space indentation. | `false` |
 | `--include-summary` | | Includes `"summary": {"count": N}` in `json` output. Pass `--include-summary=false` to omit it. | `true` |
 | `--limit N` | | Returns at most `N` entries after the offset (`N > 0`). Only `--stream` stops reading at that point. | `(unlimited)` |
@@ -544,16 +544,18 @@ Use `custom.id` or `custom.pid` to select an input key named `id` or `pid`.
 `--level ERROR --format csv --csv-fields timestamp,level,raw` keeps the whole entry next to its parsed fields.
 Use `custom.raw` for an input key with that name.
 
-In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are required. The alias keeps its spelling.
+In `--csv-fields` and `--json-fields`, both names in `FIELD as ALIAS` are required. The alias keeps its spelling, except for characters
+that [an XML tag](#xml-tag-names) cannot hold.
 For example, `level` produces `LEVEL` and `level as level` produces `level`.
 JSON and NDJSON omit missing custom fields, leaving `{}` if none of the selected fields are present.
+XML writes an empty element for each.
 
 Use `--field-map 3=structured_field` to keep the third capture without extracting keys.
 To also extract key-value pairs, supply a pattern such as `--field-map '3=structured_field:(x)=(.)'`.
 A colon with no pattern is an error. Without `--config`, explicit mappings replace the defaults.
 Map `message` separately if you also want it in text output.
 
-When you select `structured_field` with `--json-fields`, JSON and NDJSON expand valid JSON values.
+When you select `structured_field` with `--json-fields`, valid JSON values are expanded, in XML as nested elements.
 An integer beyond 64 bits becomes a string with all its digits, up to 308.
 A literal NUL byte makes the entire capture a string, including any text after
 the NUL. The JSON escape `\u0000` inside a quoted string remains valid.
@@ -587,7 +589,7 @@ The exporter replaces bytes outside ASCII letters, digits, `_`, `-` and `.` with
 `_` if the name starts with a digit, `-` or `.`.
 
 Changed names and repeated aliases take the first available tag in output order, adding
-`_2`, `_3`, and so on when needed. Selected fields follow configuration order. Default custom
+`_2`, `_3`, and so on when needed. Selected fields keep the order of the list. Default custom
 fields and object members follow key order. For example, with `1=a _1=b _1_2=c`, the tag
 `_1` holds `b`, `_1_2` holds `c`, and `_1_3` holds `a`. Array elements always use `item`.
 
