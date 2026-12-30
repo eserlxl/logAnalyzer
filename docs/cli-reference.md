@@ -154,8 +154,8 @@ dash after a level stays in the message too, as in `ERROR - - item`. After a sla
 After a bracketed date, a single group such as `[ALPM]` can supply the module even without a level.
 If the date has a weekday, a group without a level, such as `[UFW BLOCK]`, stays in the message.
 
-A timestamp without a zone uses local time. In recognized text headers, numeric dates accept `Z`, offsets such as `+03`,
-`+0300` or `+03:00`, and a space followed by `UTC` or `GMT`. After a space, an offset needs its
+A timestamp without a zone uses local time. In recognized text headers, every date accepts a space followed by `UTC` or
+`GMT`, and dates with a year also `Z` and offsets such as `+03`, `+0300` or `+03:00`. After a space, an offset needs its
 minutes, as in ` +0300`, because a message can start with a number such as `-12`. PostgreSQL's
 ` +03 [812]` is the exception. PostgreSQL and PHP can name another zone, as in ` CET [812]` and
 `[29-Dec-2026 13:07:05 Europe/Istanbul]`. These times count as local, so set `TZ` to that zone

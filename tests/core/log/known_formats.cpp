@@ -47,6 +47,10 @@ std::vector<Example> examples() {
     const auto dec29 = Utils::parseTimeWithFormats("Dec 29 13:07:05", {"%b %d %H:%M:%S"}).value();
     const auto dec9 = Utils::parseTimeWithFormats("Dec  9 03:04:05", {"%b %d %H:%M:%S"}).value();
     return {
+        {"Dec 29 13:07:05 2024 : ann : TTY=pts/0 ; USER=root", sys_days{2024y/12/29} + 13h + 7min + 5s, UNKNOWN, "ann : TTY=pts/0 ; USER=root", "", "", "",
+         {{"TTY", "pts/0"}, {"USER", "root"}}},
+        {"Dec 29 13:07:05 2024 app: x", dec29, UNKNOWN, "x", "app", "2024"},
+        {"Dec 29 13:07:05 2024 ::1 connected", dec29, UNKNOWN, "::1 connected", "", "2024"},
         {"{\"time\":\"2026-12-29T13:07:05Z\",\"level\":\"error\",\"msg\":\"boom\",\"code\":7}",
          base, ERROR, "boom", "", "", "", {{"code", "7"}}, false},
         {"192.168.1.6 - - [29/Dec/2026:13:07:06 +0300] \"GET /x?a=b HTTP/1.1\" 500 12 \"-\" \"curl/8.0\"",
@@ -899,7 +903,10 @@ TEST_F(KnownFormatsTest, AZoneInTheLineReplacesTheLocalZone) {
         {"2026-12-29 13:07:05 +0300 INFO x", base - 3h}, {"[29-Dec-2026 13:07:05 UTC] PHP Notice:  x", base},
         // Names of other zones are not converted.
         {"[29-Dec-2026 13:07:05 Europe/Istanbul] PHP Notice:  x", base - 5h},
-        {"29-Dec-2026 13:07:05 INFO x", base - 5h}, {"Tue Dec 29 13:07:05 2026 INFO x", base - 5h}, {"2026/12/29 13:07:05 INFO x", base - 5h}}) {
+        {"29-Dec-2026 13:07:05 INFO x", base - 5h}, {"Tue Dec 29 13:07:05 2026 INFO x", base - 5h}, {"2026/12/29 13:07:05 INFO x", base - 5h},
+        {"Tue Dec 29 13:07:05 2026 UTC INFO x", base}, {"Tue Dec 29 13:07:05 2026 +0300 INFO x", base - 3h},
+        {"Dec 29 13:07:05.5 UTC: INFO: x", Utils::parseTimeWithFormats("Dec 29 13:07:05 UTC", {"%b %d %H:%M:%S %Z"}).value() + 500ms},
+        {"Dec 29 13:07:05.5: INFO: x", Utils::parseTimeWithFormats("Dec 29 13:07:05", {"%b %d %H:%M:%S"}).value() + 500ms}}) {
         SCOPED_TRACE(line);
         const auto entry = parser->parseLine(line, 1, "f");
         ASSERT_TRUE(entry) << entry.error().message;
@@ -919,6 +926,7 @@ TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
     EXPECT_EQ(repeated.message, "last message repeated 2 times");
     EXPECT_EQ(repeated.level, INFO);
     EXPECT_EQ(log("Dec 29 13:07:05 host [error] failed").level, ERROR);
+    EXPECT_EQ(log("Dec 29 13:07:05 4711 : no year").timestamp, repeated.timestamp);
     EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: 2026-12-29T13:07:04Z started").level, INFO);
     EXPECT_EQ(log(R"(Dec 29 13:07:05 host app[74]: {"level":"odd","msg":"x"})").level, INFO);
     EXPECT_EQ(log("2026-12-29T13:07:05Z INFO level=error msg=x").level, INFO);

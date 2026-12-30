@@ -396,7 +396,7 @@ bool namedTime(string_view& text, Time& time) {
     const auto fits = [&] { return text.size() >= 14 && text[3] == ' '; };
     if (!fits()) return false; // Most texts leave here.
     static constexpr string_view days[]{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-    const bool withYear = std::ranges::contains(days, text.substr(0, 3));
+    bool withYear = std::ranges::contains(days, text.substr(0, 3));
     if (withYear) text.remove_prefix(4);
 
     // Dec 29 13:07:05, Dec  9 13:07:05 or Dec 9 13:07:05
@@ -410,14 +410,17 @@ bool namedTime(string_view& text, Time& time) {
     text.remove_prefix(11);
     string_view fraction;
     if (!takeFraction(text, fraction)) return false;
+    // The log file of sudo can have the year: Dec 29 13:07:05 2026 : ann : TTY=pts/0
+    if (text.size() > 7 && text.starts_with(" 20") && digits(text.substr(3, 2)) && text.substr(5, 3) == " : ") withYear = true;
     if (withYear) {
         if (!take(text, ' ') || text.size() < 4) return false;
         auto iso = isoTime(text.substr(0, 4), month, day, clock);
         iso += fraction;
+        text.remove_prefix(4);
+        takeZone(text, iso);
         const auto parsed = Utils::parseISO8601(iso);
         if (!parsed) return false;
         time.value = *parsed;
-        text.remove_prefix(4);
         return true;
     }
 
@@ -429,7 +432,9 @@ bool namedTime(string_view& text, Time& time) {
     tm.tm_hour = number(clock);
     tm.tm_min = number(clock.substr(3));
     tm.tm_sec = number(clock.substr(6));
-    const auto whole = Utils::detail::resolveYearlessTime(tm, std::chrono::system_clock::now());
+    // Cisco: Dec 29 13:07:05.123 UTC: %SYS-5-CONFIG_I: ...
+    const auto offset = takeUtc(text) ? std::optional(std::chrono::minutes(0)) : std::nullopt;
+    const auto whole = Utils::detail::resolveYearlessTime(tm, std::chrono::system_clock::now(), offset);
     if (!whole) return false;
     int nanos = 0;
     for (size_t i = 1; i <= 9; ++i) nanos = nanos * 10 + (i < fraction.size() ? fraction[i] - '0' : 0);
