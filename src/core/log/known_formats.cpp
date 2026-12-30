@@ -5,6 +5,7 @@
 #include "config/common_types.h"
 #include "core/log/parser_utils.h"
 #include "utils/ip_address.h"
+#include "utils/string.h"
 #include "utils/time.h"
 #include <algorithm>
 #include <chrono>
@@ -424,11 +425,12 @@ std::optional<Time> takeTime(string_view& line) {
     // Elasticsearch writes [time][level][module] without blanks.
     if (!(timeBoundary(text) || (bracketed && text.starts_with('['))) || text.starts_with(']')) return std::nullopt;
     const bool colon = takeHeaderColon(text);
-    if (numeric && line[4] == '/') { // Go's standard logger puts the message directly after the clock.
-        time.message = text;
-        skipBlanks(time.message);
-    }
+    const auto message = text;
     time.marked = skipSeparators(text) || colon;
+    if (numeric && line[bracketed ? 5 : 4] == '/') { // Go's standard logger puts the message directly after the clock.
+        time.message = message;
+        skipBlanks(time.message);
+    } else time.message = text;
     line = text;
     return time;
 }
@@ -516,7 +518,7 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
                 if (label == "dbug") value = LogLevel::DEBUG;
                 if (label == "trce") value = LogLevel::TRACE;
             }
-        } else if (label == "DPANIC" && text.starts_with('\t')) {
+        } else if (text.starts_with('\t') && Utils::caseInsensitiveEquals(label, "DPANIC")) {
             value = LogLevel::CRITICAL;
         } else if (kind == TimeKind::DayFirst && skipBlanks(rest) && take(rest, '[') &&
                    !rest.starts_with(']') && rest.contains(']')) {
@@ -672,8 +674,6 @@ bool qualifiedLogger(string_view name) {
 }
 
 void applicationHeader(string_view text, const Time& time, const LevelMappings& levels, LogEntry& entry) {
-    // Only commit the candidate fields once a level confirms the header.
-    const auto original = time.message.empty() ? text : time.message;
     // PostgreSQL names the zone before the process: CET [812]. Some names have several offsets, so the time counts as local.
     constexpr string_view zones[]{
         "ACDT", "ACST", "ADT", "AEDT", "AEST", "AKDT", "AKST", "AST", "AWST", "BST", "CAT", "CDT", "CEST",
@@ -682,6 +682,7 @@ void applicationHeader(string_view text, const Time& time, const LevelMappings& 
         "WEST", "WET", "WIB", "WIT", "WITA"};
     if (const auto zone = text.substr(0, text.find(' '));
         std::ranges::contains(zones, zone) && processFollows(text.substr(zone.size()))) word(text);
+    // Only commit the candidate fields once a level confirms the header.
     const bool afterBracket = time.kind == TimeKind::Bracketed || time.kind == TimeKind::BracketedWeekday;
     string_view module, thread, firstGroup, rest;
     bool bare = false, loggerFirst = false;
@@ -734,8 +735,8 @@ void applicationHeader(string_view text, const Time& time, const LevelMappings& 
         bare = !grouped && !marked;
         loggerFirst = !grouped && time.marked && before.substr(0, before.size() - text.size()).contains('-');
     }
-    text = original;
-    if (time.kind == TimeKind::Bracketed && !firstGroup.empty()) {
+    text = time.message;
+    if (time.kind == TimeKind::Bracketed && !firstGroup.empty() && text.starts_with('[')) {
         entry.module = firstGroup;
         text.remove_prefix(firstGroup.size() + 2);
         take(text, ':');
@@ -796,7 +797,7 @@ bool parseLevelAndTime(std::string_view line, const LevelMappings& levels, LogEn
     skipBlanks(message);
     if (const auto time = takeTime(after)) {
         entry.timestamp = time->value;
-        message = after;
+        message = time->message;
     } else if (padded || !level->explicitLevel) {
         return false;
     } else if (level->adjacentColon) {
