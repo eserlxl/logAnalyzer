@@ -133,11 +133,13 @@ TEST(CliDedupTest, WarnsWhenNoEntryHasTheField) {
         const std::string warning = "Warning: --dedup-field kept every entry read, because none has ";
         EXPECT_EQ(messages({"--dedup-field", "user,host"}), warning + "'user,host'.\n");
         EXPECT_EQ(messages({"--dedup-field", "user", "--dedup-field", "Host"}), warning + "'user' and 'Host'. A pair NAME=VALUE in a message is custom.NAME.\n");
-        EXPECT_EQ(messages({"--dedup-field", "user", "--dedup-field", "hostname"}), warning + "'user' and 'hostname'.\n");
+        EXPECT_EQ(messages({"--dedup-field", "user", "--dedup-field", "hostname"}),
+                  warning + "'user' and 'hostname'. In JSON and logfmt, the key 'hostname' is read as 'host'.\n");
+        EXPECT_EQ(messages({"--dedup-field", "user", "--dedup-field", "hostname", "--input-format", "text"}), warning + "'user' and 'hostname'.\n");
         EXPECT_EQ(messages({"--input-format", "json", "--on-parse-error", "skip", "--dedup-field", "hostname", "--dedup-field", "@timestamp"},
                            {.input = R"({"hostname":"a"})" "\n"}),
-                  warning + "'hostname' and '@timestamp'. JSON input reads the key 'hostname' as 'host'."
-                            " JSON input reads the key '@timestamp' as 'timestamp'.\n");
+                  warning + "'hostname' and '@timestamp'. In JSON and logfmt, the key 'hostname' is read as 'host'."
+                            " In JSON and logfmt, the key '@timestamp' is read as 'timestamp'.\n");
         EXPECT_EQ(messages({"--dedup-field", "late"}), "");
         EXPECT_EQ(messages({"--dedup-field", "nope", "--keyword", "nothing"}), "");
         EXPECT_EQ(messages({}), "");

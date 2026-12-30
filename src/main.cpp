@@ -524,6 +524,12 @@ bool isOrdering(FilterOperator op) {
     return filter::detail::isRelationalOperator(op) && op != FilterOperator::EQUALS && op != FilterOperator::NOT_EQUALS;
 }
 
+// Whether a run reads JSON or logfmt lines, which name their fields by keys.
+bool readsKeys(const CLIConfig::CLIOptions& options, const LogAnalyzerSettings& settings) {
+    return options.inputFormat == "json" ||
+           (settings.recognizeFormats && settings.lineParsePattern == DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
+}
+
 // Settings that are valid but do not do what they seem to say.
 void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLIOptions& options,
                        const FilterExpression& expression) {
@@ -541,13 +547,12 @@ void warnAboutSettings(const LogAnalyzerSettings& settings, const CLIConfig::CLI
         }
     });
     const bool readsGroups = options.inputFormat != "json";
-    const bool readsKeys = !readsGroups || (settings.recognizeFormats && settings.lineParsePattern == DEFAULT_LOG_REGEX_PATTERN_INTERNAL);
     if (readsGroups) {
         patterns.push_back(settings.lineParsePattern);
         patterns.push_back(settings.logEntryStartPattern.value_or(""));
     }
     for (const auto& mapping : settings.fieldMappings) {
-        if (!(readsGroups && mapping.groupIndex) && !(readsKeys && mapping.key)) continue;
+        if (!(readsGroups && mapping.groupIndex) && !(readsKeys(options, settings) && mapping.key)) continue;
         const auto* field = std::get_if<LogEntryField>(&mapping.field);
         if (field && *field == LogEntryField::STRUCTURED_FIELD) {
             patterns.insert(patterns.end(), mapping.formats.begin(), mapping.formats.end());
@@ -605,12 +610,13 @@ std::string hintAboutPairs(const CLIConfig::CLIOptions& options, const std::stri
                                                             : " A pair NAME=VALUE in a message is ") + spelling + '.';
 }
 
-// For a field that no entry has: a JSON log can hold these keys all the same, but the reader takes them for other fields.
+// For a field that no entry has: a log in JSON or logfmt can hold these keys all the same, but the reader takes them for other fields.
 std::string hintAboutKey(const RunContext& run, std::string key) {
-    if (run.cliOptions.inputFormat != "json") return "";
+    const auto settings = run.analyzer.getSettings();
+    if (!readsKeys(run.cliOptions, settings)) return "";
     std::map<std::string, std::string> fields{
         {"hostname", "host"}, {"ts", "timestamp"}, {"@timestamp", "timestamp"}, {"log.level", "level"}};
-    for (const auto& mapping : run.analyzer.getSettings().fieldMappings) {
+    for (const auto& mapping : settings.fieldMappings) {
         if (!mapping.key) continue;
         const auto* field = std::get_if<LogEntryField>(&mapping.field);
         fields[*mapping.key] = field ? Utils::toLower(Utils::logEntryFieldToString(*field)) : std::get<std::string>(mapping.field);
@@ -618,7 +624,7 @@ std::string hintAboutKey(const RunContext& run, std::string key) {
     if (key.starts_with("custom.")) key.erase(0, 7);
     const auto field = fields.find(key);
     if (field == fields.end()) return "";
-    return " JSON input reads the key '" + key + "' as '" + field->second + "'.";
+    return " In JSON and logfmt, the key '" + key + "' is read as '" + field->second + "'.";
 }
 
 // Chooses the entries of a run. A misspelled field looks like a log without matches, so if nothing matches, a person at a

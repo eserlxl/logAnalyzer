@@ -304,7 +304,7 @@ TEST_F(CliOrderAndLimitTest, WarnsWhenNoEntryHasTheSortField) {
     EXPECT_EQ(messages({"--sort-by", "custom.ms"}), "");
     EXPECT_EQ(runProgram({"-", "--input-format", "json", "--on-parse-error", "skip", "--sort-by", "custom.ts"}, {.input = R"({"ts":5})" "\n"}).err,
               "Warning: --sort-by left the entries in time order, because none has 'custom.ts'."
-              " JSON input reads the key 'ts' as 'timestamp'.\n");
+              " In JSON and logfmt, the key 'ts' is read as 'timestamp'.\n");
     for (const std::string field : {"host", "module", "thread_id", "id"}) {
         EXPECT_EQ(messages({"--sort-by", field}),
                   "Warning: --sort-by left the entries in time order, because none has '" + field +

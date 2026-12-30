@@ -376,14 +376,21 @@ TEST(CliFilterOptionsTest, AnEmptyResultNamesTheFieldsThatNoEntryHas) {
                                       "A key NAME that fills no standard field is custom.NAME in --expression.\r\n");
         // The reader takes these keys for standard fields, so no entry has them under their own names.
         EXPECT_EQ(json("hostname = web and custom.log.level = INFO"),
-                  "Warning: No entry has the field 'hostname' that the filter asks for. JSON input reads the key 'hostname' as 'host'.\r\n"
-                  "Warning: No entry has the field 'log.level' that the filter asks for. JSON input reads the key 'log.level' as 'level'.\r\n");
-        EXPECT_EQ(messages({"--expression", "hostname = web"}, lines), "Warning: No entry has the field 'hostname' that the filter asks for.\r\n");
+                  "Warning: No entry has the field 'hostname' that the filter asks for. In JSON and logfmt, the key 'hostname' is read as 'host'.\r\n"
+                  "Warning: No entry has the field 'log.level' that the filter asks for. In JSON and logfmt, the key 'log.level' is read as 'level'.\r\n");
+        EXPECT_EQ(messages({"--expression", "hostname = web"}, "ts=1 level=info msg=x hostname=db\n"),
+                  "Warning: No entry has the field 'hostname' that the filter asks for. In JSON and logfmt, the key 'hostname' is read as 'host'.\r\n");
+        // Without the known layouts, a line is text also when it looks like JSON or logfmt.
+        for (const std::vector<std::string>& text : {std::vector<std::string>{"--input-format", "text"}, {"--pattern", "^(.*)$", "--field-map", "1=message"}}) {
+            std::vector<std::string> args{"--expression", "hostname = web"};
+            args.insert(args.end(), text.begin(), text.end());
+            EXPECT_EQ(messages(args, lines), "Warning: No entry has the field 'hostname' that the filter asks for.\r\n");
+        }
         EXPECT_EQ(messages({"--input-format", "json", "--field-map", "host=site", "--field-map", "log=message", "--expression", "host = web and custom.log = x"},
                            R"({"timestamp":"2026-01-01 10:00:00","level":"INFO","log":"x","host":"web"})" "\n"),
                   "Warning: No entry has the field 'host' that the filter asks for. A key NAME that fills no standard field is custom.NAME in --expression."
-                  " JSON input reads the key 'host' as 'site'.\r\n"
-                  "Warning: No entry has the field 'log' that the filter asks for. JSON input reads the key 'log' as 'message'.\r\n");
+                  " In JSON and logfmt, the key 'host' is read as 'site'.\r\n"
+                  "Warning: No entry has the field 'log' that the filter asks for. In JSON and logfmt, the key 'log' is read as 'message'.\r\n");
 
         // Every entry has a file and a line of its own, in JSON input an ID too, and they hide keys of these names.
         const std::string keys = R"({"timestamp":"2026-01-01 10:00:00","time":"5","level":"INFO","severity":"low","msg":"x","pid":7,"source":"s","file":"a.go"})" "\n"
