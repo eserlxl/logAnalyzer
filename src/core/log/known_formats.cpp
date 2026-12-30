@@ -638,7 +638,9 @@ bool syslogHeader(string_view text, const Time& time, const LevelMappings& level
         auto tag = text.substr(0, text.find_first_of(blanks));
         if (tag.starts_with('[')) return false;
         // A PID ends the tag even in nginx:1.27[9]:ready.
-        const auto end = tag.find("]:");
+        auto end = tag.find("]:");
+        // macOS: com.apple.xpc.launchd[1] (com.apple.mdworker[812]): Service exited
+        if (end == string_view::npos && tag.ends_with(']') && text.substr(tag.size()).starts_with(" (") && text.contains("): ")) end = tag.size() - 1;
         const auto open = tag.rfind('[', end);
         if (end != string_view::npos && open != string_view::npos && digits(tag.substr(open + 1, end - open - 1))) {
             entry.module = tag.substr(0, open);
