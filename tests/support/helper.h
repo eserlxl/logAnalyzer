@@ -14,6 +14,7 @@
 #include "core/log/types.h"
 #include "utils/time.h"
 #include "filter/expression.h"
+#include "filter/parser.h"
 #include "filter/enum_string_conversions.h"
 
 // A fixed point in time for deterministic tests
@@ -145,4 +146,13 @@ inline LogEntry createLogEntry(
     entry.sourceFile = sourceFile;
     entry.sourceLineNumber = sourceLineNumber;
     return entry;
+}
+
+inline void expectQuery(const std::string& query, const LogEntry& entry, bool expected) {
+    SCOPED_TRACE(query);
+    auto expression = filter::parseQuery(query);
+    ASSERT_TRUE(expression.has_value()) << expression.error().toString();
+    auto result = expression->evaluate(entry);
+    ASSERT_TRUE(result.has_value()) << result.error().toString();
+    EXPECT_EQ(*result, expected);
 }

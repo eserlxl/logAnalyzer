@@ -52,10 +52,6 @@ TEST_F(CLIConfigTest, NoFileArgsWithPipedStdinSetsReadFromStdin) {
 }
 
 TEST_F(CLIConfigTest, ParseMultipleFilePaths) {
-    std::ofstream dummy_file2("dummy_log_file2.log");
-    dummy_file2 << "more dummy content\n";
-    dummy_file2.close();
-
     auto result = parse({"log_analyzer", "dummy_log_file.log", "dummy_log_file2.log"});
     ASSERT_TRUE(result.has_value());
     auto& options = result.value().second;

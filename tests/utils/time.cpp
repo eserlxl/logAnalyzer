@@ -9,6 +9,7 @@
 #include <optional>
 #include <cstdlib>
 #include <climits>
+#include <latch>
 #include <thread>
 
 namespace {
@@ -278,29 +279,35 @@ TEST(UtilsTime, ParseTimeSupportsUnixTimestampAndTrimmedInput) {
 }
 
 TEST(UtilsTime, FormatTimestamp) {
-    auto testTimePoint = createTimePoint(2023, 10, 27, 10, 30, 0);
-    std::string format = "%Y-%m-%d %H:%M:%S";
-    
-    std::string expected_format = "2023-10-27 10:30:00";
-    EXPECT_EQ(Utils::formatTimestamp(testTimePoint, format), expected_format);
+    const ScopedTimezone tz("UTC0");
+    const std::string format = "%Y-%m-%d %H:%M:%S";
+    const auto base = createTimePoint(2023, 10, 27, 10, 30, 0);
+    EXPECT_EQ(Utils::formatTimestamp(base, format), "2023-10-27 10:30:00");
 
-    // Test thread safety
-    int numThreads = 10;
-    std::vector<std::string> results(numThreads);
-    std::vector<std::thread> threads;
-    for (int i = 0; i < numThreads; ++i) {
-        threads.emplace_back([&, i, testTimePoint, format, expected_format]() {
-            results[i] = Utils::formatTimestamp(testTimePoint, format);
-        });
+    constexpr int numThreads = 10;
+    std::vector<bool> ok(numThreads, true);
+    std::latch ready(numThreads);
+    {
+        std::vector<std::jthread> threads;
+        threads.reserve(numThreads);
+        for (int i = 0; i < numThreads; ++i) {
+            const auto tp = base + std::chrono::hours(i) + std::chrono::minutes(i) + std::chrono::seconds(i);
+            const std::string expected =
+                "2023-10-27 " + std::to_string(10 + i) + ":" + std::to_string(30 + i) + ":0" + std::to_string(i);
+            threads.emplace_back([&, i, tp, expected] {
+                ready.arrive_and_wait();
+                for (int round = 0; round < 500; ++round) {
+                    if (Utils::formatTimestamp(tp, format) != expected) {
+                        ok[i] = false;
+                        break;
+                    }
+                }
+            });
+        }
     }
 
-    for (auto& t : threads) {
-        t.join();
-    }
-
-    // Check that all threads produced the same output
     for (int i = 0; i < numThreads; ++i) {
-        EXPECT_EQ(results[i], expected_format);
+        EXPECT_TRUE(ok[i]) << "thread " << i;
     }
 }
 

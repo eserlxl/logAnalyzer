@@ -1,26 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Eser KUBALI
 
-#include <gtest/gtest.h>
+#include "helper.h"
 #include "config/cli.h"
 #include "filter/condition_evaluation.h"
 #include "filter/concrete_filters.h"
-#include "filter/parser.h"
 
 using namespace filter;
-
-namespace {
-
-void expectQuery(const std::string& query, const LogEntry& entry, bool expected) {
-    SCOPED_TRACE(query);
-    auto expression = parseQuery(query);
-    ASSERT_TRUE(expression.has_value()) << expression.error().toString();
-    auto result = expression->evaluate(entry);
-    ASSERT_TRUE(result.has_value()) << result.error().toString();
-    EXPECT_EQ(*result, expected);
-}
-
-} // namespace
 
 TEST(AutoTyping, AddressRangeIncludesBothEndpoints) {
     const auto query = R"(src_ip >= "192.168.1.1" and src_ip <= "192.168.1.255")";

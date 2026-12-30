@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Eser KUBALI
 
-#include <gtest/gtest.h>
-#include "filter/parser.h"
+#include "helper.h"
 #include <chrono>
 #include <ctime>
 #include <iomanip>
@@ -13,15 +12,6 @@ using namespace filter;
 namespace {
 
 const auto startupQuery = parseQuery("level = eRrOr");
-
-void expectQuery(const std::string& query, const LogEntry& entry, bool expected) {
-    SCOPED_TRACE(query);
-    auto expression = parseQuery(query);
-    ASSERT_TRUE(expression.has_value()) << expression.error().toString();
-    auto result = expression->evaluate(entry);
-    ASSERT_TRUE(result.has_value()) << result.error().toString();
-    EXPECT_EQ(*result, expected);
-}
 
 void expectRoundTrip(const std::string& query, const std::string& syntax, const LogEntry& entry, bool expected) {
     SCOPED_TRACE(query);
