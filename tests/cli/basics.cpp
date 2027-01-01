@@ -320,7 +320,7 @@ TEST(CliBasicsTest, MissingFileExitsNonZeroWithStderr) {
 
     const auto res = runProgram({missingPath});
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
+    EXPECT_EQ(res.exitCode, 1);
     EXPECT_FALSE(res.err.empty());
 }
 
@@ -401,7 +401,7 @@ TEST(CliBasicsTest, HarnessHandlesLargeUnreadInputWithoutSigpipe) {
     TempDir dir;
     const auto missingRes = runProgram({(dir.path() / "missing.log").string()}, opts);
     ASSERT_FALSE(missingRes.timedOut);
-    EXPECT_NE(missingRes.exitCode, 0);
+    EXPECT_EQ(missingRes.exitCode, 1);
     EXPECT_FALSE(missingRes.err.empty());
 }
 

@@ -71,7 +71,7 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToInputSameSpelling) {
 
     const auto res = runProgram(withMode({logPath, "--output", logPath}));
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
+    EXPECT_EQ(res.exitCode, 1);
     EXPECT_NE(res.err.find("--output cannot overwrite"), std::string::npos) << res.err;
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
 }
@@ -97,7 +97,7 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToInputDotSlashSpelling) {
 
     const auto res = runProgram(withMode({logPath, "--output", dotSlashPath}));
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
+    EXPECT_EQ(res.exitCode, 1);
     EXPECT_NE(res.err.find("--output cannot overwrite"), std::string::npos) << res.err;
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
 }
@@ -110,7 +110,7 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToInputViaSymlink) {
 
     const auto res = runProgram(withMode({logPath, "--output", linkPath}));
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
+    EXPECT_EQ(res.exitCode, 1);
     EXPECT_NE(res.err.find("--output cannot overwrite"), std::string::npos) << res.err;
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
 }
@@ -121,7 +121,7 @@ TEST_P(CliOutputFileTest, RefusesStatsOutputEqualToInput) {
 
     const auto res = runProgram(withMode({logPath, "--stats", "unique_messages", "--stats-output", logPath}));
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
+    EXPECT_EQ(res.exitCode, 1);
     EXPECT_NE(res.err.find("--stats-output cannot overwrite"), std::string::npos) << res.err;
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
 }
@@ -135,7 +135,7 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToConfigFile) {
         const auto res = runProgram(withMode(
             {logPath, "--config", configPath, "--stats", "unique_messages", option, configPath}));
         ASSERT_FALSE(res.timedOut);
-        EXPECT_NE(res.exitCode, 0) << option;
+        EXPECT_EQ(res.exitCode, 1) << option;
         EXPECT_NE(res.err.find(option + " cannot overwrite"), std::string::npos) << res.err;
         EXPECT_EQ(readFileBytes(configPath), "{}") << option;
     }
@@ -197,7 +197,7 @@ TEST_P(CliOutputFileTest, RefusesOutputAndStatsOutputSameNewFileTwoSpellings) {
         {logPath, "--stats", "unique_messages", "--output", "combined.txt", "--stats-output", "./combined.txt"}));
     std::filesystem::current_path(startDir);
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
+    EXPECT_EQ(res.exitCode, 1);
     EXPECT_NE(res.err.find("cannot refer to the same file"), std::string::npos) << res.err;
     EXPECT_FALSE(std::filesystem::exists(dir.path() / "combined.txt"));
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
@@ -284,7 +284,7 @@ TEST_P(CliOutputFileTest, RefusesOutputEqualToStdinRedirectedFile) {
     opts.stdinFile = logPath;
     const auto res = runProgram(withMode({"-", "--output", logPath}), opts);
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
+    EXPECT_EQ(res.exitCode, 1);
     EXPECT_NE(res.err.find("--output cannot overwrite standard input"), std::string::npos) << res.err;
     EXPECT_EQ(readFileBytes(logPath), kSampleLog);
 
@@ -409,11 +409,16 @@ TEST_P(CliOutputFileTest, OnlyTheFolderOfANewFileHasToBeOpen) {
     std::filesystem::permissions(closed, perms::owner_all);
     std::filesystem::current_path(before);
 
+    EXPECT_EQ(conflict.exitCode, 1);
     EXPECT_EQ(conflict.err, "Error: --output and --stats-output cannot refer to the same file: ./rows\n");
     EXPECT_EQ(written.exitCode, 0) << written.err;
     EXPECT_EQ(readFileBytes(open / "rows"), kSampleLog);
     EXPECT_NE(readFileBytes(open / "counts"), "");
-    if (::geteuid() != 0) EXPECT_EQ(refused.err, "Error: Could not open output file: new\n");
+    if (::geteuid() != 0) {
+        EXPECT_EQ(refused.exitCode, 1);
+        EXPECT_EQ(refused.err, "Error: Could not open output file: new\n");
+    }
+    EXPECT_EQ(printed.exitCode, 0) << printed.err;
     EXPECT_EQ(printed.err, "");
     EXPECT_EQ(printed.out, kSampleLog);
 }
@@ -534,6 +539,7 @@ TEST_P(CliOutputFileTest, HyphenAndTheNameOfStandardOutputKeepWhatIsThere) {
     std::filesystem::current_path(dir.path());
     const auto piped = runProgram(withMode({"-", "--output", "-", "--stats", "unique_messages", "--stats-output", "-"}), {.input = kSampleLog});
     std::filesystem::current_path(startDir);
+    EXPECT_EQ(piped.exitCode, 0) << piped.err;
     EXPECT_EQ(piped.out, GetParam() ? kSampleLog + report : report + kSampleLog) << piped.err;
 
     const auto output = dir.write("out.txt", kExistingContent);
@@ -583,7 +589,7 @@ TEST_P(CliOutputFileTest, BadRegexPreservesExistingOutputFile) {
         SCOPED_TRACE(option);
         const auto res = runProgram(withMode({logPath, option, "[", "--output", outPath}));
         ASSERT_FALSE(res.timedOut);
-        EXPECT_NE(res.exitCode, 0);
+        EXPECT_EQ(res.exitCode, 1);
         EXPECT_TRUE(res.err.contains(std::string("Invalid regex pattern for ") + kind + " filter")) << res.err;
         EXPECT_EQ(readFileBytes(outPath), kExistingContent);
     }
@@ -609,7 +615,7 @@ TEST_P(CliOutputFileTest, MissingInputPreservesExistingOutputFile) {
 
     const auto res = runProgram(withMode({goodPath, missingPath, "--output", outPath}));
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
+    EXPECT_EQ(res.exitCode, 1);
     EXPECT_FALSE(res.err.empty());
     EXPECT_EQ(readFileBytes(outPath), kExistingContent);
 }
@@ -622,7 +628,7 @@ TEST_P(CliOutputFileTest, DirectoryInputPreservesExistingOutputFile) {
 
     const auto res = runProgram(withMode({subDir.string(), "--output", outPath}));
     ASSERT_FALSE(res.timedOut);
-    EXPECT_NE(res.exitCode, 0);
+    EXPECT_EQ(res.exitCode, 1);
     EXPECT_FALSE(res.err.empty());
     EXPECT_EQ(readFileBytes(outPath), kExistingContent);
 }

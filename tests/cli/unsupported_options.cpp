@@ -25,7 +25,9 @@ TEST(CliUnsupportedOptionsTest, StreamPrintsWhileProducerIsStillOpen) {
     RunningProgram child({"-", "--stream"}, {.input = line, .keepStdinOpen = true});
     EXPECT_TRUE(child.waitForOutput(line));
     child.closeInput();
-    EXPECT_EQ(child.wait().out, line);
+    const auto result = child.wait();
+    EXPECT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, line);
 }
 
 TEST(CliUnsupportedOptionsTest, PositiveIntegerOptionsReportClearMinimumAndKeepHelpLabel) {

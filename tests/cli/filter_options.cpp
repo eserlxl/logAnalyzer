@@ -69,6 +69,7 @@ TEST(CliFilterOptionsTest, ExpressionErrorsAreReportedOnlyForEntriesThatPassTheO
 
     const auto printed = runProgram({first, second, "--config", config, "--level", "INFO", "--text-format", "{custom.n}"},
                                     {.env = {"HOME=" + dir.path().string()}});
+    EXPECT_EQ(printed.exitCode, 0) << printed.err;
     EXPECT_EQ(printed.out, "2\n");
     EXPECT_EQ(printed.err, result.err);
 }
@@ -85,6 +86,7 @@ TEST(CliFilterOptionsTest, ExpressionErrorsBeyondTheTenthAreOnlyCounted) {
             std::vector<std::string> args{"-", "--config", config, "--count"};
             if (stream) args.emplace_back("--stream");
             const auto result = runProgram(args, {.input = lines, .env = {"HOME=" + dir.path().string()}});
+            EXPECT_EQ(result.exitCode, 0) << result.err;
             EXPECT_EQ(result.out, "1\n");
             EXPECT_EQ(std::ranges::count(result.err, '\n'), std::min(i, 11));
             EXPECT_EQ(result.err.contains(" more filter warning(s) suppressed.\n"), i > 10) << result.err;
@@ -279,6 +281,7 @@ TEST(CliFilterOptionsTest, RangesThatNoEntryCanMatchWarn) {
     }
 
     const auto matched = run({"--start", "2026-01-01", "--duration", "1d", "--min-level", "ERROR", "--max-level", "ERROR"});
+    EXPECT_EQ(matched.exitCode, 0) << matched.err;
     EXPECT_EQ(matched.out, errorRefused);
     EXPECT_TRUE(matched.err.empty()) << matched.err;
 }

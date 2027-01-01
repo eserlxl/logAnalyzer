@@ -124,11 +124,13 @@ TEST(CliDedupTest, WarnsWhenNoEntryHasTheField) {
     ProgramOptions input{.input = "2026-01-01 10:00:01 INFO: late=1\n"};
     for (int i = 0; i < 5000; ++i) input.input += "2026-01-01 10:00:00 INFO: user=a host=h\n";
 
-    for (const char* mode : {"--exit-code", "--dedup-keep-last", "--stream", "--count"}) {
+    for (const std::string mode : {"--exit-code", "--dedup-keep-last", "--stream", "--count"}) {
         SCOPED_TRACE(mode);
-        const auto messages = [&](std::vector<std::string> args, const ProgramOptions& options = {}) {
+        const auto messages = [&](std::vector<std::string> args, const ProgramOptions& options = {}, int exitCode = 0) {
             args.insert(args.end(), {"-", "--limit", "1", mode});
-            return runProgram(args, options.input.empty() ? input : options).err;
+            const auto result = runProgram(args, options.input.empty() ? input : options);
+            EXPECT_EQ(result.exitCode, exitCode) << result.err;
+            return result.err;
         };
         const std::string warning = "Warning: --dedup-field kept every entry read, because none has ";
         EXPECT_EQ(messages({"--dedup-field", "user,host"}), warning + "'user,host'.\n");
@@ -141,7 +143,7 @@ TEST(CliDedupTest, WarnsWhenNoEntryHasTheField) {
                   warning + "'hostname' and '@timestamp'. In JSON and logfmt, the key 'hostname' is read as 'host'."
                             " In JSON and logfmt, the key '@timestamp' is read as 'timestamp'.\n");
         EXPECT_EQ(messages({"--dedup-field", "late"}), "");
-        EXPECT_EQ(messages({"--dedup-field", "nope", "--keyword", "nothing"}), "");
+        EXPECT_EQ(messages({"--dedup-field", "nope", "--keyword", "nothing"}, {}, mode == "--exit-code" ? 1 : 0), "");
         EXPECT_EQ(messages({}), "");
     }
 }

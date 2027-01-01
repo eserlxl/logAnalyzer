@@ -154,9 +154,12 @@ TEST(CliInputTest, TheWarningNamesCompressedInput) {
     const auto path = dir.write("app.log.1.gz", options.input);
     for (const auto& args : std::vector<std::vector<std::string>>{{path}, {"-"}, {"-", "--input-format", "json"}}) {
         const auto result = runProgram(args, options);
+        EXPECT_EQ(result.exitCode, 0) << result.err;
         EXPECT_TRUE(result.err.contains(": (gzip data, read it through gunzip -c) \\x1f")) << result.err;
     }
-    EXPECT_FALSE(runProgram({"-"}, {.input = "\x1f\x08\x8b"}).err.contains("gzip"));
+    const auto plain = runProgram({"-"}, {.input = "\x1f\x08\x8b"});
+    EXPECT_EQ(plain.exitCode, 0) << plain.err;
+    EXPECT_FALSE(plain.err.contains("gzip"));
 }
 
 TEST(CliInputTest, TerminalWithoutFilesStopsWithUsageError) {

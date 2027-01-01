@@ -223,13 +223,16 @@ TEST(CliConfigFileTest, CustomSortPreservesKeySpellingAndCommandLineOverrides) {
     ASSERT_EQ(configured.exitCode, 0) << configured.err;
     EXPECT_EQ(configured.out, "a\nb\nc\n");
     const auto ascending = runProgram({log, "--config", config, "--order", "asc"});
+    EXPECT_EQ(ascending.exitCode, 0) << ascending.err;
     EXPECT_EQ(ascending.out, "c\nb\na\n") << ascending.err;
     const auto standard = runProgram({log, "--config", config, "--sort-by", "time"});
+    EXPECT_EQ(standard.exitCode, 0) << standard.err;
     EXPECT_EQ(standard.out, "b\nc\na\n") << standard.err;
 
     const auto byTime = dir.write("standard.json", R"({"exportSettings":{
         "sortBy":"time","sortOrder":"desc","textFormatString":"{custom.tag}"}})");
     const auto custom = runProgram({log, "--config", byTime, "--sort-by", "custom.ms"});
+    EXPECT_EQ(custom.exitCode, 0) << custom.err;
     EXPECT_EQ(custom.out, "c\nb\na\n") << custom.err;
     const auto empty = LogAnalyzerSettings::fromJson(R"({"exportSettings":{"sortBy":"custom."}})");
     ASSERT_FALSE(empty);
@@ -466,6 +469,7 @@ TEST(CliConfigFileTest, ReadsAConfigurationFromAPipe) {
     ProgramOptions options;
     options.input = R"({"exportSettings": {"format": "CSV", "fieldsToExport": [{"field": "MESSAGE"}]}})";
     const auto result = runProgram({logPath, "--config", "/dev/stdin"}, options);
+    EXPECT_EQ(result.exitCode, 0) << result.err;
     EXPECT_EQ(result.out, "MESSAGE\nMessage\n") << result.err;
 
     // A log given by mistake can be long: its first error ends the reading.
@@ -1029,6 +1033,7 @@ TEST(CliConfigFileTest, StatsIntervalWarnsInBatchAndEmitsCumulativeReportsInStre
         {.input = "2026-01-01 10:00:00 INFO: req=a\n2026-01-01 10:00:01 ERROR: req=a\n"
                   "2026-01-01 10:00:02 WARNING: req=b\n2026-01-01 10:00:03 FATAL: req=c\n"});
     const std::string report = R"({"counts":{"FATAL":1,"WARNING":1},"name":"log_level_count","total_entries":2})" "\n";
+    EXPECT_EQ(page.exitCode, 0) << page.err;
     EXPECT_EQ(page.out, "2\n" + report);
     EXPECT_EQ(page.err, report);
 }

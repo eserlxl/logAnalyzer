@@ -239,11 +239,11 @@ TEST(CliJsonInputTest, NonObjectsAndMalformedLinesFollowTheErrorAction) {
 
 TEST(CliJsonInputTest, RejectsUnknownFormatsAndTextLayoutOptions) {
     const auto invalid = runProgram({"-", "--input-format", "xml"});
-    EXPECT_NE(invalid.exitCode, 0);
+    EXPECT_EQ(invalid.exitCode, 1);
     EXPECT_TRUE(invalid.err.contains("--input-format"));
     for (const std::string option : {"--pattern", "--multiline-start-pattern"}) {
         const auto result = runProgram({"-", option, "(.*)", "--input-format", "json"});
-        EXPECT_NE(result.exitCode, 0);
+        EXPECT_EQ(result.exitCode, 1);
         EXPECT_TRUE(result.err.contains("--input-format")) << result.err;
         EXPECT_TRUE(result.err.contains(option)) << result.err;
     }
@@ -344,6 +344,7 @@ TEST(CliJsonInputTest, AConfigurationFileCanNameKeysAndGroups) {
     const auto run = [&](std::vector<std::string> args) {
         args.insert(args.end(), output.begin(), output.end());
         const auto result = runProgram(args);
+        EXPECT_EQ(result.exitCode, 0) << result.err;
         EXPECT_EQ(result.err, "");
         return result.out;
     };

@@ -32,6 +32,7 @@ TEST(CliKnownFormatsTest, DefaultTextKeepsHeadersInMixedFilesAndStreamingStdin) 
     EXPECT_EQ(stream.err, "");
     EXPECT_EQ(stream.out, syslog + output);
     const auto raw = runProgram({"-", "--stream", "--text-format", "{raw}"}, {.input = input});
+    EXPECT_EQ(raw.exitCode, 0) << raw.err;
     EXPECT_EQ(raw.out, input);
     EXPECT_EQ(raw.err, "");
 }
@@ -48,6 +49,7 @@ TEST(CliKnownFormatsTest, PaddedLevelsAndPhpKeepTheirOriginalLines) {
     ASSERT_EQ(mapped.exitCode, 0) << mapped.err;
     EXPECT_EQ(mapped.out, "PHP Missing key\n");
     const auto text = runProgram({"-", "--input-format", "text", "--on-parse-error", "skip", "--count"}, input);
+    EXPECT_EQ(text.exitCode, 0) << text.err;
     EXPECT_EQ(text.out, "0\n");
 }
 
@@ -250,9 +252,11 @@ TEST(CliKnownFormatsTest, PostgresLogAndJoinedPrefixesSurviveFailMode) {
     EXPECT_EQ(result.err, "");
     EXPECT_EQ(result.out, "||INFO| ready\n||INFO|ready\n101|alice@db|ERROR|missing table\n101|alice@db|ERROR|missing table\n");
     const auto automatic = runProgram({"-", "--count"}, {.input = whole});
+    EXPECT_EQ(automatic.exitCode, 0) << automatic.err;
     EXPECT_EQ(automatic.out, "1\n");
     EXPECT_EQ(automatic.err, "");
     const auto text = runProgram({"-", "--input-format", "text", "--text-format", "{level}|{message}"}, {.input = whole});
+    EXPECT_EQ(text.exitCode, 0) << text.err;
     EXPECT_EQ(text.out, "UNKNOWN| ready\n");
     EXPECT_TRUE(text.err.contains("Unknown log level: LOG"));
 }
@@ -378,13 +382,15 @@ TEST(CliKnownFormatsTest, OnlyTheOuterParserReportsJsonErrors) {
     for (const auto line : {json, std::string(" { \"bad\":\n"), std::string("{}\n"),
                             std::string("{\"time\":1,\"level\":\"bogus\",\"msg\":\"x\"}\n")}) {
         SCOPED_TRACE(line);
-        for (const auto* action : {"warn", "skip", "fail"}) {
+        for (const std::string action : {"warn", "skip", "fail"}) {
             std::vector<std::string> args{"-", "--on-parse-error", action};
             const ProgramOptions input{.input = "\n" + line};
             const auto automatic = runProgram(args, input);
             args.insert(args.end(), {"--input-format", "json"});
             const auto explicitJson = runProgram(args, input);
-            EXPECT_EQ(automatic.exitCode, explicitJson.exitCode);
+            const int expected = action == "fail" && line != json ? 1 : 0;
+            EXPECT_EQ(automatic.exitCode, expected);
+            EXPECT_EQ(explicitJson.exitCode, expected);
             EXPECT_EQ(automatic.out, explicitJson.out);
             EXPECT_EQ(automatic.err, explicitJson.err);
         }
@@ -401,6 +407,7 @@ TEST(CliKnownFormatsTest, ContinuationLinesBelongToTheFirstHeader) {
     auto args = start;
     args.insert(args.end(), {"--text-format", "{lineNumber} {level} {message} ({custom.next})"});
     result = runProgram(args, input);
+    EXPECT_EQ(result.exitCode, 0) << result.err;
     EXPECT_EQ(result.out, "1 ERROR boom\n  traceback\n    at file:3 ()\n4 WARNING retry\n  next=2 (2)\n");
     EXPECT_EQ(result.err, "");
 }
@@ -415,7 +422,7 @@ TEST(CliKnownFormatsTest, OriginalTextHasTheUsualTerminalControlHandling) {
 TEST(CliKnownFormatsTest, InputAliasesAreNotLevelOptions) {
     for (const auto option : {"--level", "--min-level"}) {
         const auto result = runProgram({"-", option, "NOTICE"}, {.input = "[NOTICE] hello\n"});
-        EXPECT_NE(result.exitCode, 0);
+        EXPECT_EQ(result.exitCode, 1) << option;
     }
     const auto result = runProgram({"-", "--level", "INFO", "--text-format", "{message}", "--stream"},
         {.input = "2026-12-29 13:07:05 NOTICE: one\n"

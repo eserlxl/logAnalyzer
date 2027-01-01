@@ -458,7 +458,9 @@ TEST(CliStreamOutputTest, CsvHeaderIsVisibleOnAnIdlePipe) {
     RunningProgram child({"-", "--stream", "--format", "csv"}, {.keepStdinOpen = true});
     EXPECT_TRUE(child.waitForOutput(header));
     child.closeInput();
-    EXPECT_EQ(child.wait().out, header);
+    const auto result = child.wait();
+    EXPECT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, header);
 }
 
 TEST(CliStreamOutputTest, JsonEntriesAppearOnAnOpenPipe) {
@@ -467,12 +469,15 @@ TEST(CliStreamOutputTest, JsonEntriesAppearOnAnOpenPipe) {
         {.input = "2026-01-01 10:00:01 INFO: live\n", .keepStdinOpen = true});
     EXPECT_TRUE(child.waitForOutput(start));
     child.closeInput();
-    EXPECT_EQ(child.wait().out, start + R"(],"summary":{"count":1}})" "\n");
+    const auto result = child.wait();
+    EXPECT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, start + R"(],"summary":{"count":1}})" "\n");
 }
 
 TEST(CliStreamOutputTest, OnlyATerminalWithoutNoColorGetsColors) {
     const auto hasColors = [](bool terminal, std::vector<std::string> env) {
         const auto result = runProgram({"-"}, {.input = "2026-01-01 10:00:00 INFO: Message\n", .env = std::move(env), .terminalOutput = terminal});
+        EXPECT_EQ(result.exitCode, 0) << result.err;
         EXPECT_TRUE(result.out.contains("INFO")) << result.err;
         return result.out.contains("\033[");
     };
@@ -622,7 +627,9 @@ TEST(CliStreamOutputTest, EntriesOfAnOpenPipeAppearAtOnce) {
     RunningProgram fromFifo({pipePath, "--stream"});
     EXPECT_TRUE(fromFifo.waitForOutput(line));
     keepOpen.close();
-    EXPECT_EQ(fromFifo.wait().out, line);
+    const auto result = fromFifo.wait();
+    EXPECT_EQ(result.exitCode, 0) << result.err;
+    EXPECT_EQ(result.out, line);
 
     // Reading std::cin flushes std::cout by itself, but not an output file.
     const std::string outPath = (dir.path() / "out.txt").string();
@@ -632,6 +639,8 @@ TEST(CliStreamOutputTest, EntriesOfAnOpenPipeAppearAtOnce) {
     std::ostringstream written;
     written << std::ifstream(outPath).rdbuf();
     EXPECT_EQ(written.str(), line);
+    fromStdin.closeInput();
+    EXPECT_EQ(fromStdin.wait().exitCode, 0);
 }
 
 TEST(CliStreamOutputTest, XmlPreservesLegalCustomNamesAndReservedSuffixes) {

@@ -418,12 +418,15 @@ TEST(CliFieldMapTest, SeveralMappingsOfOneFieldReplaceTheConfiguredOnes) {
         std::vector<std::string> args{"-", "--pattern", R"((\d)(?:\|(\d))?)", "--field-map", "1=a",
                                       "--format", "ndjson", "--json-fields", "a", mode};
         const auto replaced = runProgram([&] { auto a = args; a.insert(a.end(), {"--config", config}); return a; }(), options);
+        EXPECT_EQ(replaced.exitCode, 0) << replaced.err;
         EXPECT_EQ(replaced.out, "{\"a\":\"1\"}\n{\"a\":\"3\"}\n") << replaced.err;
         // An optional group without a match leaves the field empty, not to the configured group 1.
         const auto absent = runProgram([&] { auto a = args; a[4] = "2=a"; a.insert(a.end(), {"--config", config}); return a; }(), options);
+        EXPECT_EQ(absent.exitCode, 0) << absent.err;
         EXPECT_EQ(absent.out, "{\"a\":\"2\"}\n{}\n") << absent.err;
         args.insert(args.end(), {"--field-map", "2=a"});
         const auto both = runProgram(args, options);
+        EXPECT_EQ(both.exitCode, 0) << both.err;
         EXPECT_EQ(both.out, "{\"a\":\"2\"}\n{\"a\":\"3\"}\n") << both.err;
     }
 }

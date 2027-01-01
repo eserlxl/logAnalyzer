@@ -45,7 +45,9 @@ TEST_F(CliOrderAndLimitTest, CountAndSelectiveOutputFitWithoutStoringAllEntries)
     const auto path = dir.write("many.log", lines + "y\n");
     const auto run = [&](std::vector<std::string> args) {
         args.insert(args.end(), {path, "--pattern", "^(.)$", "--field-map", "1=message"});
-        return runProgram(args, {.env = {"HOME=" + dir.path().string()}, .dataLimit = 32 * 1024 * 1024});
+        const auto result = runProgram(args, {.env = {"HOME=" + dir.path().string()}, .dataLimit = 32 * 1024 * 1024});
+        EXPECT_EQ(result.exitCode, 0) << result.err;
+        return result;
     };
     EXPECT_EQ(run({"--count"}).out, "70001\n");
     EXPECT_EQ(run({"--count", "--last", "2"}).out, "2\n");
@@ -70,6 +72,7 @@ TEST_F(CliOrderAndLimitTest, CountAndSelectiveOutputFitWithoutStoringAllEntries)
         std::vector<std::string> args{widePath, "--count", "--offset", "1", "--stats", "count_by_level"};
         args.insert(args.end(), output.begin(), output.end());
         const auto count = runProgram(args, {.env = {"HOME=" + dir.path().string()}, .dataLimit = 40 * 1024 * 1024});
+        EXPECT_EQ(count.exitCode, 0) << count.err;
         EXPECT_EQ(count.out, "9999\n") << output.back() << count.err;
     }
 }
@@ -94,8 +97,10 @@ TEST_F(CliOrderAndLimitTest, SmallSortedPagesFitWithinTwentyMiB) {
                         R"({"counts":{"ERROR":1,"INFO":1},"name":"log_level_count","total_entries":2})" "\n");
 
     const auto distinct = runProgram({path, "--dedup-field", "message", "--limit", "20", "--offset", "10"}, options);
+    EXPECT_EQ(distinct.exitCode, 0) << distinct.err;
     EXPECT_EQ(distinct.out, equalTimeLines(10, 30)) << distinct.err;
     const auto lastDistinct = runProgram({path, "--dedup-field", "message", "--dedup-keep-last", "--last", "2"}, options);
+    EXPECT_EQ(lastDistinct.exitCode, 0) << lastDistinct.err;
     EXPECT_EQ(lastDistinct.out, equalTimeLines(199998, 199999) + newest) << lastDistinct.err;
 }
 
@@ -297,12 +302,16 @@ TEST_F(CliOrderAndLimitTest, WarnsWhenNoEntryHasTheSortField) {
     for (int i = 0; i < 5000; ++i) input.input += "2026-01-01 10:00:00 INFO: x\n";
     const auto messages = [&](std::vector<std::string> args) {
         args.insert(args.end(), {"-", "--last", "1"});
-        return runProgram(args, input).err;
+        const auto result = runProgram(args, input);
+        EXPECT_EQ(result.exitCode, 0) << result.err;
+        return result.err;
     };
     EXPECT_EQ(messages({"--sort-by", "custom.MS"}),
               "Warning: --sort-by left the entries in time order, because none has 'custom.MS'.\n");
     EXPECT_EQ(messages({"--sort-by", "custom.ms"}), "");
-    EXPECT_EQ(runProgram({"-", "--input-format", "json", "--on-parse-error", "skip", "--sort-by", "custom.ts"}, {.input = R"({"ts":5})" "\n"}).err,
+    const auto json = runProgram({"-", "--input-format", "json", "--on-parse-error", "skip", "--sort-by", "custom.ts"}, {.input = R"({"ts":5})" "\n"});
+    EXPECT_EQ(json.exitCode, 0) << json.err;
+    EXPECT_EQ(json.err,
               "Warning: --sort-by left the entries in time order, because none has 'custom.ts'."
               " In JSON and logfmt, the key 'ts' is read as 'timestamp'.\n");
     for (const std::string field : {"host", "module", "thread_id", "id"}) {
@@ -316,6 +325,7 @@ TEST_F(CliOrderAndLimitTest, WarnsWhenNoEntryHasTheSortField) {
     // In descending order the only host is cut as well.
     const auto host = runProgram({"-", "--last", "1", "--sort-by", "host", "--order", "desc", "--pattern", R"(^(\S+ \S+) INFO: (?:(m)s=\d)?.*$)",
                                   "--field-map", "1=timestamp", "--field-map", "2=host", "--text-format", "<{host}>"}, input);
+    EXPECT_EQ(host.exitCode, 0) << host.err;
     EXPECT_EQ(host.out, "<>\n");
     EXPECT_EQ(host.err, "");
     EXPECT_EQ(messages({"--sort-by", "custom.MS", "--count"}), "");

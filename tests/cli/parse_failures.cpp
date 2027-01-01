@@ -131,7 +131,9 @@ TEST(CliParseFailuresTest, WarnsWhenTheStartPatternMatchesNoLineOfAnInput) {
             std::vector<std::string> args{one, trace, two, "--multiline-start-pattern", pattern, "--count", "--on-parse-error", "skip"};
             args.insert(args.end(), more.begin(), more.end());
             if (stream) args.push_back("--stream");
-            return runProgram(args);
+            const auto result = runProgram(args);
+            EXPECT_EQ(result.exitCode, 0) << result.err;
+            return result;
         };
         const auto right = run(R"(^\d{4}-)");
         EXPECT_EQ(right.out, "4\n");
@@ -219,7 +221,9 @@ TEST(CliParseFailuresTest, BlankLinesAreSkippedUnlessThePatternAcceptsThem) {
         const auto run = [&](std::vector<std::string> args) {
             args.insert(args.end(), {"-", "--text-format", "{lineNumber}|{message}"});
             if (stream) args.emplace_back("--stream");
-            return runProgram(args, options);
+            const auto result = runProgram(args, options);
+            EXPECT_EQ(result.exitCode, 0) << result.err;
+            return result;
         };
         const auto lines = run({});
         EXPECT_EQ(lines.out, "2|a\n5|b\n");
@@ -236,6 +240,7 @@ TEST(CliParseFailuresTest, BlankLinesAreSkippedUnlessThePatternAcceptsThem) {
     EXPECT_TRUE(blank.err.empty()) << blank.err;
     // The part that the limit has cut off may hold text.
     const auto cut = runProgram({"-", "--multiline-start-pattern", "^2026", "--max-multiline-buffer", "3"}, {.input = "\n\n  lost\n2026-01-01 10:00:00 INFO: a\n"});
+    EXPECT_EQ(cut.exitCode, 0) << cut.err;
     EXPECT_EQ(cut.out, "2026-01-01 10:00:00 INFO: a\n");
     EXPECT_TRUE(cut.err.contains("line 1 in stdin: Line does not match log pattern: \\n\\n")) << cut.err;
 }
