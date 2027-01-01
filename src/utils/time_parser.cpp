@@ -285,16 +285,16 @@ bool convertFormattedTime(const std::tm& original, bool utc, std::time_t& time, 
 
 // Reads the numbers of "YYYY-MM-DD HH:MM[:SS]". The caller checks the length and the separators, convertFormattedTime the calendar.
 bool readFixedFields(std::string_view text, bool hasSeconds, std::tm& tm) {
-    int year = 0, month = 0;
-    if (!parseFixedUnsignedDigits(text.substr(0, 4), year) ||
-        !parseFixedUnsignedDigits(text.substr(5, 2), month) ||
-        !parseFixedUnsignedDigits(text.substr(8, 2), tm.tm_mday) ||
-        !parseFixedUnsignedDigits(text.substr(11, 2), tm.tm_hour) ||
-        !parseFixedUnsignedDigits(text.substr(14, 2), tm.tm_min) ||
-        (hasSeconds && !parseFixedUnsignedDigits(text.substr(17, 2), tm.tm_sec))) {
-        return false;
-    }
-    tm.tm_year = year - 1900;
+    const auto two = [&](size_t pos, int& value) {
+        const char a = text[pos], b = text[pos + 1];
+        if (!isAsciiDigit(a) || !isAsciiDigit(b)) return false;
+        value = (a - '0') * 10 + (b - '0');
+        return true;
+    };
+    int century, year, month;
+    if (!two(0, century) || !two(2, year) || !two(5, month) || !two(8, tm.tm_mday) ||
+        !two(11, tm.tm_hour) || !two(14, tm.tm_min) || (hasSeconds && !two(17, tm.tm_sec))) return false;
+    tm.tm_year = century * 100 + year - 1900;
     tm.tm_mon = month - 1;
     return true;
 }
@@ -615,13 +615,14 @@ parseFormattedTime(const std::string& timeStr, const std::vector<std::string>& f
             continue;
         }
         std::tm tm{};
-        const bool namedZone = detail::findTimeSpecifier(format, "Z") != std::string::npos;
+        const bool standard = parseStandardDateTimeTm(timeStr, format, tm);
+        const bool namedZone = !standard && detail::findTimeSpecifier(format, "Z") != std::string::npos;
         const bool utc = namedZone || detail::endsWithLiteralZ(format);
         bool inferYear = false;
         bool dateOnly = false;
         nanoseconds fraction{};
         std::optional<sys_seconds> instant;
-        if (!parseStandardDateTimeTm(timeStr, format, tm)) {
+        if (!standard) {
             const bool hasYear = detail::findTimeSpecifier(format, "YyCGgDFcxs") != std::string::npos;
             inferYear = !hasYear && detail::findTimeSpecifier(format, "mbBh") != std::string::npos;
             const std::string marked = namedZone ? markZoneNames(timeStr) : "";
