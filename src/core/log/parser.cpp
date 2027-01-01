@@ -440,7 +440,12 @@ std::optional<ErrorCode::Result<LogEntry>> DefaultLogParser::processLine(std::st
     }
 
     std::optional<ErrorCode::Result<LogEntry>> result;
-    if (bufferedLineCount == 0 || std::regex_search(line.begin(), line.end(), *logEntryStartRegex)) {
+    // A leading ^ without alternatives can only match at the start. Only the factory
+    // guarantees the pattern and compiled ECMAScript regex agree (no multiline flag).
+    const bool anchored = useDefaultLayout && logEntryStartPatternString->starts_with('^') &&
+                          !logEntryStartPatternString->contains('|');
+    const auto flags = anchored ? std::regex_constants::match_continuous : std::regex_constants::match_default;
+    if (bufferedLineCount == 0 || std::regex_search(line.begin(), line.end(), *logEntryStartRegex, flags)) {
         if (bufferedLineCount != 0 && !isSkipped(currentLogEntryBuffer)) result = parseBufferedEntry();
         // Keep the start line whole regardless of _maxMultiLineBufferSize.
         currentLogEntryBuffer.assign(line);
