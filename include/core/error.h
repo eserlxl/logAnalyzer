@@ -99,7 +99,10 @@ struct Error : public std::runtime_error {
             fullMessage += ": " + message;
         }
         if (!jsonPath.empty()) {
-            fullMessage += " at JSON path: " + jsonPath;
+            // Parsers store a line number here. InvalidArgument comes from filters, whose callers can name a path "2".
+            const bool line = code != Code::InvalidArgument && jsonPath.find_first_not_of("0123456789") == std::string::npos;
+            fullMessage += line ? " at line " : " at JSON path: ";
+            fullMessage += jsonPath;
         }
         return fullMessage;
     }

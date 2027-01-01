@@ -10,7 +10,14 @@ TEST(ErrorCodeToStringTest, PathsDistinguishOtherwiseIdenticalErrors) {
     const ErrorCode::Error first(Code::MissingField, "missing", "/items/0");
     const ErrorCode::Error second(Code::MissingField, "missing", "/items/1");
     EXPECT_NE(first, second);
-    EXPECT_NE(first.toString().find("/items/0"), std::string::npos);
+    EXPECT_EQ(first.toString(), "MissingField: missing at JSON path: /items/0");
+}
+
+TEST(ErrorCodeToStringTest, NumericLocationsAreLineNumbers) {
+    const ErrorCode::Error error(Code::MalformedLogEntry, "bad entry", "2");
+    EXPECT_EQ(error.toString(), "MalformedLogEntry: bad entry at line 2");
+    const ErrorCode::Error filter(Code::InvalidArgument, "bad filter", "2");
+    EXPECT_EQ(filter.toString(), "InvalidArgument: bad filter at JSON path: 2");
 }
 
 // Regression guard: every Code enum value must stringify to its own name, never
