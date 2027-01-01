@@ -305,7 +305,9 @@ You can pass temporaries or change the original arguments before iteration.
 Keep the analyzer alive during iteration. The filtered generators take a snapshot
 of the matching stored entries when iteration starts, so the analyzer can then change.
 `filter`, `transform` and `project` process the supplied generator one entry at a time.
-Pass the names to include in `FieldProjection::fieldsToInclude`. Missing fields are omitted.
+Pass the names to include in `FieldProjection::fieldsToInclude`. Use `lineNumber` for
+`LogEntry::sourceLineNumber` and `structured_field` for `LogEntry::structuredData`.
+Missing fields are omitted.
 
 The sorted queries reorder only the matching entries in their own result. Equal keys retain
 their input order in both directions. Use `LogAnalyzer::lessByField` for the same ascending
@@ -463,9 +465,11 @@ std::map<std::string, nlohmann::json> collectTopMessages(const LogAnalyzer& anal
 
 ## Parsing UTC timestamps
 
-`Utils::parse_utc` in `utils/time.h` requires every field and literal in the supplied format.
-The default `%Y-%m-%d %H:%M:%S UTC` accepts `2026-01-01 12:00:00 UTC` with optional trailing whitespace.
-A missing time field or `UTC` suffix, an invalid date, extra text or an out-of-range timestamp throws
+`Utils::parse_utc` in `utils/time.h` matches literal letters without regard to case.
+A space in the format matches zero or more whitespace characters. Leading and trailing whitespace is allowed.
+The default `%Y-%m-%d %H:%M:%S UTC` requires the time and the `UTC` suffix. Both
+`2026-01-01 12:00:00 UTC` and `2026-01-01 12:00:00utc` are valid.
+A missing field or literal, an invalid date, extra text or an out-of-range timestamp throws
 `std::runtime_error`. Use `Utils::parse_utc("2026-01-01", "%Y-%m-%d")` for midnight UTC on that date.
 
 Elsewhere, a time without a zone is local time. If your program changes the variable `TZ` while it runs, it must call
