@@ -1074,6 +1074,24 @@ TEST_F(KnownFormatsTest, MappingsRespectDiagnosticNamesAndProcessIds) {
     EXPECT_EQ(columns.threadId, "7");
     EXPECT_EQ(columns.module, "app.db");
     EXPECT_EQ(columns.level, CRITICAL);
+    for (const auto line : {"2026-12-31 23:04:37,699 - billing.api - 7 WARNING: retrying", "2026-12-31 23:04:37 - billing.api - 7 WARNING retrying"}) {
+        const auto process = log(line);
+        EXPECT_EQ(process.level, ERROR);
+        EXPECT_EQ(process.module, "billing.api");
+        EXPECT_EQ(process.threadId, "7");
+        EXPECT_EQ(process.message, "retrying");
+    }
+    EXPECT_EQ(log("2026-12-31 23:04:37 - billing.api - 7 retrying").level, DEBUG);
+    EXPECT_EQ(log("2026-12-31 23:04:37 - billing.api - 7 [04] retrying").level, DEBUG);
+    EXPECT_EQ(log("2026-12-31 23:04:37 billing.api [7] WARNING rate rising").level, DEBUG);
+    EXPECT_EQ(log("2026-12-31 23:04:37 - billing.api - info WARNING counter reset").level, INFO);
+    EXPECT_EQ(log("2026-12-31 23:04:37 - 7 WARNING retrying").threadId, "7");
+    EXPECT_EQ(log("2026-12-31 23:04:37 [812] - 7 WARNING: retrying").level, ERROR);
+    EXPECT_EQ(log("2026-12-31 23:04:37 [7] - 04 TRACE rate rising").threadId, "7");
+    EXPECT_EQ(log("2026-12-31 23:04:37 worker[812]: - 7 [WARNING] retrying").threadId, "812");
+    // No later name takes the number here, so it stays the level.
+    EXPECT_NE(log("2026-12-31 23:04:37 [main] billing.api - 7 ERROR: refused").level, UNKNOWN);
+    EXPECT_NE(log("Dec 31 23:04:37 host app[812]: billing.api - 7 ERROR: refused").level, UNKNOWN);
     EXPECT_EQ(log("2026-12-29 13:07:05 <7> [ERROR] down").level, DEBUG);
     EXPECT_EQ(log("2026-12-29 13:07:05 <7> [812] ERROR: down").level, DEBUG);
     EXPECT_EQ(log("2026-12-29 13:07:05 [worker:7] [812] ERROR: down").module, "worker");

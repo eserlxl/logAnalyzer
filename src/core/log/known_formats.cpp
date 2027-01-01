@@ -829,6 +829,11 @@ std::optional<Level> namedLevel(string_view text, TimeKind kind, const LevelMapp
         bare = !grouped && !marked;
         if (bare && kind == TimeKind::None && !tag && !qualifiedLogger(name)) break; // Behind a tag: [db] last error: none
         if (auto level = readLevel(text, levels, TimeKind::Plain, marked)) {
+            // app - 3 WARNING: refused: in front of a level, the dash alone does not make the process ID a mapped level.
+            if (part == 1 && kind != TimeKind::None && !tag && !level->number.empty() && !readLevel(text, levels, TimeKind::Plain)) {
+                if (const auto next = readLevel(level->message, levels, TimeKind::Plain);
+                    next && next->number.empty() && (next->explicitLevel || !digits(name))) continue;
+            }
             const bool dotted = qualifiedLogger(names[0]);
             // Log4j brackets only the thread: [2026-12-29 13:07:05] [main] app ERROR down
             bool threadFirst = firstGrouped && (!afterBracket || (count == 2 && !grouped &&
@@ -873,8 +878,9 @@ std::optional<Level> phpLevel(string_view text, const LevelMappings& levels) {
 void timedHeader(string_view line, const Time& time, const LevelMappings& levels, LogEntry& entry, bool customFields, bool second) {
     if (postgresHeader(line, levels, entry, customFields)) return;
     auto level = readLevel(line, levels, time.kind, time.marked);
-    if (level && !level->number.empty()) { // [7] [ERROR] refused: the number is a process.
-        if (const auto named = namedLevel(line, time.kind, levels); named && named->explicitLevel && named->thread.data() == level->number.data()) level = named;
+    if (level && !level->number.empty()) { // [7] [ERROR] refused, - 7 ERROR refused: the number is a process.
+        if (const auto named = namedLevel(line, time.kind, levels); named && named->thread.data() == level->number.data() &&
+            (named->explicitLevel || !readLevel(line, levels, time.kind))) level = named;
     }
     if (!level) level = phpLevel(line, levels);
     if (!level && !second && syslogHeader(line, time, levels, entry, customFields)) return;
