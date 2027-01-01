@@ -532,6 +532,8 @@ std::optional<Level> readLevel(string_view text, const LevelMappings& levels, Ti
         // Apache: [core:error], or [:error] without a module. The namespace [app::info] is no level.
         if (const auto colon = name.rfind(':');
             bracket == 0 && colon != string_view::npos && !name.substr(0, colon).ends_with(':')) {
+            // The seconds of a second time are no mapped level: [2026-12-29 13:07:30] local.ERROR: refused
+            if (auto inner = trimBlanks(name); afterTime && !levels.empty() && takeTime(inner) && inner.empty()) return std::nullopt;
             module = trimBlanks(name.substr(0, colon));
             name.remove_prefix(colon + 1);
         }

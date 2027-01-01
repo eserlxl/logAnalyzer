@@ -996,7 +996,7 @@ TEST_F(KnownFormatsTest, AZoneInTheLineReplacesTheLocalZone) {
 }
 
 TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
-    settings.customLogLevelMappings = {{"", INFO}, {"err", DEBUG}, {"notice", UNKNOWN}};
+    settings.customLogLevelMappings = {{"", INFO}, {"err", DEBUG}, {"notice", UNKNOWN}, {"30", INFO}};
     auto parser = RegexLogParserFactory{}.createParser(settings);
     const auto log = [&](std::string_view line) { return parser->parseLine(line, 5, "f").value(); };
     const auto repeated = log("Dec 29 13:07:05 host last message repeated 2 times");
@@ -1009,6 +1009,16 @@ TEST_F(KnownFormatsTest, HeaderFieldsAndLevelPrecedence) {
     EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: 2026-12-29T13:07:04Z started").level, INFO);
     EXPECT_EQ(log(R"(Dec 29 13:07:05 host app[74]: {"level":"odd","msg":"x"})").level, INFO);
     EXPECT_EQ(log("2026-12-29T13:07:05Z INFO level=error msg=x").level, INFO);
+    for (const auto line : {"2026-12-29T13:07:05.134567890Z [2026-12-29 13:07:30] local.ERROR: refused",
+                            "2026-12-29T13:07:05.134567890Z [2026-12-29T13:07:05+05:30] local.ERROR: refused"}) {
+        const auto docker = log(line);
+        EXPECT_EQ(docker.timestamp, base + 134567890ns);
+        EXPECT_EQ(docker.level, ERROR);
+        EXPECT_EQ(docker.module, "local");
+        EXPECT_EQ(docker.message, "refused");
+    }
+    EXPECT_EQ(log("2026-12-29T13:07:05Z [core:30] ready").module, "core");
+    EXPECT_EQ(log("2026-12-29T13:07:05Z [29-Dec-2026 13:07:20 app:warn] slow").level, WARNING);
     EXPECT_EQ(log(R"(Dec 29 13:07:05 host app[74]: [notice] {"level":"error","msg":"x"})").level, UNKNOWN);
     EXPECT_EQ(log("Dec 29 13:07:05 host app[74]: level=err msg=x").level, DEBUG);
     const auto syslog = log("2026-12-29T13:07:05Z host db[5]: [ERR] pid=4 bytes=7");
