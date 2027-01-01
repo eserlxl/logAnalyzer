@@ -30,6 +30,9 @@ std::vector<std::string> extractJsonBlocks(const std::filesystem::path& markdown
     std::ostringstream current;
 
     while (std::getline(in, line)) {
+        if (line.ends_with('\r')) {
+            line.pop_back();
+        }
         if (!inJsonBlock) {
             if (line == "```json" || line.rfind("```json ", 0) == 0) {
                 inJsonBlock = true;
