@@ -30,9 +30,12 @@ bool take(string_view& text, char c) {
     return true;
 }
 
-bool skipBlanks(string_view& text) {
+bool skipBlanks(string_view& text, bool* sawTab = nullptr) {
     const auto size = text.size();
-    while (!text.empty() && blanks.contains(text.front())) text.remove_prefix(1);
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+        if (sawTab && text.front() == '\t') *sawTab = true;
+        text.remove_prefix(1);
+    }
     return text.size() != size;
 }
 
@@ -42,7 +45,9 @@ string_view trimBlanks(string_view text) {
 }
 
 string_view word(string_view& text) {
-    const auto part = text.substr(0, text.find_first_of(blanks));
+    size_t n = 0;
+    while (n < text.size() && text[n] != ' ' && text[n] != '\t') ++n;
+    const auto part = text.substr(0, n);
     text.remove_prefix(part.size());
     skipBlanks(text);
     return part;
@@ -462,9 +467,7 @@ bool namedTime(string_view& text, Time& time) {
 bool skipSeparators(string_view& text, bool afterLevel = false) {
     bool separated = false, taken = false;
     while (!text.empty()) {
-        const auto before = text;
-        const bool spaced = skipBlanks(text);
-        if (before.substr(0, before.size() - text.size()).contains('\t')) separated = true;
+        const bool spaced = skipBlanks(text, &separated);
         const bool dash = spaced && text.size() > 1 && text.front() == '-' && blanks.contains(text[1]);
         if ((!dash && !text.starts_with('|')) || (dash && afterLevel && taken)) break;
         text.remove_prefix(1);
